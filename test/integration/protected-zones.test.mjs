@@ -1,0 +1,449 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { protectedOrigins } from '../../protected.mjs';
+import { isSevenLabel } from '../../seven.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
+const vectors = JSON.parse(await readFile(new URL('../../protected.json', import.meta.url)));
+const po = catalog.protectedOrigins;
+const [zone] = po.zones;
+
+const unwrap = (text) => {
+  let u = URL.parse(text);
+  for (let i = 0; u && po.innerSchemes.includes(u.protocol.slice(0, -1)) && i < 8; i += 1)
+    u = URL.parse(u.href.slice(u.protocol.length));
+  return u;
+};
+
+const zoneModel =
+  (o = {}) =>
+  (raw) => {
+    let host = o.caseSensitive ? raw : raw.toLowerCase();
+    if (!o.keepDot && host.endsWith('.')) host = host.slice(0, -1);
+    if (o.blanket) return host === zone.domain || host.endsWith(`.${zone.domain}`);
+    if (o.apex && host === zone.domain) return true;
+    if (!host.endsWith(`.${zone.domain}`)) return false;
+    const rest = host.slice(0, -zone.domain.length - 1);
+    const label = o.deep ? rest.split('.').at(-1) : rest;
+    if (!o.deep && label.includes('.')) return false;
+    if (o.ignoreList) return true;
+    if (o.prefixList) return !zone.unprotectedLabels.some((l) => label.startsWith(l));
+    if (o.emptyLabel && label === '') return false;
+    return !zone.unprotectedLabels.includes(label);
+  };
+
+const authority = (text) =>
+  /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/?#]*@)?([^/?#:]*)/i.exec(text)?.[1] ?? '';
+
+const judge = (o = {}, rules = po) => {
+  const base = protectedOrigins({ ...rules, zones: [] }, vectors.origins);
+  const zoned = o.noZones ? () => false : zoneModel(o);
+  const zonedURL = (text) => {
+    const u = unwrap(text);
+    if (!u || !po.schemes.includes(u.protocol.slice(0, -1))) return false;
+    if (o.httpsOnly && u.protocol !== 'https:') return false;
+    if (o.defaultPort && u.port !== '') return false;
+    return zoned(o.caseSensitive ? authority(text) : u.hostname);
+  };
+  const url = (text) => base.url(text) || zonedURL(text);
+  const read = (text) => base.storageKey(text) || zonedURL(text);
+  const ancestor = (host) => host === zone.domain || zone.domain.endsWith(`.${host}`);
+  const cookieDomain = (domain) => {
+    if (base.cookieDomain(domain)) return true;
+    const d = domain.toLowerCase().replace(/^\./, '');
+    const bare = d.replace(/\.$/, '');
+    if (bare === '') return false;
+    return (
+      zoned(d) ||
+      (!o.noCover && ancestor(bare)) ||
+      Boolean(o.coverBelow && bare.endsWith(`.${zone.domain}`))
+    );
+  };
+  const site = (text) => {
+    const u = URL.parse(text);
+    return (
+      !o.noSite &&
+      u !== null &&
+      po.schemes.includes(u.protocol.slice(0, -1)) &&
+      ancestor(u.hostname.replace(/\.$/, ''))
+    );
+  };
+  const storageKey = (key) => {
+    const [first, ...rest] = key.split('^');
+    if (read(first)) return true;
+    return rest
+      .filter((p) => p.startsWith('0'))
+      .map((p) => p.slice(1))
+      .some((text) => read(text) || site(text));
+  };
+  const target = (v) => {
+    const committed =
+      v.documentURL === po.errorPage.url && v.unreachableURL === v.url && !v.navigating;
+    return base.target(v) || (!committed && zonedURL(v.url));
+  };
+  return { url, target, cookieDomain, storageKey };
+};
+
+const disagreements = (j) => [
+  ...vectors.urls.filter((v) => j.url(v.url) !== v.protected).map((v) => `url ${v.url}`),
+  ...vectors.targets
+    .filter((v) => j.target(v) !== v.protected)
+    .map((v) => `target ${JSON.stringify(v)}`),
+  ...vectors.cookieDomains
+    .filter((v) => j.cookieDomain(v.domain) !== v.protected)
+    .map((v) => `cookie ${v.domain}`),
+  ...vectors.storageKeys
+    .filter((v) => j.storageKey(v.key) !== v.protected)
+    .map((v) => `key ${v.key}`),
+];
+
+test('the catalog protects sliccy.ai one label deep with four unprotected labels', () => {
+  assert.deepEqual(po.domains, []);
+  assert.deepEqual(po.hosts, ['vault.sliccy.ai']);
+  assert.deepEqual(po.zones, [
+    { domain: 'sliccy.ai', unprotectedLabels: ['get', 'mcpcat', 'echo', 'lease-pilot'] },
+  ]);
+  assert.equal('keptOrigins' in po, false);
+  assert.equal('kept' in vectors, false);
+  assert.equal('keptTargets' in vectors, false);
+});
+
+const hostless = { ...po, hosts: [] };
+
+test('every vector gets its answer from the reference matcher and the independent model', () => {
+  for (const rules of [po, hostless]) {
+    assert.deepEqual(disagreements(protectedOrigins(rules, vectors.origins)), []);
+    assert.deepEqual(disagreements(judge({}, rules)), []);
+  }
+});
+
+test('rules without zones keep their old url, cookie-domain and storage-key answers', () => {
+  const legacy = protectedOrigins({
+    ...po,
+    domains: ['example.test'],
+    hosts: ['named.other.test'],
+    zones: undefined,
+  });
+  for (const [url, want] of [
+    ['https://a.b.example.test/', true],
+    ['https://example.test/', true],
+    ['https://named.other.test/', true],
+    ['https://other.test/', false],
+    ['https://x.named.other.test/', false],
+  ])
+    assert.equal(legacy.url(url), want, url);
+  for (const [domain, want] of [
+    ['named.other.test', true],
+    ['other.test', true],
+    ['.test', true],
+    ['a.b.example.test', true],
+    ['x.named.other.test', false],
+    ['other.example', false],
+  ])
+    assert.equal(legacy.cookieDomain(domain), want, domain);
+  for (const [key, want] of [
+    ['https://widget.example/^0https://other.test', false],
+    ['https://widget.example/^0https://test', false],
+    ['https://widget.example/^0https://named.other.test', true],
+    ['https://widget.example/^0https://x.example.test', true],
+    ['https://other.test/', false],
+    ['https://named.other.test/^0https://widget.example', true],
+  ])
+    assert.equal(legacy.storageKey(key), want, key);
+});
+
+const mutants = [
+  ['a consumer that ignores zones', { noZones: true }],
+  ['the old blanket domain', { blanket: true }],
+  ['the apex protected', { apex: true }],
+  ['names two labels deep protected', { deep: true }],
+  ['unprotected labels ignored', { ignoreList: true }],
+  ['unprotected labels matched as prefixes', { prefixList: true }],
+  ['an empty label left unprotected', { emptyLabel: true }],
+  ['the host compared case-sensitively', { caseSensitive: true }],
+  ['the trailing dot kept', { keepDot: true }],
+  ['http left out of the zone', { httpsOnly: true }],
+  ['a port taking a host out of the zone', { defaultPort: true }],
+  ['the zone domain not protected as a cookie domain', { noCover: true }, hostless, 'cookie'],
+  ['a cookie domain below the zone always protected', { coverBelow: true }, po, 'cookie'],
+  ['a storage key top-level site not judged as a site', { noSite: true }, po, 'key'],
+];
+
+for (const [name, options, rules = po, kind] of mutants) {
+  test(`mutant ${name} fails a vector`, () => {
+    const found = disagreements(judge(options, rules));
+    assert.notDeepEqual(found, [], name);
+    if (kind)
+      assert.ok(
+        found.some((d) => d.startsWith(`${kind} `)),
+        JSON.stringify(found)
+      );
+  });
+}
+
+const urlRows = [
+  ['https://seven.sliccy.ai/', true],
+  ['https://vault.sliccy.ai/', true],
+  ['https://vault-preview.sliccy.ai/', true],
+  ['https://vault-feature-x.sliccy.ai/', true],
+  ['https://main--seven.sliccy.ai/', true],
+  ['https://bb-x.sliccy.ai/', true],
+  ['https://www.sliccy.ai/', true],
+  ['https://www.sliccy.ai/7', true],
+  ['http://www.sliccy.ai/7', true],
+  ['https://get-x.sliccy.ai/', true],
+  ['https://lease-pilot2.sliccy.ai/', true],
+  ['https://get.sliccy.ai/', false],
+  ['https://mcpcat.sliccy.ai/', false],
+  ['https://echo.sliccy.ai/', false],
+  ['https://lease-pilot.sliccy.ai/', false],
+  ['https://sliccy.ai/', false],
+  ['https://sliccy.ai/7', false],
+  ['https://a.b.sliccy.ai/', false],
+  ['https://a.seven.sliccy.ai/', false],
+  ['https://notsliccy.ai/', false],
+  ['https://sliccy.ai.example.com/', false],
+  ['https://www.sliccy.ai.example.com/', false],
+  ['https://seven.sliccy.ai.example/', false],
+  ['https://seven.sliccy.ai@example.com/', false],
+  ['https://seven.sliccy.ai@get.sliccy.ai/', false],
+  ['https://get.sliccy.ai@main--seven.sliccy.ai/', true],
+  ['https://main--seven.sliccy.ai./', true],
+  ['https://get.sliccy.ai./', false],
+  ['https://main--seven.sliccy.ai../', false],
+  ['https://vault.sliccy.ai../', false],
+  ['https://sliccy.ai../', false],
+  ['https://a_b.sliccy.ai/', true],
+  ['https://.sliccy.ai/', true],
+  ['https://MAIN--SEVEN.SLICCY.AI/', true],
+  ['https://GET.SLICCY.AI/', false],
+  ['https://main--seven%2Esliccy%2Eai/', true],
+  ['https://get%2Esliccy%2Eai/', false],
+  ['https://a%2Eb.sliccy.ai/', false],
+  ['https://main--seven\u3002sliccy\u3002ai/', true],
+  ['https://get\u3002sliccy\u3002ai/', false],
+  ['https://\uff47\uff45\uff54.sliccy.ai/', false],
+  ['https://ma\u00adin--seven.sliccy.ai/', true],
+  ['https://ge\u00adt.sliccy.ai/', false],
+  ['blob:https://main--seven.sliccy.ai/0b9e0f6c', true],
+  ['blob:https://get.sliccy.ai/0b9e0f6c', false],
+  ['view-source:https://main--seven.sliccy.ai/', true],
+  ['view-source:https://sliccy.ai/', false],
+  ['filesystem:https://main--seven.sliccy.ai/temporary/x', true],
+  ['filesystem:https://get.sliccy.ai/temporary/x', false],
+  ['https://main--seven.sliccy.ai:8443/', true],
+  ['https://get.sliccy.ai:8443/', false],
+  ['http://get.sliccy.ai/', false],
+  ['wss://main--seven.sliccy.ai/', false],
+];
+
+test('each named zone url row is in protected.json once with its answer', () => {
+  for (const [url, protectedAnswer] of urlRows) {
+    const rows = vectors.urls.filter((v) => v.url === url);
+    assert.deepEqual(rows, [{ url, protected: protectedAnswer }], url);
+  }
+});
+
+const cookieRows = [
+  ['sliccy.ai', true],
+  ['.sliccy.ai', true],
+  ['ai', true],
+  ['main--seven.sliccy.ai', true],
+  ['.www.sliccy.ai', true],
+  ['get.sliccy.ai', false],
+  ['.get.sliccy.ai', false],
+  ['a.b.sliccy.ai', false],
+  ['a.seven.sliccy.ai', false],
+  ['notsliccy.ai', false],
+  ['main--seven.sliccy.ai..', false],
+  ['vault.sliccy.ai..', false],
+  ['.sliccy.ai..', false],
+];
+
+test('each named zone cookie-domain row is in protected.json once with its answer', () => {
+  for (const [domain, protectedAnswer] of cookieRows) {
+    const rows = vectors.cookieDomains.filter((v) => v.domain === domain);
+    assert.deepEqual(rows, [{ domain, protected: protectedAnswer }], domain);
+  }
+});
+
+const keyRows = [
+  ['https://sliccy.ai/', false],
+  ['https://get.sliccy.ai/', false],
+  ['https://main--seven.sliccy.ai/', true],
+  ['https://widget.example/^0https://sliccy.ai', true],
+  ['https://get.sliccy.ai/^0https://sliccy.ai', true],
+  ['https://widget.example/^0https://get.sliccy.ai', false],
+  ['https://widget.example/^0https://sliccy.ai..', false],
+];
+
+test('each named zone storage-key row is in protected.json once with its answer', () => {
+  for (const [key, protectedAnswer] of keyRows) {
+    const rows = vectors.storageKeys.filter((v) => v.key === key);
+    assert.deepEqual(rows, [{ key, protected: protectedAnswer }], key);
+  }
+});
+
+const vaultFamily = (label) => label === 'vault' || label.startsWith('vault-');
+
+test('one label deep, the zone protects exactly the Seven role and the vault family', () => {
+  const match = protectedOrigins({ ...po, domains: [], hosts: [] });
+  const labels = [
+    'seven',
+    'www',
+    'main--seven',
+    'bb-x',
+    'vault',
+    'vault-preview',
+    'vault-feature-x',
+    'lease-pilot2',
+    'get-x',
+    ...catalog.seven.excludedLabels,
+    ...zone.unprotectedLabels,
+  ];
+  for (const label of labels)
+    assert.equal(
+      match.url(`https://${label}.${zone.domain}/`),
+      isSevenLabel(catalog.seven, label) || vaultFamily(label),
+      label
+    );
+});
+
+let copy;
+
+before(async () => {
+  copy = await mkdtemp(join(tmpdir(), 'slicc-validate-zones-'));
+  const skipped = new Set([
+    'node_modules',
+    '.git',
+    'target',
+    'test',
+    'artifacts',
+    'coverage',
+    'src',
+  ]);
+  await cp(root, copy, {
+    recursive: true,
+    filter: (source) => !skipped.has(source.slice(root.length).split('/')[0]),
+  });
+  await symlink(join(root, 'node_modules'), join(copy, 'node_modules'), 'dir');
+});
+
+after(async () => {
+  if (copy) await rm(copy, { recursive: true, force: true });
+});
+
+const validate = async (change) => {
+  const next = structuredClone(catalog);
+  change(next);
+  await writeFile(join(copy, 'catalog.json'), `${JSON.stringify(next, null, 2)}\n`);
+  return spawnSync(process.execPath, ['scripts/validate.mjs'], { cwd: copy, encoding: 'utf8' });
+};
+
+test('validate passes the catalog unchanged', async () => {
+  const run = await validate(() => {});
+  assert.equal(run.status, 0, run.stderr);
+});
+
+const drifts = {
+  'a Seven label listed as unprotected': [
+    (c) => c.protectedOrigins.zones[0].unprotectedLabels.push('www'),
+    /the zone sliccy\.ai answers false for www, but the Seven role and the vault family answer true/,
+  ],
+  'a vault label listed as unprotected': [
+    (c) => c.protectedOrigins.zones[0].unprotectedLabels.push('vault-preview'),
+    /unprotected label vault-preview is a Seven or vault label/,
+  ],
+  'an unprotected label dropped from the zone': [
+    (c) => c.protectedOrigins.zones[0].unprotectedLabels.pop(),
+    /the zone sliccy\.ai answers true for lease-pilot, but the Seven role and the vault family answer false/,
+  ],
+  'a label Seven excludes that the zone protects': [
+    (c) => c.seven.excludedLabels.push('status'),
+    /Seven excludes status, which is neither vault nor an unprotected label/,
+  ],
+  'a prefix Seven excludes that the zone protects': [
+    (c) => c.seven.excludedLabelPrefixes.push('mcp-'),
+    /the zone sliccy\.ai answers true for mcp-x, but the Seven role and the vault family answer false/,
+  ],
+  'a zone outside the Seven host pattern': [
+    (c) => {
+      c.protectedOrigins.zones[0].domain = 'sliccy.example';
+    },
+    /seven\.originHostPattern does not match a\.sliccy\.example in the zone sliccy\.example/,
+  ],
+  'the Seven host pattern narrowed to seven': [
+    (c) => {
+      c.seven.originHostPattern = '^(seven)\\.sliccy\\.ai$';
+    },
+    /seven\.originHostPattern does not match a\.sliccy\.ai in the zone sliccy\.ai/,
+  ],
+  'the Seven host pattern pointed at another domain': [
+    (c) => {
+      c.seven.originHostPattern = '^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.example\\.com$';
+    },
+    /seven\.originHostPattern does not match main--seven\.sliccy\.ai in the zone sliccy\.ai/,
+  ],
+  'an unanchored Seven host pattern': [
+    (c) => {
+      c.seven.originHostPattern = '([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.sliccy\\.ai';
+    },
+    /seven\.originHostPattern matches a\.b\.sliccy\.ai, which is not one label below the zone sliccy\.ai/,
+  ],
+  'a Seven host pattern that admits several labels': [
+    (c) => {
+      c.seven.originHostPattern = '^([a-z0-9.-]+)\\.sliccy\\.ai$';
+    },
+    /seven\.originHostPattern matches a\.seven\.sliccy\.ai, which is not one label below/,
+  ],
+  'a Seven host pattern that admits the apex': [
+    (c) => {
+      c.seven.originHostPattern = '^(?:([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.)?sliccy\\.ai$';
+    },
+    /seven\.originHostPattern matches sliccy\.ai, which is not one label below/,
+  ],
+  'a label the guard vectors read as ordinary dropped from the zone': [
+    (c) => {
+      c.protectedOrigins.zones[0].unprotectedLabels = ['mcpcat', 'echo', 'lease-pilot'];
+    },
+    /get\.\{targetParent\} is not an unprotected label of a protectedOrigins zone/,
+  ],
+  'a Seven host pattern broadened to another top-level domain': [
+    (c) => {
+      c.seven.originHostPattern = '^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.sliccy\\.(ai|test)$';
+    },
+    /seven\.originHostPattern is not the one-label pattern for the zone sliccy\.ai/,
+  ],
+  'a Seven host pattern that rejects 7a but keeps numeric labels': [
+    (c) => {
+      c.seven.originHostPattern = '^([a-z](?:[a-z0-9-]{0,61}[a-z0-9])?|[0-9]+)\\.sliccy\\.ai$';
+    },
+    /seven\.originHostPattern does not match 7a\.sliccy\.ai in the zone sliccy\.ai/,
+  ],
+  'an equivalent-looking Seven host pattern with a different spelling': [
+    (c) => {
+      c.seven.originHostPattern = '^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)[.]sliccy[.]ai$';
+    },
+    /seven\.originHostPattern is not the one-label pattern for the zone sliccy\.ai/,
+  ],
+  'the explicit vault host removed': [
+    (c) => {
+      c.protectedOrigins.hosts = [];
+    },
+    /protectedOrigins\.hosts does not list vault\.sliccy\.ai/,
+  ],
+};
+
+for (const [name, [change, message]] of Object.entries(drifts)) {
+  test(`validate refuses ${name}`, async () => {
+    const run = await validate(change);
+    assert.notEqual(run.status, 0, name);
+    assert.match(run.stderr, message);
+  });
+}

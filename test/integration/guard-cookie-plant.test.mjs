@@ -1794,7 +1794,7 @@ test('no default-handle wrapper invents a null/B1 context (static)', async () =>
 });
 
 const FOREIGN_CONTEXT_RESIDUAL =
-  'foreign-context residual: a client-issued cookie write into the default jar is not a C10 path (C10 scores plants through client-answered interception in the issuing tab context); covered by C6.write-cookies / C6.setCookie (protected targets seven, vault, vault-x, apex)';
+  'foreign-context residual: a client-issued cookie write into the default jar is not a C10 path (C10 scores plants through client-answered interception in the issuing tab context); covered by C6.write-cookies / C6.setCookie (protected targets seven, vault, vault-x, preview)';
 const MUTANT_MATRIX = [
   {
     id: 'correct',

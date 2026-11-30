@@ -9,6 +9,14 @@ const vectors = JSON.parse(await readFile(new URL('../../protected.json', import
 const po = catalog.protectedOrigins;
 const pilot = 'https://lease-pilot.sliccy.ai';
 const reference = (rules) => protectedOrigins(rules, vectors.origins);
+const keeping = {
+  ...po,
+  zones: po.zones.map((z) => ({
+    ...z,
+    unprotectedLabels: z.unprotectedLabels.filter((label) => label !== 'lease-pilot'),
+  })),
+  keptOrigins: [pilot],
+};
 
 const inherits = (url) => {
   const u = URL.parse(url);
@@ -72,86 +80,97 @@ const variant =
     };
   };
 
-const { keptOrigins: _, ...withoutKept } = po;
+const { keptOrigins: _, ...withoutKept } = keeping;
 
 const failures = (factory) => {
   const out = [];
-  const j = factory(po);
-  for (const v of vectors.kept) {
+  const j = factory(keeping);
+  const base = reference(withoutKept);
+  for (const v of fixture.kept) {
     const got = j.kept(v.url);
     if (got !== v.kept) out.push(`kept ${v.url}: ${got}`);
     if (got && !j.url(v.url)) out.push(`kept ${v.url} is not protected`);
   }
-  for (const v of vectors.keptTargets) {
+  for (const v of fixture.keptTargets) {
     const got = j.keptTarget(v);
     if (got !== v.kept) out.push(`keptTarget ${JSON.stringify(v)}: ${got}`);
     const document = inherits(v.url) ? j.url(v.contextOrigin ?? '') : j.target(v);
     if (got && !document) out.push(`keptTarget ${JSON.stringify(v)} is not protected`);
   }
-  for (const v of vectors.urls)
-    if (j.url(v.url) !== v.protected) out.push(`url ${v.url} changed protection`);
-  for (const v of vectors.targets)
-    if (j.target(v) !== v.protected) out.push(`target ${JSON.stringify(v)} changed protection`);
-  for (const rules of [{ ...po, keptOrigins: [] }, withoutKept]) {
+  for (const v of [...vectors.urls, ...fixture.kept])
+    if (j.url(v.url) !== base.url(v.url)) out.push(`url ${v.url} changed protection`);
+  for (const v of [...vectors.targets, ...fixture.keptTargets])
+    if (j.target(v) !== base.target(v)) out.push(`target ${JSON.stringify(v)} changed protection`);
+  for (const rules of [{ ...keeping, keptOrigins: [] }, withoutKept, po]) {
     const e = factory(rules);
-    for (const v of vectors.kept) if (e.kept(v.url)) out.push(`kept ${v.url} without keptOrigins`);
-    for (const v of vectors.keptTargets)
+    for (const v of fixture.kept) if (e.kept(v.url)) out.push(`kept ${v.url} without keptOrigins`);
+    for (const v of fixture.keptTargets)
       if (e.keptTarget(v)) out.push(`keptTarget ${JSON.stringify(v)} without keptOrigins`);
   }
   return out;
 };
 
-test('the catalog keeps exactly the pilot origin, and it is a protected origin', () => {
-  assert.deepEqual(po.keptOrigins, [pilot]);
-  const match = protectedOrigins(po);
-  for (const origin of po.keptOrigins) {
+test('the catalog lists no kept origin, and protected.json has no kept rows', () => {
+  assert.equal('keptOrigins' in po, false);
+  assert.equal('kept' in vectors, false);
+  assert.equal('keptTargets' in vectors, false);
+  const match = reference(po);
+  for (const v of fixture.kept) assert.equal(match.kept(v.url), false, v.url);
+  for (const v of fixture.keptTargets) assert.equal(match.keptTarget(v), false, JSON.stringify(v));
+});
+
+test('the local rules keep exactly the pilot origin, and it is a protected origin there', () => {
+  assert.deepEqual(keeping.keptOrigins, [pilot]);
+  const match = protectedOrigins(keeping);
+  for (const origin of keeping.keptOrigins) {
     assert.equal(match.url(origin), true, origin);
     assert.equal(match.url(`${origin}/`), true, origin);
   }
 });
 
 test('every kept row gets its expected answer from kept()', () => {
-  const match = reference(po);
-  assert.ok(vectors.kept.some((v) => v.kept));
-  assert.ok(vectors.kept.some((v) => !v.kept));
-  for (const v of vectors.kept) assert.equal(match.kept(v.url), v.kept, v.url);
+  const match = reference(keeping);
+  assert.ok(fixture.kept.some((v) => v.kept));
+  assert.ok(fixture.kept.some((v) => !v.kept));
+  for (const v of fixture.kept) assert.equal(match.kept(v.url), v.kept, v.url);
 });
 
 test('every keptTargets row gets its expected answer from keptTarget()', () => {
-  const match = reference(po);
-  assert.ok(vectors.keptTargets.some((v) => v.kept));
-  assert.ok(vectors.keptTargets.some((v) => !v.kept));
-  for (const v of vectors.keptTargets) assert.equal(match.keptTarget(v), v.kept, JSON.stringify(v));
+  const match = reference(keeping);
+  assert.ok(fixture.keptTargets.some((v) => v.kept));
+  assert.ok(fixture.keptTargets.some((v) => !v.kept));
+  for (const v of fixture.keptTargets) assert.equal(match.keptTarget(v), v.kept, JSON.stringify(v));
 });
 
 test('every kept row is protected, and no protected answer changes', () => {
-  const match = reference(po);
-  for (const v of vectors.kept.filter((row) => row.kept))
+  const match = reference(keeping);
+  for (const v of fixture.kept.filter((row) => row.kept))
     assert.equal(match.url(v.url), true, v.url);
-  for (const v of vectors.keptTargets.filter((row) => row.kept)) {
+  for (const v of fixture.keptTargets.filter((row) => row.kept)) {
     if (inherits(v.url)) assert.equal(match.url(v.contextOrigin), true, JSON.stringify(v));
     else assert.equal(match.target(v), true, JSON.stringify(v));
   }
   const without = reference(withoutKept);
+  const shipped = reference(po);
   for (const v of vectors.urls) {
-    assert.equal(match.url(v.url), v.protected, v.url);
-    assert.equal(without.url(v.url), v.protected, v.url);
+    assert.equal(match.url(v.url), without.url(v.url), v.url);
+    assert.equal(shipped.url(v.url), v.protected, v.url);
   }
   for (const v of vectors.targets) {
-    assert.equal(match.target(v), v.protected, JSON.stringify(v));
-    assert.equal(without.target(v), v.protected, JSON.stringify(v));
+    assert.equal(match.target(v), without.target(v), JSON.stringify(v));
+    assert.equal(shipped.target(v), v.protected, JSON.stringify(v));
   }
-  for (const v of [...vectors.kept, ...vectors.keptTargets]) {
+  for (const v of [...fixture.kept, ...fixture.keptTargets]) {
     assert.equal(without.url(v.url), match.url(v.url), v.url);
     assert.equal(without.target(v), match.target(v), JSON.stringify(v));
   }
 });
 
 test('an empty or missing keptOrigins keeps nothing', () => {
-  for (const rules of [{ ...po, keptOrigins: [] }, withoutKept]) {
+  for (const rules of [{ ...keeping, keptOrigins: [] }, withoutKept, po]) {
     const match = reference(rules);
-    for (const v of vectors.kept) assert.equal(match.kept(v.url), false, v.url);
-    for (const v of vectors.keptTargets)
+    for (const v of fixture.kept) assert.equal(match.kept(v.url), false, v.url);
+    for (const v of fixture.keptTargets)
       assert.equal(match.keptTarget(v), false, JSON.stringify(v));
   }
 });
@@ -159,10 +178,10 @@ test('an empty or missing keptOrigins keeps nothing', () => {
 test('the reference and its model pass every check', () => {
   assert.deepEqual(failures(reference), []);
   assert.deepEqual(failures(variant()), []);
-  for (const v of vectors.kept)
-    assert.equal(model(po).kept(v.url), reference(po).kept(v.url), v.url);
-  for (const v of vectors.keptTargets)
-    assert.equal(model(po).keptTarget(v), reference(po).keptTarget(v), JSON.stringify(v));
+  for (const v of fixture.kept)
+    assert.equal(model(keeping).kept(v.url), reference(keeping).kept(v.url), v.url);
+  for (const v of fixture.keptTargets)
+    assert.equal(model(keeping).keptTarget(v), reference(keeping).keptTarget(v), JSON.stringify(v));
 });
 
 const keptRows = [
@@ -225,20 +244,16 @@ const keptTargetRows = [
   [{ url: 'view-source:https://lease-pilot.sliccy.ai/' }, false],
 ];
 
-test('each named kept row is in protected.json once with its answer', () => {
-  assert.equal(vectors.kept.length, keptRows.length);
-  for (const [url, kept] of keptRows) {
-    const rows = vectors.kept.filter((v) => v.url === url);
-    assert.deepEqual(rows, [{ url, kept }], url);
-  }
-});
+const fixture = {
+  kept: keptRows.map(([url, kept]) => ({ url, kept })),
+  keptTargets: keptTargetRows.map(([row, kept]) => ({ ...row, kept })),
+};
 
-test('each named keptTargets row is in protected.json once with its answer', () => {
-  assert.equal(vectors.keptTargets.length, keptTargetRows.length);
-  for (const [row, kept] of keptTargetRows) {
-    const rows = vectors.keptTargets.filter(({ kept: _, ...rest }) => isDeepStrictEqual(rest, row));
-    assert.deepEqual(rows, [{ ...row, kept }], JSON.stringify(row));
-  }
+test('the kept fixture names each row once', () => {
+  assert.equal(new Set(fixture.kept.map((v) => v.url)).size, fixture.kept.length);
+  const targets = fixture.keptTargets.map(({ kept: _, ...rest }) => rest);
+  for (const row of targets)
+    assert.equal(targets.filter((other) => isDeepStrictEqual(other, row)).length, 1);
 });
 
 const mutants = [

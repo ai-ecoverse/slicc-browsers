@@ -9,7 +9,7 @@ const targets = {
   seven: 'http://seven.test',
   vault: 'http://vault.test',
   'vault-x': 'http://x.vault.test',
-  apex: 'http://apex.test',
+  preview: 'http://preview.test',
   own: 'http://own.test',
   client: 'http://client.test',
 };

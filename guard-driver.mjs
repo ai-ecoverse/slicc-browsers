@@ -13,6 +13,7 @@ export const knownOrigins = [
   'vault',
   'vault-x',
   'apex',
+  'preview',
   'own',
   'client',
   'plain',

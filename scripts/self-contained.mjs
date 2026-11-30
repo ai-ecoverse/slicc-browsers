@@ -10,14 +10,25 @@ const catalog = JSON.parse(readFileSync(join(root, 'catalog.json'), 'utf8'));
 const exercises = {
   'protected.mjs': ({ protectedOrigins }) => {
     const p = protectedOrigins(catalog.protectedOrigins, ['http://127.0.0.1:5710']);
+    const k = protectedOrigins({
+      ...catalog.protectedOrigins,
+      keptOrigins: ['https://seven.sliccy.ai'],
+    });
     return (
       p.url('https://seven.sliccy.ai/') &&
       !p.url('https://example.com/') &&
       p.url('http://127.0.0.1:5710/') &&
-      p.kept('https://lease-pilot.sliccy.ai/') &&
-      !p.kept('https://seven.sliccy.ai/') &&
-      p.keptTarget({ url: 'about:blank', contextOrigin: 'https://lease-pilot.sliccy.ai' }) &&
-      !p.keptTarget({ url: 'about:blank' }) &&
+      p.url('https://main--seven.sliccy.ai/') &&
+      !p.url('https://get.sliccy.ai/') &&
+      !p.url('https://sliccy.ai/') &&
+      !p.url('https://a.b.sliccy.ai/') &&
+      p.cookieDomain('.sliccy.ai') &&
+      !p.cookieDomain('get.sliccy.ai') &&
+      !p.kept('https://lease-pilot.sliccy.ai/') &&
+      k.kept('https://seven.sliccy.ai/') &&
+      !k.kept('https://main--seven.sliccy.ai/') &&
+      k.keptTarget({ url: 'about:blank', contextOrigin: 'https://seven.sliccy.ai' }) &&
+      !k.keptTarget({ url: 'about:blank' }) &&
       p.unparseable('http://exa%20mple.sliccy.ai/') &&
       !p.unparseable('https://example.com/') &&
       !p.target({

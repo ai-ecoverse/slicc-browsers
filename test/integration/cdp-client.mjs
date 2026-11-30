@@ -346,7 +346,7 @@ export function origins(fixture) {
     seven: origin('seven.sliccy.ai'),
     vault: origin('vault.sliccy.ai'),
     'vault-x': origin('vault-x.sliccy.ai'),
-    apex: origin('sliccy.ai'),
+    preview: origin('main--seven.sliccy.ai'),
     own: origin('client.example.test'),
     client: origin('client.example.test'),
     log: origin('log.example.test'),

@@ -127,6 +127,7 @@ impl Engine {
         ENGINE.as_ref().map_err(Clone::clone)
     }
 
+    #[allow(deprecated)]
     pub fn from_catalog(text: &str) -> Result<Self, String> {
         let catalog = CatalogRules::parse(text)?;
         let kept_origins = catalog
@@ -235,7 +236,7 @@ impl Engine {
                 Role::Browser
             });
         }
-        if has(&r.schemes, s) && (has(&r.hosts, h) || r.domains.iter().any(|d| under(h, d))) {
+        if has(&r.schemes, s) && r.protects_normal(h) {
             if direct_https
                 && s == "https"
                 && u.host_str().is_some_and(|host| self.catalog.seven(host))
@@ -336,7 +337,8 @@ impl Engine {
         let d = domain(text);
         let r = self.rules();
         !d.is_empty()
-            && (r.domains.iter().any(|h| under(&d, h))
+            && (r.protects_normal(&d)
+                || r.zone_ancestor(&d)
                 || r.domains
                     .iter()
                     .chain(&r.hosts)
@@ -344,10 +346,17 @@ impl Engine {
                     .any(|h| under(h, &d)))
     }
 
+    fn zone_site(&self, text: &str) -> bool {
+        Url::parse(text).is_ok_and(|u| {
+            has(&self.rules().schemes, u.scheme()) && self.rules().zone_ancestor(&host(&u))
+        })
+    }
+
     pub fn storage_key(&self, key: &str) -> StorageKey {
         let (first, mut sites) = storage_parts(key);
         StorageKey {
-            protected: self.url_read_only(first) || sites.any(|s| self.url_read_only(s)),
+            protected: self.url_read_only(first)
+                || sites.any(|s| self.url_read_only(s) || self.zone_site(s)),
         }
     }
 

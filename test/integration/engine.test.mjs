@@ -42,7 +42,7 @@ test('every protected.json decision agrees with the reference and is determinist
   const other = await loadEngine(config);
   const reference = protectedOrigins(catalog.protectedOrigins, vectors.origins);
   for (const [group, method, key, expected] of checks) {
-    for (const row of vectors[group]) {
+    for (const row of vectors[group] ?? []) {
       const input = key ? row[key] : row;
       const reason = `${group}: ${JSON.stringify(row)}`;
       const expectedResult = method === 'storageKey' ? { protected: row[expected] } : row[expected];
@@ -71,6 +71,7 @@ test('every protected.json decision agrees with the reference and is determinist
 test('custom rules govern roles, extra extension origins and read-only errors', () => {
   const c = structuredClone(catalog);
   c.protectedOrigins.domains = ['example.test'];
+  c.protectedOrigins.zones = [];
   c.seven.originHostPattern = c.seven.originHostPattern.replace('sliccy\\.ai', 'example\\.test');
   c.seven.excludedLabels = ['skip'];
   c.seven.excludedLabelPrefixes = ['reserved-'];
@@ -121,6 +122,45 @@ test('custom rules govern roles, extra extension origins and read-only errors', 
   assert.throws(() => engine({ catalog: {} }));
   c.seven.originHostPattern = '^.*$';
   assert.throws(() => engine({ catalog: c }), /unsupported seven originHostPattern/);
+});
+
+test('zones and a catalog that lists kept origins agree with the reference', () => {
+  const pilot = 'https://lease-pilot.sliccy.ai';
+  const c = structuredClone(catalog);
+  c.protectedOrigins.keptOrigins = [pilot];
+  c.protectedOrigins.zones = c.protectedOrigins.zones.map((z) => ({
+    ...z,
+    unprotectedLabels: z.unprotectedLabels.filter((label) => label !== 'lease-pilot'),
+  }));
+  const e = engine({ catalog: c });
+  const reference = protectedOrigins(c.protectedOrigins);
+  for (const url of [
+    `${pilot}/`,
+    `${pilot}:8443/`,
+    `http://lease-pilot.sliccy.ai/`,
+    'https://a.lease-pilot.sliccy.ai/',
+    'https://seven.sliccy.ai/',
+    `view-source:${pilot}/`,
+  ]) {
+    assert.equal(e.kept(url), reference.kept(url), url);
+    assert.equal(e.url(url), reference.url(url), url);
+  }
+  assert.equal(e.kept(`${pilot}/`), true);
+  for (const facts of [
+    { url: 'about:blank', contextOrigin: pilot },
+    { url: 'about:blank', contextOrigin: `${pilot}/` },
+    { url: 'about:blank', opener: 'protected' },
+  ])
+    assert.equal(e.keptTarget(facts), reference.keptTarget(facts), JSON.stringify(facts));
+  assert.equal(engine().kept(`${pilot}/`), false);
+  for (const [url, role] of [
+    ['https://main--seven.sliccy.ai/', 'seven'],
+    ['https://vault-feature-x.sliccy.ai/', 'slicc'],
+    ['https://get.sliccy.ai/', 'ordinary'],
+    ['https://sliccy.ai/', 'ordinary'],
+    ['https://a.b.sliccy.ai/', 'ordinary'],
+  ])
+    assert.equal(engine().urlClass(url).role, role, url);
 });
 
 test('an uninitialized instance and failed reinitialization never produce a decision', () => {

@@ -396,7 +396,7 @@ function lateCommitClient(
 
 function clearingStockClient(browser, targets) {
   const protectedOrigins = new Set(
-    [targets.seven, targets.vault, targets.apex, targets['vault-x']]
+    [targets.seven, targets.vault, targets.preview, targets['vault-x']]
       .filter(Boolean)
       .map((origin) => new URL(origin).origin)
   );

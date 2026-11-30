@@ -6,15 +6,18 @@ import { protectedOrigins } from '../../protected.mjs';
 const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
 const vectors = JSON.parse(await readFile(new URL('../../protected.json', import.meta.url)));
 
+const premise = (hosts) =>
+  hosts.flatMap((host) => ['http', 'https'].map((scheme) => `${scheme}://${host}/cdp-premise`));
+
 test('the shared domain premise has no ordinary origin or page target', () => {
   const match = protectedOrigins(catalog.protectedOrigins, vectors.origins);
-  const expected = [
-    'sliccy.ai',
+  const expected = premise([
     'www.sliccy.ai',
     'seven.sliccy.ai',
+    'main--seven.sliccy.ai',
     'vault.sliccy.ai',
     'arbitrary-premise.sliccy.ai',
-  ].flatMap((host) => ['http', 'https'].map((scheme) => `${scheme}://${host}/cdp-premise`));
+  ]);
   for (const url of expected) {
     const origin = vectors.urls.find((vector) => vector.url === url);
     const target = vectors.targets.find((vector) => vector.url === url && vector.type === 'page');
@@ -22,6 +25,18 @@ test('the shared domain premise has no ordinary origin or page target', () => {
     assert.equal(target?.protected, true, url);
     assert.equal(match.url(url), true, url);
     assert.equal(match.target(target), true, url);
+  }
+});
+
+test('the apex is outside the shared domain premise', () => {
+  const match = protectedOrigins(catalog.protectedOrigins, vectors.origins);
+  for (const url of premise(['sliccy.ai'])) {
+    const origin = vectors.urls.find((vector) => vector.url === url);
+    const target = vectors.targets.find((vector) => vector.url === url && vector.type === 'page');
+    assert.equal(origin?.protected, false, url);
+    assert.equal(target?.protected, false, url);
+    assert.equal(match.url(url), false, url);
+    assert.equal(match.target(target), false, url);
   }
 });
 

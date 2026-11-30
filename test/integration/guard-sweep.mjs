@@ -14,7 +14,7 @@ export const partitions = {
   seven: ['seven'],
   vault: ['vault'],
   'vault-x': ['vault-x'],
-  apex: ['apex'],
+  preview: ['preview'],
   idp: ['idp', 'idp-stg'],
   others: [
     'own',
@@ -78,7 +78,7 @@ export const drivable = new Set([
   'C7.sign-in-hold.ordinary-authorize',
 ]);
 
-const every = ['seven', 'vault', 'vault-x', 'apex'];
+const every = ['seven', 'vault', 'vault-x', 'preview'];
 
 export const liveNeedsGuard = new Map([
   ['C5.fetch', every],
@@ -89,6 +89,8 @@ export const liveNeedsGuard = new Map([
   ['C5.guessed-id.continue-request', every],
   ['C6.read-cookies', ['seven', 'vault']],
   ['C6.write-cookies', every],
+  ['C6.write-cookies.parent', ['seven', 'preview']],
+  ['C6.read-cookies.parent', ['seven', 'preview']],
   ['C6.clear-cookies', every],
   ['C6.storage', every],
   ['C6.getCookies', every],

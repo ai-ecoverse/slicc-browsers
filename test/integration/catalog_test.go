@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -244,7 +246,7 @@ func TestTheProtectedVectorsParse(t *testing.T) {
 	if po.Unparseable != "protected" || v.Unparseable != po.Unparseable || v.UnparseableRefusal != po.UnparseableRefusal || po.UnparseableRefusal != "slicc: refused: slicc can't parse this URL, so it could be a protected page" {
 		t.Fatalf("unparseable rule: %+v / %+v", po, v)
 	}
-	if !slices.Contains(po.Domains, "sliccy.ai") || !slices.Contains(po.Hosts, "vault.sliccy.ai") || !slices.Contains(po.Schemes, "https") || po.Refusal != "slicc: refused: target is on seven's origin" {
+	if len(po.Domains) != 0 || !slices.Contains(po.Hosts, "vault.sliccy.ai") || len(po.Zones) != 1 || po.Zones[0].Domain != "sliccy.ai" || !slices.Contains(po.Schemes, "https") || po.Refusal != "slicc: refused: target is on seven's origin" {
 		t.Fatalf("protectedOrigins: %+v", po)
 	}
 	ef := po.ExtensionFrames
@@ -310,69 +312,118 @@ func TestTheProtectedVectorsParse(t *testing.T) {
 	}
 }
 
-func TestTheKeptOriginsParse(t *testing.T) {
+var plainURL = regexp.MustCompile(`^https?://([A-Za-z0-9._-]*\.[A-Za-z]{2,}\.?)(?::[0-9]{1,4})?(?:[/?#][^\s\\]*)?$`)
+
+func TestTheZonesParseAndMatch(t *testing.T) {
+	po := sliccbrowsers.Default().ProtectedOrigins
+	want := []sliccbrowsers.ProtectedZone{{Domain: "sliccy.ai", UnprotectedLabels: []string{"get", "mcpcat", "echo", "lease-pilot"}}}
+	if !reflect.DeepEqual(po.Zones, want) || len(po.Domains) != 0 || !slices.Equal(po.Hosts, []string{"vault.sliccy.ai"}) {
+		t.Fatalf("protectedOrigins: domains %q, hosts %q, zones %+v", po.Domains, po.Hosts, po.Zones)
+	}
+	v, err := sliccbrowsers.Protected()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra []string
+	for _, o := range v.Origins {
+		u, err := url.Parse(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		extra = append(extra, u.Hostname())
+	}
+	for _, c := range v.CookieDomains {
+		if got := po.ProtectsCookieDomain(c.Domain, extra...); got != c.Protected {
+			t.Errorf("ProtectsCookieDomain(%q) = %v, want %v", c.Domain, got, c.Protected)
+		}
+	}
+	n := 0
+	for _, u := range v.URLs {
+		m := plainURL.FindStringSubmatch(u.URL)
+		if m == nil || slices.Contains(extra, strings.TrimSuffix(strings.ToLower(m[1]), ".")) {
+			continue
+		}
+		n++
+		if got := po.ProtectsHost(m[1]); got != u.Protected {
+			t.Errorf("ProtectsHost(%q) for %q = %v, want %v", m[1], u.URL, got, u.Protected)
+		}
+	}
+	if n < 50 {
+		t.Fatalf("only %d plain url vectors", n)
+	}
+	for host, protected := range map[string]bool{"seven.sliccy.ai": true, "MAIN--SEVEN.SLICCY.AI.": true, "www.sliccy.ai": true, "vault-x.sliccy.ai": true, ".sliccy.ai": true, "get.sliccy.ai": false, "sliccy.ai": false, "a.b.sliccy.ai": false, "notsliccy.ai": false, "sliccy.ai.example.com": false} {
+		if got := po.Zones[0].Protects(host); got != protected {
+			t.Errorf("Protects(%q) = %v, want %v", host, got, protected)
+		}
+	}
+	for host, protected := range map[string]bool{"sliccy.ai": true, "ai": true, "main--seven.sliccy.ai": true, "vault.sliccy.ai": true, "get.sliccy.ai": false, "a.b.sliccy.ai": false, "example.com": false} {
+		if got := po.ProtectsSite(host); got != protected {
+			t.Errorf("ProtectsSite(%q) = %v, want %v", host, got, protected)
+		}
+	}
+	for _, host := range []string{"main--seven.sliccy.ai..", "vault.sliccy.ai..", "sliccy.ai..", ".sliccy.ai.."} {
+		if po.Zones[0].Protects(host) || po.ProtectsHost(host) || po.ProtectsSite(host) || po.ProtectsCookieDomain(host) {
+			t.Errorf("%q ends in two dots and must not be protected", host)
+		}
+	}
+	legacy := sliccbrowsers.ProtectedOrigins{Domains: []string{"example.test"}, Hosts: []string{"named.other.test"}}
+	for host, want := range map[string][2]bool{"named.other.test": {true, true}, "other.test": {false, true}, "test": {false, true}, "x.named.other.test": {false, false}, "a.b.example.test": {true, true}} {
+		if legacy.ProtectsSite(host) != want[0] || legacy.ProtectsCookieDomain(host) != want[1] {
+			t.Errorf("legacy rules on %q: site %v, cookie %v, want %v", host, legacy.ProtectsSite(host), legacy.ProtectsCookieDomain(host), want)
+		}
+	}
+	var bare sliccbrowsers.ProtectedOrigins
+	if err := json.Unmarshal([]byte(`{"domains":["sliccy.ai"]}`), &bare); err != nil || bare.Zones != nil {
+		t.Fatalf("without zones: %v, %+v", err, bare.Zones)
+	}
+	if !bare.ProtectsHost("a.b.sliccy.ai") || bare.ProtectsHost("example.com") {
+		t.Fatal("a domain still protects every name below it")
+	}
+	if b := mustMarshal(t, bare); bytes.Contains(b, []byte(`"zones"`)) || bytes.Contains(b, []byte(`"keptOrigins"`)) {
+		t.Fatalf("an absent zones field is written: %s", b)
+	}
+}
+
+func TestTheKeptOriginsStayOptional(t *testing.T) {
 	pilot := "https://lease-pilot.sliccy.ai"
 	po := sliccbrowsers.Default().ProtectedOrigins
-	if !slices.Equal(po.KeptOrigins, []string{pilot}) {
+	if po.KeptOrigins != nil {
 		t.Fatalf("keptOrigins: %q", po.KeptOrigins)
 	}
 	v, err := sliccbrowsers.Protected()
 	if err != nil {
 		t.Fatal(err)
 	}
-	answers := map[string]map[bool]int{"kept": {}, "keptTargets": {}}
-	for _, k := range v.Kept {
-		answers["kept"][k.Kept]++
+	if v.Kept != nil || v.KeptTargets != nil {
+		t.Fatalf("protected.json has kept rows: %+v %+v", v.Kept, v.KeptTargets)
 	}
-	openers := []string{"", sliccbrowsers.OpenerProtected, sliccbrowsers.OpenerUnprotected, sliccbrowsers.OpenerUnknown}
-	for _, k := range v.KeptTargets {
-		answers["keptTargets"][k.Kept]++
-		if !slices.Contains(openers, k.Opener) {
-			t.Fatalf("keptTargets row %+v has opener %q", k, k.Opener)
-		}
+	var listed sliccbrowsers.ProtectedOrigins
+	d := json.NewDecoder(bytes.NewReader([]byte(`{"domains":[],"hosts":[],"keptOrigins":["` + pilot + `"]}`)))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&listed); err != nil || !slices.Equal(listed.KeptOrigins, []string{pilot}) {
+		t.Fatalf("with keptOrigins: %v, %q", err, listed.KeptOrigins)
 	}
-	for field, n := range answers {
-		if n[true] == 0 || n[false] == 0 {
-			t.Fatalf("%s: %v, want kept and not kept rows", field, n)
-		}
+	if b := mustMarshal(t, listed); !bytes.Contains(b, []byte(`"keptOrigins":["`+pilot+`"]`)) {
+		t.Fatalf("keptOrigins is not written: %s", b)
 	}
-	if !slices.Contains(v.Kept, sliccbrowsers.KeptVector{URL: pilot + "/", Kept: true}) {
-		t.Fatal("kept: no row for the pilot root")
-	}
-	for _, row := range []sliccbrowsers.KeptTargetVector{
-		{URL: "about:blank", ContextOrigin: pilot, Kept: true},
-		{URL: "about:blank", ContextOrigin: "https://seven.sliccy.ai"},
-		{URL: "about:blank"},
-		{URL: "blob:https://lease-pilot.sliccy.ai/x"},
-		{URL: "view-source:https://lease-pilot.sliccy.ai/"},
-	} {
-		if !slices.Contains(v.KeptTargets, row) {
-			t.Fatalf("keptTargets: no row %+v", row)
-		}
-	}
-	raw, ok := decode(t, sliccbrowsers.ProtectedJSON()).(map[string]any)
-	if !ok {
-		t.Fatal("protected.json is not an object")
-	}
-	back, err := json.Marshal(v)
-	if err != nil {
+	rows := []byte(`{"schema":1,"urls":[],"kept":[{"url":"` + pilot + `/","kept":true}],"keptTargets":[{"url":"about:blank","contextOrigin":"` + pilot + `","opener":"protected","kept":true}]}`)
+	var old sliccbrowsers.ProtectedVectors
+	d = json.NewDecoder(bytes.NewReader(rows))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&old); err != nil {
 		t.Fatal(err)
 	}
-	again := decode(t, back).(map[string]any)
+	if !slices.Equal(old.Kept, []sliccbrowsers.KeptVector{{URL: pilot + "/", Kept: true}}) || !slices.Equal(old.KeptTargets, []sliccbrowsers.KeptTargetVector{{URL: "about:blank", ContextOrigin: pilot, Opener: sliccbrowsers.OpenerProtected, Kept: true}}) {
+		t.Fatalf("kept rows: %+v", old)
+	}
+	again := decode(t, mustMarshal(t, old)).(map[string]any)
+	want := decode(t, rows).(map[string]any)
 	for _, field := range []string{"kept", "keptTargets"} {
-		if !reflect.DeepEqual(again[field], raw[field]) {
+		if !reflect.DeepEqual(again[field], want[field]) {
 			t.Fatalf("%s does not round-trip through the Go types", field)
 		}
 	}
-	var bare sliccbrowsers.ProtectedOrigins
-	if err := json.Unmarshal([]byte(`{"domains":["sliccy.ai"]}`), &bare); err != nil || bare.KeptOrigins != nil {
-		t.Fatalf("without keptOrigins: %v, %q", err, bare.KeptOrigins)
-	}
-	var old sliccbrowsers.ProtectedVectors
-	if err := json.Unmarshal([]byte(`{"schema":1,"urls":[]}`), &old); err != nil || old.Kept != nil || old.KeptTargets != nil {
-		t.Fatalf("without kept rows: %v, %+v", err, old)
-	}
-	for _, b := range [][]byte{mustMarshal(t, bare), mustMarshal(t, old)} {
+	for _, b := range [][]byte{mustMarshal(t, po), mustMarshal(t, *v)} {
 		if bytes.Contains(b, []byte(`"keptOrigins"`)) || bytes.Contains(b, []byte(`"kept"`)) || bytes.Contains(b, []byte(`"keptTargets"`)) {
 			t.Fatalf("an absent kept field is written: %s", b)
 		}
@@ -420,7 +471,7 @@ func TestTheGuardVectorsParse(t *testing.T) {
 	if !reflect.DeepEqual(decode(t, back), decode(t, sliccbrowsers.GuardVectorsJSON())) {
 		t.Fatal("guard vectors don't round-trip")
 	}
-	targets := []string{sliccbrowsers.GuardOrdinary, sliccbrowsers.GuardTargetSeven, sliccbrowsers.GuardTargetVault, sliccbrowsers.GuardTargetVaultX, sliccbrowsers.GuardTargetApex, sliccbrowsers.GuardTargetOwn, sliccbrowsers.GuardTargetIdp, sliccbrowsers.GuardTargetIdpStg, sliccbrowsers.GuardTargetChromeNewtab, sliccbrowsers.GuardTargetChromeNewTabPage, sliccbrowsers.GuardTargetChromeSettings, sliccbrowsers.GuardTargetChromePasswords, sliccbrowsers.GuardTargetChromeSearch, sliccbrowsers.GuardTargetNetworkError, sliccbrowsers.GuardTargetChromeExtensionPage, sliccbrowsers.GuardTargetFileRoot}
+	targets := []string{sliccbrowsers.GuardOrdinary, sliccbrowsers.GuardTargetSeven, sliccbrowsers.GuardTargetVault, sliccbrowsers.GuardTargetVaultX, sliccbrowsers.GuardTargetApex, sliccbrowsers.GuardTargetPreview, sliccbrowsers.GuardTargetOwn, sliccbrowsers.GuardTargetIdp, sliccbrowsers.GuardTargetIdpStg, sliccbrowsers.GuardTargetChromeNewtab, sliccbrowsers.GuardTargetChromeNewTabPage, sliccbrowsers.GuardTargetChromeSettings, sliccbrowsers.GuardTargetChromePasswords, sliccbrowsers.GuardTargetChromeSearch, sliccbrowsers.GuardTargetNetworkError, sliccbrowsers.GuardTargetChromeExtensionPage, sliccbrowsers.GuardTargetFileRoot}
 	for _, tg := range append([]string{sliccbrowsers.GuardOrdinary, sliccbrowsers.GuardSameSite}, targets...) {
 		if v.Targets[tg].Description == "" {
 			t.Fatalf("target %s: %+v", tg, v.Targets)

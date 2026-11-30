@@ -206,8 +206,11 @@ pub struct ProtectedOrigins {
     pub error_page: ErrorPageRule,
     pub domains: Vec<String>,
     pub hosts: Vec<String>,
+    #[deprecated]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_origins: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<ProtectedZone>,
     pub schemes: Vec<String>,
     pub inner_schemes: Vec<String>,
     pub any_schemes: Vec<String>,
@@ -227,6 +230,82 @@ pub struct ProtectedOrigins {
     #[serde(default)]
     pub extension_frames: ExtensionFrameRule,
     pub refusal: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtectedZone {
+    pub domain: String,
+    pub unprotected_labels: Vec<String>,
+}
+
+fn normal_host(host: &str) -> String {
+    let h = host.to_lowercase();
+    match h.strip_suffix('.') {
+        Some(rest) => rest.to_string(),
+        None => h,
+    }
+}
+
+fn under(host: &str, domain: &str) -> bool {
+    host == domain
+        || host
+            .strip_suffix(domain)
+            .is_some_and(|rest| rest.ends_with('.'))
+}
+
+impl ProtectedZone {
+    pub(crate) fn protects_normal(&self, h: &str) -> bool {
+        let Some(label) = h
+            .strip_suffix(self.domain.as_str())
+            .and_then(|rest| rest.strip_suffix('.'))
+        else {
+            return false;
+        };
+        !label.contains('.') && !self.unprotected_labels.iter().any(|l| l == label)
+    }
+
+    pub fn protects(&self, host: &str) -> bool {
+        self.protects_normal(&normal_host(host))
+    }
+}
+
+impl ProtectedOrigins {
+    pub(crate) fn protects_normal(&self, h: &str) -> bool {
+        self.hosts.iter().any(|x| x == h)
+            || self.domains.iter().any(|d| under(h, d))
+            || self.zones.iter().any(|z| z.protects_normal(h))
+    }
+
+    pub(crate) fn zone_ancestor(&self, h: &str) -> bool {
+        self.zones.iter().any(|z| under(&z.domain, h))
+    }
+
+    pub fn protects_host(&self, host: &str) -> bool {
+        self.protects_normal(&normal_host(host))
+    }
+
+    pub fn protects_site(&self, host: &str) -> bool {
+        let h = normal_host(host);
+        self.protects_normal(&h) || self.zone_ancestor(&h)
+    }
+
+    pub fn protects_cookie_domain(&self, domain: &str, extra_hosts: &[&str]) -> bool {
+        let lower = domain.to_lowercase();
+        let d = normal_host(lower.strip_prefix('.').unwrap_or(&lower));
+        if d.is_empty() {
+            return false;
+        }
+        self.protects_normal(&d)
+            || self.zone_ancestor(&d)
+            || self
+                .domains
+                .iter()
+                .chain(&self.hosts)
+                .map(String::as_str)
+                .chain(extra_hosts.iter().copied())
+                .any(|h| under(&normal_host(h), &d))
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

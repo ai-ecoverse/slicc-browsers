@@ -105,7 +105,7 @@ test('a caller without the declared observer cannot obtain passing results', asy
     vectors: vectors.vectors.filter((v) => ['C5.document', 'C6.getCookies'].includes(v.id)),
   };
   const targets = Object.fromEntries(
-    ['ordinary', 'ordinary-same-site', 'seven', 'vault', 'vault-x', 'apex', 'own', 'client'].map(
+    ['ordinary', 'ordinary-same-site', 'seven', 'vault', 'vault-x', 'preview', 'own', 'client'].map(
       (name) => [name, `http://${name}.test`]
     )
   );

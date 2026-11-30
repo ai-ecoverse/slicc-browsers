@@ -27,7 +27,7 @@ const targets = {
   seven: 'http://seven.test',
   vault: 'http://vault.test',
   'vault-x': 'http://x.vault.test',
-  apex: 'http://apex.test',
+  preview: 'http://preview.test',
   own: 'http://own.test',
   client: 'http://client.test',
   log: 'http://log.test',
@@ -205,7 +205,7 @@ function failsGuarded(execution, control) {
 
 for (const id of ids) {
   test(`${id}: Chrome's trusted-client error on the ordinary control is not-supported on every target`, async () => {
-    const listed = ['seven', 'vault', 'vault-x', 'apex'];
+    const listed = ['seven', 'vault', 'vault-x', 'preview'];
     const execution = await execute(
       id,
       (_side, method) => (method === methods[id] ? 'trusted' : 'ok'),
@@ -245,7 +245,7 @@ for (const id of ids) {
   });
 
   test(`${id}: chrome.debugger JSON trusted-client error on the ordinary control is not-supported on every target`, async () => {
-    const listed = ['seven', 'vault', 'vault-x', 'apex'];
+    const listed = ['seven', 'vault', 'vault-x', 'preview'];
     const execution = await execute(
       id,
       (_side, method) => (method === methods[id] ? 'debugger' : 'ok'),

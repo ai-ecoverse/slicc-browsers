@@ -4,6 +4,7 @@ pub const OPENER_PROTECTED: &str = "protected";
 pub const OPENER_UNPROTECTED: &str = "unprotected";
 pub const OPENER_UNKNOWN: &str = "unknown";
 
+#[allow(deprecated)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Vectors {
@@ -17,8 +18,10 @@ pub struct Vectors {
     pub targets: Vec<TargetVector>,
     pub cookie_domains: Vec<CookieVector>,
     pub storage_keys: Vec<KeyVector>,
+    #[deprecated]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<KeptVector>,
+    #[deprecated]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_targets: Vec<KeptTargetVector>,
 }
@@ -61,12 +64,14 @@ pub struct TargetVector {
     pub protected: bool,
 }
 
+#[deprecated]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptVector {
     pub url: String,
     pub kept: bool,
 }
 
+#[deprecated]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptTargetVector {
     pub url: String,

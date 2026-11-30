@@ -119,7 +119,6 @@ async function plant({
     const guarded = guard
       ? emulatedGuard(browser, {
           protectedOrigins: catalog.protectedOrigins,
-          credentialOrigins: catalog.credentialOrigins,
           extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
           cookiePlant: true,
         })
@@ -138,7 +137,6 @@ async function plant({
           ordinary: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),
           vault: origin('vault.sliccy.ai'),
-          idp: origin('ims-na1.adobelogin.com'),
           client: origin('client.example.test'),
           log: origin('log.example.test'),
         },

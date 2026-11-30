@@ -773,7 +773,7 @@
     "refusal": "slicc: refused: target is on seven's origin"
   },
   "credentialOrigins": {
-    "origins": ["https://ims-na1.adobelogin.com", "https://ims-na1-stg1.adobelogin.com"],
+    "origins": [],
     "refusal": "slicc: refused: this origin holds sign-in credentials"
   },
   "profiles": {

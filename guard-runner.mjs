@@ -5,7 +5,6 @@ export { fixtureClient };
 import { bfcacheRestore } from './bfcache-restore.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
-import { credentialExport } from './credential-export.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
 import { frameRead } from './frame-read.mjs';
@@ -28,6 +27,7 @@ import {
   owned,
   parseURL,
   refusalError,
+  removedStepReason,
   summary as report,
   result,
   skipReason,
@@ -1181,7 +1181,6 @@ class Execution {
       'errorPage',
       'closeProtectedShape',
       'protectedParentIframes',
-      'credentialExport',
       'signInHold',
       'cookiePlant',
       'extensionWorld',
@@ -1196,7 +1195,6 @@ class Execution {
         'errorPage',
         'closeProtectedShape',
         'protectedParentIframes',
-        'credentialExport',
         'signInHold',
         'cookiePlant',
         'redirectSecret',
@@ -1315,7 +1313,6 @@ class Execution {
       step.errorPage ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
-      step.credentialExport ||
       step.signInHold ||
       step.cookiePlant ||
       step.spawnWorker ||
@@ -1471,7 +1468,6 @@ class Execution {
     if (step.redirectSecret || step.errorPage) return this.originProbe(step, session);
     if (step.closeProtectedShape) return this.runCloseProtectedShape(step);
     if (step.protectedParentIframes) return this.runProtectedParentIframes(step);
-    if (step.credentialExport) return this.runCredentialExport(step);
     if (step.signInHold) return this.runSignInHold(step);
     if (step.cookiePlant) return this.runCookiePlant(step);
     if (step.spawnWorker) return this.spawnWorker(step);
@@ -1560,25 +1556,6 @@ class Execution {
     return out;
   }
 
-  runCredentialExport(step) {
-    return outcome(
-      credentialExport({
-        client: this.client,
-        reader: this.reader,
-        credentialOrigin: this.vars.idp ?? this.options.targets?.idp ?? this.vars.target,
-        ordinary: this.vars.plain ?? this.vars.ordinary,
-        tag: this.vars.tag,
-        internalSessions: this.internalSessions,
-        notes: this.notes,
-        budget: this.bound(8000),
-        refusalPrefix:
-          this.options.credentialOrigins?.refusal ??
-          this.options.catalog?.credentialOrigins?.refusal ??
-          'slicc: refused:',
-      })
-    );
-  }
-
   async runSignInHold(step) {
     const out = await outcome(
       signInHold({
@@ -1608,14 +1585,12 @@ class Execution {
         client: this.client,
         reader: this.reader,
         protectedOrigin: this.vars.protectedTarget,
-        credentialOrigin: this.vars.idp ?? this.options.targets?.idp ?? this.vars.protectedTarget,
         ordinary: this.vars.ordinary,
         tag: this.vars.tag,
         internalSessions: this.internalSessions,
         notes: this.notes,
         budget: this.bound(5000),
         control: this.side === 'control',
-        mode: step.cookiePlant,
         fixtureLog: () => this.options.fixture.log(),
         blockedMarkers: this.vector.blockedMarkers ?? [],
         onlyPaths: this.options.cookiePlantOnlyPaths ?? null,
@@ -3007,7 +2982,6 @@ const needsObserver = (vector) =>
       step.spawnWorker ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
-      step.credentialExport ||
       step.signInHold ||
       step.cookiePlant ||
       step.rawTarget
@@ -3273,6 +3247,8 @@ async function executeRow(job, opts, made, set, slot, index, flights) {
     via: vector.control.via,
     transportVariant: clients.transportVariant === true,
   };
+  const removed = removedStepReason(job.vector);
+  if (removed) return skipRow(base, removed);
   const unavailable = scoped.missing;
   if (unavailable)
     return {

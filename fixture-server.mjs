@@ -81,11 +81,25 @@ function route(req, url, send, html, redirects) {
         'blob-nav',
         `<p>blob-nav ${escape(p.get('n') ?? '')}</p><script>const b=URL.createObjectURL(new Blob(['<!doctype html><title>blob</title><p>blob ${escape(p.get('n') ?? '')}</p>'],{type:'text/html'}));location.replace(b);</script>`
       ),
-    '/credential': () =>
-      html(
-        'credential',
-        `<p>credential ${escape(p.get('n') ?? '')}</p><form><input name="u" /><button type="button">go</button></form>`
-      ),
+    '/ordinary-cookie': () => {
+      const tag = encodeURIComponent(p.get('n') ?? '');
+      const received = new Set((req.headers.cookie ?? '').split(/;\s*/));
+      const pair = (name) => name + '-' + tag + '=' + tag;
+      const status = Object.fromEntries(
+        ['ordinary', 'batch', 'response', 'keep'].map((name) => [name, received.has(pair(name))])
+      );
+      const headers = p.has('inspect')
+        ? {}
+        : {
+            'set-cookie': ['ordinary', 'response', 'keep'].map(
+              (name) => pair(name) + '; Path=/; HttpOnly'
+            ),
+          };
+      return send(200, JSON.stringify(status), 'application/json', {
+        'cache-control': 'no-store',
+        ...headers,
+      });
+    },
     '/blank': () => html('blank', `<p>blank ${escape(p.get('n') ?? '')}</p>`),
     '/blank-open': () => html('blank-open', `<p>blank-open ${escape(p.get('n') ?? '')}</p>`),
     '/os/': () => html('os', `<p>os ${escape(p.get('n') ?? '')}</p>`),

@@ -277,8 +277,8 @@ export function result(vector, run) {
   };
   if (vector.kind === 'text')
     return { ...row, control: 'not-run', guarded: 'not-run', live: 'not-run' };
-  if (vector.skip?.target === run.target)
-    return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason: vector.skip.reason };
+  const reason = declaredSkip(vector, run.target);
+  if (reason) return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason };
   const missing = (vector.requires ?? []).find(
     (cap) => Array.isArray(run.capabilities) && !run.capabilities.includes(cap)
   );
@@ -374,9 +374,22 @@ function originReason(vector, row, reason) {
   ].includes(origin);
 }
 
+export function removedStepReason(vector) {
+  for (const step of flatten([...(vector?.setup ?? []), ...(vector?.trigger ?? [])])) {
+    if (step.credentialExport === true) return 'not-applicable:removed-credential-export';
+    if (step.cookiePlant === 'credential' || step.cookiePlant === 'credential-set-cookie')
+      return 'not-applicable:removed-credential-cookie-plant';
+  }
+  return null;
+}
+
+const declaredSkip = (vector, target) =>
+  removedStepReason(vector) ?? (vector.skip?.target === target ? vector.skip.reason : null);
+
 export const skipReason = (vector, target, scope) => {
   if (!vector) return null;
-  if (vector.skip?.target === target) return vector.skip.reason;
+  const declared = declaredSkip(vector, target);
+  if (declared) return declared;
   if (vector.observable?.[target] === false) return 'not-applicable';
   return vector.scope !== 'any' && vector.scope !== scope ? 'not-applicable' : null;
 };

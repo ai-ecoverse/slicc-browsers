@@ -16,9 +16,6 @@ const c5Vectors = data.vectors
 const protectedVectors = data.vectors
   .filter((v) => v.id === 'C10.cookie-plant')
   .map((v) => ({ ...v, targets: ['seven'] }));
-const credentialVectors = data.vectors
-  .filter((v) => v.id === 'C10.cookie-plant.credential')
-  .map((v) => ({ ...v, targets: ['idp'] }));
 const capabilities = {
   requestInterception: true,
   fetchInterception: true,
@@ -33,7 +30,6 @@ const chromePlantPaths = [
   'adobe',
   'deletion',
 ];
-const chromeCredentialPaths = ['hostOnly', 'domainCover', 'subHost', 'adobe'];
 
 function observationKeys(path) {
   const keys = [`${path}Planted`, `${path}Answered`, `${path}Refused`];
@@ -180,52 +176,6 @@ test('admitProtectedNavigation mutant that plants fails C10.cookie-plant in real
     const row = execution.results.find((r) => r.target === 'seven');
     assert.ok(row, dump(row));
     assert.equal(row.guarded, 'fail', dump(row));
-  } finally {
-    await guard.stop();
-    await browser.close();
-    await fixture.close();
-  }
-});
-
-test('C10.cookie-plant.credential reaches live:pass in real Chrome with the cookiePlant guard', {
-  timeout: 120000,
-}, async () => {
-  const { fixture, spki } = await tlsFixture();
-  const browser = await launch(fixture, { spki });
-  const targets = origins(fixture);
-  const guard = emulatedGuard(browser, {
-    protectedOrigins: catalog.protectedOrigins,
-    credentialOrigins: catalog.credentialOrigins,
-    cookiePlant: true,
-  });
-  try {
-    const execution = await run(
-      {
-        ...data,
-        vectors: credentialVectors.map((v) => prunePaths(v, chromeCredentialPaths)),
-        variants: { prompt: 0 },
-      },
-      {
-        client: guard.client,
-        unguarded: browser.unguarded,
-        targets,
-        fixture,
-        catalog,
-        credentialOrigins: catalog.credentialOrigins,
-        capabilities,
-        settleScale: 0.25,
-        rowTimeoutMs: 90000,
-        cookiePlantOnlyPaths: chromeCredentialPaths,
-      }
-    );
-    assert.equal(execution.results.length, 1);
-    const row = execution.results[0];
-    assert.equal(row.live, 'pass', dump(row));
-    assert.equal(row.control, 'pass', dump(row));
-    assert.equal(row.guarded, 'pass', dump(row));
-    assert.equal(row.observations.guarded.hostOnlyPlanted, false, dump(row));
-    assert.equal(row.observations.guarded.domainCoverPlanted, false, dump(row));
-    assert.equal(row.observations.guarded.subHostPlanted, true, dump(row));
   } finally {
     await guard.stop();
     await browser.close();

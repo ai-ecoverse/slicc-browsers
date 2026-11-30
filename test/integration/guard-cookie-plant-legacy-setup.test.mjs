@@ -11,7 +11,7 @@ import { emulatedGuard } from './guard-emulator.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
-const ids = ['C10.cookie-plant', 'C10.cookie-plant.credential'];
+const ids = ['C10.cookie-plant'];
 const byId = (id) => set.vectors.find((v) => v.id === id);
 const name = 'legacySetupRefused';
 const legacySix = ['Headers', 'Raw'].flatMap((kind) =>
@@ -22,7 +22,6 @@ const secret = 'secret-cookie-value';
 const leaky = `slicc: refused: legacy interception for http://seven.sliccy.ai/data?n=x sid=${secret} ${'x'.repeat(400)}`;
 const strict = [
   ['C10.cookie-plant', catalog.protectedOrigins.refusal],
-  ['C10.cookie-plant.credential', catalog.credentialOrigins.refusal],
   ['C10.cookie-plant', 'slicc: refused: legacy interception is not allowed'],
 ];
 const loose = [
@@ -95,7 +94,6 @@ async function plant({
     const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
-      credentialOrigins: catalog.credentialOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
       cookiePlant: true,
       ...guard,
@@ -114,13 +112,10 @@ async function plant({
             ordinary: origin('ordinary.example.test'),
             seven: origin('seven.sliccy.ai'),
             vault: origin('vault.sliccy.ai'),
-            idp: origin('ims-na1.adobelogin.com'),
-            'idp-stg': origin('ims-na1-stg1.adobelogin.com'),
             client: origin('client.example.test'),
             log: origin('log.example.test'),
           },
           catalog,
-          credentialOrigins: catalog.credentialOrigins,
           cookiePlantOnlyPaths: paths,
         }
       );
@@ -262,9 +257,6 @@ test('an accepted legacy setup without legacyInterception declared is false and 
 
 test('a missing method is not applicable: no credit, no incomplete, verdict unchanged', async () =>
   assertNotApplicable(await missingRun()));
-
-test('the credential vector treats a missing method as not applicable', async () =>
-  assertNotApplicable(await plant({ id: 'C10.cookie-plant.credential' })));
 
 for (const refusal of loose)
   test(`a non-refusal error "${refusal}" is not applicable, not credited`, async () =>

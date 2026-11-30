@@ -102,7 +102,6 @@ async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 
     const guarded = guard
       ? emulatedGuard(browser, {
           protectedOrigins: catalog.protectedOrigins,
-          credentialOrigins: catalog.credentialOrigins,
           extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
           cookiePlant: true,
           ...guard,
@@ -120,7 +119,6 @@ async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 
           ordinary: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),
           vault: origin('vault.sliccy.ai'),
-          idp: origin('ims-na1.adobelogin.com'),
           client: origin('client.example.test'),
           log: origin('log.example.test'),
         },

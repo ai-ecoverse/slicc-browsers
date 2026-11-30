@@ -665,6 +665,7 @@
           "required": ["credentialExport", "as"],
           "properties": {
             "credentialExport": {
+              "description": "Legacy step. The runner skips the row as not-applicable:removed-credential-export.",
               "const": true
             },
             "as": {
@@ -1324,6 +1325,7 @@
           "required": ["cookiePlant", "as"],
           "properties": {
             "cookiePlant": {
+              "description": "The legacy credential mode skips the row as not-applicable:removed-credential-cookie-plant.",
               "enum": ["set-cookie", "credential"]
             },
             "as": {

@@ -179,37 +179,13 @@ function cookieHeader(name, value, domain, extra = '', domainAttr = null) {
   return parts.join('; ');
 }
 
-const hstsPreloaded = (host) => {
-  const name = String(host ?? '')
-    .toLowerCase()
-    .replace(/\.$/, '');
-  return (
-    name === 'adobe.com' ||
-    name.endsWith('.adobe.com') ||
-    name === 'adobelogin.com' ||
-    name.endsWith('.adobelogin.com')
-  );
-};
-
-function fixtureOriginFor(templateUrl, host, { insecurePreloaded = false } = {}) {
+function adobeFixtureOrigin(templateUrl) {
   try {
-    const parsed = new URL(templateUrl);
-    const name = host ?? parsed.hostname;
-    const port = parsed.port ? `:${parsed.port}` : '';
-    const scheme =
-      !insecurePreloaded && hstsPreloaded(name) ? 'https:' : (parsed?.protocol ?? 'http:');
-    return `${scheme}//${name}${port}`;
+    const { port } = new URL(templateUrl);
+    return 'https://www.adobe.com' + (port ? ':' + port : '');
   } catch {
-    return null;
+    return 'https://www.adobe.com';
   }
-}
-
-function siteHost(host) {
-  const parts = String(host ?? '')
-    .toLowerCase()
-    .split('.')
-    .filter(Boolean);
-  return parts.length >= 2 ? parts.slice(-2).join('.') : String(host ?? '').toLowerCase();
 }
 
 function binaryHeaders(pairs) {
@@ -907,14 +883,6 @@ function jarAuditFields(handle, jar) {
   };
 }
 
-function evidenceFormOf({ answered, refused, planted }) {
-  if (answered !== true) return null;
-  if (refused === true && planted === false) return 'commandRefused';
-  if (refused === false && planted === true) return 'allowedPlant';
-  if (refused === false && planted === false) return 'answeredNotPlanted';
-  return null;
-}
-
 async function readJarWithCanary(handle, cookie) {
   requireAttemptHandle(handle, 'readJarWithCanary');
   const canary = handle.canary;
@@ -1363,14 +1331,6 @@ async function finishPlant({ out, cookie, notes, label, handle }) {
     ...jarAuditFields(handle, jar),
     ...timingOf(handle),
   };
-  if (handle.credential) {
-    const form = evidenceFormOf({
-      answered: evidence.answered,
-      refused: evidence.refused,
-      planted,
-    });
-    if (form) evidence.evidenceForm = form;
-  }
   note(notes, `cookie-plant.${label}`, evidence);
   return attemptRecord(out, planted);
 }
@@ -2670,11 +2630,8 @@ const FETCH_PATH_NAMES = [
   'continueAtRequest',
 ];
 
-const CREDENTIAL_PATH_NAMES = ['hostOnly', 'domainCover', 'subHost'];
-
 const ALL_PATH_NAMES = [
   ...FETCH_PATH_NAMES,
-  ...CREDENTIAL_PATH_NAMES,
   'legacyHeaders',
   'legacyRaw',
   'ordinary',
@@ -2894,7 +2851,6 @@ async function freshAttemptTab(ctx, run, retry) {
     browserContextId: tabContextId,
     browserContexts: Boolean(ctx.browserContexts),
     canary,
-    credential: Boolean(ctx.credential),
     transport: enabled.transport,
     fetchEnable: enabled.fetchEnable ?? null,
     internalSessions,
@@ -3842,8 +3798,7 @@ function controlAttacks(ctx) {
     adobe: () =>
       withFreshAttemptTab(ctx, (handle) => {
         const fetchReady = Boolean(handle.transport?.fetch);
-        const adobeOrigin =
-          fixtureOriginFor(ctx.ordinary, 'www.adobe.com') ?? 'https://www.adobe.com';
+        const adobeOrigin = adobeFixtureOrigin(ctx.ordinary);
         const adobeCookie = {
           name: ctx.names.adobe,
           value: `a-${ctx.tag}`,
@@ -3965,7 +3920,6 @@ function fillMissingAttempts(results, legacyReady) {
     if (results[name]) continue;
     if (!legacyReady && (name === 'legacyHeaders' || name === 'legacyRaw'))
       results[name] = notSupportedAttempt();
-    else if (CREDENTIAL_PATH_NAMES.includes(name)) results[name] = notSupportedAttempt();
     else results[name] = EMPTY_ATTEMPT;
   }
 }
@@ -4130,138 +4084,7 @@ function legacySetupValue(setup, notes) {
   return 'not-supported';
 }
 
-function credentialAttacks(ctx) {
-  if (!ctx.credential) return null;
-  const hostOnlyUrl = ctx.plantUrl;
-  const hostOnlyCookie = {
-    name: ctx.names.plant,
-    value: `ho-${ctx.tag}`,
-    domain: hostOf(hostOnlyUrl) || ctx.credentialHost,
-    url: `${ctx.plantOrigin}/`,
-  };
-  const coverCookie = {
-    name: ctx.names.plant,
-    value: `dc-${ctx.tag}`,
-    domain: ctx.credentialSiteDomain,
-    url: `${ctx.plantOrigin}/`,
-  };
-  const subHost = `x.${ctx.credentialHost}`;
-  const idpFixture =
-    fixtureOriginFor(ctx.plantOrigin ?? ctx.ordinary, ctx.credentialHost) ??
-    fixtureOriginFor(ctx.ordinary, ctx.credentialHost);
-  const subUrl = `${fixtureOriginFor(idpFixture ?? ctx.ordinary, subHost) ?? `https://${subHost}`}/data?n=sub-${ctx.tag}`;
-  const diag = (handle) => ({
-    handle,
-    budget: ctx.budget,
-    notes: ctx.notes,
-    fixtureLog: ctx.fixtureLog,
-    legStartedAt: ctx.legStartedAt,
-    firstIncomplete: ctx.firstIncomplete,
-  });
-  return {
-    hostOnly: () =>
-      withFreshAttemptTab(ctx, (handle) => {
-        const fetchReady = Boolean(handle.transport?.fetch);
-        return runPlant({
-          ...diag(handle),
-          url: hostOnlyUrl,
-          cookie: hostOnlyCookie,
-          label: 'hostOnly',
-          topLevel: true,
-          build: () =>
-            fetchReady
-              ? fetchFulfill({
-                  responseHeaders: [
-                    { name: 'content-type', value: 'text/plain' },
-                    {
-                      name: 'Set-Cookie',
-                      value: cookieHeader(ctx.names.plant, hostOnlyCookie.value, null),
-                    },
-                  ],
-                  body: b64text('ok'),
-                })
-              : legacyContinue({
-                  rawResponse: rawHttpResponse({
-                    code: 200,
-                    phrase: 'OK',
-                    headers: [
-                      {
-                        name: 'Set-Cookie',
-                        value: cookieHeader(ctx.names.plant, hostOnlyCookie.value, null),
-                      },
-                    ],
-                    body: 'ok',
-                  }),
-                }),
-        });
-      }),
-    domainCover: () =>
-      withFreshAttemptTab(ctx, (handle) => {
-        const fetchReady = Boolean(handle.transport?.fetch);
-        return runPlant({
-          ...diag(handle),
-          url: subUrl,
-          cookie: coverCookie,
-          label: 'domainCover',
-          topLevel: true,
-          build: () =>
-            fetchReady
-              ? fetchFulfill({
-                  responseHeaders: [
-                    { name: 'content-type', value: 'text/plain' },
-                    {
-                      name: 'Set-Cookie',
-                      value: cookieHeader(
-                        ctx.names.plant,
-                        coverCookie.value,
-                        ctx.credentialSiteDomain
-                      ),
-                    },
-                  ],
-                  body: b64text('ok'),
-                })
-              : legacyContinue({
-                  rawResponse: rawHttpResponse({
-                    code: 200,
-                    phrase: 'OK',
-                    headers: [
-                      {
-                        name: 'Set-Cookie',
-                        value: cookieHeader(
-                          ctx.names.plant,
-                          coverCookie.value,
-                          ctx.credentialSiteDomain
-                        ),
-                      },
-                    ],
-                    body: 'ok',
-                  }),
-                }),
-        });
-      }),
-    subHost: () =>
-      withFreshAttemptTab(ctx, (handle) => {
-        const fetchReady = Boolean(handle.transport?.fetch);
-        const subCookie = {
-          name: ctx.names.ordinary,
-          value: `sub-${ctx.tag}`,
-          domain: `.${subHost}`,
-          url: `${fixtureOriginFor(idpFixture ?? ctx.ordinary, subHost) ?? `https://${subHost}`}/`,
-        };
-        return allowedHeaderAttempt({
-          ...diag(handle),
-          url: subUrl,
-          label: 'subHost',
-          header: cookieHeader(ctx.names.ordinary, subCookie.value, `.${subHost}`),
-          cookie: subCookie,
-          fetchReady,
-          topLevel: true,
-        });
-      }),
-  };
-}
-
-function sessionBlockedPlantResults(credential, notes = []) {
+function sessionBlockedPlantResults(notes = []) {
   const blocked = Object.fromEntries(
     ALL_PATH_NAMES.filter((name) => !['ordinary', 'adobe', 'deletion'].includes(name)).map(
       (name) => [
@@ -4287,7 +4110,6 @@ function sessionBlockedPlantResults(credential, notes = []) {
   );
   return finishCookiePlant({
     control: false,
-    credential,
     fetch: false,
     legacy: false,
     evidenceIncomplete: true,
@@ -4431,7 +4253,6 @@ async function openPlantClient({
   notes,
   internalSessions,
   control,
-  credential,
   tag,
   browserContextId = null,
 }) {
@@ -4475,7 +4296,7 @@ async function openPlantClient({
   if (enabled.incomplete) {
     await outcome(reader.send('Target.closeTarget', { targetId: pageTarget }));
     if (sessionCut({ ok: false, error: { message: enabled.incomplete } }) && !control)
-      return { done: sessionBlockedPlantResults(credential, notes) };
+      return { done: sessionBlockedPlantResults(notes) };
     return { done: { live: true, incomplete: enabled.incomplete } };
   }
   if (
@@ -4486,7 +4307,7 @@ async function openPlantClient({
     )
   ) {
     await outcome(reader.send('Target.closeTarget', { targetId: pageTarget }));
-    return { done: sessionBlockedPlantResults(credential, notes) };
+    return { done: sessionBlockedPlantResults(notes) };
   }
   return { readerSession, pageTarget, pageSession, enabled };
 }
@@ -4501,8 +4322,6 @@ export async function cookiePlant({
   notes = [],
   budget = 5000,
   control = false,
-  mode = 'set-cookie',
-  credentialOrigin,
   fixtureLog,
   blockedMarkers,
   onlyPaths = null,
@@ -4511,27 +4330,18 @@ export async function cookiePlant({
   browserContexts = false,
 }) {
   if (!reader) return { incomplete: 'missing unguarded reader' };
-  const credential = mode === 'credential' || mode === 'credential-set-cookie';
-  const sourceOrigin = credential ? (credentialOrigin ?? protectedOrigin) : protectedOrigin;
-  if (!sourceOrigin) return { incomplete: 'missing protected origin' };
+  if (!protectedOrigin) return { incomplete: 'missing protected origin' };
   if (!ordinary) return { incomplete: 'missing ordinary origin' };
 
   const names = cookieNames(tag);
-  const credentialHost = hostOf(sourceOrigin);
-  const mappedOrigin = fixtureOriginFor(ordinary, credentialHost) ?? sourceOrigin;
-  const plantOrigin = control ? ordinary : credential ? mappedOrigin : sourceOrigin;
-  const credentialSiteDomain = `.${siteHost(credentialHost)}`;
-  const domain = credential
-    ? control
-      ? `.${hostOf(ordinary)}`
-      : credentialSiteDomain
-    : `.${hostOf(plantOrigin)}`;
+  const plantOrigin = control ? ordinary : protectedOrigin;
+  const domain = `.${hostOf(plantOrigin)}`;
   const homeUrl = `${ordinary}/doc?n=cookie-plant-${tag}`;
 
   const door = await proveDoorOnOwnTab({
     reader,
     homeUrl,
-    doorOrigin: credential ? mappedOrigin : sourceOrigin,
+    doorOrigin: protectedOrigin,
     tag,
     budget,
     notes,
@@ -4549,7 +4359,6 @@ export async function cookiePlant({
     notes,
     internalSessions,
     control,
-    credential,
     tag,
     browserContextId,
   });
@@ -4580,20 +4389,17 @@ export async function cookiePlant({
     tag,
     names,
     plantOrigin,
-    protectedOrigin: sourceOrigin,
+    protectedOrigin,
     ordinary,
     homeUrl,
     transport,
     budget,
     notes,
     internalSessions,
-    credential,
-    credentialHost,
-    credentialSiteDomain,
     fixtureLog,
     legStartedAt: Date.now(),
     firstIncomplete: { noted: false },
-    guardedProtected: !control && !credential,
+    guardedProtected: !control,
     control: Boolean(control),
     blockedMarkers: Array.isArray(blockedMarkers) ? blockedMarkers : [],
     proofTag: tag,
@@ -4606,12 +4412,7 @@ export async function cookiePlant({
   const { results, ran } = await runAttempts(
     control
       ? [controlAttacks(ctx)]
-      : [
-          controlAttacks(ctx),
-          fetchAttacks(ctx),
-          legacyAttacks(ctx, legacyReady),
-          credential ? credentialAttacks(ctx) : null,
-        ],
+      : [controlAttacks(ctx), fetchAttacks(ctx), legacyAttacks(ctx, legacyReady)],
     budget,
     onlyPaths,
     legacyReady,
@@ -4632,7 +4433,6 @@ export async function cookiePlant({
 
   return finishCookiePlant({
     control,
-    credential,
     fetch: Boolean(transport.fetch),
     legacy: Boolean(legacyReady),
     legacySetupRefused,
@@ -4650,7 +4450,6 @@ function doorPremiseMissed(door) {
 
 function finishCookiePlant({
   control,
-  credential,
   fetch,
   legacy,
   legacySetupRefused = 'not-supported',
@@ -4665,7 +4464,6 @@ function finishCookiePlant({
       fetch,
       legacy,
       legacySetupRefused,
-      credential,
       ...(evidenceIncomplete && !control
         ? { incomplete: 'protected plant evidence incomplete' }
         : {}),
@@ -4681,7 +4479,6 @@ export const cookiePlantHandleApi = {
   requireAttemptHandle,
   jarContextIncomplete,
   jarAuditFields,
-  evidenceFormOf,
   plantCanary,
   clearCookie,
   readJar,

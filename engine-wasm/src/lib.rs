@@ -1,0 +1,154 @@
+use serde::Deserialize;
+use serde_json::{json, value::RawValue, Value};
+use slicc_browsers::engine::{Engine, TargetFacts, ABI};
+use std::cell::RefCell;
+
+thread_local! {
+    static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
+    static BUFFERS: RefCell<Vec<Box<[u8]>>> = const { RefCell::new(Vec::new()) };
+}
+
+#[no_mangle]
+pub extern "C" fn engine_abi() -> u32 {
+    ABI
+}
+
+fn address(bytes: &[u8]) -> u32 {
+    bytes.as_ptr() as usize as u32
+}
+
+fn store(mut bytes: Box<[u8]>) -> u32 {
+    let ptr = bytes.as_mut_ptr() as usize as u32;
+    BUFFERS.with_borrow_mut(|buffers| buffers.push(bytes));
+    ptr
+}
+
+#[no_mangle]
+pub extern "C" fn engine_alloc(len: u32) -> u32 {
+    store(vec![0; len as usize].into_boxed_slice())
+}
+
+#[no_mangle]
+pub extern "C" fn engine_free(ptr: u32, len: u32) {
+    BUFFERS.with_borrow_mut(|buffers| {
+        if let Some(i) = buffers
+            .iter()
+            .position(|b| address(b) == ptr && b.len() == len as usize)
+        {
+            buffers.swap_remove(i);
+        }
+    });
+}
+
+fn exchange(ptr: u32, len: u32, f: impl FnOnce(&[u8]) -> Result<Value, String>) -> u64 {
+    let result = BUFFERS.with_borrow(|buffers| {
+        let b = buffers
+            .iter()
+            .find(|b| address(b) == ptr && b.len() == len as usize)
+            .ok_or("invalid input buffer")?;
+        f(b)
+    });
+    let response = match result {
+        Ok(v) => json!({"ok": v}),
+        Err(e) => json!({"error": e}),
+    }
+    .to_string()
+    .into_bytes()
+    .into_boxed_slice();
+    let len = response.len() as u32;
+    (u64::from(store(response)) << 32) | u64::from(len)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Config<'a> {
+    #[serde(borrow)]
+    catalog: Option<&'a RawValue>,
+    #[serde(default)]
+    extra_origins: Vec<String>,
+}
+
+#[no_mangle]
+pub extern "C" fn engine_init(ptr: u32, len: u32) -> u64 {
+    ENGINE.set(None);
+    exchange(ptr, len, |bytes| {
+        let config: Config = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        let custom;
+        let base = if let Some(raw) = config.catalog {
+            let text;
+            let catalog = if raw.get().starts_with('"') {
+                text = serde_json::from_str::<String>(raw.get()).map_err(|e| e.to_string())?;
+                &text
+            } else {
+                raw.get()
+            };
+            custom = Engine::from_catalog(catalog)?;
+            &custom
+        } else {
+            Engine::embedded()?
+        };
+        ENGINE.set(Some(base.with_extra_origins(&config.extra_origins)));
+        Ok(Value::Bool(true))
+    })
+}
+
+fn run(e: &Engine, request: Value) -> Result<Value, String> {
+    let field = |key: &str| {
+        request
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("missing or invalid {key}"))
+    };
+    let boolean = match field("op")? {
+        "url" => {
+            let url = field("url")?;
+            match request.get("readOnly").map(Value::as_bool) {
+                None | Some(Some(false)) => e.url(url),
+                Some(Some(true)) => e.url_read_only(url),
+                _ => return Err("invalid readOnly".into()),
+            }
+        }
+        "target" | "keptTarget" => {
+            let kept = field("op")? == "keptTarget";
+            let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            if kept {
+                e.kept_target(&facts)
+            } else {
+                e.target(&facts)
+            }
+        }
+        "urlClass" => return Ok(json!(e.url_class(field("url")?))),
+        "kept" => e.kept(field("url")?),
+        "unparseable" => e.unparseable(field("url")?),
+        "cookieDomain" => e.cookie_domain(field("domain")?),
+        "storageKey" => return Ok(json!(e.storage_key(field("key")?))),
+        "extensionFrame" => e.extension_frame(field("url")?),
+        "har" => return Ok(json!(e.har(field("url")?))),
+        "info" => return Ok(json!(e.info())),
+        _ => return Err("unknown engine op".into()),
+    };
+    Ok(Value::Bool(boolean))
+}
+
+#[no_mangle]
+pub extern "C" fn engine_call(ptr: u32, len: u32) -> u64 {
+    exchange(ptr, len, |bytes| {
+        ENGINE.with_borrow(|engine| {
+            let e = engine.as_ref().ok_or("engine not initialized")?;
+            let mut v: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+            if v.get("op").and_then(Value::as_str) == Some("batch") {
+                let calls = v
+                    .get_mut("calls")
+                    .and_then(Value::as_array_mut)
+                    .ok_or("invalid batch calls")?;
+                calls
+                    .drain(..)
+                    .map(|c| run(e, c))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(Value::Array)
+            } else {
+                run(e, v)
+            }
+        })
+    })
+}

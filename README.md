@@ -1,13 +1,6 @@
 # slicc-browsers
 
-The browser knowledge SLICC's tools share. SLICC drives Chromium over the Chrome DevTools Protocol (CDP), and several programs in different languages must agree on facts:
-
-- which browsers exist, where they are installed, and how to launch them for SLICC;
-- how to find a browser that is already running with a debugging port, and which one to pick;
-- which origins browser control must never touch, starting with seven and the vault;
-- how to prove a CDP guard keeps clients away from them.
-
-One catalog, four vector sets and schemas, shared as a Go module, Rust crate and npm package at one version.
+SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Its Go module, Rust crate and npm package share one version: a browser catalog, four vector sets and their schemas for finding, selecting and launching browsers and testing CDP guards.
 
 | who | uses it for |
 | --- | --- |
@@ -84,9 +77,11 @@ npm install @ai-ecoverse/slicc-browsers
 
 Everything except `./fixture` runs in a browser as well as in Node. `protected.mjs` and `seven.mjs` import nothing, so an extension or a service worker can ship either file on its own.
 
-## The catalog
+## Engine
 
-`catalog.json` holds everything a program needs to know about browsers:
+One rules engine classifies protected origins, targets, cookie domains, storage keys and HAR request URLs. Use Rust's `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go's `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go run the same import-free wasm (under 512 KiB). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals.
+
+## The catalog
 
 - **Browsers.** Chrome, Edge, Brave, Opera, Vivaldi, Arc, Atlas, Dia and their pre-release channels, Chrome for Testing and Chromium, **in priority order**.
 - **Electron apps**: known apps by bundle id, and the ones that block remote debugging.
@@ -102,13 +97,11 @@ The catalog is `"schema": 1`. Minor releases only add fields; changing or removi
 
 A program lists the browsers it can attach to, from four sources: `DevToolsActivePort` files in known user-data dirs and SLICC profiles, `--cdp` URLs, a port probe, and the process list. It ranks the endpoints, adds the installed browsers it could launch, and prints the list in the shape of [`schema/browsers.schema.json`](schema/browsers.schema.json). Seven's tabs are reported by origin only, never with a path, query or title.
 
-### The process source
-
-The process scan finds browsers that something else started with `--remote-debugging-port`. The exact parsing rules are in `catalog.json`'s `discovery.process` and the corpus's `process-*` cases.
+The process scan finds other programs’ `--remote-debugging-port` browsers; see `discovery.process` and the `process-*` corpus cases.
 
 ### SLICC six's profiles
 
-SLICC six, the previous generation, launches Chrome in a profile of its own. Discovery lists such an endpoint, marks it `six: true` and ranks it last, but **never picks it by itself**. Only an explicit request uses it. The roots per OS are in `catalog.json`'s `profiles.six`.
+SLICC six launches Chrome in its own profile (`profiles.six` lists the roots per OS). Discovery marks these endpoints `six: true`, ranks them last and selects them **only on explicit request**.
 
 ## The corpus
 
@@ -175,8 +168,6 @@ guard.target({ url: 'about:blank', opener: 'protected' });
 ```
 
 It also offers `storageKey(key)` and `unparseable(text)`. A Go or Rust implementation needs a WHATWG URL parser, not `net/url`, and must pass every vector in `protected.json`.
-
-Credential origins (`catalog.credentialOrigins`) withhold cookie/storage export and refuse writes; pages stay drivable. Not covered hosts and Domain=.adobe.com stay exportable; see catalog + C7 notes.
 
 ## Guard vectors
 
@@ -262,11 +253,12 @@ To find out what a vector checks, read it in `guard-vectors.json`: each one list
 
 ## Development
 
-You need Go 1.26, Rust stable with `wasm32-wasip1`, Node 24+, and Chrome or Chromium for the browser tests: they take `CHROME_PATH`, or Chrome for Testing from `npx slicc-cdp install-browser`, and run headless unless `CI` is set (`SLICC_HEADLESS=1` or `0` overrides).
+Use Go 1.26, rustup (see `rust-toolchain.toml`), Node 24+ and Chrome/Chromium (`CHROME_PATH` or `npx slicc-cdp install-browser`). Browser tests run headless outside CI; override with `SLICC_HEADLESS=1` or `0`.
 
 | command | what it does |
 | --- | --- |
 | `npm run corpus` | rebuilds `corpus.json` from `corpus/` |
+| `npm run engine` | rebuilds both artifacts on Linux; on macOS use `-- --out-dir <scratch>` for a non-release build |
 | `npm run validate` | checks every file against its schema and the rules a schema can't express, and runs `protected.json` through `protected.mjs` |
 | `npm run lint` | the JavaScript, Go and Rust linters and formatters, and a `wasm32-wasip1` check of each feature |
 | `npm test` | every file in `test/integration/`: validation, the Node, Go and Rust tests, and the reference runner against real Chromium with no guard, where every control must pass and every protection must fail |

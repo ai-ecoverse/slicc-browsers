@@ -43,6 +43,7 @@ test('CI is one caller of slicc-shared-web pipeline.yml, at the version of the d
     '  released:',
     '  crates:',
     '  go:',
+    '  engine-artifact:',
   ]);
 });
 
@@ -99,7 +100,8 @@ test('the pipeline runs on its own runners with the repo lint and the Node seman
     lint,
     /# renovate: datasource=github-releases depName=golangci\/golangci-lint\n {8}GOLANGCI_LINT=v\d+\.\d+\.\d+\n/
   );
-  assert.match(lint, /--target wasm32-wasip1/);
+  assert.match(lint, /rustup show active-toolchain/);
+  assert.match(pkg.scripts.lint, /npm run engine && git diff --exit-code -- engine\//);
   assert.match(lint, /npm run lint\n$/);
   assert.match(pkg.scripts.lint, /GOOS=darwin go vet \.\/\.\.\. && GOOS=windows go vet \.\/\.\.\./);
   for (const features of ['--no-default-features', '--features serde', '--all-features'])
@@ -297,6 +299,16 @@ test('the crates job takes only the crates.io 429 for too many versions of the c
   assert.notEqual(stamped.status, 0);
   assert.match(stamped.stderr, /refusing to stamp crate version "0\.0\.0"/);
   assert.equal(readFileSync(join(dir, 'cargo-args'), 'utf8').trimEnd().split('\n').length, 7);
+});
+
+test('a failed Linux byte comparison publishes both canonical files for recovery', () => {
+  const recovery = job('engine-artifact');
+  assert.match(recovery, /needs: ci/);
+  assert.match(recovery, /npm ci && npm run engine/);
+  assert.match(recovery, /git diff --quiet -- engine\/engine\.wasm engine\/engine-wasm\.mjs/);
+  assert.match(recovery, /failure\(\) && steps\.compare\.outcome == 'failure'/);
+  assert.match(recovery, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
+  assert.match(recovery, /if-no-files-found: error/);
 });
 
 test('the workflow has no comments but renovate annotations', () => {

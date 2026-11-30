@@ -31,8 +31,7 @@ jobs:
         curl -fsSL "https://raw.githubusercontent.com/golangci/golangci-lint/$GOLANGCI_LINT/install.sh" | sh -s -- -b "$RUNNER_TEMP/golangci-lint" "$GOLANGCI_LINT"
         export PATH="$RUNNER_TEMP/golangci-lint:$HOME/.cargo/bin:$PATH"
         export RUSTUP_PERMIT_COPY_RENAME=1
-        rustup toolchain install stable --profile minimal --component rustfmt,clippy --target wasm32-wasip1
-        rustup default stable
+        rustup show active-toolchain
         npm run lint
       test-glob: test/integration/*.test.mjs
       shards: 4
@@ -47,6 +46,7 @@ jobs:
         test/integration/validate.test.mjs
         test/integration/go.test.mjs
         test/integration/cargo.test.mjs
+        test/integration/engine.test.mjs
         test/integration/debugger-raw-control.test.mjs
         test/integration/debugger-cleanup.test.mjs
         test/integration/debugger-stage1-vectors.test.mjs
@@ -194,3 +194,33 @@ jobs:
             fi
           done
           curl -fsS -X POST --max-time 30 "https://pkg.go.dev/fetch/$MODULE@$TAG" || echo "::warning::pkg.go.dev did not accept a fetch of $MODULE@$TAG"
+
+  engine-artifact:
+    needs: ci
+    if: failure() && needs.ci.result == 'failure'
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'cloud-run-job' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && npm run engine
+        env:
+          RUSTUP_PERMIT_COPY_RENAME: 1
+      - id: compare
+        run: git diff --quiet -- engine/engine.wasm engine/engine-wasm.mjs
+      - if: failure() && steps.compare.outcome == 'failure'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: engine-linux-${{ github.run_attempt }}
+          path: |
+            engine/engine.wasm
+            engine/engine-wasm.mjs
+          if-no-files-found: error
+          retention-days: 7

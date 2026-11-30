@@ -115,6 +115,20 @@ for (const pattern of [
   new RegExp(pattern);
 }
 
+const sevenPrefix = String.raw`^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.`;
+const pattern = catalog.seven.originHostPattern;
+if (
+  !pattern.startsWith(sevenPrefix) ||
+  !pattern.endsWith('$') ||
+  !pattern
+    .slice(sevenPrefix.length, -1)
+    .split('\\.')
+    .every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+)
+  fail(
+    'catalog.json: unsupported seven.originHostPattern; expected one DNS label under a literal suffix'
+  );
+
 const sevenLabelsTrue = [
   'seven',
   'www',

@@ -79,7 +79,7 @@ Everything except `./fixture` runs in a browser as well as in Node. `protected.m
 
 ## Engine
 
-One rules engine classifies protected and credential origins, targets, cookie domains, storage keys and HAR request URLs. Use Rust's `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go's `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go run the same import-free wasm (under 512 KiB). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals.
+One rules engine classifies protected origins, targets, cookie domains, storage keys and HAR request URLs. Use Rust's `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go's `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go run the same import-free wasm (under 512 KiB). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals.
 
 ## The catalog
 
@@ -168,8 +168,6 @@ guard.target({ url: 'about:blank', opener: 'protected' });
 ```
 
 It also offers `storageKey(key)` and `unparseable(text)`. A Go or Rust implementation needs a WHATWG URL parser, not `net/url`, and must pass every vector in `protected.json`.
-
-Credential origins (`catalog.credentialOrigins`) withhold cookie/storage export and refuse writes; pages stay drivable. Not covered hosts and Domain=.adobe.com stay exportable; see catalog + C7 notes.
 
 ## Guard vectors
 

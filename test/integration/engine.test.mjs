@@ -5,7 +5,7 @@ import catalog from '../../catalog.json' with { type: 'json' };
 import embedded from '../../engine/engine-wasm.mjs';
 import { engine, loadEngine } from '../../engine.mjs';
 import vectors from '../../protected.json' with { type: 'json' };
-import { credentialOrigins, protectedOrigins } from '../../protected.mjs';
+import { protectedOrigins } from '../../protected.mjs';
 
 const disk = readFileSync(new URL('../../engine/engine.wasm', import.meta.url));
 const config = { extraOrigins: vectors.origins };
@@ -45,9 +45,15 @@ test('every protected.json decision agrees with the reference and is determinist
     for (const row of vectors[group]) {
       const input = key ? row[key] : row;
       const reason = `${group}: ${JSON.stringify(row)}`;
-      assert.equal(e[method](input), row[expected], reason);
-      assert.equal(e[method](input), reference[method](input), reason);
-      assert.equal(other[method](input), e[method](input), reason);
+      const expectedResult = method === 'storageKey' ? { protected: row[expected] } : row[expected];
+      const actual = e[method](input);
+      assert.deepEqual(actual, expectedResult, reason);
+      assert.equal(
+        method === 'storageKey' ? actual.protected : actual,
+        reference[method](input),
+        reason
+      );
+      assert.deepEqual(other[method](input), actual, reason);
     }
   }
   for (const { url, protected: guarded } of vectors.urls) {
@@ -62,13 +68,13 @@ test('every protected.json decision agrees with the reference and is determinist
   assert.ok(config.extraOrigins.every((url) => !engine().url(url)));
 });
 
-test('custom rules govern roles, credentials, extra extension origins and read-only errors', () => {
+test('custom rules govern roles, extra extension origins and read-only errors', () => {
   const c = structuredClone(catalog);
   c.protectedOrigins.domains = ['example.test'];
   c.seven.originHostPattern = c.seven.originHostPattern.replace('sliccy\\.ai', 'example\\.test');
   c.seven.excludedLabels = ['skip'];
   c.seven.excludedLabelPrefixes = ['reserved-'];
-  c.credentialOrigins.origins = ['https://overlap.example.test', 'https://login.example.org'];
+  c.credentialOrigins = { origins: ['https://login.example.org'] };
   const e = engine({ catalog: c, extraOrigins: ['chrome-extension://own'] });
   const urls = [
     ['https://overlap.example.test', 'seven'],
@@ -83,7 +89,7 @@ test('custom rules govern roles, credentials, extra extension origins and read-o
     [`https://${'a'.repeat(63)}.example.test`, 'seven'],
     [`https://${'a'.repeat(64)}.example.test`, 'slicc'],
     ['https://seven.sliccy.ai', 'ordinary'],
-    ['https://login.example.org', 'credential'],
+    ['https://login.example.org', 'ordinary'],
   ];
   for (const [url, role] of urls) assert.equal(e.urlClass(url).role, role, url);
   assert.equal(e.info().digest, digest(JSON.stringify(c)));
@@ -92,21 +98,21 @@ test('custom rules govern roles, credentials, extra extension origins and read-o
   assert.equal(e.urlReadOnly('broken'), false);
   assert.equal(e.extensionFrame('chrome-extension://own/page'), false);
   assert.equal(e.extensionFrame('chrome-extension://other/page'), true);
-  const cred = credentialOrigins(c.credentialOrigins);
-  assert.deepEqual(e.credentialHosts(), cred.hosts());
-  assert.equal(e.credentialRefusal(), cred.refusal());
-  for (const { url } of [...vectors.urls, ...c.credentialOrigins.origins.map((url) => ({ url }))]) {
-    assert.equal(e.credentialUrl(url), cred.url(url), url);
-    assert.equal(e.credentialTopLevelSite(url), cred.topLevelSite(url), url);
+  assert.deepEqual(e.storageKey('https://login.example.org'), { protected: false });
+  for (const op of [
+    'credentialUrl',
+    'credentialCookieDomain',
+    'credentialTopLevelSite',
+    'credentialStorageKey',
+    'credentialHosts',
+    'credentialRefusal',
+  ]) {
+    assert.equal(Object.hasOwn(e, op), false);
+    assert.throws(
+      () => e.batch([{ op, url: 'https://login.example.org', key: '', domain: '' }]),
+      /unknown engine op/
+    );
   }
-  for (const domain of ['.example.org', '.overlap.example.test.', 'example', ''])
-    assert.equal(e.credentialCookieDomain(domain), cred.cookieDomain(domain), domain);
-  for (const key of [
-    'https://login.example.org',
-    'https://other.test^0https://example.org',
-    '^1https://example.org',
-  ])
-    assert.equal(e.credentialStorageKey(key), cred.storageKey(key), key);
   assert.deepEqual(
     e.batch(urls.map(([url]) => ({ op: 'urlClass', url }))),
     urls.map(([url]) => e.urlClass(url))

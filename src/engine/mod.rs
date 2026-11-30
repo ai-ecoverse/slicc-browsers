@@ -27,7 +27,6 @@ pub enum Role {
     Extension,
     File,
     Unparseable,
-    Credential,
     Ordinary,
 }
 
@@ -36,6 +35,11 @@ pub struct UrlClass {
     pub protected: bool,
     pub role: Role,
     pub origin: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct StorageKey {
+    pub protected: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -69,7 +73,6 @@ pub struct Engine {
     kept_origins: Vec<String>,
     extra: Vec<String>,
     extra_hosts: Vec<String>,
-    credential_hosts: Vec<String>,
     info: EngineInfo,
 }
 
@@ -109,12 +112,6 @@ fn exempt(text: &str) -> bool {
     matches!(text, "" | "null" | "://")
 }
 
-fn http_url(text: &str) -> Option<Url> {
-    Url::parse(text)
-        .ok()
-        .filter(|u| matches!(u.scheme(), "http" | "https"))
-}
-
 fn storage_parts(key: &str) -> (&str, impl Iterator<Item = &str>) {
     let mut parts = key.split('^');
     (
@@ -140,14 +137,6 @@ impl Engine {
             .filter(bare_https)
             .filter_map(|u| origin(&u))
             .collect();
-        let credential_hosts = catalog
-            .credential_origins
-            .origins
-            .iter()
-            .filter_map(|o| Url::parse(o).ok())
-            .map(|u| host(&u))
-            .filter(|h| !h.is_empty())
-            .collect();
         let digest = text.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
         });
@@ -159,7 +148,6 @@ impl Engine {
         Ok(Self {
             catalog,
             kept_origins,
-            credential_hosts,
             extra: Vec::new(),
             extra_hosts: Vec::new(),
             info,
@@ -262,9 +250,6 @@ impl Engine {
     pub fn url_class(&self, text: &str) -> UrlClass {
         let parsed = Url::parse(text).ok();
         let direct_https = parsed.as_ref().is_some_and(|u| u.scheme() == "https");
-        let credential = parsed
-            .as_ref()
-            .is_some_and(|u| self.credential_host_match(u));
         let Some(u) = parsed
             .and_then(|u| self.unwrapped(u))
             .map(|u| self.alias(u))
@@ -284,11 +269,7 @@ impl Engine {
         let h = host(&u);
         let origin = origin(&u);
         let protected = self.protected_role(&u, &h, origin.as_deref(), direct_https);
-        let role = protected.unwrap_or(if credential {
-            Role::Credential
-        } else {
-            Role::Ordinary
-        });
+        let role = protected.unwrap_or(Role::Ordinary);
         UrlClass {
             protected: protected.is_some(),
             role,
@@ -363,9 +344,11 @@ impl Engine {
                     .any(|h| under(h, &d)))
     }
 
-    pub fn storage_key(&self, key: &str) -> bool {
+    pub fn storage_key(&self, key: &str) -> StorageKey {
         let (first, mut sites) = storage_parts(key);
-        self.url_read_only(first) || sites.any(|s| self.url_read_only(s))
+        StorageKey {
+            protected: self.url_read_only(first) || sites.any(|s| self.url_read_only(s)),
+        }
     }
 
     pub fn extension_frame(&self, text: &str) -> bool {
@@ -373,39 +356,6 @@ impl Engine {
             has(&self.rules().extension_frames.schemes, u.scheme())
                 && !origin(&u).is_some_and(|o| has(&self.extra, &o))
         })
-    }
-
-    fn credential_host_match(&self, u: &Url) -> bool {
-        matches!(u.scheme(), "http" | "https") && has(&self.credential_hosts, &host(u))
-    }
-
-    pub fn credential_url(&self, text: &str) -> bool {
-        Url::parse(text).is_ok_and(|u| self.credential_host_match(&u))
-    }
-
-    pub fn credential_cookie_domain(&self, text: &str) -> bool {
-        let d = domain(text);
-        !d.is_empty() && self.credential_hosts.iter().any(|h| under(h, &d))
-    }
-
-    pub fn credential_top_level_site(&self, text: &str) -> bool {
-        http_url(text).is_some_and(|u| {
-            let site = host(&u);
-            self.credential_hosts.iter().any(|h| under(h, &site))
-        })
-    }
-
-    pub fn credential_storage_key(&self, key: &str) -> bool {
-        let (first, mut sites) = storage_parts(key);
-        self.credential_url(first) || sites.any(|s| self.credential_top_level_site(s))
-    }
-
-    pub fn credential_hosts(&self) -> &[String] {
-        &self.credential_hosts
-    }
-
-    pub fn credential_refusal(&self) -> &str {
-        &self.catalog.credential_origins.refusal
     }
 
     pub fn har(&self, request_url: &str) -> Har {

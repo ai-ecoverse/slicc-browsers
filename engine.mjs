@@ -10,7 +10,6 @@ const roles = [
   'extension',
   'file',
   'unparseable',
-  'credential',
   'ordinary',
 ];
 let compiled;
@@ -32,10 +31,8 @@ function valid(op, result) {
       );
     case 'har':
       return result === 'include' || result === 'exclude';
-    case 'credentialHosts':
-      return Array.isArray(result) && result.every((h) => typeof h === 'string');
-    case 'credentialRefusal':
-      return typeof result === 'string';
+    case 'storageKey':
+      return typeof result?.protected === 'boolean';
     default:
       return typeof result === 'boolean';
   }
@@ -94,12 +91,6 @@ function binding(module, config) {
     cookieDomain: (domain) => call({ op: 'cookieDomain', domain }),
     storageKey: (key) => call({ op: 'storageKey', key }),
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
-    credentialUrl: (url) => call({ op: 'credentialUrl', url }),
-    credentialCookieDomain: (domain) => call({ op: 'credentialCookieDomain', domain }),
-    credentialTopLevelSite: (url) => call({ op: 'credentialTopLevelSite', url }),
-    credentialStorageKey: (key) => call({ op: 'credentialStorageKey', key }),
-    credentialHosts: () => call({ op: 'credentialHosts' }),
-    credentialRefusal: () => call({ op: 'credentialRefusal' }),
     har: (url) => call({ op: 'har', url }),
     info: () => call({ op: 'info' }),
     batch: (calls) => call({ op: 'batch', calls }),

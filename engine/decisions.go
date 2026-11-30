@@ -16,7 +16,6 @@ const (
 	Extension   Role = "extension"
 	File        Role = "file"
 	Unparseable Role = "unparseable"
-	Credential  Role = "credential"
 	Ordinary    Role = "ordinary"
 )
 
@@ -39,7 +38,7 @@ func (v *URLClass) UnmarshalJSON(data []byte) error {
 		return errors.New("incomplete engine URL class")
 	}
 	switch wire.Role {
-	case Seven, Slicc, Extra, Browser, Extension, File, Unparseable, Credential, Ordinary:
+	case Seven, Slicc, Extra, Browser, Extension, File, Unparseable, Ordinary:
 	default:
 		return errors.New("invalid engine role")
 	}
@@ -143,34 +142,20 @@ func (e *Engine) CookieDomain(domain string) (bool, error) {
 	return guard(e, map[string]string{"op": "cookieDomain", "domain": domain})
 }
 
-func (e *Engine) StorageKey(key string) (bool, error) {
-	return guard(e, map[string]string{"op": "storageKey", "key": key})
+type StorageKey struct {
+	Protected bool `json:"protected"`
 }
 
-func (e *Engine) CredentialURL(url string) (bool, error) {
-	return guard(e, map[string]string{"op": "credentialUrl", "url": url})
-}
-
-func (e *Engine) CredentialCookieDomain(domain string) (bool, error) {
-	return guard(e, map[string]string{"op": "credentialCookieDomain", "domain": domain})
-}
-
-func (e *Engine) CredentialTopLevelSite(url string) (bool, error) {
-	return guard(e, map[string]string{"op": "credentialTopLevelSite", "url": url})
-}
-
-func (e *Engine) CredentialStorageKey(key string) (bool, error) {
-	return guard(e, map[string]string{"op": "credentialStorageKey", "key": key})
-}
-
-func (e *Engine) CredentialHosts() ([]string, error) {
-	return call[[]string](e, map[string]string{"op": "credentialHosts"})
-}
-
-func (e *Engine) CredentialRefusal() (string, error) {
-	v, err := call[string](e, map[string]string{"op": "credentialRefusal"})
-	if err != nil {
-		return "slicc: refused: guard engine unavailable", err
+func (e *Engine) StorageKey(key string) (StorageKey, error) {
+	request := map[string]string{"op": "storageKey", "key": key}
+	wire, err := call[struct {
+		Protected *bool `json:"protected"`
+	}](e, request)
+	if err == nil && wire.Protected == nil {
+		err = errors.New("invalid engine storage key verdict")
 	}
-	return v, nil
+	if err != nil {
+		return StorageKey{Protected: true}, err
+	}
+	return StorageKey{Protected: *wire.Protected}, nil
 }

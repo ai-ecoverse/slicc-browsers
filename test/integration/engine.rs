@@ -20,7 +20,7 @@ fn every_protected_vector_runs_through_native_decisions() {
         assert_eq!(e.cookie_domain(&row.domain), row.protected, "{row:?}");
     }
     for row in vectors.storage_keys {
-        assert_eq!(e.storage_key(&row.key), row.protected, "{row:?}");
+        assert_eq!(e.storage_key(&row.key).protected, row.protected, "{row:?}");
     }
     for row in vectors.kept {
         assert_eq!(e.kept(&row.url), row.kept, "{row:?}");
@@ -98,7 +98,7 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
         (
             "https://ims-na1.adobelogin.com",
             false,
-            Role::Credential,
+            Role::Ordinary,
             Some("https://ims-na1.adobelogin.com"),
         ),
     ] {
@@ -112,16 +112,9 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
     let mut c: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
     c["seven"]["originHostPattern"] = json!(r"^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.example$");
     c["protectedOrigins"]["domains"] = json!(["example"]);
-    c["credentialOrigins"]["origins"] = json!(["https://tenant.example/path"]);
+    c["credentialOrigins"] = json!(false);
     let custom = Engine::from_catalog(&c.to_string()).unwrap();
     assert_eq!(custom.url_class("https://tenant.example").role, Role::Seven);
-    assert!(custom.credential_url("http://TENANT.example.:81"));
-    assert!(custom.credential_cookie_domain(".Example."));
-    assert!(custom.credential_top_level_site("http://example:81/"));
-    assert!(custom.credential_storage_key("https://other.test^0https://example"));
-    assert!(!custom.credential_storage_key("https://example^1https://example"));
-    assert_eq!(custom.credential_hosts(), ["tenant.example"]);
-    assert!(!custom.credential_refusal().is_empty());
     assert!(!custom.url_read_only("not parseable"));
     assert!(custom.unparseable("not parseable"));
     assert!(custom.extension_frame("chrome-extension://a/"));

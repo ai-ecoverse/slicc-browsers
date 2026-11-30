@@ -1,4 +1,4 @@
-use crate::{CredentialOrigins, ProtectedOrigins};
+use crate::ProtectedOrigins;
 use serde::Deserialize;
 
 #[derive(Clone, Deserialize)]
@@ -6,8 +6,6 @@ use serde::Deserialize;
 pub(super) struct CatalogRules {
     schema: u32,
     pub protected_origins: ProtectedOrigins,
-    #[serde(default)]
-    pub credential_origins: CredentialOrigins,
     seven: SevenRules,
 }
 

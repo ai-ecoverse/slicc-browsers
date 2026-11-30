@@ -38,7 +38,8 @@ func decisions(t *testing.T, e *engine.Engine) {
 		check(r.Domain, r.Protected)(e.CookieDomain(r.Domain))
 	}
 	for _, r := range v.StorageKeys {
-		check(r.Key, r.Protected)(e.StorageKey(r.Key))
+		got, err := e.StorageKey(r.Key)
+		check(r.Key, r.Protected)(got.Protected, err)
 	}
 	for _, r := range v.Kept {
 		check(r.URL, r.Kept)(e.Kept(r.URL))
@@ -67,22 +68,6 @@ func decisions(t *testing.T, e *engine.Engine) {
 		if err != nil || !c.Protected || c.Role != engine.Extra || c.Origin == nil || *c.Origin != url {
 			t.Fatalf("%s: %+v, %v", url, c, err)
 		}
-	}
-	rows := browsers.Default().CredentialOrigins
-	for _, u := range rows.Origins {
-		check(u, true)(e.CredentialURL(u))
-		check(u, true)(e.CredentialTopLevelSite(u))
-		check(u, true)(e.CredentialStorageKey("https://other.test^0" + u))
-	}
-	hosts, err := e.CredentialHosts()
-	if err != nil || len(hosts) != len(rows.Origins) {
-		t.Fatalf("hosts %v, %v", hosts, err)
-	}
-	for _, host := range hosts {
-		check(host, true)(e.CredentialCookieDomain("." + host))
-	}
-	if got, err := e.CredentialRefusal(); err != nil || got != rows.Refusal {
-		t.Fatalf("refusal %q, %v", got, err)
 	}
 	check("broken", true)(e.Unparseable("broken"))
 	check("broken", false)(e.URLReadOnly("broken"))
@@ -140,7 +125,7 @@ func TestEngineErrors(t *testing.T) {
 	if _, err := e.Info(); err == nil {
 		t.Fatal("used a closed engine")
 	}
-	for _, predicate := range []func(string) (bool, error){e.URL, e.URLReadOnly, e.Unparseable, e.ExtensionFrame, e.CookieDomain, e.StorageKey, e.CredentialURL, e.CredentialCookieDomain, e.CredentialTopLevelSite, e.CredentialStorageKey} {
+	for _, predicate := range []func(string) (bool, error){e.URL, e.URLReadOnly, e.Unparseable, e.ExtensionFrame, e.CookieDomain} {
 		if got, err := predicate(""); !got || err == nil {
 			t.Fatal("nonrestrictive closed-engine predicate")
 		}
@@ -161,8 +146,8 @@ func TestEngineErrors(t *testing.T) {
 	if got, err := e.URLClass(""); !got.Protected || got.Role != engine.Unparseable || err == nil {
 		t.Fatal("ordinary class on error")
 	}
-	if got, err := e.CredentialRefusal(); !strings.HasPrefix(got, "slicc: refused:") || err == nil {
-		t.Fatal("no refusal on error")
+	if got, err := e.StorageKey(""); !got.Protected || err == nil {
+		t.Fatal("storage allowed on error")
 	}
 	if err := engine.Default().Close(); err != nil {
 		t.Fatal(err)

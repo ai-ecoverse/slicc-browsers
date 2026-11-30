@@ -12,6 +12,17 @@ keywords = ["chrome", "chromium", "cdp", "devtools", "browser"]
 categories = ["development-tools", "web-programming"]
 include = ["/Cargo.toml", "/README.md", "/LICENSE", "/catalog.json", "/corpus.json", "/protected.json", "/guard-vectors.json", "/debugger-stage1.json", "/schema/*.json", "/src/**"]
 
+[workspace]
+members = ["engine-wasm"]
+resolver = "2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
 [lib]
 name = "slicc_browsers"
 path = "src/lib.rs"
@@ -20,8 +31,11 @@ path = "src/lib.rs"
 default = []
 serde = ["dep:serde", "dep:serde_json"]
 corpus = ["serde"]
+engine = ["serde", "dep:url", "dep:regex-lite"]
 
 [dependencies]
+regex-lite = { version = "0.1", optional = true }
+url = { version = "2.5", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 
@@ -29,3 +43,8 @@ serde_json = { version = "1", optional = true }
 name = "integration"
 path = "test/integration/rust.rs"
 required-features = ["corpus"]
+
+[[test]]
+name = "engine"
+path = "test/integration/engine.rs"
+required-features = ["engine", "corpus"]

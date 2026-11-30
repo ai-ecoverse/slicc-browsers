@@ -40,6 +40,9 @@ pub mod corpus;
 #[cfg(feature = "corpus")]
 pub mod protected;
 
+#[cfg(feature = "engine")]
+pub mod engine;
+
 #[cfg(feature = "corpus")]
 pub mod guard;
 

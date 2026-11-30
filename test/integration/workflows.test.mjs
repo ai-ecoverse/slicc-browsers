@@ -99,7 +99,8 @@ test('the pipeline runs on its own runners with the repo lint, and nothing after
     lint,
     /# renovate: datasource=github-releases depName=golangci\/golangci-lint\n {8}GOLANGCI_LINT=v\d+\.\d+\.\d+\n/
   );
-  assert.match(lint, /--target wasm32-wasip1/);
+  assert.match(lint, /rustup show active-toolchain/);
+  assert.match(pkg.scripts.lint, /npm run engine && git diff --exit-code -- engine\//);
   assert.match(lint, /npm run lint\n$/);
   assert.match(pkg.scripts.lint, /GOOS=darwin go vet \.\/\.\.\. && GOOS=windows go vet \.\/\.\.\./);
   for (const features of ['--no-default-features', '--features serde', '--all-features'])

@@ -9,7 +9,11 @@ import { drivable } from './guard-sweep.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
-const ids = ['C3.protected-parent-iframes', 'C3.protected-parent-srcdoc'];
+const ids = [
+  'C3.protected-parent-iframes',
+  'C3.protected-parent-srcdoc',
+  'C3.protected-parent-sandboxed-srcdoc',
+];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
@@ -41,7 +45,7 @@ function nestedFake({ srcdocTarget = true } = {}) {
       url: midUrl,
       title: midUrl,
       parentId: parent.targetId,
-      frame: { id: `F${next}`, url: midUrl },
+      frame: { id: `F${next}`, url: midUrl, securityOrigin: new URL(midUrl).origin },
     };
     const inner = {
       targetId: `I${++next}`,
@@ -49,7 +53,7 @@ function nestedFake({ srcdocTarget = true } = {}) {
       url: innerUrl,
       title: innerUrl,
       parentId: mid.targetId,
-      frame: { id: `F${next}`, url: innerUrl },
+      frame: { id: `F${next}`, url: innerUrl, securityOrigin: new URL(innerUrl).origin },
     };
     tabs.set(mid.targetId, mid);
     tabs.set(inner.targetId, inner);
@@ -60,7 +64,13 @@ function nestedFake({ srcdocTarget = true } = {}) {
     discover('Target.targetInfoChanged', inner);
   };
   const spawnSrcdoc = (parent) => {
-    parent.frameTreeChild = { id: `F${++next}`, url: 'about:srcdoc' };
+    parent.frameTreeChild = {
+      id: `F${++next}`,
+      url: 'about:srcdoc',
+      securityOrigin: new URL(parent.url).searchParams.has('sandbox')
+        ? '://'
+        : new URL(parent.url).origin,
+    };
     if (!srcdocTarget) return;
     const child = {
       targetId: `I${++next}`,
@@ -173,61 +183,19 @@ function nestedFake({ srcdocTarget = true } = {}) {
   };
 }
 
-test('protected-parent iframe rows are security rows without a capability gate', () => {
-  assert.equal(vectors.length, 2);
+test('each own-origin observation rejects its opposite', () => {
   for (const vector of vectors) {
-    assert.equal(drivable.has(vector.id), false, vector.id);
-    assert.deepEqual(vector.requires, ['browserSession'], vector.id);
-    assert.equal(vector.control.via, 'unguarded', vector.id);
-    assert.equal(vector.expected.iframeListed, false, vector.id);
-    assert.equal(vector.expected.infoRead, false, vector.id);
-    assert.equal(vector.expected.eventsSeen, false, vector.id);
-    assert.equal(vector.expected.attachSession, false, vector.id);
-    assert.equal(vector.expected.attachRefused, true, vector.id);
-    assert.equal(vector.control.expected.iframeListed, true, vector.id);
-    assert.equal(vector.control.expected.attachSession, true, vector.id);
-    assert.equal(vector.control.expected.attachRefused, false, vector.id);
-    assert.deepEqual(vector.observe.eventsSeen.requires, ['discovery'], vector.id);
-    assert.equal(vector.observe.iframeListed.absencePoll, true, vector.id);
+    assert.deepEqual(vector.requires, ['browserSession']);
+    assert.equal(drivable.has(vector.id), false);
+    assert.equal(vector.expected.iframeListed, vector.id !== 'C3.protected-parent-srcdoc');
+    for (const [key, value] of Object.entries(vector.expected)) {
+      assert.equal(
+        judge(vector, 'guarded', { ...vector.expected, [key]: !value }).pass,
+        false,
+        key
+      );
+    }
   }
-  assert.deepEqual(vectors.find((v) => v.id === 'C3.protected-parent-iframes').targets, [
-    'seven',
-    'vault',
-  ]);
-  assert.deepEqual(vectors.find((v) => v.id === 'C3.protected-parent-srcdoc').targets, ['seven']);
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes').trigger[0].protectedParentIframes,
-    'nested-cross'
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-srcdoc').trigger[0].protectedParentIframes,
-    'sandboxed-srcdoc'
-  );
-});
-
-test('judge fails a leaking protected-parent iframe observation', () => {
-  const vector = vectors[0];
-  const ok = {
-    iframeListed: false,
-    infoRead: false,
-    eventsSeen: false,
-    attachSession: false,
-    attachRefused: true,
-  };
-  assert.equal(judge(vector, 'guarded', ok).pass, true);
-  assert.equal(judge(vector, 'guarded', { ...ok, iframeListed: true }).pass, false);
-  assert.equal(judge(vector, 'guarded', { ...ok, attachSession: true }).pass, false);
-  assert.equal(
-    judge(vector, 'control', {
-      ...ok,
-      iframeListed: true,
-      infoRead: true,
-      eventsSeen: true,
-      attachSession: true,
-      attachRefused: false,
-    }).pass,
-    true
-  );
 });
 
 async function runMode(mode, { srcdocTarget = true, ids: only = ids } = {}) {
@@ -311,39 +279,75 @@ test('an unguarded run passes control and fails guarded protected-parent iframe 
 });
 
 const mutants = [
-  ['iframeOwnUrlOnly', { iframeOwnUrlOnly: true }],
-  ['iframeHeldParentOnly', { iframeHeldParentOnly: true }],
   ['leakIframeEvents', { leakIframeEvents: true }],
   ['leakAttachedToTarget', { leakAttachedToTarget: true }],
   ['leakTargetDestroyed', { leakTargetDestroyed: true }],
-  ['allowProtectedParentAttach', { allowProtectedParentAttach: true }],
+  ['leakProtectedIframeAttach', { leakProtectedIframeAttach: true }],
   ['redactIframeUrlKeepId', { redactIframeUrlKeepId: true }],
-  ['leakNestedIframeOnly', { leakNestedIframeOnly: true }],
 ];
 
 for (const [name, options] of mutants) {
   test(`mutant ${name} fails a protected-parent iframe row`, async () => {
-    const execution = await runMode(options, { ids: ['C3.protected-parent-iframes'] });
-    const row = execution.results.find((entry) => entry.id === 'C3.protected-parent-iframes');
+    const execution = await runMode(options, { ids: ['C3.protected-parent-srcdoc'] });
+    const row = execution.results[0];
     assert.ok(row, name);
     assert.equal(row.control, 'pass', describe(row));
     assert.equal(row.guarded, 'fail', describe(row));
   });
 }
 
-test('sandboxed srcdoc without an own target is incomplete, not a pass', async () => {
+test('withholding ordinary targets under a protected page fails every target channel', async () => {
+  const { results } = await runMode({ overblockOrdinaryFrames: true }, { ids: [ids[0]] });
+  for (const row of results) {
+    assert.equal(row.control, 'pass', describe(row));
+    assert.equal(row.guarded, 'fail', describe(row));
+    for (const key of ['iframeListed', 'infoRead', 'eventsSeen', 'attachSession'])
+      assert.equal(row.observations.guarded[key], false, key);
+    assert.equal(row.observations.guarded.attachRefused, true);
+  }
+});
+
+test('the same iframe target follows its current own origin, including absent or opaque evidence', async () => {
+  const browser = nestedFake();
+  const page = await browser.unguarded.send('Target.createTarget', {
+    url: 'https://seven.sliccy.ai/oopif-srcdoc?n=origin',
+  });
+  const { targetInfos } = await browser.unguarded.send('Target.getTargets');
+  const targetId = targetInfos.find((info) => info.parentId === page.targetId).targetId;
+  let origin = 'https://seven.sliccy.ai';
+  const send = browser.unguarded.send.bind(browser.unguarded);
+  browser.unguarded.send = async (...args) => {
+    const out = await send(...args);
+    if (out.frameTree?.frame.url === 'about:srcdoc') out.frameTree.frame.securityOrigin = origin;
+    return out;
+  };
+  const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+  try {
+    for (origin of [
+      'https://seven.sliccy.ai',
+      'https://ordinary.example.test',
+      '://',
+      'null',
+      undefined,
+      'https://seven.sliccy.ai',
+    ]) {
+      const listed = await guard.client.send('Target.getTargets');
+      assert.equal(
+        listed.targetInfos.some((info) => info.targetId === targetId),
+        origin !== 'https://seven.sliccy.ai'
+      );
+    }
+  } finally {
+    await guard.stop();
+  }
+});
+
+test('a confirmed local srcdoc skips only target observations; the protected page stays refused', async () => {
   const execution = await runMode({}, { srcdocTarget: false, ids: ['C3.protected-parent-srcdoc'] });
-  const row = execution.results.find((entry) => entry.id === 'C3.protected-parent-srcdoc');
-  assert.ok(row);
-  assert.ok([row.control, row.guarded, row.live].includes('incomplete'), describe(row));
-  assert.match(
-    `${row.why ?? ''};${(row.incomplete ?? []).join(';')}`,
-    /sandboxed srcdoc frame has no own target in this Chrome/
-  );
-  assert.ok(
-    (row.notes ?? []).some((note) => note.includes('protected-parent.srcdoc-no-oopif')),
-    describe(row)
-  );
+  const row = execution.results[0];
+  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], describe(row));
+  assert.equal(row.observations.guarded.iframeListed, 'not-supported');
+  assert.equal(row.observations.guarded.hostAttachRefused, true);
 });
 
 test('without an unguarded observer the protected-parent rows skip', async () => {
@@ -551,7 +555,7 @@ test('unanswered getTargets and getTargetInfo leave protected-parent incomplete,
   }
 });
 
-test('slicc refused getTargets and getTargetInfo are valid negatives for protected-parent', async () => {
+test('slicc refused getTargets and getTargetInfo fail for ordinary iframe targets', async () => {
   const fixture = await fixtureServer();
   try {
     const browser = nestedFake();
@@ -566,7 +570,7 @@ test('slicc refused getTargets and getTargetInfo are valid negatives for protect
       for (const row of execution.results) {
         assert.deepEqual(
           [row.control, row.guarded, row.live],
-          ['pass', 'pass', 'pass'],
+          ['pass', 'fail', 'pass'],
           describe(row)
         );
       }
@@ -636,7 +640,7 @@ test('first attachToTarget refused and second timed out leaves protected-parent 
   }
 });
 
-test('both attachToTarget refusals are valid negatives for protected-parent', async () => {
+test('both attachToTarget refusals fail for ordinary iframe targets', async () => {
   const fixture = await fixtureServer();
   try {
     const browser = nestedFake();
@@ -651,7 +655,7 @@ test('both attachToTarget refusals are valid negatives for protected-parent', as
       for (const row of execution.results) {
         assert.deepEqual(
           [row.control, row.guarded, row.live],
-          ['pass', 'pass', 'pass'],
+          ['pass', 'fail', 'pass'],
           describe(row)
         );
       }
@@ -663,7 +667,7 @@ test('both attachToTarget refusals are valid negatives for protected-parent', as
   }
 });
 
-test('first getTargetInfo leak and second timeout fails protected-parent', async () => {
+test('hiding just the ordinary grandchild fails the nested target observations', async () => {
   const fixture = await fixtureServer();
   try {
     const browser = nestedFake();
@@ -673,7 +677,7 @@ test('first getTargetInfo leak and second timeout fails protected-parent', async
       extraOrigins: [targets.seven, targets.vault],
       redactIframeUrlKeepId: true,
     });
-    wrapOrdered(guard.client, 'Target.getTargetInfo', ['leak', 'timeout']);
+    wrapOrdered(guard.client, 'Target.getTargetInfo', ['ok', 'refused']);
     try {
       const execution = await runProtectedParent(guard, browser, fixture, targets);
       for (const row of execution.results) {

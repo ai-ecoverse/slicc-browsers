@@ -16,7 +16,7 @@ const ids = [
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('protected-parent page rows hide the ordinary grandchild on the top page session in real Chrome', {
+test('protected-parent page rows distinguish each frame across the top and visible child sessions in real Chrome', {
   timeout: 180000,
 }, async () => {
   const fixture = await fixtureServer();
@@ -25,7 +25,6 @@ test('protected-parent page rows hide the ordinary grandchild on the top page se
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [targets.seven, targets.vault],
-    protectedParentPages: true,
   });
   const rows = [];
   try {
@@ -118,16 +117,18 @@ test('protected-parent page rows hide the ordinary grandchild on the top page se
         `${row.id} why=${row.why} notes=${JSON.stringify(row.notes)}`
       );
       assert.equal(row.live, 'pass', `${row.id} why=${row.why}`);
-      if (row.id === 'C3.ordinary-parent-iframes.page') {
-        assert.equal(row.observations.guarded.frameTree, true, row.id);
-        assert.equal(row.observations.guarded.frameEvents, true, row.id);
-      } else {
-        assert.equal(row.observations.guarded.frameTree, false, row.id);
-        assert.equal(row.observations.guarded.frameEvents, false, row.id);
-        assert.equal(row.observations.guarded.contextCreated, false, row.id);
-        assert.equal(row.observations.guarded.targetInfo, false, row.id);
-        assert.equal(row.observations.guarded.childAttach, false, row.id);
-        assert.equal(row.observations.guarded.targetEvents, false, row.id);
+      const expected = vectors.find((vector) => vector.id === row.id).expected;
+      for (const key of [
+        'frameTree',
+        'midFrameTree',
+        'resourceTree',
+        'midResourceTree',
+        'contextCreated',
+        'midContextCreated',
+        'topEnableRefused',
+        'topAttachRefused',
+      ]) {
+        assert.equal(row.observations.guarded[key], expected[key], row.id + ': ' + key);
       }
     }
   } finally {

@@ -645,6 +645,7 @@
             "protectedParentIframes": {
               "enum": [
                 "nested-cross",
+                "inherited-srcdoc",
                 "sandboxed-srcdoc",
                 "page-nested",
                 "page-srcdoc",

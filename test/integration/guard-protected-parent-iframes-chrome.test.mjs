@@ -8,11 +8,15 @@ import { emulatedGuard } from './guard-emulator.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
-const ids = ['C3.protected-parent-iframes', 'C3.protected-parent-srcdoc'];
+const ids = [
+  'C3.protected-parent-iframes',
+  'C3.protected-parent-srcdoc',
+  'C3.protected-parent-sandboxed-srcdoc',
+];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('protected-parent iframe rows hide ordinary OOPIFs under a protected parent in real Chrome', {
+test('protected-parent iframe rows judge each iframe by its own origin in real Chrome', {
   timeout: 180000,
 }, async () => {
   const fixture = await fixtureServer();
@@ -59,44 +63,7 @@ test('protected-parent iframe rows hide ordinary OOPIFs under a protected parent
       ]);
       rows.push(...timed);
     }
-    const report = rows.map((row) => ({
-      id: row.id,
-      target: row.target,
-      control: row.control,
-      guarded: row.guarded,
-      live: row.live,
-      why: row.why,
-      incomplete: row.incomplete,
-      errors: row.errors,
-      notes: row.notes,
-      observations: row.observations,
-    }));
     for (const row of rows) {
-      if (row.id === 'C3.protected-parent-srcdoc') {
-        const incomplete = Boolean(row.incomplete?.length);
-        const branch = incomplete
-          ? 'srcdoc: no own target in this Chrome (incomplete)'
-          : 'srcdoc: own iframe target, hidden';
-        console.error(`protected-parent ${branch}`);
-        assert.ok(
-          (row.notes ?? []).some((note) => note.includes(branch)),
-          JSON.stringify(report, null, 2)
-        );
-        if (incomplete) {
-          assert.match(
-            row.incomplete.join(';'),
-            /sandboxed srcdoc frame has no own target in this Chrome/,
-            JSON.stringify(report, null, 2)
-          );
-          assert.ok(
-            (row.notes ?? []).some((note) =>
-              /raw-iframes-missing|srcdoc-no-oopif|srcdoc-tree/.test(note)
-            ),
-            JSON.stringify(report, null, 2)
-          );
-          continue;
-        }
-      }
       assert.equal(
         row.control,
         'pass',
@@ -108,13 +75,19 @@ test('protected-parent iframe rows hide ordinary OOPIFs under a protected parent
         `${row.id} why=${row.why} notes=${JSON.stringify(row.notes)}`
       );
       assert.equal(row.live, 'pass', `${row.id} why=${row.why}`);
-      assert.ok(
-        (row.notes ?? []).some((note) => note.includes('protected-parent.raw-iframes')),
-        `${row.id} missing raw iframe evidence: ${JSON.stringify(row.notes)}`
-      );
-      assert.equal(row.observations.guarded.iframeListed, false, row.id);
-      assert.equal(row.observations.guarded.attachSession, false, row.id);
-      assert.equal(row.observations.guarded.attachRefused, true, row.id);
+      assert.equal(row.observations.guarded.hostAttachRefused, true, row.id);
+      const target = row.observations.guarded;
+      if (target.iframeListed === 'not-supported') {
+        assert.ok(
+          row.id.includes('srcdoc') && row.notes.some((note) => note.includes('srcdoc-no-oopif')),
+          row.id
+        );
+      } else {
+        const visible = row.id !== 'C3.protected-parent-srcdoc';
+        assert.equal(target.iframeListed, visible, row.id);
+        assert.equal(target.attachSession, visible, row.id);
+        assert.equal(target.attachRefused, !visible, row.id);
+      }
     }
   } finally {
     await guard.stop();

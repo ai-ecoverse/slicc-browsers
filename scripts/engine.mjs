@@ -6,6 +6,17 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cwd = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
+const args = process.argv.slice(2);
+let dir = join(cwd, 'engine');
+if (args.length === 2 && args[0] === '--out-dir') {
+  dir = args[1];
+  mkdirSync(dir);
+} else if (args.length || process.platform === 'darwin') {
+  process.stderr.write(
+    'Release wasm is built on Linux; use --out-dir <new-directory> for a scratch build.\n'
+  );
+  process.exit(1);
+}
 const run = (cmd, args) => execFileSync(cmd, args, { cwd, encoding: 'utf8' }).trim();
 const sysroot = run('rustc', ['--print', 'sysroot']);
 const version = run('rustc', ['-vV']);
@@ -31,8 +42,6 @@ execFileSync(
     env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f') },
   }
 );
-const dir = join(cwd, 'engine');
-mkdirSync(dir, { recursive: true });
 const wasm = join(dir, 'engine.wasm');
 execFileSync(
   process.execPath,

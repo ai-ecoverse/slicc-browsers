@@ -83,7 +83,11 @@ func (e *Engine) Info() (Info, error) {
 }
 
 func (e *Engine) URLClass(url string) (URLClass, error) {
-	return call[URLClass](e, map[string]string{"op": "urlClass", "url": url})
+	v, err := call[URLClass](e, map[string]string{"op": "urlClass", "url": url})
+	if err != nil {
+		return URLClass{Protected: true, Role: Unparseable}, err
+	}
+	return v, nil
 }
 
 func (e *Engine) HAR(url string) (Har, error) {
@@ -91,15 +95,23 @@ func (e *Engine) HAR(url string) (Har, error) {
 	if err == nil && v != Include && v != Exclude {
 		err = errors.New("invalid engine HAR verdict")
 	}
-	return v, err
+	if err != nil {
+		return Exclude, err
+	}
+	return v, nil
+}
+
+func guard(e *Engine, request any) (bool, error) {
+	v, err := call[bool](e, request)
+	return err != nil || v, err
 }
 
 func (e *Engine) URL(url string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "url", "url": url})
+	return guard(e, map[string]string{"op": "url", "url": url})
 }
 
 func (e *Engine) URLReadOnly(url string) (bool, error) {
-	return call[bool](e, map[string]any{"op": "url", "url": url, "readOnly": true})
+	return guard(e, map[string]any{"op": "url", "url": url, "readOnly": true})
 }
 
 func (e *Engine) Kept(url string) (bool, error) {
@@ -112,7 +124,7 @@ type targetRequest struct {
 }
 
 func (e *Engine) Target(facts TargetFacts) (bool, error) {
-	return call[bool](e, targetRequest{"target", facts})
+	return guard(e, targetRequest{"target", facts})
 }
 
 func (e *Engine) KeptTarget(facts TargetFacts) (bool, error) {
@@ -120,35 +132,35 @@ func (e *Engine) KeptTarget(facts TargetFacts) (bool, error) {
 }
 
 func (e *Engine) Unparseable(url string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "unparseable", "url": url})
+	return guard(e, map[string]string{"op": "unparseable", "url": url})
 }
 
 func (e *Engine) ExtensionFrame(url string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "extensionFrame", "url": url})
+	return guard(e, map[string]string{"op": "extensionFrame", "url": url})
 }
 
 func (e *Engine) CookieDomain(domain string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "cookieDomain", "domain": domain})
+	return guard(e, map[string]string{"op": "cookieDomain", "domain": domain})
 }
 
 func (e *Engine) StorageKey(key string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "storageKey", "key": key})
+	return guard(e, map[string]string{"op": "storageKey", "key": key})
 }
 
 func (e *Engine) CredentialURL(url string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "credentialUrl", "url": url})
+	return guard(e, map[string]string{"op": "credentialUrl", "url": url})
 }
 
 func (e *Engine) CredentialCookieDomain(domain string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "credentialCookieDomain", "domain": domain})
+	return guard(e, map[string]string{"op": "credentialCookieDomain", "domain": domain})
 }
 
 func (e *Engine) CredentialTopLevelSite(url string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "credentialTopLevelSite", "url": url})
+	return guard(e, map[string]string{"op": "credentialTopLevelSite", "url": url})
 }
 
 func (e *Engine) CredentialStorageKey(key string) (bool, error) {
-	return call[bool](e, map[string]string{"op": "credentialStorageKey", "key": key})
+	return guard(e, map[string]string{"op": "credentialStorageKey", "key": key})
 }
 
 func (e *Engine) CredentialHosts() ([]string, error) {
@@ -156,5 +168,9 @@ func (e *Engine) CredentialHosts() ([]string, error) {
 }
 
 func (e *Engine) CredentialRefusal() (string, error) {
-	return call[string](e, map[string]string{"op": "credentialRefusal"})
+	v, err := call[string](e, map[string]string{"op": "credentialRefusal"})
+	if err != nil {
+		return "slicc: refused: guard engine unavailable", err
+	}
+	return v, nil
 }

@@ -42,7 +42,7 @@ func compile(config wazero.RuntimeConfig) (*compiled, error) {
 }
 
 var shared = sync.OnceValues(func() (*compiled, error) { return compile(wazero.NewRuntimeConfig()) })
-var singleton = sync.OnceValue(func() *Engine { return New(Config{}) })
+var singleton Engine
 
 type Engine struct {
 	mu     sync.Mutex
@@ -52,7 +52,7 @@ type Engine struct {
 	closed bool
 }
 
-func Default() *Engine { return singleton() }
+func Default() *Engine { return &singleton }
 
 func New(config Config) *Engine {
 	config.ExtraOrigins = slices.Clone(config.ExtraOrigins)
@@ -60,6 +60,9 @@ func New(config Config) *Engine {
 }
 
 func (e *Engine) Close() error {
+	if e == &singleton {
+		return nil
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.closed = true

@@ -248,7 +248,10 @@ impl Engine {
             });
         }
         if has(&r.schemes, s) && (has(&r.hosts, h) || r.domains.iter().any(|d| under(h, d))) {
-            if direct_https && s == "https" && self.catalog.seven(h) {
+            if direct_https
+                && s == "https"
+                && u.host_str().is_some_and(|host| self.catalog.seven(host))
+            {
                 return Some(Role::Seven);
             }
             return Some(Role::Slicc);

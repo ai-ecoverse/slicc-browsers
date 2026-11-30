@@ -43,6 +43,7 @@ test('CI is one caller of slicc-shared-web pipeline.yml, at the version of the d
     '  released:',
     '  crates:',
     '  go:',
+    '  engine-artifact:',
   ]);
 });
 
@@ -298,6 +299,16 @@ test('the crates job takes only the crates.io 429 for too many versions of the c
   assert.notEqual(stamped.status, 0);
   assert.match(stamped.stderr, /refusing to stamp crate version "0\.0\.0"/);
   assert.equal(readFileSync(join(dir, 'cargo-args'), 'utf8').trimEnd().split('\n').length, 7);
+});
+
+test('a failed Linux byte comparison publishes both canonical files for recovery', () => {
+  const recovery = job('engine-artifact');
+  assert.match(recovery, /needs: ci/);
+  assert.match(recovery, /npm ci && npm run engine/);
+  assert.match(recovery, /git diff --quiet -- engine\/engine\.wasm engine\/engine-wasm\.mjs/);
+  assert.match(recovery, /failure\(\) && steps\.compare\.outcome == 'failure'/);
+  assert.match(recovery, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
+  assert.match(recovery, /if-no-files-found: error/);
 });
 
 test('the workflow has no comments but renovate annotations', () => {

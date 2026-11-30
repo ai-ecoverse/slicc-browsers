@@ -37,8 +37,9 @@ test('the shipped wasm is import-free, within budget, and byte-identical in both
   assert.deepEqual(engine({ catalog: raw }).info(), e.info());
 });
 
-test('every protected.json decision agrees with the reference and is deterministic', () => {
+test('every protected.json decision agrees with the reference and is deterministic', async () => {
   const e = engine(config);
+  const other = await loadEngine(config);
   const reference = protectedOrigins(catalog.protectedOrigins, vectors.origins);
   for (const [group, method, key, expected] of checks) {
     for (const row of vectors[group]) {
@@ -46,11 +47,15 @@ test('every protected.json decision agrees with the reference and is determinist
       const reason = `${group}: ${JSON.stringify(row)}`;
       assert.equal(e[method](input), row[expected], reason);
       assert.equal(e[method](input), reference[method](input), reason);
+      assert.equal(other[method](input), e[method](input), reason);
     }
   }
   for (const { url, protected: guarded } of vectors.urls) {
     assert.equal(e.har(url), guarded ? 'exclude' : 'include', url);
-    assert.equal(e.urlClass(url).protected, guarded, url);
+    const class1 = e.urlClass(url);
+    assert.equal(class1.protected, guarded, url);
+    assert.deepEqual(class1, e.urlClass(url), url);
+    assert.deepEqual(class1, other.urlClass(url), url);
     assert.equal(e.extensionFrame(url), reference.extensionFrame(url), url);
   }
   assert.ok(config.extraOrigins.every((url) => e.urlClass(url).role === 'extra'));
@@ -67,6 +72,7 @@ test('custom rules govern roles, credentials, extra extension origins and read-o
   const e = engine({ catalog: c, extraOrigins: ['chrome-extension://own'] });
   const urls = [
     ['https://overlap.example.test', 'seven'],
+    ['https://overlap.example.test.', 'slicc'],
     ['https://skip.example.test', 'slicc'],
     ['https://reserved-a.example.test', 'slicc'],
     ['http://tenant.example.test', 'slicc'],

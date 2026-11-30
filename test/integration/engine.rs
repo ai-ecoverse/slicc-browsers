@@ -39,9 +39,15 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
     let e = e.with_extra_origins(&["https://custom.test:3210".into()]);
     for (url, protected, role, origin) in [
         (
-            "https://seven.sliccy.ai./path",
+            "https://seven.sliccy.ai/path",
             true,
             Role::Seven,
+            Some("https://seven.sliccy.ai"),
+        ),
+        (
+            "https://seven.sliccy.ai./path",
+            true,
+            Role::Slicc,
             Some("https://seven.sliccy.ai"),
         ),
         (

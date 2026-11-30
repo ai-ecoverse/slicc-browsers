@@ -131,7 +131,7 @@ func TestEngineConcurrent(t *testing.T) {
 
 func TestEngineErrors(t *testing.T) {
 	e := engine.New(engine.Config{Catalog: "{}"})
-	if _, err := e.URL("https://example.test"); err == nil {
+	if refuse, err := e.URL("https://example.test"); !refuse || err == nil {
 		t.Fatal("accepted an invalid catalog")
 	}
 	if err := e.Close(); err != nil {
@@ -140,12 +140,42 @@ func TestEngineErrors(t *testing.T) {
 	if _, err := e.Info(); err == nil {
 		t.Fatal("used a closed engine")
 	}
+	for _, predicate := range []func(string) (bool, error){e.URL, e.URLReadOnly, e.Unparseable, e.ExtensionFrame, e.CookieDomain, e.StorageKey, e.CredentialURL, e.CredentialCookieDomain, e.CredentialTopLevelSite, e.CredentialStorageKey} {
+		if got, err := predicate(""); !got || err == nil {
+			t.Fatal("nonrestrictive closed-engine predicate")
+		}
+	}
+	facts := engine.TargetFacts{URL: "about:blank"}
+	if got, err := e.Target(facts); !got || err == nil {
+		t.Fatal("target allowed on error")
+	}
+	if got, err := e.Kept(""); got || err == nil {
+		t.Fatal("kept on error")
+	}
+	if got, err := e.KeptTarget(facts); got || err == nil {
+		t.Fatal("kept target on error")
+	}
+	if got, err := e.HAR(""); got != engine.Exclude || err == nil {
+		t.Fatal("HAR included on error")
+	}
+	if got, err := e.URLClass(""); !got.Protected || got.Role != engine.Unparseable || err == nil {
+		t.Fatal("ordinary class on error")
+	}
+	if got, err := e.CredentialRefusal(); !strings.HasPrefix(got, "slicc: refused:") || err == nil {
+		t.Fatal("no refusal on error")
+	}
+	if err := engine.Default().Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := engine.Default().URL("file:///"); err != nil || !got {
+		t.Fatalf("Close disabled Default: %t, %v", got, err)
+	}
 	cfg := engine.Config{RuntimeConfig: wazero.NewRuntimeConfigInterpreter().WithMemoryLimitPages(64)}
 	e = engine.New(cfg)
 	if _, err := e.Info(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.URL(strings.Repeat("x", 5<<20)); err == nil {
+	if refuse, err := e.URL(strings.Repeat("x", 5<<20)); !refuse || err == nil {
 		t.Fatal("expected an allocation trap")
 	}
 	if got, err := e.URL("file:///"); err != nil || !got {

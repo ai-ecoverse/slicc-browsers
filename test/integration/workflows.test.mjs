@@ -30,7 +30,7 @@ test('CI is one caller of slicc-shared-web pipeline.yml, at the version of the d
   assert.deepEqual(await readdir(join(root, '.github')), ['workflows']);
   assert.deepEqual(await readdir(join(root, '.github/workflows')), ['ci.yml']);
   const version = pkg.devDependencies['@ai-ecoverse/slicc-shared-web'];
-  assert.match(version, /^2\.\d+\.\d+$/);
+  assert.match(version, /^3\.\d+\.\d+$/);
   assert.match(
     ci,
     new RegExp(
@@ -79,13 +79,16 @@ test('CI runs on pull requests, merge groups and pushes to main with the pipelin
   );
 });
 
-test('the pipeline runs on its own runners with the repo lint and the Node semantic-release needs, and nothing after its release', () => {
+test('the pipeline runs on its own runners with the repo lint, keeps every job but its release on its default Node 24, and nothing after its release', () => {
   for (const name of [
     'runs-on',
+    'node-version',
+    'release-node-version',
     'test',
     'after-release',
     'release-secrets',
     'deploy',
+    'deploy-secrets',
     'node-options',
     'require-tests',
   ])
@@ -93,8 +96,11 @@ test('the pipeline runs on its own runners with the repo lint and the Node seman
   assert.doesNotMatch(pipeline, /runs-on/);
   assert.equal(input('shards'), '4');
   assert.equal(input('timeout-minutes'), '45');
-  assert.equal(input('node-version'), "'>=26.13.0 <27'");
   assert.equal(pkg.engines.node, '>=24');
+  assert.deepEqual(ci.split('\n  released:\n')[1].match(/node-version: .*/g), [
+    'node-version: 24',
+    'node-version: 24',
+  ]);
   const lint = block('lint');
   assert.match(
     lint,

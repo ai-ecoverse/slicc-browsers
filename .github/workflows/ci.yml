@@ -21,10 +21,9 @@ concurrency:
 
 jobs:
   ci:
-    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v2.20.0
+    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.1.0
     secrets: inherit
     with:
-      node-version: '>=26.13.0 <27'
       lint: |
         # renovate: datasource=github-releases depName=golangci/golangci-lint
         GOLANGCI_LINT=v2.15.0
@@ -124,7 +123,7 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 26
+          node-version: 24
 
       - run: |
           export RUSTUP_PERMIT_COPY_RENAME=1
@@ -209,7 +208,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: 26
+          node-version: 24
           cache: npm
       - run: npm ci && npm run engine
         env:

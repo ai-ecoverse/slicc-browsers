@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 pub const TARGET_SEVEN: &str = "seven";
 pub const TARGET_VAULT: &str = "vault";
 pub const TARGET_VAULT_X: &str = "vault-x";
+#[deprecated]
 pub const TARGET_APEX: &str = "apex";
+pub const TARGET_PREVIEW: &str = "preview";
 pub const TARGET_OWN: &str = "own";
 pub const TARGET_IDP: &str = "idp";
 pub const TARGET_IDP_STG: &str = "idp-stg";

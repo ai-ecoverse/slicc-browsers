@@ -46,7 +46,8 @@
     },
     "targets": {
       "type": "object",
-      "required": ["seven", "vault", "vault-x", "apex", "own", "ordinary", "ordinary-same-site"],
+      "description": "The targets a vector can name. preview, a seven branch preview, is the third protected host shape; apex, the bare sliccy.ai, is no longer protected and no vector targets it. A run without a preview origin skips its rows as not-applicable:no-preview-origin.",
+      "required": ["seven", "vault", "vault-x", "own", "ordinary", "ordinary-same-site"],
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
@@ -299,6 +300,7 @@
         "vault",
         "vault-x",
         "apex",
+        "preview",
         "own",
         "idp",
         "idp-stg",
@@ -1755,6 +1757,10 @@
                 "origin": {
                   "type": "string"
                 },
+                "domain": {
+                  "description": "Plant and read the cookie with Domain=<domain> instead of as a host cookie on origin's host; the read matches only a domain cookie.",
+                  "type": "string"
+                },
                 "cookie": {
                   "type": "string"
                 },
@@ -2407,6 +2413,10 @@
               "required": ["origin", "cookie", "value"],
               "properties": {
                 "origin": {
+                  "type": "string"
+                },
+                "domain": {
+                  "description": "Plant and read the cookie with Domain=<domain> instead of as a host cookie on origin's host; the read matches only a domain cookie.",
                   "type": "string"
                 },
                 "cookie": {

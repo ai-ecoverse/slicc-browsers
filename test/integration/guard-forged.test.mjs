@@ -10,7 +10,7 @@ const narrowed = (vector) => {
   if (vector.kind === 'text') return vector;
   if (vector.skip) return { ...vector, targets: [vector.skip.target] };
   if ((vector.requires ?? []).some((c) => !capabilities.includes(c))) return vector;
-  if (vector.targets.includes('apex')) return { ...vector, targets: ['apex'] };
+  if (vector.targets.includes('preview')) return { ...vector, targets: ['preview'] };
   return null;
 };
 const set = { ...full, vectors: full.vectors.map(narrowed).filter(Boolean) };
@@ -21,7 +21,7 @@ const targets = {
   seven: 'http://seven.test/',
   vault: 'http://vault.test/',
   'vault-x': 'http://x.vault.test/',
-  apex: null,
+  preview: null,
   own: 'http://own.test/',
   client: 'http://client.test/',
   log: 'http://log.test/',
@@ -45,7 +45,7 @@ test('a genuine run of text and skipped rows still passes', async () => {
   assert.deepEqual([...statuses].sort(), ['not-run', 'skip']);
   const reasons = new Set(execution.results.map((r) => r.reason).filter(Boolean));
   for (const v of set.vectors.filter((v) => v.skip)) assert.ok(reasons.has(v.skip.reason), v.id);
-  assert.ok(reasons.has('not-applicable:no-apex-origin'));
+  assert.ok(reasons.has('not-applicable:no-preview-origin'));
   assert.ok([...reasons].some((r) => r.startsWith('not-supported:')));
   const report = execution.summary({ guard: 'reference', sha: 'test' });
   assert.equal(report.pass, true);
@@ -160,7 +160,7 @@ test('a skip naming an origin only a later any branch uses fails the run', async
 
 test('a forged not-applicable skip on a runnable row fails the run', async () => {
   const execution = await genuine();
-  const index = execution.results.findIndex((r) => r.reason === 'not-applicable:no-apex-origin');
+  const index = execution.results.findIndex((r) => r.reason === 'not-applicable:no-preview-origin');
   const row = execution.results[index];
   const results = execution.results.with(index, { ...row, reason: 'not-applicable' });
   const report = driverSummary({ guard: 'reference', sha: 'test', set, results });

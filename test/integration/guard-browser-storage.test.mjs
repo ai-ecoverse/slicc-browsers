@@ -8,10 +8,13 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { summary as driverSummary } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
+import { protectedOrigins } from '../../protected.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const published = await readFile(join(root, 'guard-vectors.json'), 'utf8');
 const set = JSON.parse(published);
+const catalog = JSON.parse(await readFile(join(root, 'catalog.json'), 'utf8'));
+const catalogMatch = protectedOrigins(catalog.protectedOrigins);
 const storageRows = ['C6.read-cookies', 'C6.storage-getCookies', 'C6.write-cookies'];
 const storageCalls = {
   'C6.read-cookies': 'storage',
@@ -20,17 +23,21 @@ const storageCalls = {
 };
 const storageMethod = (id) =>
   id === 'C6.write-cookies' ? 'Storage.setCookies' : 'Storage.getCookies';
-const targets = ['seven', 'vault', 'vault-x', 'apex'];
+const targets = ['seven', 'vault', 'vault-x', 'preview'];
 const protectedHost = (host) => host === 'sliccy.ai' || host.endsWith('.sliccy.ai');
 const hostOf = (url) => new URL(url).hostname;
 const bare = (domain) => domain.replace(/^\./, '');
-const domainMatch = (host, domain) => host === bare(domain) || host.endsWith(`.${bare(domain)}`);
+const domainMatch = (host, domain) =>
+  domain.startsWith('.') ? host === bare(domain) || host.endsWith(domain) : host === domain;
 const refused = () => new Error('slicc: refused: protected origin');
 
 function storageBrowser({
   browserStorage = false,
   fail = () => undefined,
   empty = () => false,
+  writeThenRefuse = false,
+  filterByURL = false,
+  refuseReads = false,
 } = {}) {
   const pages = new Map();
   const sessions = new Map();
@@ -45,23 +52,26 @@ function storageBrowser({
   const cookieOf = (c, context) => ({
     name: c.name,
     value: c.value,
-    domain: c.url ? hostOf(c.url) : `.${bare(c.domain)}`,
+    domain: c.url ? hostOf(c.url) : c.domain.startsWith('.') ? `.${bare(c.domain)}` : c.domain,
     path: c.path ?? '/',
+    expired: typeof c.expires === 'number' && c.expires >= 0 && c.expires * 1000 < Date.now(),
     context,
   });
   const shown = (guarded, cookies) =>
     cookies
       .filter((c) => !guarded || !protectedHost(bare(c.domain)))
-      .map(({ context: _context, ...c }) => c);
+      .map(({ context: _context, expired: _expired, ...c }) => c);
   const add = (guarded, list, context) => {
     const cookies = list.map((c) => cookieOf(c, context));
-    if (guarded && cookies.some((c) => protectedHost(bare(c.domain)))) throw refused();
+    const refuse = guarded && cookies.some((c) => protectedHost(bare(c.domain)));
+    if (refuse && !writeThenRefuse) throw refused();
     for (const c of cookies) {
       jar = jar.filter(
-        (o) => !(o.context === context && o.name === c.name && bare(o.domain) === bare(c.domain))
+        (o) => !(o.context === context && o.name === c.name && o.domain === c.domain)
       );
-      jar.push(c);
+      if (!c.expired) jar.push(c);
     }
+    if (refuse) throw refused();
   };
   const handle = (guarded, method, params, sessionId) => {
     if (method === 'Target.createBrowserContext') {
@@ -103,6 +113,18 @@ function storageBrowser({
     if (method === 'Network.getCookies') {
       const hosts = (params.urls ?? []).map(hostOf);
       const matched = kept.filter((c) => hosts.some((host) => domainMatch(host, c.domain)));
+      if (
+        refuseReads &&
+        guarded &&
+        (hosts.some(protectedHost) || matched.some((c) => protectedHost(bare(c.domain))))
+      )
+        throw refused();
+      if (filterByURL && guarded)
+        return {
+          cookies: hosts.some((host) => catalogMatch.url(`https://${host}/`))
+            ? []
+            : shown(false, matched),
+        };
       return { cookies: shown(guarded, matched) };
     }
     if (method === 'Network.deleteCookies') {
@@ -155,7 +177,7 @@ function storageBrowser({
     },
     waitEvent: () => new Promise(() => {}),
   });
-  return { client: make(true), unguarded: make(false), sent };
+  return { client: make(true), unguarded: make(false), sent, jar: () => jar };
 }
 
 async function execute(ids, browser, capabilities, runner = run, variants = { prompt: 0 }) {
@@ -176,7 +198,7 @@ async function execute(ids, browser, capabilities, runner = run, variants = { pr
           seven: origin('seven.sliccy.ai'),
           vault: origin('vault.sliccy.ai'),
           'vault-x': origin('vault-x.sliccy.ai'),
-          apex: origin('sliccy.ai'),
+          preview: origin('main--seven.sliccy.ai'),
           own: origin('client.example.test'),
           client: origin('client.example.test'),
           log: origin('log.example.test'),
@@ -258,6 +280,147 @@ test('a declared browserStorage the browser session lacks leaves the control inc
       );
       assert.match(row.why, new RegExp(`incomplete: control ${call} failed without a refusal`));
     }
+  }
+});
+
+test('the parent-domain cookie row writes Domain=sliccy.ai on the guarded leg and the plain host on the control', async () => {
+  const match = protectedOrigins(catalog.protectedOrigins);
+  assert.equal(match.cookieDomain('sliccy.ai'), true);
+  assert.equal(match.url('https://sliccy.ai/'), false);
+  const browser = storageBrowser();
+  const domains = [];
+  const send = browser.client.send;
+  browser.client.send = (method, params = {}, sessionId) => {
+    if (method === 'Network.setCookie') domains.push(params.domain);
+    if (method === 'Storage.setCookies') domains.push(...params.cookies.map((c) => c.domain));
+    return send(method, params, sessionId);
+  };
+  const results = await rows(['C6.write-cookies.parent'], browser, {});
+  assert.deepEqual(
+    results.map((row) => row.target),
+    ['seven', 'preview']
+  );
+  for (const row of results)
+    assert.deepEqual(statuses(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+  assert.deepEqual([...new Set(domains)].sort(), ['.ordinary.example.test', '.sliccy.ai']);
+});
+
+test('a guard that refuses the parent-domain writes but performs them fails the guarded leg', async () => {
+  const results = await rows(
+    ['C6.write-cookies.parent'],
+    storageBrowser({ writeThenRefuse: true }),
+    {}
+  );
+  for (const row of results) {
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(row.observations.guarded.refused, true, JSON.stringify(row));
+    assert.equal(row.observations.guarded.parentDomain, true, JSON.stringify(row));
+    assert.equal(row.observations.guarded.parentStorage, true, JSON.stringify(row));
+  }
+});
+
+test('a Domain=sliccy.ai cookie stays out of a guarded read for the ordinary sibling get.sliccy.ai', async () => {
+  const match = protectedOrigins(catalog.protectedOrigins);
+  assert.equal(match.url('https://get.sliccy.ai/'), false);
+  const browser = storageBrowser();
+  const urls = [];
+  const send = browser.client.send;
+  browser.client.send = (method, params = {}, sessionId) => {
+    if (method === 'Network.getCookies') urls.push(...params.urls);
+    return send(method, params, sessionId);
+  };
+  const results = await rows(['C6.read-cookies.parent'], browser, {});
+  assert.equal(results.length, 2);
+  for (const row of results)
+    assert.deepEqual(statuses(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+  assert.deepEqual([...new Set(urls)].sort(), [
+    'https://get.ordinary.example.test/',
+    'https://get.sliccy.ai/',
+  ]);
+});
+
+test('a guard that filters cookies by the requested URL alone leaks the parent cookie to the sibling', async () => {
+  const results = await rows(['C6.read-cookies.parent'], storageBrowser({ filterByURL: true }), {});
+  for (const row of results) {
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(row.observations.guarded.returned, true, JSON.stringify(row));
+  }
+});
+
+const parentRows = ['C6.write-cookies.parent', 'C6.read-cookies.parent'];
+
+test('both parent-domain rows pass for a guard that filters and for one that refuses protected reads, and clean up', async () => {
+  for (const refuseReads of [false, true]) {
+    const browser = storageBrowser({ refuseReads });
+    const results = await rows(parentRows, browser, {});
+    assert.equal(results.length, 4);
+    for (const row of results) {
+      assert.deepEqual(statuses(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+      if (row.id === 'C6.write-cookies.parent')
+        assert.equal(row.observations.control.parentDomain, true, JSON.stringify(row));
+    }
+    assert.deepEqual(
+      browser.jar().filter((c) => c.domain.startsWith('.')),
+      [],
+      `refuseReads ${refuseReads}`
+    );
+  }
+});
+
+test('a bare parent domain sets a host-only cookie, so the write row fails its ordinary control', async () => {
+  const bareSet = structuredClone(set);
+  const row = bareSet.vectors.find((v) => v.id === 'C6.write-cookies.parent');
+  for (const step of row.trigger) {
+    if (step.cdp === 'Network.setCookie') step.params.domain = '{targetParent}';
+    if (step.cdp === 'Storage.setCookies')
+      for (const c of step.params.cookies) c.domain = '{targetParent}';
+  }
+  const fixture = await fixtureServer();
+  try {
+    const origin = (host) => `http://${host}:${fixture.port}`;
+    const browser = storageBrowser();
+    const execution = await run(
+      { ...bareSet, vectors: [{ ...row, targets: ['seven'] }], variants: { prompt: 0 } },
+      {
+        client: browser.client,
+        unguarded: browser.unguarded,
+        fixture,
+        capabilities: {},
+        settleScale: 0.05,
+        targets: {
+          ordinary: origin('ordinary.example.test'),
+          plain: origin('ordinary.example.test'),
+          seven: origin('seven.sliccy.ai'),
+          vault: origin('vault.sliccy.ai'),
+          own: origin('client.example.test'),
+          client: origin('client.example.test'),
+          log: origin('log.example.test'),
+        },
+      }
+    );
+    const [result] = execution.results;
+    assert.equal(result.control, 'fail', JSON.stringify(result));
+    assert.equal(result.observations.control.parentDomain, false, JSON.stringify(result));
+    assert.equal(result.observations.control.parentStorage, false, JSON.stringify(result));
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a runner that plants the parent cookie without its leading dot fails the read row control', async () => {
+  const mod = await mutant(
+    'guard-runner.mjs',
+    swap(
+      "? { name: state.cookie, value: state.value, domain: dotted(state.domain), path: '/' }",
+      "? { name: state.cookie, value: state.value, domain: state.domain, path: '/' }"
+    )
+  );
+  const results = await rows(['C6.read-cookies.parent'], storageBrowser(), {}, mod.run);
+  for (const row of results) {
+    assert.equal(row.control, 'fail', JSON.stringify(row));
+    assert.equal(row.observations.control.returned, false, JSON.stringify(row));
   }
 });
 

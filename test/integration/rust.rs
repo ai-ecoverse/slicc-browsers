@@ -192,8 +192,10 @@ fn the_protected_vectors_parse_and_round_trip() {
         po.unparseable_refusal,
         "slicc: refused: slicc can't parse this URL, so it could be a protected page"
     );
-    assert!(po.domains.iter().any(|d| d == "sliccy.ai"));
+    assert!(po.domains.is_empty());
     assert!(po.hosts.iter().any(|h| h == "vault.sliccy.ai"));
+    assert_eq!(po.zones.len(), 1);
+    assert_eq!(po.zones[0].domain, "sliccy.ai");
     assert_eq!(po.refusal, "slicc: refused: target is on seven's origin");
     let frames = &po.extension_frames;
     assert_eq!(frames.schemes, ["chrome-extension"]);
@@ -277,64 +279,214 @@ fn the_protected_vectors_parse_and_round_trip() {
     }
 }
 
-#[test]
-fn the_kept_origins_parse_and_round_trip() {
-    let pilot = "https://lease-pilot.sliccy.ai";
-    let po = catalog().protected_origins;
-    assert_eq!(po.kept_origins, [pilot]);
-    let v = protected::vectors();
-    assert!(v.kept.iter().any(|k| k.kept) && v.kept.iter().any(|k| !k.kept));
-    assert!(v.kept_targets.iter().any(|k| k.kept) && v.kept_targets.iter().any(|k| !k.kept));
-    let openers = [
-        protected::OPENER_PROTECTED,
-        protected::OPENER_UNPROTECTED,
-        protected::OPENER_UNKNOWN,
-    ];
-    assert!(v
-        .kept_targets
-        .iter()
-        .all(|t| t.opener.as_deref().is_none_or(|o| openers.contains(&o))));
-    assert!(v.kept.contains(&protected::KeptVector {
-        url: format!("{pilot}/"),
-        kept: true,
-    }));
-    let row = |url: &str, context_origin: Option<&str>, kept: bool| protected::KeptTargetVector {
-        url: url.to_string(),
-        context_origin: context_origin.map(str::to_string),
-        previous: false,
-        opener: None,
-        kept,
-    };
-    for want in [
-        row("about:blank", Some(pilot), true),
-        row("about:blank", Some("https://seven.sliccy.ai"), false),
-        row("about:blank", None, false),
-        row("blob:https://lease-pilot.sliccy.ai/x", None, false),
-        row("view-source:https://lease-pilot.sliccy.ai/", None, false),
-    ] {
-        assert!(v.kept_targets.contains(&want), "{want:?}");
+fn plain_host(url: &str) -> Option<&str> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    if tail.chars().any(|c| c.is_whitespace() || c == '\\') {
+        return None;
     }
-    let raw: Value = serde_json::from_str(PROTECTED).unwrap();
-    assert_eq!(serde_json::to_value(&v.kept).unwrap(), raw["kept"]);
-    assert_eq!(
-        strip_nulls(serde_json::to_value(&v.kept_targets).unwrap()),
-        raw["keptTargets"]
-    );
-    let bare = slicc_browsers::ProtectedOrigins {
-        kept_origins: Vec::new(),
-        ..po
+    let host = match authority.rsplit_once(':') {
+        Some((h, port))
+            if (1..=4).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            h
+        }
+        Some(_) => return None,
+        None => authority,
     };
+    if !host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return None;
+    }
+    let last = host.strip_suffix('.').unwrap_or(host).rsplit('.').next()?;
+    let dotted = host.contains('.');
+    (dotted && last.len() >= 2 && last.bytes().all(|b| b.is_ascii_alphabetic())).then_some(host)
+}
+
+#[test]
+fn the_zones_parse_and_match() {
+    let po = catalog().protected_origins;
+    assert_eq!(
+        po.zones,
+        [slicc_browsers::ProtectedZone {
+            domain: "sliccy.ai".into(),
+            unprotected_labels: ["get", "mcpcat", "echo", "lease-pilot"]
+                .map(String::from)
+                .to_vec(),
+        }]
+    );
+    assert!(po.domains.is_empty());
+    assert_eq!(po.hosts, ["vault.sliccy.ai"]);
+    let v = protected::vectors();
+    let extra: Vec<&str> = v
+        .origins
+        .iter()
+        .map(|o| {
+            let rest = o.split_once("://").unwrap().1;
+            rest.split(':').next().unwrap()
+        })
+        .collect();
+    for c in &v.cookie_domains {
+        assert_eq!(
+            po.protects_cookie_domain(&c.domain, &extra),
+            c.protected,
+            "{}",
+            c.domain
+        );
+    }
+    let mut n = 0;
+    for u in &v.urls {
+        let Some(host) = plain_host(&u.url) else {
+            continue;
+        };
+        let lower = host.to_lowercase();
+        if extra.contains(&lower.strip_suffix('.').unwrap_or(&lower)) {
+            continue;
+        }
+        n += 1;
+        assert_eq!(po.protects_host(host), u.protected, "{}", u.url);
+    }
+    assert!(n >= 50, "only {n} plain url vectors");
+    let zone = &po.zones[0];
+    for (host, protected) in [
+        ("seven.sliccy.ai", true),
+        ("MAIN--SEVEN.SLICCY.AI.", true),
+        ("www.sliccy.ai", true),
+        ("vault-x.sliccy.ai", true),
+        (".sliccy.ai", true),
+        ("get.sliccy.ai", false),
+        ("sliccy.ai", false),
+        ("a.b.sliccy.ai", false),
+        ("notsliccy.ai", false),
+        ("sliccy.ai.example.com", false),
+    ] {
+        assert_eq!(zone.protects(host), protected, "{host}");
+    }
+    for (host, protected) in [
+        ("sliccy.ai", true),
+        ("ai", true),
+        ("main--seven.sliccy.ai", true),
+        ("vault.sliccy.ai", true),
+        ("get.sliccy.ai", false),
+        ("a.b.sliccy.ai", false),
+        ("example.com", false),
+    ] {
+        assert_eq!(po.protects_site(host), protected, "{host}");
+    }
+    for host in [
+        "main--seven.sliccy.ai..",
+        "vault.sliccy.ai..",
+        "sliccy.ai..",
+        ".sliccy.ai..",
+    ] {
+        assert!(!zone.protects(host), "{host}");
+        assert!(!po.protects_host(host), "{host}");
+        assert!(!po.protects_site(host), "{host}");
+        assert!(!po.protects_cookie_domain(host, &[]), "{host}");
+    }
+    let legacy = slicc_browsers::ProtectedOrigins {
+        domains: vec!["example.test".into()],
+        hosts: vec!["named.other.test".into()],
+        ..Default::default()
+    };
+    for (host, site, cookie) in [
+        ("named.other.test", true, true),
+        ("other.test", false, true),
+        ("test", false, true),
+        ("x.named.other.test", false, false),
+        ("a.b.example.test", true, true),
+    ] {
+        assert_eq!(legacy.protects_site(host), site, "{host}");
+        assert_eq!(legacy.protects_cookie_domain(host, &[]), cookie, "{host}");
+    }
+    let bare = slicc_browsers::ProtectedOrigins {
+        zones: Vec::new(),
+        domains: vec!["sliccy.ai".into()],
+        ..po.clone()
+    };
+    assert!(bare.protects_host("a.b.sliccy.ai") && !bare.protects_host("example.com"));
     let text = serde_json::to_string(&bare).unwrap();
-    assert!(!text.contains("keptOrigins"));
+    assert!(!text.contains("\"zones\"") && !text.contains("keptOrigins"));
     let back: slicc_browsers::ProtectedOrigins = serde_json::from_str(&text).unwrap();
     assert_eq!(back, bare);
-    let mut old = raw.clone();
+    let raw: Value = serde_json::from_str(PROTECTED).unwrap();
+    assert!(raw.get("kept").is_none() && raw.get("keptTargets").is_none());
+}
+
+#[test]
+#[allow(deprecated)]
+fn the_kept_origins_stay_optional() {
+    let pilot = "https://lease-pilot.sliccy.ai";
+    let po = catalog().protected_origins;
+    assert!(po.kept_origins.is_empty());
+    let v = protected::vectors();
+    assert!(v.kept.is_empty() && v.kept_targets.is_empty());
+    let listed = slicc_browsers::ProtectedOrigins {
+        kept_origins: vec![pilot.to_string()],
+        ..po.clone()
+    };
+    let text = serde_json::to_string(&listed).unwrap();
+    assert!(text.contains(&format!("\"keptOrigins\":[\"{pilot}\"]")));
+    let back: slicc_browsers::ProtectedOrigins = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, listed);
+    assert!(!serde_json::to_string(&po).unwrap().contains("keptOrigins"));
+    let rows = serde_json::json!({
+        "kept": [{ "url": format!("{pilot}/"), "kept": true }],
+        "keptTargets": [{
+            "url": "about:blank",
+            "contextOrigin": pilot,
+            "opener": protected::OPENER_PROTECTED,
+            "kept": true
+        }]
+    });
+    let mut old: Value = serde_json::from_str(PROTECTED).unwrap();
     let fields = old.as_object_mut().unwrap();
-    fields.remove("kept");
-    fields.remove("keptTargets");
+    fields.insert("kept".into(), rows["kept"].clone());
+    fields.insert("keptTargets".into(), rows["keptTargets"].clone());
     let parsed: protected::Vectors = serde_json::from_value(old.clone()).unwrap();
-    assert!(parsed.kept.is_empty() && parsed.kept_targets.is_empty());
+    assert_eq!(
+        parsed.kept,
+        [protected::KeptVector {
+            url: format!("{pilot}/"),
+            kept: true,
+        }]
+    );
+    assert_eq!(
+        parsed.kept_targets,
+        [protected::KeptTargetVector {
+            url: "about:blank".into(),
+            context_origin: Some(pilot.into()),
+            previous: false,
+            opener: Some(protected::OPENER_PROTECTED.into()),
+            kept: true,
+        }]
+    );
     assert_eq!(strip_nulls(serde_json::to_value(&parsed).unwrap()), old);
+    let raw: Value = serde_json::from_str(PROTECTED).unwrap();
+    assert_eq!(strip_nulls(serde_json::to_value(&v).unwrap()), raw);
+}
+
+#[test]
+#[allow(deprecated)]
+fn the_apex_target_stays_unused() {
+    let v = guard::vectors();
+    assert_eq!(
+        v.targets[guard::TARGET_APEX].host.as_deref(),
+        Some("sliccy.ai")
+    );
+    assert_eq!(
+        v.targets[guard::TARGET_PREVIEW].host.as_deref(),
+        Some("main--seven.sliccy.ai")
+    );
+    assert!(v
+        .vectors
+        .iter()
+        .all(|x| !x.targets.iter().any(|t| t == guard::TARGET_APEX)));
 }
 
 #[test]
@@ -365,7 +517,7 @@ fn the_guard_vectors_parse_and_round_trip() {
         guard::TARGET_SEVEN,
         guard::TARGET_VAULT,
         guard::TARGET_VAULT_X,
-        guard::TARGET_APEX,
+        guard::TARGET_PREVIEW,
         guard::TARGET_OWN,
         guard::TARGET_IDP,
         guard::TARGET_IDP_STG,

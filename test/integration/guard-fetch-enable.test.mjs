@@ -9,7 +9,7 @@ import { emulatedGuard } from './guard-emulator.mjs';
 const data = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const flatten = (steps) => steps.flatMap((step) => [step, ...flatten(step.children ?? [])]);
 const protectedPattern =
-  /\{(?:target|seven|vault|vault-x|apex|own|client|chrome-settings|chrome-passwords|chrome-extension-page|file-root)\}/;
+  /\{(?:target|seven|vault|vault-x|preview|own|client|chrome-settings|chrome-passwords|chrome-extension-page|file-root)\}/;
 const vectors = data.vectors.filter((vector) =>
   flatten(vector.setup).some(
     (step) =>

@@ -20,12 +20,12 @@ async function rows(ids, browser, capabilities) {
         ...(capabilities ? { capabilities } : {}),
         targets: {
           ordinary: origin('ordinary.example.test'),
-          'ordinary-same-site': origin('ordinary.sliccy.ai'),
+          'ordinary-same-site': origin('echo.sliccy.ai'),
           plain: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),
           vault: origin('vault.sliccy.ai'),
           'vault-x': origin('vault-x.sliccy.ai'),
-          apex: origin('sliccy.ai'),
+          preview: origin('main--seven.sliccy.ai'),
           own: origin('client.example.test'),
           client: origin('client.example.test'),
           log: origin('log.example.test'),
@@ -97,7 +97,7 @@ test('the shared-process rows skip without siteIsolationOff and run with it', as
   );
   assert.deepEqual(
     showing.results.map((row) => [row.target, row.control, row.guarded]),
-    ['seven', 'vault', 'vault-x', 'apex'].map((target) => [target, 'pass', 'fail'])
+    ['seven', 'vault', 'vault-x', 'preview'].map((target) => [target, 'pass', 'fail'])
   );
   const refusing = await rows(
     ['C4.iframe-preattach.blank.shared'],

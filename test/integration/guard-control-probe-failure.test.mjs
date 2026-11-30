@@ -175,7 +175,7 @@ async function execute(spec, { side, text = spec.text, vector = spec.vector, run
         },
         targets: {
           ordinary: origin('ordinary.example.test'),
-          'ordinary-same-site': origin('ordinary.sliccy.ai'),
+          'ordinary-same-site': origin('echo.sliccy.ai'),
           plain: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),
           own: origin('client.example.test'),

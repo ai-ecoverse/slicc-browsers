@@ -183,7 +183,7 @@ test('a row must pass its control and fail its protection, unless it is a drivab
     assert.equal(changed('seven', 'C6.getCookies', change).length, 2, JSON.stringify(change));
   assert.equal(changed('seven', 'C6.read-cookies', { live: 'pass' }).length, 2);
   assert.equal(changed('vault-x', 'C6.read-cookies', { live: 'fail' }).length, 2);
-  assert.deepEqual(changed('apex', 'C6.read-cookies', {}), []);
+  assert.deepEqual(changed('preview', 'C6.read-cookies', {}), []);
 });
 
 test('a row with errors on a leg fails the sweep even when its verdicts match', () => {

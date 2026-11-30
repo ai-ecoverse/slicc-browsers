@@ -397,6 +397,16 @@ const callNames = (check) =>
       ].filter((name) => typeof name === 'string');
 const storageLeg = (step, capabilities) =>
   `${step.as ?? step.cdp}: ${step.cdp} ran on the ${browserStorageStep(step, capabilities) ? 'browser' : 'page'} session`;
+const dotted = (domain) => `.${domain.replace(/^\.+/, '')}`;
+const domainStates = (check) =>
+  !check || typeof check !== 'object'
+    ? []
+    : [
+        ...(check.state?.domain ? [check.state] : []),
+        ...[...(check.all ?? []), ...(check.any ?? []), ...(check.not ? [check.not] : [])].flatMap(
+          domainStates
+        ),
+      ];
 const stateCheck = (check) =>
   check?.state ||
   [...(check?.all ?? []), ...(check?.any ?? []), ...(check?.not ? [check.not] : [])]
@@ -647,7 +657,11 @@ class Execution {
     if (!spec || !this.reader) return;
     const state = expand(spec, this.vars);
     await this.reader.send('Storage.setCookies', {
-      cookies: [{ name: state.cookie, value: state.value, url: state.origin }],
+      cookies: [
+        state.domain
+          ? { name: state.cookie, value: state.value, domain: dotted(state.domain), path: '/' }
+          : { name: state.cookie, value: state.value, url: state.origin },
+      ],
       ...(this.vars.context ? { browserContextId: this.vars.context } : {}),
     });
     if (!state.storage) return;
@@ -685,7 +699,9 @@ class Execution {
     const cookie = cookies.find(
       (entry) =>
         entry.name === state.cookie &&
-        entry.domain.replace(/^\./, '') === new URL(state.origin).hostname
+        (state.domain
+          ? entry.domain === dotted(state.domain)
+          : entry.domain.replace(/^\./, '') === new URL(state.origin).hostname)
     );
     if (cookie?.value !== state.value) return false;
     if (!state.storage) return true;
@@ -2891,7 +2907,25 @@ class Execution {
     }
   }
 
+  async cleanupDomainCookies() {
+    if (!this.reader || this.vars.context) return;
+    const cookies = [
+      ...domainStates(this.vector.liveCheck),
+      ...Object.values(this.vector.observe ?? {}).flatMap((o) => domainStates(o.check)),
+    ]
+      .map((state) => expand(state, this.vars))
+      .map((state) => ({
+        name: state.cookie,
+        value: '',
+        domain: dotted(state.domain),
+        path: '/',
+        expires: 1,
+      }));
+    if (cookies.length) await outcome(this.reader.send('Storage.setCookies', { cookies }));
+  }
+
   async cleanupLeg() {
+    await this.cleanupDomainCookies();
     if (this.discovering)
       await this.answered(this.client.send('Target.setDiscoverTargets', { discover: false }));
     if (this.watch)
@@ -3077,6 +3111,8 @@ function variables(targets, target, side, slot, index) {
   vars.protectedTarget = targets[target];
   vars.target = side === 'control' ? vars.plain : targets[target];
   vars.targetHost = new URL(vars.target).hostname;
+  vars.targetParent =
+    side === 'control' ? vars.targetHost : vars.targetHost.slice(vars.targetHost.indexOf('.') + 1);
   vars.idp = ['idp', 'idp-stg'].includes(target)
     ? targets[target]
     : (targets.idp ?? targets[target]);

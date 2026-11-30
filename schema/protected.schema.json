@@ -87,7 +87,7 @@
       }
     },
     "kept": {
-      "description": "Expected answers of the reference kept judge for a URL. Keeping only narrows and never grants protection: every kept row is also protected, and consumers evaluate protected and kept together.",
+      "description": "Expected answers of the reference kept judge for a URL, for a catalog that lists keptOrigins. The catalog no longer lists any, so protected.json has no kept rows. Keeping only narrows and never grants protection: every kept row is also protected, and consumers evaluate protected and kept together.",
       "type": "array",
       "items": {
         "type": "object",
@@ -100,7 +100,7 @@
       }
     },
     "keptTargets": {
-      "description": "Expected answers of the reference kept judge for a target. The about:blank rows only mean something beside the consumer's own context-origin judge; keeping only narrows and never grants protection.",
+      "description": "Expected answers of the reference kept judge for a target, for a catalog that lists keptOrigins. The catalog no longer lists any, so protected.json has no keptTargets rows. The about:blank rows only mean something beside the consumer's own context-origin judge; keeping only narrows and never grants protection.",
       "type": "array",
       "items": {
         "type": "object",

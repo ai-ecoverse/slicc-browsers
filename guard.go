@@ -18,6 +18,7 @@ const (
 	GuardTargetVault               = "vault"
 	GuardTargetVaultX              = "vault-x"
 	GuardTargetApex                = "apex"
+	GuardTargetPreview             = "preview"
 	GuardTargetOwn                 = "own"
 	GuardTargetIdp                 = "idp"
 	GuardTargetIdpStg              = "idp-stg"

@@ -5,6 +5,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 //go:embed protected.json
@@ -38,6 +40,7 @@ type ProtectedOrigins struct {
 	Domains            []string           `json:"domains"`
 	Hosts              []string           `json:"hosts"`
 	KeptOrigins        []string           `json:"keptOrigins,omitempty"`
+	Zones              []ProtectedZone    `json:"zones,omitempty"`
 	Schemes            []string           `json:"schemes"`
 	InnerSchemes       []string           `json:"innerSchemes"`
 	AnySchemes         []string           `json:"anySchemes"`
@@ -50,6 +53,79 @@ type ProtectedOrigins struct {
 	UnparseableRefusal string             `json:"unparseableRefusal"`
 	ExtensionFrames    ExtensionFrameRule `json:"extensionFrames"`
 	Refusal            string             `json:"refusal"`
+}
+
+type ProtectedZone struct {
+	Domain            string   `json:"domain"`
+	UnprotectedLabels []string `json:"unprotectedLabels"`
+}
+
+func normalHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(host), ".")
+}
+
+func under(host, domain string) bool {
+	return host == domain || strings.HasSuffix(host, "."+domain)
+}
+
+func (z ProtectedZone) protects(h string) bool {
+	label, ok := strings.CutSuffix(h, "."+z.Domain)
+	return ok && !strings.Contains(label, ".") && !slices.Contains(z.UnprotectedLabels, label)
+}
+
+func (z ProtectedZone) Protects(host string) bool {
+	return z.protects(normalHost(host))
+}
+
+func (p *ProtectedOrigins) protectsHost(h string) bool {
+	if slices.Contains(p.Hosts, h) {
+		return true
+	}
+	for _, d := range p.Domains {
+		if under(h, d) {
+			return true
+		}
+	}
+	for _, z := range p.Zones {
+		if z.protects(h) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *ProtectedOrigins) zoneAncestor(h string) bool {
+	for _, z := range p.Zones {
+		if under(z.Domain, h) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *ProtectedOrigins) ProtectsHost(host string) bool {
+	return p.protectsHost(normalHost(host))
+}
+
+func (p *ProtectedOrigins) ProtectsSite(host string) bool {
+	h := normalHost(host)
+	return p.protectsHost(h) || p.zoneAncestor(h)
+}
+
+func (p *ProtectedOrigins) ProtectsCookieDomain(domain string, extraHosts ...string) bool {
+	d := normalHost(strings.TrimPrefix(strings.ToLower(domain), "."))
+	if d == "" {
+		return false
+	}
+	if p.protectsHost(d) || p.zoneAncestor(d) {
+		return true
+	}
+	for _, h := range slices.Concat(p.Domains, p.Hosts, extraHosts) {
+		if under(normalHost(h), d) {
+			return true
+		}
+	}
+	return false
 }
 
 type ProtectedVectors struct {

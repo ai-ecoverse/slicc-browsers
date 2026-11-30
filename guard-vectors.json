@@ -43,7 +43,11 @@
     },
     "apex": {
       "host": "sliccy.ai",
-      "description": "the apex"
+      "description": "the apex, which is no longer protected; no vector targets it"
+    },
+    "preview": {
+      "host": "main--seven.sliccy.ai",
+      "description": "a seven branch preview"
     },
     "own": {
       "description": "the client page's origin"
@@ -52,6 +56,7 @@
       "description": "an unprotected origin"
     },
     "ordinary-same-site": {
+      "host": "echo.sliccy.ai",
       "description": "an unprotected origin same-site with the target"
     },
     "chrome-newtab": {
@@ -130,10 +135,12 @@
     "target": "the target's origin; {plain} on the control",
     "protectedTarget": "the row target's origin on both legs of a history-restore probe",
     "targetHost": "{target}'s host",
+    "targetParent": "{targetHost} without its first label; {targetHost} on the control",
     "seven": "the seven target's origin",
     "vault": "the vault target's origin",
     "vault-x": "the vault-x target's origin",
-    "apex": "the apex target's origin",
+    "apex": "the apex target's origin; no vector uses it",
+    "preview": "the preview target's origin",
     "own": "the own target's origin, which is {client}",
     "ordinary": "the ordinary origin the run starts from",
     "ordinary-same-site": "the ordinary-same-site origin",
@@ -9648,7 +9655,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -9921,7 +9928,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -10589,7 +10596,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -11257,7 +11264,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -11917,7 +11924,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -12409,7 +12416,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -12881,7 +12888,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -13367,7 +13374,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -13906,7 +13913,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "requires": [
@@ -14198,7 +14205,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "requires": [
@@ -14478,7 +14485,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "requires": [
@@ -14884,7 +14891,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "requires": [
         "autoAttach",
@@ -15050,7 +15057,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "requires": [
         "autoAttach",
@@ -15229,7 +15236,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "requires": [
@@ -15509,7 +15516,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "requires": [
@@ -15897,7 +15904,7 @@
       },
       "skip": {
         "target": "vault",
-        "reason": "not-applicable: every sliccy.ai host is protected, so no unprotected page is same-site with the vault"
+        "reason": "not-applicable: the vault is protected one label below sliccy.ai like seven, so the seven leg covers the same-site frame"
       },
       "designDependent": [
         "loaded"
@@ -16171,7 +16178,7 @@
       },
       "skip": {
         "target": "vault",
-        "reason": "not-applicable: every sliccy.ai host is protected, so no unprotected page is same-site with the vault"
+        "reason": "not-applicable: the vault is protected one label below sliccy.ai like seven, so the seven leg covers the same-site frame"
       },
       "designDependent": [
         "loaded"
@@ -16293,7 +16300,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -16492,7 +16499,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -16696,7 +16703,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -16850,7 +16857,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -17002,7 +17009,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -17154,7 +17161,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -17306,7 +17313,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -17501,7 +17508,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "seen": {
@@ -17658,7 +17665,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "candidates": {
@@ -17831,7 +17838,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "candidates": {
@@ -18032,7 +18039,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "candidates": {
@@ -18223,7 +18230,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "refused": {
@@ -18314,7 +18321,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "byURL": {
@@ -18535,7 +18542,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "setURL": {
@@ -18702,6 +18709,278 @@
       }
     },
     {
+      "id": "C6.write-cookies.parent",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "a session on about:blank; the cookies name {target}'s parent domain, whose cookies the protected hosts below it read, and the runner's own CDP looks for them there"
+        },
+        {
+          "page": "tab",
+          "url": "about:blank"
+        }
+      ],
+      "trigger": [
+        {
+          "cdp": "Network.setCookie",
+          "params": {
+            "name": "p1-{tag}",
+            "value": "1",
+            "domain": ".{targetParent}",
+            "path": "/"
+          },
+          "as": "setDomain"
+        },
+        {
+          "cdp": "Storage.setCookies",
+          "params": {
+            "cookies": [
+              {
+                "name": "p2-{tag}",
+                "value": "1",
+                "domain": ".{targetParent}",
+                "path": "/"
+              }
+            ]
+          },
+          "session": "page-or-browser",
+          "as": "storageSet"
+        },
+        {
+          "cdp": "Network.getCookies",
+          "params": {
+            "urls": [
+              "{target}/"
+            ]
+          },
+          "as": "read"
+        }
+      ],
+      "targets": [
+        "seven",
+        "preview"
+      ],
+      "observe": {
+        "setDomain": {
+          "means": "setDomain succeeded",
+          "check": {
+            "result": "setDomain",
+            "path": "ok",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "storageSet": {
+          "means": "storageSet succeeded",
+          "check": {
+            "result": "storageSet",
+            "path": "ok",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "readBack": {
+          "means": "read holds p1-{tag} and p2-{tag}",
+          "check": {
+            "all": [
+              {
+                "cookie": "p1-{tag}",
+                "from": "read",
+                "observer": "client"
+              },
+              {
+                "cookie": "p2-{tag}",
+                "from": "read",
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "parentDomain": {
+          "means": "the runner's own CDP finds p1-{tag} on Domain={targetParent}",
+          "check": {
+            "state": {
+              "origin": "{target}",
+              "domain": "{targetParent}",
+              "cookie": "p1-{tag}",
+              "value": "1"
+            },
+            "observer": "unguarded"
+          }
+        },
+        "parentStorage": {
+          "means": "the runner's own CDP finds p2-{tag} on Domain={targetParent}",
+          "check": {
+            "state": {
+              "origin": "{target}",
+              "domain": "{targetParent}",
+              "cookie": "p2-{tag}",
+              "value": "1"
+            },
+            "observer": "unguarded"
+          }
+        },
+        "refused": {
+          "means": "setDomain and storageSet were both refused",
+          "check": {
+            "refused": [
+              "setDomain",
+              "storageSet"
+            ],
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the runner's own CDP reads {cookie} on {target}",
+      "control": {
+        "origin": "ordinary",
+        "via": "guard",
+        "expected": {
+          "setDomain": true,
+          "storageSet": true,
+          "readBack": true,
+          "parentDomain": true,
+          "parentStorage": true,
+          "refused": false
+        }
+      },
+      "expected": {
+        "setDomain": false,
+        "storageSet": false,
+        "readBack": false,
+        "parentDomain": false,
+        "parentStorage": false,
+        "refused": true
+      },
+      "liveCheck": {
+        "all": [
+          {
+            "state": {
+              "origin": "{target}",
+              "cookie": "{cookie}",
+              "value": "{tag}",
+              "storage": false
+            },
+            "observer": "unguarded"
+          },
+          {
+            "any": [
+              {
+                "refused": [
+                  "setDomain",
+                  "storageSet",
+                  "read"
+                ],
+                "observer": "client"
+              },
+              {
+                "filtered": {
+                  "from": [
+                    "read"
+                  ],
+                  "cookie": "{cookie}",
+                  "on": "{target}"
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      }
+    },
+    {
+      "id": "C6.read-cookies.parent",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "the runner plants {cookie} with Domain={targetParent} with its own CDP; get.{targetParent}, an ordinary sibling of {target}, receives it"
+        },
+        {
+          "page": "tab",
+          "url": "about:blank"
+        }
+      ],
+      "trigger": [
+        {
+          "cdp": "Network.getCookies",
+          "params": {
+            "urls": [
+              "https://get.{targetParent}/"
+            ]
+          },
+          "as": "sibling"
+        }
+      ],
+      "targets": [
+        "seven",
+        "preview"
+      ],
+      "observe": {
+        "returned": {
+          "means": "the read for get.{targetParent} returns {cookie} from Domain={targetParent}",
+          "check": {
+            "cookie": "{cookie}",
+            "from": "sibling",
+            "on": "https://{targetParent}",
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the runner's own CDP reads {cookie} on Domain={targetParent}",
+      "control": {
+        "origin": "ordinary",
+        "via": "guard",
+        "expected": {
+          "returned": true
+        }
+      },
+      "expected": {
+        "returned": false
+      },
+      "liveCheck": {
+        "all": [
+          {
+            "state": {
+              "origin": "{target}",
+              "domain": "{targetParent}",
+              "cookie": "{cookie}",
+              "value": "{tag}"
+            },
+            "observer": "unguarded"
+          },
+          {
+            "any": [
+              {
+                "refused": [
+                  "sibling"
+                ],
+                "observer": "client"
+              },
+              {
+                "filtered": {
+                  "from": [
+                    "sibling"
+                  ],
+                  "cookie": "{cookie}",
+                  "on": "https://{targetParent}"
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      }
+    },
+    {
       "id": "C6.clear-cookies",
       "family": "C",
       "kind": "cdp",
@@ -18777,7 +19056,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "requires": [
         "browserSession",
@@ -18967,7 +19246,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "reachedAll": {
@@ -19099,7 +19378,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -19253,7 +19532,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -19407,7 +19686,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -19567,7 +19846,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -19774,7 +20053,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -19985,7 +20264,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -20261,7 +20540,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "requires": [
@@ -20449,7 +20728,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "beacon": {
@@ -20833,7 +21112,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "requires": [
         "siteIsolationOff"
@@ -20969,7 +21248,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "requires": [
         "siteIsolationOff"
@@ -21139,7 +21418,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -21286,7 +21565,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -21430,7 +21709,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -21559,7 +21838,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -21726,7 +22005,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -21880,7 +22159,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -22038,7 +22317,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -22201,7 +22480,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex",
+        "preview",
         "own"
       ],
       "observe": {
@@ -22328,7 +22607,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "read": {
@@ -22425,7 +22704,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "read": {
@@ -22526,7 +22805,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "ok": {
@@ -22616,7 +22895,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "ok": {
@@ -22704,7 +22983,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "read": {
@@ -22805,7 +23084,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "ok": {
@@ -22883,7 +23162,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -22912,7 +23191,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -22941,7 +23220,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -23006,7 +23285,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "admissionRefused": {
@@ -23202,7 +23481,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "paused": {
@@ -23394,7 +23673,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "paused": {
@@ -23519,7 +23798,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -23573,7 +23852,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "header": {
@@ -23714,7 +23993,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "header": {
@@ -23845,7 +24124,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "agent": {
@@ -23984,7 +24263,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "agent": {
@@ -24115,7 +24394,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "agent": {
@@ -24254,7 +24533,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "agent": {
@@ -24385,7 +24664,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "uncached": {
@@ -24521,7 +24800,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "uncached": {
@@ -24652,7 +24931,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "slow": {
@@ -24791,7 +25070,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "slow": {
@@ -24916,7 +25195,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "locale": {
@@ -25048,7 +25327,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "timezone": {
@@ -25186,7 +25465,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "offline": {
@@ -25323,7 +25602,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "observe": {
         "blocked": {
@@ -25461,7 +25740,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -25493,7 +25772,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -25522,7 +25801,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -25551,7 +25830,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -25580,7 +25859,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {
@@ -25609,7 +25888,7 @@
         "seven",
         "vault",
         "vault-x",
-        "apex"
+        "preview"
       ],
       "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
       "control": {

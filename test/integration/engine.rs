@@ -3,6 +3,7 @@ use slicc_browsers::engine::{Engine, Har, Role, TargetFacts, ABI};
 use slicc_browsers::{protected, CATALOG};
 
 #[test]
+#[allow(deprecated)]
 fn every_protected_vector_runs_through_native_decisions() {
     let vectors = protected::vectors();
     let e = Engine::embedded()
@@ -122,4 +123,60 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
     assert!(Engine::from_catalog("{}").is_err());
     c["seven"]["originHostPattern"] = json!("(");
     assert!(Engine::from_catalog(&c.to_string()).is_err());
+}
+
+#[test]
+fn the_zone_protects_sliccy_ai_one_label_deep() {
+    let e = Engine::embedded().unwrap();
+    for (url, protected, role) in [
+        ("https://seven.sliccy.ai/", true, Role::Seven),
+        ("https://main--seven.sliccy.ai/", true, Role::Seven),
+        ("https://www.sliccy.ai/7", true, Role::Seven),
+        ("https://vault.sliccy.ai/", true, Role::Slicc),
+        ("https://vault-feature-x.sliccy.ai/", true, Role::Slicc),
+        ("http://main--seven.sliccy.ai:8080/", true, Role::Slicc),
+        ("https://a_b.sliccy.ai/", true, Role::Slicc),
+        ("https://get.sliccy.ai/", false, Role::Ordinary),
+        ("https://lease-pilot.sliccy.ai/", false, Role::Ordinary),
+        ("https://sliccy.ai/", false, Role::Ordinary),
+        ("https://a.b.sliccy.ai/", false, Role::Ordinary),
+        ("https://main--seven.sliccy.ai../", false, Role::Ordinary),
+        ("https://sliccy.ai.example.com/", false, Role::Ordinary),
+    ] {
+        let class = e.url_class(url);
+        assert_eq!((class.protected, class.role), (protected, role), "{url}");
+    }
+    for (domain, protected) in [
+        (".sliccy.ai", true),
+        ("sliccy.ai", true),
+        ("ai", true),
+        ("main--seven.sliccy.ai", true),
+        ("get.sliccy.ai", false),
+        ("a.b.sliccy.ai", false),
+        ("main--seven.sliccy.ai..", false),
+    ] {
+        assert_eq!(e.cookie_domain(domain), protected, "{domain}");
+    }
+    for (key, protected) in [
+        ("https://widget.example/^0https://sliccy.ai", true),
+        ("https://widget.example/^0https://get.sliccy.ai", false),
+        ("https://sliccy.ai/", false),
+    ] {
+        assert_eq!(e.storage_key(key).protected, protected, "{key}");
+    }
+    let mut c: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+    c["protectedOrigins"]["domains"] = json!(["example.test"]);
+    c["protectedOrigins"]["hosts"] = json!(["named.other.test"]);
+    c["protectedOrigins"]
+        .as_object_mut()
+        .unwrap()
+        .remove("zones");
+    let legacy = Engine::from_catalog(&c.to_string()).unwrap();
+    assert!(!legacy.url("https://seven.sliccy.ai/"));
+    assert!(legacy.cookie_domain("other.test"));
+    assert!(
+        !legacy
+            .storage_key("https://widget.example/^0https://other.test")
+            .protected
+    );
 }

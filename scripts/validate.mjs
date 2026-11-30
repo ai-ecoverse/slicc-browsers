@@ -234,10 +234,10 @@ if (JSON.stringify(vectors.errorPage) !== JSON.stringify(po.errorPage))
 if (!po.domains.every((d) => po.domains.every((x) => d === x || !d.endsWith(`.${x}`))))
   fail('catalog.json: protectedOrigins.domains lists a domain under another');
 const m = protectedOrigins(po, vectors.origins);
-const byName = protectedOrigins({ ...po, domains: [] });
+const byName = protectedOrigins({ ...po, domains: [], zones: [] });
 for (const h of po.hosts) {
   if (!byName.url(`https://${h}/`) || !byName.cookieDomain(h))
-    fail(`catalog.json: ${h} in protectedOrigins.hosts isn't protected without domains`);
+    fail(`catalog.json: ${h} in protectedOrigins.hosts isn't protected without domains and zones`);
   if (
     !vectors.urls.some((v) => {
       try {
@@ -295,6 +295,112 @@ for (const o of po.keptOrigins ?? []) {
   if (!(vectors.keptTargets ?? []).some((v) => v.kept && v.contextOrigin === o))
     fail(`protected.json: no kept inheriting-document vector for ${o}`);
 }
+const zones = po.zones ?? [];
+const zoneMatch = protectedOrigins({ ...po, domains: [], hosts: [] });
+const zoneHost = (label, zone) => `${label}.${zone.domain}`;
+const vaultFamily = (label) => label === 'vault' || label.startsWith('vault-');
+const sevenHost = new RegExp(catalog.seven.originHostPattern);
+const vectorHosts = [
+  ...vectors.urls.map((v) => URL.parse(v.url.trim())?.hostname ?? ''),
+  ...vectors.cookieDomains.map((v) => v.domain.toLowerCase().replace(/^\./, '')),
+].map((h) => h.toLowerCase().replace(/\.$/, ''));
+if (!zones.every((z) => !po.domains.some((d) => z.domain === d || z.domain.endsWith(`.${d}`))))
+  fail('catalog.json: a protectedOrigins zone lies under a protected domain');
+const ldh = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const patternMatches = [
+  'a',
+  'a-b',
+  'main--seven',
+  'bb-x',
+  '42',
+  '7a',
+  '1a',
+  'a1',
+  `${'x'.repeat(31)}-${'y'.repeat(31)}`,
+];
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const zonePattern = (domain) =>
+  `^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.${escapeRegExp(domain)}$`;
+for (const zone of zones) {
+  if (catalog.seven.originHostPattern !== zonePattern(zone.domain))
+    fail(
+      `catalog.json: seven.originHostPattern is not the one-label pattern for the zone ${zone.domain}, ${zonePattern(zone.domain)}`
+    );
+  for (const label of patternMatches)
+    if (!sevenHost.test(zoneHost(label, zone)))
+      fail(
+        `catalog.json: seven.originHostPattern does not match ${zoneHost(label, zone)} in the zone ${zone.domain}`
+      );
+  for (const host of [
+    zone.domain,
+    `a.b.${zone.domain}`,
+    `a.seven.${zone.domain}`,
+    `seven.${zone.domain}.example.com`,
+    `seven.not${zone.domain}`,
+    `seven.${zone.domain}x`,
+    `seven.${zone.domain.replace(/[^.]+$/, 'test')}`,
+    'seven.example.com',
+    `${'x'.repeat(64)}.${zone.domain}`,
+  ])
+    if (sevenHost.test(host))
+      fail(
+        `catalog.json: seven.originHostPattern matches ${host}, which is not one label below the zone ${zone.domain}`
+      );
+  if (!po.hosts.includes(`vault.${zone.domain}`))
+    fail(`catalog.json: protectedOrigins.hosts does not list vault.${zone.domain}`);
+  const labels = new Set([
+    ...sevenLabelsTrue,
+    ...sevenLabelsFalse,
+    ...catalog.seven.excludedLabels,
+    ...(catalog.seven.excludedLabelPrefixes ?? []).map((p) => `${p}x`),
+    ...zone.unprotectedLabels,
+    ...patternMatches,
+    '',
+    'a_b',
+    ...po.hosts
+      .filter((h) => h.endsWith(`.${zone.domain}`))
+      .map((h) => h.slice(0, -zone.domain.length - 1)),
+    ...vectorHosts
+      .filter((h) => h.endsWith(`.${zone.domain}`))
+      .map((h) => h.slice(0, -zone.domain.length - 1))
+      .filter((l) => !l.includes('.')),
+  ]);
+  for (const label of labels) {
+    const zoned = zoneMatch.url(`https://${zoneHost(label, zone)}/`);
+    const owned = ldh.test(label)
+      ? (sevenHost.test(zoneHost(label, zone)) && isSevenLabel(catalog.seven, label)) ||
+        vaultFamily(label)
+      : true;
+    if (zoned !== owned)
+      fail(
+        `catalog.json: the zone ${zone.domain} answers ${zoned} for ${label}, but the Seven role and the vault family answer ${owned}`
+      );
+  }
+  for (const label of zone.unprotectedLabels) {
+    if (isSevenLabel(catalog.seven, label) || vaultFamily(label))
+      fail(`catalog.json: unprotected label ${label} is a Seven or vault label`);
+    if (!vectors.urls.some((v) => !v.protected && v.url === `https://${zoneHost(label, zone)}/`))
+      fail(`protected.json: no unprotected vector for ${zoneHost(label, zone)}`);
+  }
+  for (const [url, want] of [
+    [`https://${zone.domain}/`, false],
+    [`https://a.b.${zone.domain}/`, false],
+    [`https://${zoneHost('seven', zone)}/`, true],
+  ])
+    if (!vectors.urls.some((v) => v.url === url && v.protected === want))
+      fail(`protected.json: no vector for ${url} with protected ${want}`);
+  if (!vectors.cookieDomains.some((v) => v.domain === `.${zone.domain}` && v.protected))
+    fail(`protected.json: no protected cookie-domain vector for .${zone.domain}`);
+}
+for (const excluded of zones.length > 0 ? catalog.seven.excludedLabels : []) {
+  if (!vaultFamily(excluded) && !zones.some((z) => z.unprotectedLabels.includes(excluded)))
+    fail(
+      `catalog.json: Seven excludes ${excluded}, which is neither vault nor an unprotected label`
+    );
+}
+const zoneless = protectedOrigins({ ...po, zones: [] }, vectors.origins);
+if (zones.length > 0 && !vectors.urls.some((v) => v.protected && !zoneless.url(v.url)))
+  fail('protected.json: no url vector fails a consumer that ignores zones');
 if (reserved.test(JSON.stringify(vectors))) fail('protected.json: never use ports 9222-9229');
 
 const co = catalog.credentialOrigins;
@@ -307,6 +413,22 @@ check('debugger-stage1', read('debugger-stage1.json'), 'debugger-stage1.json');
 const guard = read('guard-vectors.json');
 check('guard-vectors', guard, 'guard-vectors.json');
 const gv = (message) => fail(`guard-vectors.json: ${message}`);
+const targetHost = (name) => guard.targets?.[name]?.host;
+for (const name of ['seven', 'vault', 'vault-x', 'preview'])
+  if (targetHost(name) && !m.url(`https://${targetHost(name)}/`))
+    gv(`target ${name} host ${targetHost(name)} is not a protected host`);
+for (const name of ['apex', 'ordinary-same-site'])
+  if (targetHost(name) && m.url(`https://${targetHost(name)}/`))
+    gv(`target ${name} host ${targetHost(name)} is a protected host`);
+if (
+  targetHost('ordinary-same-site') &&
+  !zones.some((z) =>
+    [targetHost('ordinary-same-site'), targetHost('seven')].every((h) =>
+      h?.endsWith(`.${z.domain}`)
+    )
+  )
+)
+  gv('target ordinary-same-site is not same-site with the seven target');
 const flat = (list) => (list ?? []).flatMap((st) => [st, ...flat(st.children)]);
 const methods = (list, side) =>
   flat(list)
@@ -598,6 +720,10 @@ for (const text of strings(guard.placeholders)) {
     if (!placeholders.has(name)) gv(`placeholders uses {${name}}, which it doesn't list`);
   }
 }
+for (const text of strings(guard.vectors))
+  for (const [, label] of text.matchAll(/:\/\/([a-z0-9-]+)\.\{targetParent\}/g))
+    if (!zones.some((z) => z.unprotectedLabels.includes(label)))
+      gv(`${label}.{targetParent} is not an unprotected label of a protectedOrigins zone`);
 const ports = /:922[2-9](?!\d)/;
 for (const u of strings(guard)) {
   if (reserved.test(u) || ports.test(u)) gv(`never use ports 9222-9229 (${u})`);

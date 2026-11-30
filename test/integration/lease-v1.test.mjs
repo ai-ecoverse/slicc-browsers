@@ -184,6 +184,17 @@ test('WHATWG normalization never turns a malformed or protected allow rule into 
     assert.equal(leaseScope(catalog, rules), null);
 });
 
+test('an empty catalog credential-origin list imposes no sign-in hostname rule', () => {
+  const policy = { ...catalog, credentialOrigins: { ...catalog.credentialOrigins, origins: [] } };
+  const url = 'https://ims-na1.adobelogin.com';
+  const rule = { kind: 'origin', url };
+  assert.deepEqual(parseLeaseAllow(policy, url), rule);
+  const allows = leaseScope(policy, [rule]);
+  assert.equal(allows?.(url + '/'), true);
+  assert.equal(allows('https://billing.example/'), false);
+  assert.equal(leaseScope(policy, [rule], [url]), null);
+});
+
 test('the initial-exact pilot candidate keeps general matching, typed grant echo and operator review distinct', () => {
   for (const rows of [
     scope.exactInitialPilotCases,

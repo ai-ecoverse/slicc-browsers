@@ -276,11 +276,12 @@ data:    binding_32 = SHA256(ASCII(exact compact JWT))
         Normalize browser document host case, IDNA and default port; do not infer sibling hosts or
         include subdomains. For narrow path rules decline ambiguous dot segments and percent-encoded
         slash/backslash in raw path. Use URL path segments, never string-prefix an entire URL or
-        unescape it a second time. Deny protected browser/file/extension, catalog
-        protected/credential origins and broker-specific protected surfaces first. Never turn a rule
-        parse failure, unknown URL, opaque origin or inherited frame into an allowed origin.
-        Implementations unable to match a canonicalized URL safely must refuse that action; do not
-        silently convert a narrow rule into an origin.
+        unescape it a second time. Deny protected browser/file/extension, catalog protected origins
+        and broker-specific protected surfaces first. With an empty catalog credential-origin list,
+        a sign-in hostname is not a reason to reject a rule. The sign-in hold remains independent of
+        URL matching. Never turn a rule parse failure, unknown URL, opaque origin or inherited frame
+        into an allowed origin. Implementations unable to match a canonicalized URL safely must
+        refuse that action; do not silently convert a narrow rule into an origin.
         <a href="../../lease-scope.mjs"
           ><code>leaseScope(catalog, allow, extraProtectedOrigins?)</code></a
         >

@@ -5,6 +5,9 @@ use slicc_browsers::{protected, CATALOG};
 fn decisions(e: &Engine, vectors: protected::Vectors) {
     for row in vectors.urls {
         assert_eq!(e.url(&row.url), row.protected, "{row:?}");
+        if let Some(expected) = row.read_only {
+            assert_eq!(e.url_read_only(&row.url), expected, "{row:?}");
+        }
         assert_eq!(e.har(&row.url) == Har::Exclude, row.protected, "{row:?}");
     }
     for row in vectors.targets {
@@ -159,6 +162,16 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
     c["seven"]["originHostPattern"] = json!(r"^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.example$");
     c["protectedOrigins"]["domains"] = json!(["example"]);
     c["credentialOrigins"] = json!(false);
+    c["protectedOrigins"]
+        .as_object_mut()
+        .unwrap()
+        .remove("refusal");
+    let parsed: slicc_browsers::ProtectedOrigins =
+        serde_json::from_value(c["protectedOrigins"].clone()).unwrap();
+    assert_eq!(
+        parsed.refusal,
+        slicc_browsers::catalog().protected_origins.refusal
+    );
     let custom = Engine::from_catalog(&c.to_string()).unwrap();
     assert_eq!(custom.url_class("https://tenant.example").role, Role::Seven);
     assert!(!custom.url_read_only("not parseable"));

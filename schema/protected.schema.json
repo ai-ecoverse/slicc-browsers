@@ -39,6 +39,7 @@
         "required": ["url", "protected"],
         "properties": {
           "url": { "type": "string" },
+          "readOnly": { "type": "boolean" },
           "note": { "type": "string", "minLength": 1 },
           "protected": { "type": "boolean" }
         }

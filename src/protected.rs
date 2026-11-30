@@ -33,6 +33,8 @@ pub struct Vectors {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UrlVector {
     pub url: String,
+    #[serde(default, rename = "readOnly", skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub protected: bool,

@@ -32,6 +32,9 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	}
 	for _, r := range v.URLs {
 		check(r.URL, r.Protected)(e.URL(r.URL))
+		if r.ReadOnly != nil {
+			check(r.URL, *r.ReadOnly)(e.URLReadOnly(r.URL))
+		}
 		h, err := e.HAR(r.URL)
 		if err != nil || (h == engine.Exclude) != r.Protected {
 			t.Fatalf("HAR %q: %s %v", r.URL, h, err)
@@ -112,6 +115,33 @@ func TestEngineMemoIsolation(t *testing.T) {
 	}
 	if _, err := first.URL(url); err == nil {
 		t.Fatal("memo used after close")
+	}
+}
+
+func TestEngineDoesNotMemoizeErrors(t *testing.T) {
+	valid := engine.New(engine.Config{})
+	invalid := engine.New(engine.Config{Catalog: "{}"})
+	t.Cleanup(func() {
+		if err := valid.Close(); err != nil {
+			t.Error(err)
+		}
+		if err := invalid.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	const url = "https://ordinary.example"
+	warm := testing.AllocsPerRun(5, func() {
+		if ok, err := valid.URL(url); err != nil || ok {
+			t.Fatal(ok, err)
+		}
+	})
+	retries := testing.AllocsPerRun(5, func() {
+		if refuse, err := invalid.URL(url); err == nil || !refuse {
+			t.Fatal("expected initialization error")
+		}
+	})
+	if retries <= 2*warm {
+		t.Fatalf("short request reused a failure: %.0f allocations, successful hit %.0f", retries, warm)
 	}
 }
 

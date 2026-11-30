@@ -1962,7 +1962,7 @@
     },
     {
       "key": "view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:https://seven.sliccy.ai/",
-      "protected": false
+      "protected": true
     },
     {
       "key": "https://example.com/^0http://[::1",

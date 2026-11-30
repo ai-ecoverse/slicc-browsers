@@ -55,8 +55,14 @@ function exchange(wasm, method, input) {
   return answer.ok;
 }
 
+function encode(value) {
+  return encoder.encode(
+    JSON.stringify(value, (_, v) => (typeof v === 'string' ? v.toWellFormed() : v))
+  );
+}
+
 function binding(module, config) {
-  const input = encoder.encode(JSON.stringify(config));
+  const input = encode(config);
   function create() {
     const wasm = new WebAssembly.Instance(module).exports;
     if (wasm.engine_abi() !== 1) throw new Error('unsupported engine ABI');
@@ -68,7 +74,7 @@ function binding(module, config) {
   function call(request) {
     try {
       instance ??= create();
-      const result = exchange(instance, 'engine_call', encoder.encode(JSON.stringify(request)));
+      const result = exchange(instance, 'engine_call', encode(request));
       const ok =
         request.op === 'batch'
           ? Array.isArray(result) &&

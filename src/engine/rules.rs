@@ -78,8 +78,8 @@ fn field(name: &str, valid: bool) -> Result<(), String> {
     }
 }
 
-#[allow(deprecated)]
 fn validate(r: &ProtectedOrigins) -> Result<(), String> {
+    field("unparseable", r.unparseable == "protected")?;
     for (name, values) in [("hosts", &r.hosts), ("domains", &r.domains)] {
         field(name, values.iter().all(|s| hostname(s)))?;
     }

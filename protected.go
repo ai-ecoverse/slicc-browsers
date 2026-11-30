@@ -145,6 +145,7 @@ type ProtectedVectors struct {
 }
 
 type URLVector struct {
+	ReadOnly  *bool  `json:"readOnly,omitempty"`
 	Note      string `json:"note,omitempty"`
 	URL       string `json:"url"`
 	Protected bool   `json:"protected"`

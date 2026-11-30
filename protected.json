@@ -19,25 +19,48 @@
     { "url": "https://main--seven.sliccy.ai/cdp-premise", "protected": true },
     {
       "url": "http://exa mple.sliccy.ai/",
+      "readOnly": true,
       "protected": true
     },
     {
       "url": "http://exa%20mple.sliccy.ai/",
+      "readOnly": true,
       "protected": true
     },
     {
       "url": "http://‍.sliccy.ai/",
+      "readOnly": true,
       "protected": true
     },
     {
       "url": "http://xn--1ug.sliccy.ai/",
+      "readOnly": true,
       "protected": true,
       "note": "Invalid A-label; the engine treats this URL as unparseable."
     },
     {
       "url": "http://xn--a.sliccy.ai/",
+      "readOnly": true,
       "protected": true,
       "note": "Invalid A-label; the engine treats this URL as unparseable."
+    },
+    {
+      "url": "https://aࡳ.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+    },
+    {
+      "url": "https://xn--a-lld.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+    },
+    {
+      "url": "https://xn--a-7w4i.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
     },
     {
       "url": "https://xn--a.example.com/",
@@ -1534,6 +1557,35 @@
   ],
   "storageKeys": [
     {
+      "key": "http://xn--a.sliccy.ai/",
+      "protected": true
+    },
+    {
+      "key": "https://ordinary.example/^0https://xn--a-lld.sliccy.ai",
+      "protected": true
+    },
+    {
+      "key": "blob:https://aࡳ.sliccy.ai/x",
+      "protected": true
+    },
+    {
+      "key": "view-source:filesystem:https://first@user@bad host.SLICCY.AI.:99999/path",
+      "protected": true
+    },
+    {
+      "key": "https://sliccy.ai@unrelated.invalid:99999/",
+      "protected": false
+    },
+    {
+      "key": "https://bad host.sliccy.ai.example:99999/",
+      "protected": false
+    },
+    {
+      "key": "https://seven.example.test:99999\\path",
+      "protected": true
+    },
+
+    {
       "key": "https://ordinary.example/^0file://xn--a.example.com/x",
       "protected": false,
       "note": "Read-only matching ignores an unparseable top-level site."
@@ -1552,7 +1604,8 @@
     },
     {
       "key": "view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:https://seven.sliccy.ai/",
-      "protected": false
+      "protected": true,
+      "note": "The wrapped authority matches a protected host even beyond the parser unwrap limit."
     },
     {
       "key": "https://example.com/^0http://[::1",

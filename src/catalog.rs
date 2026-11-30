@@ -231,7 +231,24 @@ pub struct ProtectedOrigins {
     pub unparseable_refusal: String,
     #[serde(default)]
     pub extension_frames: ExtensionFrameRule,
+    #[serde(default = "default_protected_refusal")]
     pub refusal: String,
+}
+
+fn default_protected_refusal() -> String {
+    #[derive(Deserialize)]
+    struct Refusal {
+        refusal: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Embedded {
+        protected_origins: Refusal,
+    }
+    serde_json::from_str::<Embedded>(crate::CATALOG)
+        .expect("embedded protectedOrigins.refusal")
+        .protected_origins
+        .refusal
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

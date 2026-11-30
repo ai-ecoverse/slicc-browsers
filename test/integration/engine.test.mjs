@@ -60,7 +60,7 @@ test('every protected.json decision agrees with the reference and is determinist
 test('custom rules govern roles, credentials, extra extension origins and read-only errors', () => {
   const c = structuredClone(catalog);
   c.protectedOrigins.domains = ['example.test'];
-  c.seven.originHostPattern = '^([a-z-]+)\\.example\\.test$';
+  c.seven.originHostPattern = c.seven.originHostPattern.replace('sliccy\\.ai', 'example\\.test');
   c.seven.excludedLabels = ['skip'];
   c.seven.excludedLabelPrefixes = ['reserved-'];
   c.credentialOrigins.origins = ['https://overlap.example.test', 'https://login.example.org'];
@@ -70,6 +70,12 @@ test('custom rules govern roles, credentials, extra extension origins and read-o
     ['https://skip.example.test', 'slicc'],
     ['https://reserved-a.example.test', 'slicc'],
     ['http://tenant.example.test', 'slicc'],
+    ['view-source:https://tenant.example.test', 'slicc'],
+    ['https://a.b.example.test', 'slicc'],
+    ['https://-invalid.example.test', 'slicc'],
+    ['https://invalid-.example.test', 'slicc'],
+    [`https://${'a'.repeat(63)}.example.test`, 'seven'],
+    [`https://${'a'.repeat(64)}.example.test`, 'slicc'],
     ['https://seven.sliccy.ai', 'ordinary'],
     ['https://login.example.org', 'credential'],
   ];
@@ -101,6 +107,8 @@ test('custom rules govern roles, credentials, extra extension origins and read-o
   );
   assert.throws(() => e.batch([{ op: 'unsupported' }]));
   assert.throws(() => engine({ catalog: {} }));
+  c.seven.originHostPattern = '^.*$';
+  assert.throws(() => engine({ catalog: c }), /unsupported seven originHostPattern/);
 });
 
 test('an uninitialized instance and failed reinitialization never produce a decision', () => {

@@ -104,7 +104,7 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
         );
     }
     let mut c: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
-    c["seven"]["originHostPattern"] = json!("^(tenant)\\.example$");
+    c["seven"]["originHostPattern"] = json!(r"^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.example$");
     c["protectedOrigins"]["domains"] = json!(["example"]);
     c["credentialOrigins"]["origins"] = json!(["https://tenant.example/path"]);
     let custom = Engine::from_catalog(&c.to_string()).unwrap();

@@ -79,7 +79,7 @@ Everything except `./fixture` runs in a browser as well as in Node. `protected.m
 
 ## Engine
 
-One rules engine classifies protected and credential origins, targets, cookie domains, storage keys and HAR request URLs. Use Rust’s `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go’s `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go run the same import-free wasm (491 KiB; budget 512 KiB). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals.
+One rules engine classifies protected and credential origins, targets, cookie domains, storage keys and HAR request URLs. Use Rust’s `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go’s `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go run the same import-free wasm (332 KiB; budget 512 KiB). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals.
 
 ## The catalog
 
@@ -260,6 +260,7 @@ Use Go 1.26, rustup (see `rust-toolchain.toml`), Node 24+ and Chrome/Chromium (`
 | command | what it does |
 | --- | --- |
 | `npm run corpus` | rebuilds `corpus.json` from `corpus/` |
+| `npm run engine` | rebuilds both wasm artifacts; Linux CI verifies the release bytes |
 | `npm run validate` | checks every file against its schema and the rules a schema can't express, and runs `protected.json` through `protected.mjs` |
 | `npm run lint` | the JavaScript, Go and Rust linters and formatters, and a `wasm32-wasip1` check of each feature |
 | `npm test` | every file in `test/integration/`: validation, the Node, Go and Rust tests, and the reference runner against real Chromium with no guard, where every control must pass and every protection must fail |

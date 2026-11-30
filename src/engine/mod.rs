@@ -1,7 +1,8 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use crate::{CredentialOrigins, ProtectedOrigins, Seven};
-use regex_lite::Regex;
+mod rules;
+use crate::ProtectedOrigins;
+use rules::CatalogRules;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 use url::Url;
@@ -62,20 +63,9 @@ pub struct TargetFacts {
     pub context_origin: Option<String>,
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct CatalogRules {
-    schema: u32,
-    seven: Seven,
-    protected_origins: ProtectedOrigins,
-    #[serde(default)]
-    credential_origins: CredentialOrigins,
-}
-
 #[derive(Clone)]
 pub struct Engine {
     catalog: CatalogRules,
-    seven: Regex,
     kept_origins: Vec<String>,
     extra: Vec<String>,
     extra_hosts: Vec<String>,
@@ -141,11 +131,7 @@ impl Engine {
     }
 
     pub fn from_catalog(text: &str) -> Result<Self, String> {
-        let catalog: CatalogRules = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if catalog.schema != crate::SCHEMA {
-            return Err(format!("unsupported catalog schema {}", catalog.schema));
-        }
-        let seven = Regex::new(&catalog.seven.origin_host_pattern).map_err(|e| e.to_string())?;
+        let catalog = CatalogRules::parse(text)?;
         let kept_origins = catalog
             .protected_origins
             .kept_origins
@@ -167,12 +153,11 @@ impl Engine {
         });
         let info = EngineInfo {
             abi: ABI,
-            catalog_schema: catalog.schema,
+            catalog_schema: crate::SCHEMA,
             digest: format!("{digest:016x}"),
         };
         Ok(Self {
             catalog,
-            seven,
             kept_origins,
             credential_hosts,
             extra: Vec::new(),
@@ -263,16 +248,7 @@ impl Engine {
             });
         }
         if has(&r.schemes, s) && (has(&r.hosts, h) || r.domains.iter().any(|d| under(h, d))) {
-            let label = self
-                .seven
-                .captures(h)
-                .and_then(|c| c.get(1))
-                .map(|m| m.as_str());
-            if direct_https
-                && s == "https"
-                && s == self.catalog.seven.origin_scheme
-                && label.is_some_and(|l| self.catalog.seven.is_seven_label(l))
-            {
+            if direct_https && s == "https" && self.catalog.seven(h) {
                 return Some(Role::Seven);
             }
             return Some(Role::Slicc);

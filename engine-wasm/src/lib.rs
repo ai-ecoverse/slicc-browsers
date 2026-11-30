@@ -92,85 +92,48 @@ pub extern "C" fn engine_init(ptr: u32, len: u32) -> u64 {
     })
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "op", rename_all = "camelCase")]
-enum Call {
-    Url {
-        url: String,
-        #[serde(rename = "readOnly", default)]
-        read_only: bool,
-    },
-    UrlClass {
-        url: String,
-    },
-    Target(TargetFacts),
-    Kept {
-        url: String,
-    },
-    KeptTarget(TargetFacts),
-    Unparseable {
-        url: String,
-    },
-    CookieDomain {
-        domain: String,
-    },
-    StorageKey {
-        key: String,
-    },
-    ExtensionFrame {
-        url: String,
-    },
-    CredentialUrl {
-        url: String,
-    },
-    CredentialCookieDomain {
-        domain: String,
-    },
-    CredentialTopLevelSite {
-        url: String,
-    },
-    CredentialStorageKey {
-        key: String,
-    },
-    CredentialHosts,
-    CredentialRefusal,
-    Har {
-        url: String,
-    },
-    Info,
-}
-
-impl Call {
-    fn run(self, e: &Engine) -> Value {
-        match self {
-            Self::Url { url, read_only } => json!(if read_only {
-                e.url_read_only(&url)
-            } else {
-                e.url(&url)
-            }),
-            Self::UrlClass { url } => json!(e.url_class(&url)),
-            Self::Target(t) => json!(e.target(&t)),
-            Self::Kept { url } => json!(e.kept(&url)),
-            Self::KeptTarget(t) => json!(e.kept_target(&t)),
-            Self::Unparseable { url } => json!(e.unparseable(&url)),
-            Self::CookieDomain { domain } => json!(e.cookie_domain(&domain)),
-            Self::StorageKey { key } => json!(e.storage_key(&key)),
-            Self::ExtensionFrame { url } => json!(e.extension_frame(&url)),
-            Self::CredentialUrl { url } => json!(e.credential_url(&url)),
-            Self::CredentialCookieDomain { domain } => json!(e.credential_cookie_domain(&domain)),
-            Self::CredentialTopLevelSite { url } => json!(e.credential_top_level_site(&url)),
-            Self::CredentialStorageKey { key } => json!(e.credential_storage_key(&key)),
-            Self::CredentialHosts => json!(e.credential_hosts()),
-            Self::CredentialRefusal => json!(e.credential_refusal()),
-            Self::Har { url } => json!(e.har(&url)),
-            Self::Info => json!(e.info()),
+fn run(e: &Engine, request: Value) -> Result<Value, String> {
+    let field = |key: &str| {
+        request
+            .get(key)
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("missing or invalid {key}"))
+    };
+    let boolean = match field("op")? {
+        "url" => {
+            let url = field("url")?;
+            match request.get("readOnly").map(Value::as_bool) {
+                None | Some(Some(false)) => e.url(url),
+                Some(Some(true)) => e.url_read_only(url),
+                _ => return Err("invalid readOnly".into()),
+            }
         }
-    }
-}
-
-#[derive(Deserialize)]
-struct Batch {
-    calls: Vec<Call>,
+        "target" | "keptTarget" => {
+            let kept = field("op")? == "keptTarget";
+            let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            if kept {
+                e.kept_target(&facts)
+            } else {
+                e.target(&facts)
+            }
+        }
+        "urlClass" => return Ok(json!(e.url_class(field("url")?))),
+        "kept" => e.kept(field("url")?),
+        "unparseable" => e.unparseable(field("url")?),
+        "cookieDomain" => e.cookie_domain(field("domain")?),
+        "storageKey" => e.storage_key(field("key")?),
+        "extensionFrame" => e.extension_frame(field("url")?),
+        "credentialUrl" => e.credential_url(field("url")?),
+        "credentialCookieDomain" => e.credential_cookie_domain(field("domain")?),
+        "credentialTopLevelSite" => e.credential_top_level_site(field("url")?),
+        "credentialStorageKey" => e.credential_storage_key(field("key")?),
+        "credentialHosts" => return Ok(json!(e.credential_hosts())),
+        "credentialRefusal" => return Ok(json!(e.credential_refusal())),
+        "har" => return Ok(json!(e.har(field("url")?))),
+        "info" => return Ok(json!(e.info())),
+        _ => return Err("unknown engine op".into()),
+    };
+    Ok(Value::Bool(boolean))
 }
 
 #[no_mangle]
@@ -178,15 +141,19 @@ pub extern "C" fn engine_call(ptr: u32, len: u32) -> u64 {
     exchange(ptr, len, |bytes| {
         ENGINE.with_borrow(|engine| {
             let e = engine.as_ref().ok_or("engine not initialized")?;
-            let v: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+            let mut v: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
             if v.get("op").and_then(Value::as_str) == Some("batch") {
-                let batch: Batch = serde_json::from_value(v).map_err(|e| e.to_string())?;
-                Ok(Value::Array(
-                    batch.calls.into_iter().map(|c| c.run(e)).collect(),
-                ))
+                let calls = v
+                    .get_mut("calls")
+                    .and_then(Value::as_array_mut)
+                    .ok_or("invalid batch calls")?;
+                calls
+                    .drain(..)
+                    .map(|c| run(e, c))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(Value::Array)
             } else {
-                let call: Call = serde_json::from_value(v).map_err(|e| e.to_string())?;
-                Ok(call.run(e))
+                run(e, v)
             }
         })
     })

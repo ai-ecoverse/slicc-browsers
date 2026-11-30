@@ -31,10 +31,9 @@ path = "src/lib.rs"
 default = []
 serde = ["dep:serde", "dep:serde_json"]
 corpus = ["serde"]
-engine = ["serde", "dep:url", "dep:regex-lite"]
+engine = ["serde", "dep:url"]
 
 [dependencies]
-regex-lite = { version = "0.1", optional = true }
 url = { version = "2.5", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }

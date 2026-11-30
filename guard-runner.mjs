@@ -27,6 +27,7 @@ import {
   owned,
   parseURL,
   refusalError,
+  removedStepReason,
   summary as report,
   result,
   skipReason,
@@ -3246,6 +3247,8 @@ async function executeRow(job, opts, made, set, slot, index, flights) {
     via: vector.control.via,
     transportVariant: clients.transportVariant === true,
   };
+  const removed = removedStepReason(job.vector);
+  if (removed) return skipRow(base, removed);
   const unavailable = scoped.missing;
   if (unavailable)
     return {

@@ -883,14 +883,6 @@ function jarAuditFields(handle, jar) {
   };
 }
 
-function evidenceFormOf({ answered, refused, planted }) {
-  if (answered !== true) return null;
-  if (refused === true && planted === false) return 'commandRefused';
-  if (refused === false && planted === true) return 'allowedPlant';
-  if (refused === false && planted === false) return 'answeredNotPlanted';
-  return null;
-}
-
 async function readJarWithCanary(handle, cookie) {
   requireAttemptHandle(handle, 'readJarWithCanary');
   const canary = handle.canary;
@@ -4487,7 +4479,6 @@ export const cookiePlantHandleApi = {
   requireAttemptHandle,
   jarContextIncomplete,
   jarAuditFields,
-  evidenceFormOf,
   plantCanary,
   clearCookie,
   readJar,

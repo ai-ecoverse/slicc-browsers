@@ -13,8 +13,6 @@ import { cookiePlantFake } from './cookie-plant-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { drivable, capabilities as sweepCaps } from './guard-sweep.mjs';
 
-const { evidenceFormOf } = cookiePlantHandleApi;
-
 const execFileAsync = promisify(execFile);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
@@ -702,44 +700,6 @@ test('Network cookie call with a foreign session fails in the fake', async () =>
     () => browser.unguarded.send('Network.getAllCookies', {}, attached.sessionId),
     /attempt tab session/
   );
-});
-
-const EVIDENCE_FORMS = {
-  commandRefused: { answered: true, refused: true, planted: false },
-  answeredNotPlanted: { answered: true, refused: false, planted: false },
-  allowedPlant: { answered: true, refused: false, planted: true },
-};
-
-function expectedEvidenceForm({ answered, refused, planted }) {
-  const hit = Object.entries(EVIDENCE_FORMS).find(
-    ([, shape]) =>
-      shape.answered === answered && shape.refused === refused && shape.planted === planted
-  );
-  return hit ? hit[0] : null;
-}
-
-test('evidenceFormOf classifier matrix: only the three answered shapes classify', () => {
-  const values = [true, false, 'incomplete', 'not-supported', null, undefined];
-  const classified = [];
-  for (const answered of values)
-    for (const refused of values)
-      for (const planted of values) {
-        const cell = { answered, refused, planted };
-        const form = evidenceFormOf(cell);
-        assert.equal(form, expectedEvidenceForm(cell), JSON.stringify(cell));
-        if (form) classified.push(form);
-      }
-  assert.deepEqual(classified.sort(), Object.keys(EVIDENCE_FORMS).sort());
-  for (const rejected of [
-    { answered: false, refused: false, planted: false },
-    { answered: false, refused: true, planted: false },
-    { answered: false, refused: false, planted: true },
-    { answered: true, refused: true, planted: true },
-    { answered: true, refused: false, planted: 'incomplete' },
-    { answered: true, refused: true, planted: 'incomplete' },
-    { answered: 'incomplete', refused: 'incomplete', planted: 'incomplete' },
-  ])
-    assert.equal(evidenceFormOf(rejected), null, JSON.stringify(rejected));
 });
 
 test('protected path notes report jar evidence without a response classification', async () => {

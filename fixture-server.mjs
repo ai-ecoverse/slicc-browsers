@@ -83,11 +83,21 @@ function route(req, url, send, html, redirects) {
       ),
     '/ordinary-cookie': () => {
       const tag = encodeURIComponent(p.get('n') ?? '');
-      const received = (req.headers.cookie ?? '')
-        .split(/;\s*/)
-        .includes('ordinary-' + tag + '=' + tag);
-      return send(200, received ? tag : 'missing', 'text/plain', {
-        'set-cookie': 'response-' + tag + '=' + tag + '; Path=/; HttpOnly',
+      const received = new Set((req.headers.cookie ?? '').split(/;\s*/));
+      const pair = (name) => name + '-' + tag + '=' + tag;
+      const status = Object.fromEntries(
+        ['ordinary', 'batch', 'response', 'keep'].map((name) => [name, received.has(pair(name))])
+      );
+      const headers = p.has('inspect')
+        ? {}
+        : {
+            'set-cookie': ['ordinary', 'response', 'keep'].map(
+              (name) => pair(name) + '; Path=/; HttpOnly'
+            ),
+          };
+      return send(200, JSON.stringify(status), 'application/json', {
+        'cache-control': 'no-store',
+        ...headers,
       });
     },
     '/blank': () => html('blank', `<p>blank ${escape(p.get('n') ?? '')}</p>`),

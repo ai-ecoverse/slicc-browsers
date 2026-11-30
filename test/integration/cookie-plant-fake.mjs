@@ -743,17 +743,15 @@ export function cookiePlantFake(options = {}) {
     }
     if (method === 'Network.setCookie') {
       const jar = jarOf(contextOfSession(sessionId));
-      const domain = params.domain ?? (params.url ? hostOf(params.url) : '');
-      const storeDomain = domain
-        ? domain.startsWith('.')
-          ? domain
-          : `.${domain.replace(/^\./, '')}`
+      const storeDomain = params.domain
+        ? '.' + params.domain.replace(/^\./, '')
         : hostOf(params.url);
       const entry = {
         name: params.name,
         value: params.value ?? '',
         domain: storeDomain,
         path: params.path ?? '/',
+        httpOnly: Boolean(params.httpOnly),
       };
       const existing = jar.findIndex(
         (cookie) =>
@@ -838,6 +836,10 @@ export function cookiePlantFake(options = {}) {
       }
       return { cookies: [...visible] };
     }
+    if (method === 'Network.setCookies') {
+      for (const entry of params.cookies) await handle(conn, 'Network.setCookie', entry, sessionId);
+      return {};
+    }
     if (method === 'Storage.setCookies') {
       assertStorageCookieContext(method, params);
       const canaryOnly = (params.cookies ?? []).every((c) =>
@@ -865,6 +867,7 @@ export function cookiePlantFake(options = {}) {
           value: incoming.value ?? '',
           domain: storeDomain,
           path: incoming.path ?? '/',
+          httpOnly: Boolean(incoming.httpOnly),
         };
         const existing = jar.findIndex(
           (cookie) =>

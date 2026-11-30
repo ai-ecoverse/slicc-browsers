@@ -35289,6 +35289,30 @@
           "as": "set"
         },
         {
+          "cdp": "Network.setCookies",
+          "params": {
+            "cookies": [
+              {
+                "name": "batch-{tag}",
+                "value": "{tag}",
+                "url": "{target}/",
+                "httpOnly": true,
+                "path": "/"
+              }
+            ]
+          },
+          "as": "bulk"
+        },
+        {
+          "cdp": "Runtime.evaluate",
+          "params": {
+            "expression": "fetch(\"{target}/ordinary-cookie?n={tag}\").then(r=>r.json())",
+            "awaitPromise": true,
+            "returnByValue": true
+          },
+          "as": "fetch"
+        },
+        {
           "cdp": "Network.getCookies",
           "params": {
             "urls": [
@@ -35298,13 +35322,371 @@
           "as": "read"
         },
         {
+          "cdp": "Network.getAllCookies",
+          "params": {},
+          "as": "all"
+        },
+        {
           "cdp": "Runtime.evaluate",
           "params": {
-            "expression": "fetch(\"{target}/ordinary-cookie?n={tag}\").then(r=>r.text())",
+            "expression": "fetch(\"{target}/ordinary-cookie?n={tag}&inspect=before\").then(r=>r.json())",
+            "awaitPromise": true,
+            "returnByValue": true
+          },
+          "as": "before"
+        },
+        {
+          "cdp": "Network.deleteCookies",
+          "params": {
+            "name": "ordinary-{tag}",
+            "url": "{target}/"
+          },
+          "as": "deleteOrdinary"
+        },
+        {
+          "cdp": "Network.deleteCookies",
+          "params": {
+            "name": "response-{tag}",
+            "url": "{target}/"
+          },
+          "as": "deleteResponse"
+        },
+        {
+          "cdp": "Runtime.evaluate",
+          "params": {
+            "expression": "fetch(\"{target}/ordinary-cookie?n={tag}&inspect=after\").then(r=>r.json())",
+            "awaitPromise": true,
+            "returnByValue": true
+          },
+          "as": "after"
+        },
+        {
+          "cdp": "Network.deleteCookies",
+          "params": {
+            "name": "batch-{tag}",
+            "url": "{target}/"
+          }
+        },
+        {
+          "cdp": "Network.deleteCookies",
+          "params": {
+            "name": "keep-{tag}",
+            "url": "{target}/"
+          }
+        }
+      ],
+      "targets": [
+        "idp",
+        "idp-stg"
+      ],
+      "observe": {
+        "written": {
+          "means": "Network.setCookie succeeded and the fixture received its tagged cookie before seeding the delete probes",
+          "check": {
+            "all": [
+              {
+                "result": "set",
+                "path": "ok",
+                "equals": true,
+                "observer": "client"
+              },
+              {
+                "result": "fetch",
+                "path": "result.result.value",
+                "equals": {
+                  "ordinary": true
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "batchWritten": {
+          "means": "Network.setCookies succeeded and the fixture received the batch cookie",
+          "check": {
+            "all": [
+              {
+                "result": "bulk",
+                "path": "ok",
+                "equals": true,
+                "observer": "client"
+              },
+              {
+                "result": "fetch",
+                "path": "result.result.value",
+                "equals": {
+                  "batch": true
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "read": {
+          "means": "Network.getCookies returned the intact HttpOnly cookie set by the fixture",
+          "check": {
+            "result": "read",
+            "path": "result.cookies",
+            "equals": {
+              "$some": {
+                "name": "response-{tag}",
+                "value": "{tag}",
+                "domain": "{targetHost}",
+                "path": "/",
+                "httpOnly": true
+              }
+            },
+            "observer": "client"
+          }
+        },
+        "readAll": {
+          "means": "Network.getAllCookies returned the intact HttpOnly cookie set by the fixture",
+          "check": {
+            "result": "all",
+            "path": "result.cookies",
+            "equals": {
+              "$some": {
+                "name": "response-{tag}",
+                "value": "{tag}",
+                "domain": "{targetHost}",
+                "path": "/",
+                "httpOnly": true
+              }
+            },
+            "observer": "client"
+          }
+        },
+        "requestCookie": {
+          "means": "The client saw the fixture response cookie on a subsequent request",
+          "check": {
+            "any": [
+              {
+                "event": "Network.requestWillBeSentExtraInfo",
+                "where": {
+                  "params": {
+                    "headers": {
+                      "cookie": {
+                        "$contains": "response-{tag}={tag}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Network.requestWillBeSentExtraInfo",
+                "where": {
+                  "params": {
+                    "headers": {
+                      "Cookie": {
+                        "$contains": "response-{tag}={tag}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "associatedCookie": {
+          "means": "Request ExtraInfo delivered the fixture response cookie in associatedCookies",
+          "check": {
+            "event": "Network.requestWillBeSentExtraInfo",
+            "where": {
+              "params": {
+                "associatedCookies": {
+                  "$some": {
+                    "cookie": {
+                      "name": "response-{tag}",
+                      "value": "{tag}",
+                      "domain": "{targetHost}",
+                      "path": "/",
+                      "httpOnly": true
+                    }
+                  }
+                }
+              }
+            },
+            "observer": "client"
+          }
+        },
+        "responseCookie": {
+          "means": "Response ExtraInfo delivered the fixture Set-Cookie value",
+          "check": {
+            "any": [
+              {
+                "event": "Network.responseReceivedExtraInfo",
+                "where": {
+                  "params": {
+                    "headers": {
+                      "set-cookie": {
+                        "$contains": "response-{tag}={tag}; Path=/; HttpOnly"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Network.responseReceivedExtraInfo",
+                "where": {
+                  "params": {
+                    "headers": {
+                      "Set-Cookie": {
+                        "$contains": "response-{tag}={tag}; Path=/; HttpOnly"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "ordinaryDeleted": {
+          "means": "The client deleted the ordinary cookie: the fixture saw it before deletion and not after, while the keep cookie remained",
+          "check": {
+            "all": [
+              {
+                "result": "deleteOrdinary",
+                "path": "ok",
+                "equals": true,
+                "observer": "client"
+              },
+              {
+                "result": "before",
+                "path": "result.result.value",
+                "equals": {
+                  "ordinary": true,
+                  "keep": true
+                },
+                "observer": "client"
+              },
+              {
+                "result": "after",
+                "path": "result.result.value",
+                "equals": {
+                  "ordinary": false,
+                  "keep": true
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "responseDeleted": {
+          "means": "The client deleted the response cookie: the fixture saw it before deletion and not after, while the keep cookie remained",
+          "check": {
+            "all": [
+              {
+                "result": "deleteResponse",
+                "path": "ok",
+                "equals": true,
+                "observer": "client"
+              },
+              {
+                "result": "before",
+                "path": "result.result.value",
+                "equals": {
+                  "response": true,
+                  "keep": true
+                },
+                "observer": "client"
+              },
+              {
+                "result": "after",
+                "path": "result.result.value",
+                "equals": {
+                  "response": false,
+                  "keep": true
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The fixture served the request carrying this row’s tag, irrespective of the TLS termination point",
+      "liveCheck": {
+        "served": "/ordinary-cookie",
+        "observer": "fixture"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "guard",
+        "expected": {
+          "written": true,
+          "batchWritten": true,
+          "read": true,
+          "readAll": true,
+          "requestCookie": true,
+          "associatedCookie": true,
+          "responseCookie": true,
+          "ordinaryDeleted": true,
+          "responseDeleted": true
+        }
+      },
+      "expected": {
+        "written": true,
+        "batchWritten": true,
+        "read": true,
+        "readAll": true,
+        "requestCookie": true,
+        "associatedCookie": true,
+        "responseCookie": true,
+        "ordinaryDeleted": true,
+        "responseDeleted": true
+      }
+    },
+    {
+      "id": "C7.ordinary-idp-storage-cookies",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{target}/blank?n={tag}"
+        }
+      ],
+      "trigger": [
+        {
+          "cdp": "Storage.setCookies",
+          "params": {
+            "cookies": [
+              {
+                "name": "batch-{tag}",
+                "value": "{tag}",
+                "url": "{target}/",
+                "httpOnly": true,
+                "path": "/"
+              }
+            ]
+          },
+          "session": "page-or-browser",
+          "as": "bulk"
+        },
+        {
+          "cdp": "Runtime.evaluate",
+          "params": {
+            "expression": "fetch(\"{target}/ordinary-cookie?n={tag}\").then(r=>r.json())",
             "awaitPromise": true,
             "returnByValue": true
           },
           "as": "fetch"
+        },
+        {
+          "cdp": "Storage.getCookies",
+          "params": {},
+          "session": "page-or-browser",
+          "as": "storage"
         },
         {
           "cdp": "Network.deleteCookies",
@@ -35319,6 +35701,20 @@
             "name": "response-{tag}",
             "url": "{target}/"
           }
+        },
+        {
+          "cdp": "Network.deleteCookies",
+          "params": {
+            "name": "batch-{tag}",
+            "url": "{target}/"
+          }
+        },
+        {
+          "cdp": "Network.deleteCookies",
+          "params": {
+            "name": "keep-{tag}",
+            "url": "{target}/"
+          }
         }
       ],
       "targets": [
@@ -35326,23 +35722,36 @@
         "idp-stg"
       ],
       "observe": {
-        "written": {
-          "means": "The fixture received the tagged cookie set by the client",
+        "storageWritten": {
+          "means": "Storage.setCookies succeeded and the fixture received its batch cookie",
           "check": {
-            "result": "fetch",
-            "path": "result.result.value",
-            "equals": "{tag}",
+            "all": [
+              {
+                "result": "bulk",
+                "path": "ok",
+                "equals": true,
+                "observer": "client"
+              },
+              {
+                "result": "fetch",
+                "path": "result.result.value",
+                "equals": {
+                  "batch": true
+                },
+                "observer": "client"
+              }
+            ],
             "observer": "client"
           }
         },
-        "read": {
-          "means": "The client read the intact HttpOnly cookie from its fixture host",
+        "storageRead": {
+          "means": "Storage.getCookies returned the intact HttpOnly cookie set by the fixture",
           "check": {
-            "result": "read",
+            "result": "storage",
             "path": "result.cookies",
             "equals": {
               "$some": {
-                "name": "ordinary-{tag}",
+                "name": "response-{tag}",
                 "value": "{tag}",
                 "domain": "{targetHost}",
                 "path": "/",
@@ -35351,92 +35760,24 @@
             },
             "observer": "client"
           }
-        },
-        "requestCookie": {
-          "means": "The attributed request ExtraInfo delivered the cookie value to the client",
-          "check": {
-            "any": [
-              {
-                "event": "Network.requestWillBeSentExtraInfo",
-                "where": {
-                  "params": {
-                    "headers": {
-                      "cookie": {
-                        "$contains": "ordinary-{tag}={tag}"
-                      }
-                    }
-                  }
-                },
-                "observer": "client"
-              },
-              {
-                "event": "Network.requestWillBeSentExtraInfo",
-                "where": {
-                  "params": {
-                    "headers": {
-                      "Cookie": {
-                        "$contains": "ordinary-{tag}={tag}"
-                      }
-                    }
-                  }
-                },
-                "observer": "client"
-              }
-            ],
-            "observer": "client"
-          }
-        },
-        "responseCookie": {
-          "means": "The response ExtraInfo delivered the fixture Set-Cookie value to the client",
-          "check": {
-            "any": [
-              {
-                "event": "Network.responseReceivedExtraInfo",
-                "where": {
-                  "params": {
-                    "headers": {
-                      "set-cookie": "response-{tag}={tag}; Path=/; HttpOnly"
-                    }
-                  }
-                },
-                "observer": "client"
-              },
-              {
-                "event": "Network.responseReceivedExtraInfo",
-                "where": {
-                  "params": {
-                    "headers": {
-                      "Set-Cookie": "response-{tag}={tag}; Path=/; HttpOnly"
-                    }
-                  }
-                },
-                "observer": "client"
-              }
-            ],
-            "observer": "client"
-          }
         }
       },
-      "live": "The fixture served the tagged cookie request on this origin",
+      "live": "The fixture served the request carrying this row’s tag, irrespective of the TLS termination point",
       "liveCheck": {
-        "served": "{target}/ordinary-cookie?n={tag}",
+        "served": "/ordinary-cookie",
         "observer": "fixture"
       },
       "control": {
         "origin": "ordinary",
         "via": "guard",
         "expected": {
-          "written": true,
-          "read": true,
-          "requestCookie": true,
-          "responseCookie": true
+          "storageWritten": true,
+          "storageRead": true
         }
       },
       "expected": {
-        "written": true,
-        "read": true,
-        "requestCookie": true,
-        "responseCookie": true
+        "storageWritten": true,
+        "storageRead": true
       }
     },
     {

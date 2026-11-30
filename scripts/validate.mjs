@@ -298,7 +298,8 @@ for (const o of po.keptOrigins ?? []) {
 if (reserved.test(JSON.stringify(vectors))) fail('protected.json: never use ports 9222-9229');
 
 const co = catalog.credentialOrigins;
-if (!String(co.refusal ?? '').startsWith('slicc: refused: '))
+if (co?.origins?.length !== 0) fail('catalog.json: shipped credential origins must be empty');
+if (!String(co?.refusal ?? '').startsWith('slicc: refused: '))
   fail('catalog.json: credentialOrigins.refusal must start with "slicc: refused: "');
 
 check('debugger-stage1', read('debugger-stage1.json'), 'debugger-stage1.json');

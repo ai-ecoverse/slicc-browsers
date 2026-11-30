@@ -74,6 +74,45 @@
         }
       }
     },
+    "cookieDecisionCredentialOrigins": {
+      "description": "Fixture credential origins appended to catalog.credentialOrigins.origins only for cookieDecisions. They exercise overlaps with the extra protected origins in origins; they do not change the product catalog.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "cookieDecisions": {
+      "description": "Pure per-cookie decisions in open mode. Call cookieDecision(row, catalog, vectors.origins, vectors.cookieDecisionCredentialOrigins). cookieDomain is the CDP domain; a host-only header uses its attributed URL host. replyOrigins are the origins attributable to this cookie, including its partition site or request origin, never the URL list of a whole cookie read. This projection does not distinguish request hosts from partition sites, so each reply origin uses site coverage, including parents of credential hosts. An engine with a known request URL uses the exact credential URL host predicate. An empty replyOrigins is valid for domain-only reads and writes, not for events. Invalid inputs fail closed. A protected or excluded origin takes precedence over an eligible sign-in origin. An allowed credential origin still refuses writes. Reads and events on guards not declaring the corresponding capability retain their guarded conformance.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "cookieDomain", "replyOrigins", "kind", "decision"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^(read|event|write)-[a-z0-9-]+$" },
+          "cookieDomain": {
+            "type": "string"
+          },
+          "replyOrigins": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "enum": ["read", "event", "write"]
+          },
+          "decision": {
+            "enum": ["pass", "hide", "refuse"]
+          }
+        }
+      }
+    },
     "storageKeys": {
       "type": "array",
       "items": {

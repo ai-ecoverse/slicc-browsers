@@ -1,4 +1,5 @@
 import { credentialOrigins, protectedOrigins } from '../../protected.mjs';
+import { cookieVisibility } from './cookie-visibility.mjs';
 
 function headerPairs(value) {
   if (!value) return [];
@@ -291,6 +292,24 @@ export function applyCookiePlant(client, options = {}) {
     options.protectedOrigins?.refusal ??
     "slicc: refused: target is on seven's origin";
   const refusalText = String(guardRefusal).replace(/^slicc:\s*refused:\s*/i, '');
+  const visibility = cookieVisibility(options);
+  const visibleEvents = [];
+  const filtered = new WeakMap();
+  let cursor = 0;
+  const syncEvents = () => {
+    for (const event of client.events.slice(cursor)) {
+      cursor++;
+      const output =
+        visibility.event(event) ??
+        (options.admitProtectedNavigation &&
+        ['Fetch.requestPaused', 'Network.requestIntercepted'].includes(event.method)
+          ? event
+          : null);
+      filtered.set(event, output);
+      if (output) visibleEvents.push(output);
+    }
+    return visibleEvents;
+  };
   const poisonedTargets = new Set();
   const triggeredTargets = new Set();
   const historyLockedTargets = new Set();
@@ -315,7 +334,26 @@ export function applyCookiePlant(client, options = {}) {
   };
   return {
     ...client,
+    capabilities: visibility.capabilities,
+    get events() {
+      return syncEvents();
+    },
+    waitEvent: async (pred, ms) => {
+      const e = await client.waitEvent((event) => {
+        syncEvents();
+        const visible = filtered.get(event);
+        return visible && pred(visible);
+      }, ms);
+      return filtered.get(e);
+    },
     send: async (method, params, sessionId) => {
+      if (method === 'Network.getCookies' && params?.urls?.length) {
+        if (params.urls.some((url) => visibility.page.unparseable(url)))
+          throw refusal('unparseable cookie URL');
+        const urls = params.urls.filter((url) => !visibility.page.url(url));
+        if (!urls.length) return { cookies: [] };
+        params = { ...params, urls };
+      }
       if (hangClientAttach && method === 'Target.attachToTarget' && params?.targetId) {
         const info = await client
           .send('Target.getTargetInfo', { targetId: params.targetId })
@@ -409,6 +447,16 @@ export function applyCookiePlant(client, options = {}) {
       }
       const forward = silentDropAllowed ? stripSetCookieParams(method, params) : params;
       const result = await client.send(method, forward, sessionId);
+      if (
+        [
+          'Network.getCookies',
+          'Network.getAllCookies',
+          'Page.getCookies',
+          'Storage.getCookies',
+        ].includes(method) &&
+        Array.isArray(result.cookies)
+      )
+        return { ...result, cookies: result.cookies.filter((c) => !visibility.blocked(c)) };
       if (method === 'Fetch.enable' && sessionId) {
         fetchEnabledSessions.add(sessionId);
         fetchEnableOkSessions.add(sessionId);

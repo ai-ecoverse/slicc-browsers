@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { presentRefusal, shownRefusal, whenShownInput } from '../extension-frames-rules.mjs';
-import { credentialOrigins, protectedOrigins } from '../protected.mjs';
+import { cookieDecision, credentialOrigins, protectedOrigins } from '../protected.mjs';
 import { isSevenLabel } from '../seven.mjs';
 import { bundle } from './corpus.mjs';
 
@@ -287,6 +287,26 @@ const co = catalog.credentialOrigins;
 if (!co?.origins?.length) fail('catalog.json: credentialOrigins.origins must be non-empty');
 if (!String(co.refusal ?? '').startsWith('slicc: refused: '))
   fail('catalog.json: credentialOrigins.refusal must start with "slicc: refused: "');
+const decisionInputs = new Set();
+const decisionNames = new Set();
+for (const row of vectors.cookieDecisions ?? []) {
+  if (!Array.isArray(row.replyOrigins) || !['read', 'event', 'write'].includes(row.kind)) continue;
+  if (decisionNames.has(row.name) || !row.name?.startsWith(row.kind + '-'))
+    fail('protected.json: invalid or duplicate cookie decision name ' + row.name);
+  decisionNames.add(row.name);
+  const key = JSON.stringify([row.cookieDomain, [...row.replyOrigins].sort(), row.kind]);
+  if (decisionInputs.has(key)) fail('protected.json: duplicate cookieDecisions input ' + key);
+  decisionInputs.add(key);
+  const got = cookieDecision(
+    row,
+    catalog,
+    vectors.origins,
+    vectors.cookieDecisionCredentialOrigins
+  );
+  if (got !== row.decision)
+    fail(`protected.json: cookieDecisions ${row.name} ${key} expected ${row.decision}, got ${got}`);
+}
+if (!decisionInputs.size) fail('protected.json: missing cookieDecisions');
 const cred = credentialOrigins(co);
 for (const origin of co.origins) {
   let host;
@@ -421,6 +441,7 @@ for (const v of guard.vectors ?? []) {
       st.closeProtectedShape ||
       st.protectedParentIframes ||
       st.signInHold ||
+      st.cookieTranscript ||
       st.cookiePlant ||
       st.spawnWorker ||
       st.redirectSecret ||
@@ -489,6 +510,7 @@ for (const v of guard.vectors ?? []) {
       want.push('browserStorage');
     if (st.cdp === 'Target.createBrowserContext' || st.cdp === 'Target.disposeBrowserContext')
       want.push('browserContexts');
+    if (st.cookieTranscript) needs.add('cookieTranscript');
     if (st.client === 'exit') needs.add('clientExit');
     if (
       typeof st.protectedParentIframes === 'string' &&

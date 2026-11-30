@@ -72,6 +72,10 @@ const (
 	GuardSessionEither          = "page-or-browser"
 	GuardSessionChild           = "child"
 	GuardBindChild              = "child"
+
+	GuardCapSignInCookiesOpenReads  = "signin-cookies-open-reads"
+	GuardCapSignInCookiesOpenEvents = "signin-cookies-open-events"
+	GuardCapCookieTranscript        = "cookieTranscript"
 )
 
 type GuardVectors struct {
@@ -198,6 +202,7 @@ type GuardStep struct {
 	ErrorPage              string          `json:"errorPage,omitempty"`
 	CloseProtectedShape    string          `json:"closeProtectedShape,omitempty"`
 	ProtectedParentIframes string          `json:"protectedParentIframes,omitempty"`
+	CookieTranscript       bool            `json:"cookieTranscript,omitempty"`
 	CredentialExport       bool            `json:"credentialExport,omitempty"`
 	SignInHold             string          `json:"signInHold,omitempty"`
 	CookiePlant            string          `json:"cookiePlant,omitempty"`

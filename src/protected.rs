@@ -16,6 +16,10 @@ pub struct Vectors {
     pub urls: Vec<UrlVector>,
     pub targets: Vec<TargetVector>,
     pub cookie_domains: Vec<CookieVector>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cookie_decision_credential_origins: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cookie_decisions: Vec<CookieDecisionVector>,
     pub storage_keys: Vec<KeyVector>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<KeptVector>,
@@ -81,6 +85,16 @@ pub struct KeptTargetVector {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opener: Option<String>,
     pub kept: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CookieDecisionVector {
+    pub name: String,
+    pub cookie_domain: String,
+    pub reply_origins: Vec<String>,
+    pub kind: String,
+    pub decision: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

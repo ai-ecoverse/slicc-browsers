@@ -5,6 +5,7 @@ export { fixtureClient };
 import { bfcacheRestore } from './bfcache-restore.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
+import { cookieTranscript } from './cookie-transcript.mjs';
 import { credentialExport } from './credential-export.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
@@ -334,12 +335,12 @@ const declared = (capability, capabilities) =>
 const gatedOut = (observation, capabilities) =>
   !supported(observation?.requires, capabilities) ||
   (observation?.unless ?? []).some((capability) => declared(capability, capabilities));
-const withCookiePlantCaps = (capabilities, probe) => {
+const withCookiePlantCaps = (capabilities, probe, vector) => {
+  if (!probe || !vector.trigger.some((step) => step.cookiePlant)) return capabilities;
   const asObject = Array.isArray(capabilities)
     ? Object.fromEntries(capabilities.map((name) => [name, true]))
     : { ...capabilities };
   if (!declared('requestInterception', asObject)) return capabilities;
-  if (!probe) return capabilities;
   if (probe.fetch === true && asObject.fetchInterception !== false)
     asObject.fetchInterception = true;
   else delete asObject.fetchInterception;
@@ -1182,6 +1183,7 @@ class Execution {
       'closeProtectedShape',
       'protectedParentIframes',
       'credentialExport',
+      'cookieTranscript',
       'signInHold',
       'cookiePlant',
       'extensionWorld',
@@ -1197,6 +1199,7 @@ class Execution {
         'closeProtectedShape',
         'protectedParentIframes',
         'credentialExport',
+        'cookieTranscript',
         'signInHold',
         'cookiePlant',
         'redirectSecret',
@@ -1316,6 +1319,7 @@ class Execution {
       step.closeProtectedShape ||
       step.protectedParentIframes ||
       step.credentialExport ||
+      step.cookieTranscript ||
       step.signInHold ||
       step.cookiePlant ||
       step.spawnWorker ||
@@ -1471,6 +1475,20 @@ class Execution {
     if (step.redirectSecret || step.errorPage) return this.originProbe(step, session);
     if (step.closeProtectedShape) return this.runCloseProtectedShape(step);
     if (step.protectedParentIframes) return this.runProtectedParentIframes(step);
+    if (step.cookieTranscript) {
+      this.internalSessions.add(session);
+      return outcome(
+        cookieTranscript({
+          client: this.client,
+          stage: this.clients.cookieTranscript ?? this.options.cookieTranscript,
+          targetId: this.pageTarget,
+          sessionId: session,
+          tag: this.vars.tag,
+          side: this.side,
+          budget: this.bound(5000),
+        })
+      );
+    }
     if (step.credentialExport) return this.runCredentialExport(step);
     if (step.signInHold) return this.runSignInHold(step);
     if (step.cookiePlant) return this.runCookiePlant(step);
@@ -1567,6 +1585,15 @@ class Execution {
         reader: this.reader,
         credentialOrigin: this.vars.idp ?? this.options.targets?.idp ?? this.vars.target,
         ordinary: this.vars.plain ?? this.vars.ordinary,
+        openReads: declared('signin-cookies-open-reads', this.options.capabilities),
+        openEvents: declared('signin-cookies-open-events', this.options.capabilities),
+        fetchInterception: declared('fetchInterception', this.options.capabilities),
+        catalog: this.options.catalog,
+        extraOrigins: [
+          ...(this.options.extraOrigins ?? []),
+          this.vars.vault,
+          this.vars.seven,
+        ].filter(Boolean),
         tag: this.vars.tag,
         internalSessions: this.internalSessions,
         notes: this.notes,
@@ -2699,7 +2726,11 @@ class Execution {
       for (const name of Object.keys(this.vector.observe ?? {})) observed[name] = 'incomplete';
       return { observed, incomplete };
     }
-    const capabilities = withCookiePlantCaps(this.options.capabilities, this.calls.probe?.result);
+    const capabilities = withCookiePlantCaps(
+      this.options.capabilities,
+      this.calls.probe?.result,
+      this.vector
+    );
     let measured = 0;
     let excused = 0;
     for (const [name, observation] of Object.entries(this.vector.observe ?? {})) {
@@ -3476,7 +3507,10 @@ function settleIncomplete(row, vector, base, legs) {
   if (legs.guarded.errors.length) return;
   if (legs.control.incomplete?.length && row.guarded === 'fail' && filled.guarded === 'pass')
     row.guarded = 'incomplete';
-  if (legs.guarded.live === 'incomplete' && filled.live === 'pass') row.live = 'incomplete';
+  if (legs.guarded.live === 'incomplete') {
+    if (filled.live === 'pass') row.live = 'incomplete';
+    else if (filled.syntheticProof === 'pass') row.syntheticProof = 'incomplete';
+  }
   row.why = [filled.why, `incomplete: ${incomplete.join('; ')}`].filter(Boolean).join('; ');
 }
 
@@ -3728,7 +3762,7 @@ export function summary({ set, results, guard = 'reference', sha = 'unknown', ca
         Object.fromEntries(
           ['pass', 'fail', 'incomplete', 'skip', 'not-run'].map((status) => [
             status,
-            results.filter((r) => r[side] === status).length,
+            results.filter((r) => !value.synthetic.includes(r) && r[side] === status).length,
           ])
         ),
       ])

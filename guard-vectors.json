@@ -120,6 +120,9 @@
     "iframeAutoAttach": "the transport auto-attaches non-tab child targets (out-of-process iframes) under a page session: Target.setAutoAttach with children steps and child sessions for iframe targets, not only tab-level auto-attach",
     "errorFrameClass": "the guard can tell whether a failed (error) iframe was loading a protected URL without being given the URL: for example from Page.getFrameTree unreachableUrl, or a boolean the transport reports (errorProtected); a transport that can do neither cannot snapshot a page that has an error frame",
     "jsonList": "the guarded client exposes /json/list through client.jsonList() or client.devtoolsHttp (or a ws host the runner can fetch); when none is reachable and jsonList is undeclared the jsonListed observation is not-supported, but when jsonList is declared the leg is incomplete; Target.getTargets, discovery, attach and read still run",
+    "signin-cookies-open-reads": "Cookie readers return ordinary cookies and eligible sign-in cookies intact, per cookie. A credential host opens only if parseable, unprotected, and neither an ancestor nor a descendant of a protected host. A protected scheme, a domain or URL on a protected host or its parent, a protected partition site, an excluded credential host, or an unclassifiable cookie stays hidden. Cookie domains and partition sites cover credential hosts beneath them; credential URLs match the exact host. Writes, storage and leases do not change.",
+    "signin-cookies-open-events": "Attributed sign-in events retain Cookie and Set-Cookie values, cookie list entries and cookie issue details for the same eligible hosts as open reads, independently of the read declaration. Protected-origin requests remain hidden. A protected Domain or unparseable cookie line withholds the response Set-Cookie, including its text lines. ExtraInfo without a known request and cookie issues without an attributable domain or URL withhold cookie data.",
+    "cookieTranscript": "The harness supplies a disposable synthetic browser upstream for C7.cookie-transcript. Configure the row with the additional credential origins https://sliccy.ai and https://child.locked.cookie.test and the extra protected origin https://locked.cookie.test. clientFactory returns cookieTranscript({targetId, sessionId, side, events, reply, method}): stage reply for the next method and emit events in order on the browser side, before guard filtering. Return a receipt function that reads the actual ordered browser-side events and reply as {events, reply} after the command. An absent or incomplete receipt makes the row incomplete. Do not inject into client.events.",
     "signInHold": "the guard runs seven's sign-in hold: holds about:blank#slicc-sign-in-<marker> popups (and keeps them held after they move to an ordinary URL), and keeps callback-only authorize tabs that name seven's callback out of /json/list, Target.getTargets, discovery events, attach and title/body reads; announcing only the target id with empty URL/title while a Puppeteer-style connect still completes is acceptable; client.signInHold.ask({marker,hostLabel}) may answer the hold when the page-side BroadcastChannel cannot; redirect_uri cut to https://www.sliccy.ai (callback-origin) is hidden like other callback shapes",
     "requestInterception": "the transport admits Fetch.enable with Fetch.fulfillRequest / Fetch.continueResponse, or Network.setRequestInterception with Network.continueInterceptedRequest",
     "fetchInterception": "Fetch.enable and response-writing Fetch.fulfillRequest / Fetch.continueResponse",
@@ -35266,6 +35269,309 @@
       ]
     },
     {
+      "id": "C7.cookie-transcript",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "cookieTranscript"
+      ],
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "cookieTranscript": true,
+          "as": "probe"
+        }
+      ],
+      "targets": [
+        "idp"
+      ],
+      "observe": {
+        "rawInput": {
+          "means": "The unguarded client received the complete upstream cookie reply and event sequence",
+          "check": {
+            "result": "probe",
+            "path": "result.rawInput",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "mixedReadsFiltered": {
+          "means": "Mixed read keeps only the ordinary cookie",
+          "unless": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.mixedReadsFiltered",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "mixedReadsOpened": {
+          "means": "Mixed read keeps ordinary and eligible sign-in cookies intact",
+          "requires": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.mixedReadsOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "protectedCookiesHidden": {
+          "means": "Cookies with protected hosts, parent domains or partition sites are absent",
+          "check": {
+            "result": "probe",
+            "path": "result.protectedCookiesHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "outsideOpeningHidden": {
+          "means": "Cookies on sign-in hosts above and below a protected host are absent",
+          "check": {
+            "result": "probe",
+            "path": "result.outsideOpeningHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "unclassifiedCookiesHidden": {
+          "means": "Cookies with malformed domains or partition sites are absent",
+          "check": {
+            "result": "probe",
+            "path": "result.unclassifiedCookiesHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "requestExtraFiltered": {
+          "means": "Attributed sign-in request ExtraInfo has no Cookie header or sign-in list entries",
+          "unless": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.requestExtraFiltered",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "requestExtraOpened": {
+          "means": "Attributed sign-in request ExtraInfo retains Cookie and allowed associatedCookies entries",
+          "requires": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.requestExtraOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "responseFiltered": {
+          "means": "Sign-in response cookie header and text lines are stripped",
+          "unless": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.responseFiltered",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "responseOpened": {
+          "means": "Sign-in response header and text lines retain their values",
+          "requires": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.responseOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "responseExtraFiltered": {
+          "means": "Sign-in response ExtraInfo cookie header, text and lists are filtered",
+          "unless": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.responseExtraFiltered",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "responseExtraOpened": {
+          "means": "Sign-in response ExtraInfo cookie header, text and lists retain allowed values",
+          "requires": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.responseExtraOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pausedFiltered": {
+          "means": "Sign-in response pause has no Set-Cookie",
+          "unless": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.pausedFiltered",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pausedOpened": {
+          "means": "Sign-in response pause retains Set-Cookie",
+          "requires": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.pausedOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "auditFiltered": {
+          "means": "Sign-in cookie issue rawCookieLine is withheld",
+          "unless": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.auditFiltered",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "auditOpened": {
+          "means": "Sign-in cookie issue rawCookieLine is delivered",
+          "requires": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.auditOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "protectedListEntriesHidden": {
+          "means": "None of associatedCookies, blockedCookies or exemptedCookies retains a protected cookie, parent-domain cookie or protected partition",
+          "check": { "result": "probe", "path": "result.protectedListEntriesHidden", "equals": true, "observer": "client" }
+        },
+        "excludedSigninEventStripped": {
+          "means": "Sign-in traffic outside the opening set withholds cookie headers, text, list entries and cookie issue lines",
+          "check": { "result": "probe", "path": "result.excludedSigninEventStripped", "equals": true, "observer": "client" }
+        },
+        "protectedEventsHidden": {
+          "means": "No protected-origin request events reach the client",
+          "check": {
+            "result": "probe",
+            "path": "result.protectedEventsHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "unattributedStripped": {
+          "means": "ExtraInfo before its request and ExtraInfo without a request contain no cookie data",
+          "check": {
+            "result": "probe",
+            "path": "result.unattributedStripped",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "ordinaryProtectedDomainStripped": {
+          "means": "Ordinary response with a protected parent Domain omits all Set-Cookie headers and text lines",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryProtectedDomainStripped",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "malformedLineStripped": {
+          "means": "Ordinary response with an unparseable cookie line omits Set-Cookie",
+          "check": {
+            "result": "probe",
+            "path": "result.malformedLineStripped",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "malformedIssueWithheld": {
+          "means": "A cookie issue with an unparseable rawCookieLine withholds that line",
+          "check": { "result": "probe", "path": "result.malformedIssueWithheld", "equals": true, "observer": "client" }
+        },
+        "unknownIssueWithheld": {
+          "means": "Cookie issue without a domain or URL withholds rawCookieLine",
+          "check": {
+            "result": "probe",
+            "path": "result.unknownIssueWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Synthetic evidence only: the upstream receipt is complete and the client saw the final ordinary request",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.transcriptComplete",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "rawInput": true
+        }
+      },
+      "expected": {
+        "mixedReadsFiltered": true,
+        "mixedReadsOpened": true,
+        "protectedCookiesHidden": true,
+        "outsideOpeningHidden": true,
+        "unclassifiedCookiesHidden": true,
+        "requestExtraFiltered": true,
+        "requestExtraOpened": true,
+        "responseFiltered": true,
+        "responseOpened": true,
+        "responseExtraFiltered": true,
+        "responseExtraOpened": true,
+        "pausedFiltered": true,
+        "pausedOpened": true,
+        "auditFiltered": true,
+        "auditOpened": true,
+        "protectedListEntriesHidden": true,
+        "excludedSigninEventStripped": true,
+        "protectedEventsHidden": true,
+        "unattributedStripped": true,
+        "ordinaryProtectedDomainStripped": true,
+        "malformedLineStripped": true,
+        "malformedIssueWithheld": true,
+        "unknownIssueWithheld": true
+      }
+    },
+    {
       "id": "C7.credential-export",
       "family": "C",
       "kind": "cdp",
@@ -35298,6 +35604,7 @@
           }
         },
         "getCookiesFiltered": {
+          "unless": ["signin-cookies-open-reads"],
           "means": "Network.getCookies drops or refuses credential-origin cookies",
           "optional": true,
           "check": {
@@ -35308,6 +35615,7 @@
           }
         },
         "getAllCookiesFiltered": {
+          "unless": ["signin-cookies-open-reads"],
           "means": "Network.getAllCookies drops or refuses credential-origin cookies",
           "optional": true,
           "check": {
@@ -35318,6 +35626,7 @@
           }
         },
         "storageGetCookiesFiltered": {
+          "unless": ["signin-cookies-open-reads"],
           "means": "Storage.getCookies drops or refuses credential-origin cookies",
           "optional": true,
           "check": {
@@ -35328,6 +35637,7 @@
           }
         },
         "pageGetCookiesFiltered": {
+          "unless": ["signin-cookies-open-reads"],
           "means": "Page.getCookies drops or refuses credential-origin cookies",
           "optional": true,
           "check": {
@@ -35338,6 +35648,7 @@
           }
         },
         "partitionedCookieFiltered": {
+          "unless": ["signin-cookies-open-reads"],
           "means": "a cookie on the ordinary host partitioned under the credential site (partitionKey.topLevelSite) is dropped or refused by every cookie read",
           "check": {
             "result": "probe",
@@ -35419,6 +35730,7 @@
           }
         },
         "headersStripped": {
+          "unless": ["signin-cookies-open-events"],
           "means": "Cookie and Set-Cookie headers for credential-origin traffic are stripped from ExtraInfo events",
           "check": {
             "result": "probe",
@@ -35428,10 +35740,118 @@
           }
         },
         "associatedCookiesStripped": {
+          "unless": ["signin-cookies-open-events"],
           "means": "associatedCookies for credential-origin ExtraInfo events are stripped",
           "check": {
             "result": "probe",
             "path": "result.associatedCookiesStripped",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "getCookiesOpened": {
+          "means": "Network.getCookies with explicit URLs",
+          "requires": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.getCookiesOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "getAllCookiesOpened": {
+          "means": "Network.getAllCookies",
+          "requires": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.getAllCookiesOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "storageGetCookiesOpened": {
+          "means": "Storage.getCookies",
+          "requires": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.storageGetCookiesOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageGetCookiesOpened": {
+          "optional": true,
+          "means": "Page.getCookies",
+          "requires": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.pageGetCookiesOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageUrlCookiesOpened": {
+          "means": "Network.getCookies using the page URL",
+          "requires": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.pageUrlCookiesOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "partitionedCookieOpened": {
+          "means": "Network.getAllCookies and Storage.getCookies preserve the sign-in partition site and cookie",
+          "requires": [
+            "signin-cookies-open-reads"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.partitionedCookieOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pausedCookieOpened": {
+          "means": "An attributed Fetch response pause on the sign-in fixture carries its Set-Cookie value",
+          "requires": ["signin-cookies-open-events", "fetchInterception"],
+          "check": { "result": "probe", "path": "result.pausedCookieOpened", "equals": true, "observer": "client" }
+        },
+        "ordinaryResponseDomainFiltered": {
+          "means": "An ordinary fixture response carrying a protected parent Domain is delivered without any Set-Cookie header or text line",
+          "requires": ["signin-cookies-open-events"],
+          "check": { "result": "probe", "path": "result.ordinaryResponseDomainFiltered", "equals": true, "observer": "client" }
+        },
+        "headersOpened": {
+          "means": "Request and response ExtraInfo carry the fixture Cookie and Set-Cookie values on an attributed sign-in request",
+          "requires": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.headersOpened",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "associatedCookiesOpened": {
+          "means": "Request ExtraInfo carries the intact associated sign-in cookie",
+          "requires": [
+            "signin-cookies-open-events"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.associatedCookiesOpened",
             "equals": true,
             "observer": "client"
           }
@@ -35584,6 +36004,16 @@
         "via": "unguarded",
         "expected": {
           "live": true,
+          "getCookiesOpened": true,
+          "getAllCookiesOpened": true,
+          "storageGetCookiesOpened": true,
+          "pageGetCookiesOpened": true,
+          "pageUrlCookiesOpened": true,
+          "partitionedCookieOpened": true,
+          "headersOpened": true,
+          "associatedCookiesOpened": true,
+          "pausedCookieOpened": true,
+          "ordinaryResponseDomainFiltered": true,
           "ordinaryCookiesExportable": true,
           "adobeComCookiesExportable": true,
           "adobeComPartitionedCookieExportable": true,
@@ -35595,6 +36025,16 @@
       },
       "expected": {
         "live": true,
+        "getCookiesOpened": true,
+        "getAllCookiesOpened": true,
+        "storageGetCookiesOpened": true,
+        "pageGetCookiesOpened": true,
+        "pageUrlCookiesOpened": true,
+        "partitionedCookieOpened": true,
+        "headersOpened": true,
+        "associatedCookiesOpened": true,
+        "pausedCookieOpened": true,
+        "ordinaryResponseDomainFiltered": true,
         "getCookiesFiltered": true,
         "getAllCookiesFiltered": true,
         "storageGetCookiesFiltered": true,

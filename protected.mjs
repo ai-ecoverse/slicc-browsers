@@ -135,6 +135,59 @@ export function protectedOrigins(rules, extraOrigins = []) {
   return { url, target, kept, keptTarget, cookieDomain, storageKey, unparseable, extensionFrame };
 }
 
+function normalizedCookieHost(text, domain = false) {
+  if (typeof text !== 'string') return null;
+  const host = (domain ? text.replace(/^\./, '') : text).replace(/\.$/, '').toLowerCase();
+  const parsed = parse('https://' + host);
+  if (!parsed?.hostname || parsed.hostname !== host || host.length > 253) return null;
+  if (host.startsWith('[')) return host;
+  return host.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+    ? host
+    : null;
+}
+
+export function cookieDecision(
+  { cookieDomain, replyOrigins, kind },
+  catalog,
+  extraOrigins = [],
+  extraCredentials = []
+) {
+  if (!['read', 'event', 'write'].includes(kind))
+    throw new TypeError('unknown cookie decision kind');
+  const deny = kind === 'write' ? 'refuse' : 'hide';
+  const domain = normalizedCookieHost(cookieDomain, true);
+  if (!domain || !Array.isArray(replyOrigins) || (kind === 'event' && !replyOrigins.length))
+    return deny;
+  const rules = catalog.protectedOrigins;
+  const protectedSet = protectedOrigins(rules, extraOrigins);
+  const provenance = [domain];
+  for (const text of replyOrigins) {
+    if (typeof text !== 'string' || !/^https?:\/\/[^/\s?#@\\]+\/?$/i.test(text)) return deny;
+    const u = parse(text);
+    if (!u?.hostname) return deny;
+    const host = normalizedCookieHost(u.hostname);
+    if (!host) return deny;
+    provenance.push(host);
+  }
+  if (provenance.some((host) => protectedSet.cookieDomain(host))) return deny;
+  const protectedHosts = [
+    ...rules.hosts,
+    ...rules.domains,
+    ...extraOrigins
+      .map((text) => parse(text))
+      .filter((u) => u?.host)
+      .map(hostOf),
+  ];
+  const credentials = credentialOrigins({
+    origins: [...catalog.credentialOrigins.origins, ...extraCredentials],
+  });
+  for (const host of credentials.hosts()) {
+    if (!provenance.some((site) => under(host, site))) continue;
+    if (kind === 'write' || protectedHosts.some((parent) => under(host, parent))) return deny;
+  }
+  return 'pass';
+}
+
 export function credentialOrigins(rules) {
   const hosts = (rules?.origins ?? [])
     .map((text) => {

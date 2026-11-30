@@ -176,7 +176,7 @@ guard.target({ url: 'about:blank', opener: 'protected' });
 
 It also offers `storageKey(key)` and `unparseable(text)`. A Go or Rust implementation needs a WHATWG URL parser, not `net/url`, and must pass every vector in `protected.json`.
 
-Credential origins (`catalog.credentialOrigins`) withhold cookie/storage export and refuse writes; pages stay drivable. Not covered hosts and Domain=.adobe.com stay exportable; see catalog + C7 notes.
+Sign-in pages stay drivable. Cookie reads and events are guarded by default; writes and storage stay guarded.
 
 ## Guard vectors
 
@@ -242,7 +242,9 @@ You supply:
 | `stockSetup`, `syntheticAutoAttach` | admit stock clients' setup calls; synthesize auto-attach |
 | `explicitAttach` | attach only explicitly (no init-script check on a popup's first document) |
 | `closeProtected` | close a protected tab, except live vault/seven-UI disguises |
-| `signInHold` | hold seven's sign-in popups and hide callback-only authorize tabs (incl. callback-origin) without over-blocking ordinary ones |
+| `signInHold` | hold sign-in popups and hide callback-only tabs |
+| `signin-cookies-open-reads`, `signin-cookies-open-events` | open eligible sign-in cookie reads, events respectively |
+| `cookieTranscript` | supply synthetic upstream cookie cases |
 | `jsonList` | expose `/json/list` (`client.jsonList` / `devtoolsHttp`); missing → not-supported, or incomplete if declared |
 | `requestInterception`, `fetchInterception`, `legacyInterception` | response interception |
 
@@ -250,7 +252,7 @@ You supply:
 
 ### Reading the result
 
-Each row reports `control`, `guarded` and `live` as `pass`, `fail`, `skip`, `incomplete` (evidence missing) or `not-run` (words only). `summary()` makes one line:
+Rows report `control`, `guarded` and `live` as `pass`, `fail`, `skip`, `incomplete` or `not-run`. Measured transcripts have `live: false`; `summary().synthetic` reports them separately:
 
 ```text
 GUARD-PASS my-guard@1a2b3c4 (vectors @ai-ecoverse/slicc-browsers@1.18.5)

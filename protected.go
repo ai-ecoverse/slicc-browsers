@@ -64,6 +64,9 @@ type ProtectedVectors struct {
 	StorageKeys        []KeyVector        `json:"storageKeys"`
 	Kept               []KeptVector       `json:"kept,omitempty"`
 	KeptTargets        []KeptTargetVector `json:"keptTargets,omitempty"`
+
+	CookieDecisionCredentialOrigins []string               `json:"cookieDecisionCredentialOrigins,omitempty"`
+	CookieDecisions                 []CookieDecisionVector `json:"cookieDecisions,omitempty"`
 }
 
 type URLVector struct {
@@ -99,6 +102,14 @@ type KeptTargetVector struct {
 type CookieVector struct {
 	Domain    string `json:"domain"`
 	Protected bool   `json:"protected"`
+}
+
+type CookieDecisionVector struct {
+	Name         string   `json:"name"`
+	CookieDomain string   `json:"cookieDomain"`
+	ReplyOrigins []string `json:"replyOrigins"`
+	Kind         string   `json:"kind"`
+	Decision     string   `json:"decision"`
 }
 
 type KeyVector struct {

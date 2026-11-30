@@ -42,6 +42,9 @@ pub const CAP_FRAME_OWNERSHIP_PROBE: &str = "frameOwnershipProbe";
 pub const CAP_STOCK_SETUP: &str = "stockSetup";
 pub const CAP_SYNTHETIC_AUTO_ATTACH: &str = "syntheticAutoAttach";
 pub const CAP_CLOSE_PROTECTED: &str = "closeProtected";
+pub const CAP_SIGNIN_COOKIES_OPEN_READS: &str = "signin-cookies-open-reads";
+pub const CAP_SIGNIN_COOKIES_OPEN_EVENTS: &str = "signin-cookies-open-events";
+pub const CAP_COOKIE_TRANSCRIPT: &str = "cookieTranscript";
 pub const CAP_SIGN_IN_HOLD: &str = "signInHold";
 pub const CAP_IFRAME_AUTO_ATTACH: &str = "iframeAutoAttach";
 pub const CAP_REQUEST_INTERCEPTION: &str = "requestInterception";
@@ -248,6 +251,12 @@ pub struct Step {
         skip_serializing_if = "std::ops::Not::not"
     )]
     pub credential_export: bool,
+    #[serde(
+        default,
+        rename = "cookieTranscript",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub cookie_transcript: bool,
     #[serde(rename = "signInHold", skip_serializing_if = "Option::is_none")]
     pub sign_in_hold: Option<String>,
     #[serde(rename = "cookiePlant", skip_serializing_if = "Option::is_none")]

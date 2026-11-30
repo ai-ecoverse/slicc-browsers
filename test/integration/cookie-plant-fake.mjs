@@ -787,6 +787,7 @@ export function cookiePlantFake(options = {}) {
     if (
       method === 'Storage.getCookies' ||
       method === 'Network.getAllCookies' ||
+      method === 'Page.getCookies' ||
       method === 'Network.getCookies'
     ) {
       if (method === 'Storage.getCookies') assertStorageCookieContext(method, params);
@@ -820,8 +821,8 @@ export function cookiePlantFake(options = {}) {
         method !== 'Storage.getCookies' && networkOmitsCanary
           ? jar.filter((cookie) => !String(cookie.name).startsWith('cplantcanary'))
           : jar;
-      if (method === 'Network.getCookies') {
-        let hosts = (params.urls ?? []).map(hostOf);
+      if (method === 'Network.getCookies' || method === 'Page.getCookies') {
+        let hosts = (params.urls ?? [targetOf(sessionId)?.url]).map(hostOf);
         if (getCookiesPlantDomainOnly)
           hosts = hosts.filter(
             (host) =>

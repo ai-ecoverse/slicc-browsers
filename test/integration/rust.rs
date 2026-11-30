@@ -167,6 +167,7 @@ fn the_fake_http_normalizes_localhost() {
 #[test]
 fn the_protected_vectors_parse_and_round_trip() {
     let v = protected::vectors();
+    assert!(!v.cookie_decisions.is_empty());
     assert_eq!(v.schema, slicc_browsers::SCHEMA);
     assert!(!v.origins.is_empty() && !v.urls.is_empty() && !v.targets.is_empty());
     let raw: Value = serde_json::from_str(PROTECTED).unwrap();

@@ -1324,6 +1324,534 @@
       "protected": false
     }
   ],
+  "cookieDecisionCredentialOrigins": ["https://example.test", "https://child.seven.example.test"],
+  "cookieDecisions": [
+    {
+      "name": "read-mixed-ordinary-sibling",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "read-mixed-protected-sibling",
+      "cookieDomain": "vault.sliccy.ai",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-mixed-ordinary-sibling",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-mixed-ordinary-sibling",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "pass"
+    },
+    {
+      "name": "read-opening-signin-host",
+      "cookieDomain": "ims-na1.adobelogin.com",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-opening-signin-host",
+      "cookieDomain": "ims-na1.adobelogin.com",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-opening-signin-host",
+      "cookieDomain": "ims-na1.adobelogin.com",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-opening-staging-domain-only",
+      "cookieDomain": "IMS-NA1-STG1.ADOBELOGIN.COM.",
+      "replyOrigins": [],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "write-opening-staging-domain-only",
+      "cookieDomain": "IMS-NA1-STG1.ADOBELOGIN.COM.",
+      "replyOrigins": [],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-opening-parent-cookie-domain",
+      "cookieDomain": ".adobelogin.com",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-opening-parent-cookie-domain",
+      "cookieDomain": ".adobelogin.com",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-opening-parent-cookie-domain",
+      "cookieDomain": ".adobelogin.com",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-ordinary-unrelated-parent",
+      "cookieDomain": ".adobe.com",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-ordinary-unrelated-parent",
+      "cookieDomain": ".adobe.com",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-ordinary-unrelated-parent",
+      "cookieDomain": ".adobe.com",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "pass"
+    },
+    {
+      "name": "read-ordinary-subhost-of-signin",
+      "cookieDomain": "x.ims-na1.adobelogin.com",
+      "replyOrigins": ["https://x.ims-na1.adobelogin.com"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-ordinary-subhost-of-signin",
+      "cookieDomain": "x.ims-na1.adobelogin.com",
+      "replyOrigins": ["https://x.ims-na1.adobelogin.com"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-ordinary-subhost-of-signin",
+      "cookieDomain": "x.ims-na1.adobelogin.com",
+      "replyOrigins": ["https://x.ims-na1.adobelogin.com"],
+      "kind": "write",
+      "decision": "pass"
+    },
+    {
+      "name": "event-mixed-protected-sibling",
+      "cookieDomain": "vault.sliccy.ai",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-mixed-protected-sibling",
+      "cookieDomain": "vault.sliccy.ai",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-protected-parent-domain",
+      "cookieDomain": ".sliccy.ai",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-protected-parent-domain",
+      "cookieDomain": ".sliccy.ai",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-protected-parent-domain",
+      "cookieDomain": ".sliccy.ai",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-protected-parent-domain-only",
+      "cookieDomain": "sliccy.ai",
+      "replyOrigins": [],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "write-protected-parent-domain-only",
+      "cookieDomain": "sliccy.ai",
+      "replyOrigins": [],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-protected-before-open-signin",
+      "cookieDomain": "seven.sliccy.ai",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-protected-before-open-signin",
+      "cookieDomain": "seven.sliccy.ai",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-protected-before-open-signin",
+      "cookieDomain": "seven.sliccy.ai",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-excluded-signin-parent-of-protected",
+      "cookieDomain": "example.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-excluded-signin-parent-of-protected",
+      "cookieDomain": "example.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-excluded-signin-parent-of-protected",
+      "cookieDomain": "example.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-excluded-signin-child-of-protected",
+      "cookieDomain": "child.seven.example.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-excluded-signin-child-of-protected",
+      "cookieDomain": "child.seven.example.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-excluded-signin-child-of-protected",
+      "cookieDomain": "child.seven.example.test",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-protected-extra-host",
+      "cookieDomain": ".seven.example.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-protected-extra-host",
+      "cookieDomain": ".seven.example.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-protected-extra-host",
+      "cookieDomain": ".seven.example.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-ordinary-sibling-of-excluded-signin",
+      "cookieDomain": "sibling.seven.example.test",
+      "replyOrigins": ["https://sibling.seven.example.test"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-ordinary-sibling-of-excluded-signin",
+      "cookieDomain": "sibling.seven.example.test",
+      "replyOrigins": ["https://sibling.seven.example.test"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-ordinary-sibling-of-excluded-signin",
+      "cookieDomain": "sibling.seven.example.test",
+      "replyOrigins": ["https://sibling.seven.example.test"],
+      "kind": "write",
+      "decision": "pass"
+    },
+    {
+      "name": "read-opening-signin-origin",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com", "https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-opening-signin-origin",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com", "https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-opening-signin-origin",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com", "https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-opening-signin-partition-site",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://adobelogin.com"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-opening-signin-partition-site",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://adobelogin.com"],
+      "kind": "event",
+      "decision": "pass"
+    },
+    {
+      "name": "write-opening-signin-partition-site",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://adobelogin.com"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-protected-partition-site",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://vault.sliccy.ai"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-protected-partition-site",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://vault.sliccy.ai"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-protected-partition-site",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://vault.sliccy.ai"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-excluded-signin-provenance-wins",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com", "https://child.seven.example.test"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-excluded-signin-provenance-wins",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com", "https://child.seven.example.test"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-excluded-signin-provenance-wins",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ims-na1.adobelogin.com", "https://child.seven.example.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-protected-scheme",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["chrome://settings"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-protected-scheme",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["chrome://settings"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-protected-scheme",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["chrome://settings"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-ordinary-no-attribution",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": [],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-ordinary-no-attribution",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": [],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-ordinary-no-attribution",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": [],
+      "kind": "write",
+      "decision": "pass"
+    },
+    {
+      "name": "read-signin-no-attribution",
+      "cookieDomain": "ims-na1.adobelogin.com",
+      "replyOrigins": [],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-signin-no-attribution",
+      "cookieDomain": "ims-na1.adobelogin.com",
+      "replyOrigins": [],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-signin-no-attribution",
+      "cookieDomain": "ims-na1.adobelogin.com",
+      "replyOrigins": [],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "write-reply-site-covering-signin",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://adobelogin.com"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-invalid-reply-host-label",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://bad_label.sample.test"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "read-invalid-domain",
+      "cookieDomain": "bad host",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-invalid-domain",
+      "cookieDomain": "bad host",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-invalid-domain",
+      "cookieDomain": "bad host",
+      "replyOrigins": ["https://ordinary.sample.test"],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-invalid-double-dot",
+      "cookieDomain": "..adobelogin.com",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "read-unknown-cookie",
+      "cookieDomain": "",
+      "replyOrigins": [],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-unknown-cookie",
+      "cookieDomain": "",
+      "replyOrigins": [],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-unknown-cookie",
+      "cookieDomain": "",
+      "replyOrigins": [],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-invalid-reply-origin",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://["],
+      "kind": "read",
+      "decision": "hide"
+    },
+    {
+      "name": "event-invalid-reply-origin",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://["],
+      "kind": "event",
+      "decision": "hide"
+    },
+    {
+      "name": "write-invalid-reply-origin",
+      "cookieDomain": "ordinary.sample.test",
+      "replyOrigins": ["https://ordinary.sample.test", "https://["],
+      "kind": "write",
+      "decision": "refuse"
+    },
+    {
+      "name": "read-opening-normalized-domain",
+      "cookieDomain": ".IMS-NA1.ADOBELOGIN.COM.",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "read",
+      "decision": "pass"
+    },
+    {
+      "name": "event-opening-normalized-domain",
+      "cookieDomain": ".IMS-NA1.ADOBELOGIN.COM.",
+      "replyOrigins": ["https://ims-na1.adobelogin.com"],
+      "kind": "event",
+      "decision": "pass"
+    }
+  ],
   "storageKeys": [
     {
       "key": "http://[::1",

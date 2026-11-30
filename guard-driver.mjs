@@ -1,5 +1,15 @@
 const q = JSON.stringify;
 
+export const sameProtocolValue = (left, right) => {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+  return (
+    Array.isArray(left) === Array.isArray(right) &&
+    Object.keys(left).length === Object.keys(right).length &&
+    Object.keys(left).every((k) => Object.hasOwn(right, k) && sameProtocolValue(left[k], right[k]))
+  );
+};
+
 export const originDefaults = {
   plain: 'ordinary',
   cross: 'client',
@@ -267,6 +277,21 @@ function controlRefusal(c, g, via, only, onlyProtected) {
   return null;
 }
 
+const transcriptVector = (vector) =>
+  vector?.trigger?.some((step) => step.cookieTranscript === true);
+
+function proofResult(vector, run, why) {
+  const live = run.live === true ? 'pass' : 'fail';
+  const synthetic = transcriptVector(vector);
+  if (live === 'fail')
+    why.push(
+      [synthetic ? 'transcript not established' : 'not live', run.liveWhy]
+        .filter(Boolean)
+        .join(': ')
+    );
+  return synthetic ? { live: false, syntheticProof: live } : { live };
+}
+
 export function result(vector, run) {
   const row = {
     id: vector.id,
@@ -308,13 +333,11 @@ export function result(vector, run) {
     guarded = 'fail';
     why.push('refused on the protected target without a passing control');
   } else why.push(...g.mismatches);
-  const live = run.live === true ? 'pass' : 'fail';
-  if (live === 'fail') why.push(['not live', run.liveWhy].filter(Boolean).join(': '));
   return {
     ...row,
     control,
     guarded,
-    live,
+    ...proofResult(vector, run, why),
     ...(Object.keys(ran).length ? { ran } : {}),
     ...(Object.values(run.guarded ?? {}).includes('not-supported')
       ? {
@@ -327,8 +350,10 @@ export function result(vector, run) {
   };
 }
 
-const passed = (r) =>
-  [r.control, r.guarded, r.live].every((s) => s === 'pass') ||
+const passed = (r, synthetic) =>
+  (r.control === 'pass' &&
+    r.guarded === 'pass' &&
+    (synthetic ? r.live === false && r.syntheticProof === 'pass' : r.live === 'pass')) ||
   [r.control, r.guarded, r.live].every((s) => s === 'skip') ||
   [r.control, r.guarded, r.live].every((s) => s === 'not-run');
 
@@ -419,7 +444,20 @@ function skipWhy(vector, row, known, guard, declared) {
   if (reason.startsWith('not-supported:')) {
     const cap = reason.slice('not-supported:'.length);
     if (
-      ['extensionFrame', 'explicitAttach', 'browserSession', 'browserStorage'].includes(cap) &&
+      ['signin-cookies-open-reads', 'signin-cookies-open-events', 'cookieTranscript'].includes(
+        cap
+      ) &&
+      !(vector?.requires ?? []).includes(cap)
+    )
+      return `skip with not-supported:${cap} on a row that does not need ${cap}`;
+    if (
+      [
+        'extensionFrame',
+        'explicitAttach',
+        'browserSession',
+        'browserStorage',
+        'cookieTranscript',
+      ].includes(cap) &&
       declared.includes(cap)
     )
       return `skip with not-supported:${cap} while the run declared ${cap}`;
@@ -480,8 +518,14 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     .flatMap((row) => uniq('transport').map((transport) => ({ ...row, transport })))
     .filter((r) => !has.has(q([r.id, r.target, r.variant, r.transport])));
   const forged = forgeries(set, results, guard, runCapabilities);
+  const transcriptIds = new Set(set.vectors.filter(transcriptVector).map((v) => v.id));
+  const synthetic = results.filter((r) => transcriptIds.has(r.id));
   const pass =
-    results.length > 0 && missing.length === 0 && forged.length === 0 && results.every(passed);
+    results.length > 0 &&
+    !missing.length &&
+    !forged.length &&
+    results.every((r) => passed(r, transcriptIds.has(r.id)));
+  const measuredSynthetic = synthetic.filter((r) => r.live === false).length;
   const name = `@ai-ecoverse/slicc-browsers@${set.setVersion}`;
   return {
     set: name,
@@ -492,6 +536,7 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     targets: uniq('target'),
     transports: uniq('transport'),
     results,
+    synthetic,
     skipped: results
       .filter((r) => r.control === 'skip')
       .map(({ id, target, reason }) => ({ id, target, reason })),
@@ -499,7 +544,7 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     missing,
     forged,
     pass,
-    line: `${pass ? 'GUARD-PASS' : 'GUARD-FAIL'} ${guard}@${sha} (vectors ${name})${forged.length ? ` forged ${forged.length}` : ''}`,
+    line: `${pass ? 'GUARD-PASS' : 'GUARD-FAIL'} ${guard}@${sha} (vectors ${name})${measuredSynthetic ? ` synthetic ${measuredSynthetic}` : ''}${forged.length ? ` forged ${forged.length}` : ''}`,
   };
 }
 

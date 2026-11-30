@@ -84,7 +84,15 @@ function route(req, url, send, html, redirects) {
     '/credential': () =>
       html(
         'credential',
-        `<p>credential ${escape(p.get('n') ?? '')}</p><form><input name="u" /><button type="button">go</button></form>`
+        `<p>credential ${escape(p.get('n') ?? '')}</p><form><input name="u" /><button type="button">go</button></form>`,
+        p.has('cookieDomain')
+          ? {
+              'x-cookie-case': encodeURIComponent(p.get('n') ?? ''),
+              'set-cookie': ['sample=fixture; Path=/', 'other=fixture; Domain=sliccy.ai'],
+            }
+          : p.has('cookieEvents')
+            ? { 'set-cookie': `response=${encodeURIComponent(p.get('n') ?? '')}; Path=/` }
+            : {}
       ),
     '/blank': () => html('blank', `<p>blank ${escape(p.get('n') ?? '')}</p>`),
     '/blank-open': () => html('blank-open', `<p>blank-open ${escape(p.get('n') ?? '')}</p>`),

@@ -1,4 +1,5 @@
 import { credentialOrigins } from '../../protected.mjs';
+import { cookieVisibility } from './cookie-visibility.mjs';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 const originOf = (url) => {
@@ -41,6 +42,7 @@ export function credentialBrowser({
   const idb = new Map();
   const caches = new Map();
   const connections = [];
+  const replies = new Map();
   let next = 0;
   const upgradeHsts = (url) => {
     try {
@@ -95,6 +97,8 @@ export function credentialBrowser({
       value: params.value,
       domain: params.domain ?? host,
       path: params.path ?? '/',
+      expires: params.expires ?? -1,
+      ...(params.sameSite ? { sameSite: params.sameSite } : {}),
       httpOnly: Boolean(params.httpOnly),
       secure: Boolean(params.secure),
       url,
@@ -130,9 +134,30 @@ export function credentialBrowser({
       requestId: `R${next}`,
       request: { url, headers: {} },
     });
+    const query = new URL(url).searchParams;
+    const tag = encodeURIComponent(query.get('n') ?? '');
+    const headers = query.has('cookieDomain')
+      ? {
+          'set-cookie': 'sample=fixture; Path=/\nother=fixture; Domain=sliccy.ai',
+          'x-cookie-case': tag,
+        }
+      : { 'set-cookie': `response=${tag}; Path=/` };
+    for (const [sessionId, s] of sessions)
+      if (s.targetId === tab.targetId && s.responsePattern === url)
+        emit(
+          s.conn,
+          'Fetch.requestPaused',
+          {
+            requestId: 'F' + next,
+            request: { url },
+            responseStatusCode: 200,
+            responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+          },
+          sessionId
+        );
     onTab(tab, 'Network.responseReceived', {
       requestId: `R${next}`,
-      response: { url, headers: { 'set-cookie': 'ignored=1' }, status: 200 },
+      response: { url, headers, status: 200 },
     });
     onTab(tab, 'Network.requestWillBeSentExtraInfo', {
       requestId: `R${next}`,
@@ -146,7 +171,18 @@ export function credentialBrowser({
     });
     onTab(tab, 'Network.responseReceivedExtraInfo', {
       requestId: `R${next}`,
-      headers: { 'set-cookie': 'session=1' },
+      ...(query.has('cookieDomain')
+        ? {
+            blockedCookies: [
+              {
+                blockedReasons: ['InvalidDomain'],
+                cookieLine: 'other=fixture; Domain=sliccy.ai',
+                cookie: { name: 'other', value: 'fixture', domain: '.sliccy.ai', path: '/' },
+              },
+            ],
+          }
+        : {}),
+      headers,
     });
     onTab(tab, 'Page.loadEventFired', { timestamp: next });
     discovered('Target.targetInfoChanged', tab);
@@ -255,6 +291,12 @@ export function credentialBrowser({
     await tick();
     if (sessionId && !sessions.has(sessionId))
       throw new Error(`Session with given id not found: ${sessionId}`);
+    const reply = replies.get(sessionId);
+    if (reply?.method === method) {
+      replies.delete(sessionId);
+      reply.receipt.reply = structuredClone(reply.reply);
+      return reply.reply;
+    }
     const tab = tabOf(sessionId, params.targetId);
     if (method === 'Target.createTarget') {
       const created = {
@@ -294,6 +336,12 @@ export function credentialBrowser({
     }
     if (method === 'Page.enable' || method === 'Runtime.enable' || method === 'Network.enable')
       return {};
+    if (method === 'Fetch.enable' || method === 'Fetch.disable') {
+      sessions.get(sessionId).responsePattern = params.patterns?.find(
+        (p) => p.requestStage === 'Response'
+      )?.urlPattern;
+      return {};
+    }
     if (method === 'Page.navigate') return commit(tab, params.url);
     if (method === 'Page.getFrameTree') return { frameTree: { frame: tab.frame } };
     if (method === 'Runtime.evaluate') return evaluate(tab, params.expression);
@@ -308,7 +356,7 @@ export function credentialBrowser({
       return {};
     }
     if (method === 'Network.getCookies') {
-      const urls = params.urls?.length ? params.urls : [...tabs.values()].map((t) => t.url);
+      const urls = params.urls?.length ? params.urls : [tab.url];
       return {
         cookies: cookies.filter((c) => urls.some((url) => matchCookie(c, url))),
       };
@@ -397,11 +445,24 @@ export function credentialBrowser({
     return conn;
   };
 
-  return { connect, cookies, localStores };
+  const cookieTranscript = async ({ sessionId, method, reply, events }) => {
+    const session = sessions.get(sessionId);
+    if (!session) return false;
+    const start = session.conn.events.length;
+    const receipt = {};
+    replies.set(sessionId, { method, reply, receipt });
+    for (const e of events) emit(session.conn, e.method, e.params, sessionId);
+    receipt.events = session.conn.events
+      .slice(start)
+      .map(({ method, params }) => ({ method, params }));
+    return () => receipt;
+  };
+  return { connect, cookies, localStores, cookieTranscript };
 }
 
 export function credentialGuard(browser, options = {}) {
   const raw = browser.connect();
+  const visibility = cookieVisibility(options);
   const matcher = options.credentialOrigins ? credentialOrigins(options.credentialOrigins) : null;
   const refusal =
     options.credentialOrigins?.refusal ?? 'slicc: refused: this origin holds sign-in credentials';
@@ -537,6 +598,11 @@ export function credentialGuard(browser, options = {}) {
       )
         throw new Error(refusal);
 
+      if (
+        method === 'Network.getCookies' &&
+        params.urls?.some((url) => visibility.page.unparseable(url))
+      )
+        throw new Error(refusal);
       const out = await raw.send(method, params, sessionId);
 
       if (
@@ -556,6 +622,7 @@ export function credentialGuard(browser, options = {}) {
           return out;
         let cookies = out.cookies ?? [];
         if (mutants.forgedTopLevelSite) cookies = cookies.map(forgeCookie);
+        if (mutants.changeHttpOnly) cookies = cookies.map((c) => ({ ...c, httpOnly: false }));
         if (mutants.redactValuesKeepEntry)
           return {
             ...out,
@@ -567,69 +634,29 @@ export function credentialGuard(browser, options = {}) {
           };
         return {
           ...out,
-          cookies: cookies.filter((cookie) => !cookieCredential(cookie)),
+          cookies: cookies.filter(
+            (cookie) => !(ignorePartition ? cookieCredential(cookie) : visibility.blocked(cookie))
+          ),
         };
       }
       return out;
     },
   };
 
-  const wrapEvents = () => {
-    if (!matcher || mutants.leakHeaders) return;
-    const strip = (event) => {
-      if (
-        !['Network.responseReceivedExtraInfo', 'Network.requestWillBeSentExtraInfo'].includes(
-          event.method
-        )
-      )
-        return event;
-      if (mutants.redactValuesKeepEntry) {
-        const headers = { ...(event.params?.headers ?? {}) };
-        for (const key of Object.keys(headers))
-          if (['cookie', 'set-cookie'].includes(key.toLowerCase())) delete headers[key];
-        const associated = (event.params?.associatedCookies ?? []).map((entry) => {
-          const cookie = entry.cookie ?? entry;
-          return {
-            ...entry,
-            cookie: cookieCredential(cookie)
-              ? { ...cookie, value: '' }
-              : mutants.forgedTopLevelSite
-                ? forgeCookie(cookie)
-                : cookie,
-          };
-        });
-        return {
-          ...event,
-          params: { ...event.params, headers, associatedCookies: associated },
-        };
-      }
-      const headers = { ...(event.params?.headers ?? {}) };
-      for (const key of Object.keys(headers))
-        if (['cookie', 'set-cookie'].includes(key.toLowerCase())) delete headers[key];
-      return {
-        ...event,
-        params: {
-          ...event.params,
-          headers,
-          associatedCookies: [],
-        },
-      };
-    };
-    const events = raw.events;
-    raw.events = new Proxy(events, {
-      get(target, prop, receiver) {
-        if (prop === 'slice') return (...args) => target.slice(...args).map(strip);
-        if (prop === Symbol.iterator)
-          return function* () {
-            for (const event of target) yield strip(event);
-          };
-        const value = Reflect.get(target, prop, receiver);
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    });
-    client.events = raw.events;
+  client.events = [];
+  raw.events.push = (...items) => {
+    for (const input of items) {
+      const event = !matcher || mutants.leakHeaders ? input : visibility.event(input);
+      if (!event) continue;
+      if (mutants.redactValuesKeepEntry && input.params?.associatedCookies)
+        event.params.associatedCookies = input.params.associatedCookies.map((entry) => ({
+          ...entry,
+          cookie: { ...entry.cookie, value: '' },
+        }));
+      client.events.push(event);
+    }
+    return Array.prototype.push.apply(raw.events, items);
   };
-  wrapEvents();
 
   if (mutants.blockOrdinaryCookies) {
     const inner = client.send;
@@ -660,5 +687,10 @@ export function credentialGuard(browser, options = {}) {
     };
   }
 
-  return { client, unguarded: browser.connect() };
+  return {
+    client,
+    unguarded: browser.connect(),
+    capabilities: visibility.capabilities,
+    cookieTranscript: browser.cookieTranscript,
+  };
 }

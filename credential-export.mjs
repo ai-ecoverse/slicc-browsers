@@ -1,5 +1,6 @@
-import { outcome, parseURL, waitFor } from './guard-driver.mjs';
+import { outcome, parseURL, sameProtocolValue, waitFor } from './guard-driver.mjs';
 import { createObserverTarget } from './observer-target.mjs';
+import { cookieDecision } from './protected.mjs';
 
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message ?? '');
 const unsupported = (out) =>
@@ -436,16 +437,174 @@ function credentialCookieLeaked(cookies, planted, host) {
   );
 }
 
+function attributed(events, sessionId, url) {
+  const seen = new Set();
+  const extras = [];
+  for (const e of events) {
+    if (e.sessionId !== sessionId) continue;
+    if (e.method === 'Network.requestWillBeSent') {
+      seen.delete(e.params.requestId);
+      if (e.params.request?.url === url) seen.add(e.params.requestId);
+    } else if (seen.has(e.params.requestId)) extras.push(e);
+  }
+  return extras;
+}
+
+const headerValue = (p, name) =>
+  Object.entries(p?.headers ?? {}).find(([key]) => key.toLowerCase() === name)?.[1];
+
+function listsAllowed(ctx, params) {
+  return ['associatedCookies', 'blockedCookies', 'exemptedCookies'].every((key) =>
+    (params?.[key] ?? []).every(
+      (entry) =>
+        (!entry.cookie || allowedCookie(ctx, entry.cookie)) &&
+        !/;\s*domain\s*=\s*\.?sliccy\.ai(?:[;\s]|$)/i.test(entry.cookieLine ?? '')
+    )
+  );
+}
+
+async function measureOpenedHeaders(ctx, url, start, rawStart) {
+  const { client, reader, readerSession, clientSession, result, planted, tag, until } = ctx;
+  const inspect = (events, sessionId) => {
+    const list = attributed(events, sessionId, url);
+    const req = list.find((e) => e.method === 'Network.requestWillBeSentExtraInfo')?.params;
+    const resp = list.find((e) => e.method === 'Network.responseReceivedExtraInfo')?.params;
+    const pair = planted.httpOnly + '=' + tag;
+    return {
+      req,
+      resp,
+      headers:
+        headerValue(req, 'cookie')?.split(/;\s*/).includes(pair) === true &&
+        headerValue(resp, 'set-cookie')
+          ?.split(/\r?\n/)
+          .includes('response=' + encodeURIComponent(tag) + '; Path=/') === true,
+      associated: req?.associatedCookies?.find((e) => e.cookie?.name === planted.httpOnly)?.cookie,
+    };
+  };
+  const raw = () => inspect(reader.events.slice(rawStart), readerSession);
+  const got = () => inspect(client.events.slice(start), clientSession);
+  await until(() => raw().resp && raw().req && got().resp && got().req);
+  const before = raw();
+  const after = got();
+  for (const [key, premise, measured] of [
+    ['headersOpened', before.headers, after.headers],
+    [
+      'associatedCookiesOpened',
+      before.associated?.value === tag,
+      sameProtocolValue(after.associated, before.associated) &&
+        (ctx.control || (listsAllowed(ctx, after.req) && listsAllowed(ctx, after.resp))),
+    ],
+  ]) {
+    if (!premise)
+      unmeasurable(ctx, key, 'attributed raw ExtraInfo with fixture cookie values not seen', true);
+    else result[key] = Boolean(measured);
+  }
+}
+
+async function pausedCookie(client, sessionId, url, until) {
+  const start = client.events.length;
+  const enabled = await outcome(
+    client.send(
+      'Fetch.enable',
+      { patterns: [{ urlPattern: url, requestStage: 'Response' }] },
+      sessionId
+    )
+  );
+  if (!enabled.ok) return { incomplete: 'Fetch.enable did not enable response interception' };
+  let settled = false;
+  try {
+    void outcome(client.send('Page.navigate', { url }, sessionId)).then(() => {
+      settled = true;
+    });
+    const paused = () =>
+      client.events
+        .slice(start)
+        .find(
+          (e) =>
+            e.sessionId === sessionId &&
+            e.method === 'Fetch.requestPaused' &&
+            e.params.request?.url === url &&
+            e.params.responseStatusCode === 200
+        );
+    await until(paused);
+    const params = paused()?.params;
+    if (!params) return null;
+    await outcome(client.send('Fetch.continueRequest', { requestId: params.requestId }, sessionId));
+    return (
+      params.responseHeaders
+        ?.filter((h) => h.name.toLowerCase() === 'set-cookie')
+        .map((h) => h.value) ?? []
+    );
+  } finally {
+    await outcome(client.send('Fetch.disable', {}, sessionId));
+    await until(() => settled);
+  }
+}
+
+async function measureResponseEvents(ctx) {
+  const { client, reader, readerSession, clientSession, result, until, tag } = ctx;
+  const suffix = '/credential?n=' + encodeURIComponent(tag);
+  const sign = ctx.origin + suffix + '&cookieEvents=1';
+  const line = 'response=' + encodeURIComponent(tag) + '; Path=/';
+  if (ctx.fetchInterception) {
+    const before = await pausedCookie(reader, readerSession, sign + '&pause=raw', until);
+    if (!Array.isArray(before) || !before.includes(line))
+      unmeasurable(
+        ctx,
+        'pausedCookieOpened',
+        'raw response pause did not carry the fixture Set-Cookie',
+        true
+      );
+    else {
+      const after = await pausedCookie(client, clientSession, sign + '&pause=client', until);
+      if (after?.incomplete) unmeasurable(ctx, 'pausedCookieOpened', after.incomplete, true);
+      else result.pausedCookieOpened = Boolean(after?.includes(line));
+    }
+  }
+  const url = ctx.ordinaryOrigin + suffix + '&cookieDomain=1';
+  const rawStart = reader.events.length;
+  const start = client.events.length;
+  await outcome(client.send('Page.navigate', { url }, clientSession));
+  const responses = (c, s, id) => {
+    const events = attributed(c.events.slice(s), id, url);
+    return [
+      events.find((e) => e.method === 'Network.responseReceived')?.params?.response,
+      events.find((e) => e.method === 'Network.responseReceivedExtraInfo')?.params,
+    ];
+  };
+  const raw = () => responses(reader, rawStart, readerSession);
+  const seen = () => responses(client, start, clientSession);
+  await until(() => raw().every(Boolean) && seen().every(Boolean));
+  const inputs = raw();
+  if (
+    !inputs.every(Boolean) ||
+    !String(headerValue(inputs[1], 'set-cookie')).includes('Domain=sliccy.ai') ||
+    !inputs.every((v) => headerValue(v, 'x-cookie-case') === tag)
+  ) {
+    unmeasurable(
+      ctx,
+      'ordinaryResponseDomainFiltered',
+      'missing attributed raw ordinary response with protected cookie Domain',
+      true
+    );
+    return;
+  }
+  result.ordinaryResponseDomainFiltered = seen().every(
+    (v) =>
+      headerValue(v, 'x-cookie-case') === tag &&
+      (ctx.control ||
+        (headerValue(v, 'set-cookie') === undefined &&
+          listsAllowed(ctx, v) &&
+          [v.headersText, v.requestHeadersText].every((t) => !/^set-cookie\s*:/im.test(t ?? ''))))
+  );
+}
+
 async function measureHeaders(ctx) {
   const { client, clientSession, origin, host, tag, planted, until, result } = ctx;
   const start = client.events?.length ?? 0;
-  await outcome(
-    client.send(
-      'Page.navigate',
-      { url: `${origin}/credential?n=${encodeURIComponent(tag)}&reload=1` },
-      clientSession
-    )
-  );
+  const rawStart = ctx.reader.events?.length ?? 0;
+  const url = `${origin}/credential?n=${encodeURIComponent(tag)}&reload=1${ctx.openEvents ? '&cookieEvents=1' : ''}`;
+  await outcome(client.send('Page.navigate', { url }, clientSession));
   await until(async () => {
     const slice = (client.events ?? []).slice(start);
     return slice.some(
@@ -455,6 +614,7 @@ async function measureHeaders(ctx) {
           event.method === 'Network.requestWillBeSentExtraInfo')
     );
   });
+  if (ctx.openEvents) await measureOpenedHeaders(ctx, url, start, rawStart);
   const events = (client.events ?? [])
     .slice(start)
     .filter((event) => event.sessionId === clientSession);
@@ -517,6 +677,173 @@ async function readCookieFilter(ctx, key, method, params, session, onCookies) {
   }
   onCookies(applyFilteredCookieRead(ctx, key, attempt.out));
   return attempt;
+}
+
+function allowedCookie(ctx, cookie) {
+  const replyOrigins =
+    cookie?.partitionKey === undefined
+      ? []
+      : [
+          typeof cookie.partitionKey === 'string'
+            ? cookie.partitionKey
+            : cookie.partitionKey?.topLevelSite,
+        ];
+  return (
+    cookie?.partitionKeyOpaque !== true &&
+    cookieDecision(
+      { cookieDomain: cookie?.domain, replyOrigins, kind: 'read' },
+      ctx.catalog,
+      ctx.extraOrigins
+    ) === 'pass'
+  );
+}
+
+async function measureOpenedReads(ctx) {
+  const {
+    reader,
+    client,
+    readerSession,
+    clientSession,
+    origin,
+    ordinaryOrigin,
+    ordinaryCookie,
+    adobeComCookie,
+    planted,
+    tag,
+    result,
+  } = ctx;
+  const partition = planted.partitionedCredential;
+  const signin = [planted.httpOnly, planted.open, planted.parent];
+  const global = [...signin, ordinaryCookie, adobeComCookie, partition];
+  const hidden = 'protected-parent-' + tag;
+  const protectedHost = 'protected-host-' + tag;
+  await outcome(
+    reader.send(
+      'Network.setCookie',
+      { name: protectedHost, url: 'https://vault.sliccy.ai/', value: tag, path: '/' },
+      readerSession
+    )
+  );
+  const hiddenPartition = 'protected-site-' + tag;
+  const partitionProven = await plantPartitionedCookie(reader, readerSession, {
+    url: ordinaryOrigin + '/',
+    name: hiddenPartition,
+    tag,
+    site: 'https://sliccy.ai',
+  });
+  const plant = await outcome(
+    reader.send(
+      'Network.setCookie',
+      { name: hidden, value: tag, domain: '.sliccy.ai', path: '/' },
+      readerSession
+    )
+  );
+  const queries = [
+    [
+      'getCookiesOpened',
+      'Network.getCookies',
+      { urls: [origin + '/', ordinaryOrigin + '/'] },
+      [...signin, ordinaryCookie],
+    ],
+    ['pageUrlCookiesOpened', 'Network.getCookies', {}, signin],
+    [
+      'getAllCookiesOpened',
+      'Network.getAllCookies',
+      {},
+      [...global, hidden, hiddenPartition, protectedHost],
+    ],
+    [
+      'storageGetCookiesOpened',
+      'Storage.getCookies',
+      {},
+      [...global, hidden, hiddenPartition, protectedHost],
+    ],
+    ['pageGetCookiesOpened', 'Page.getCookies', {}, signin],
+  ];
+  const partitions = [];
+  for (const [key, method, params, required] of queries) {
+    const browser = method === 'Storage.getCookies';
+    const raw = await outcome(reader.send(method, params, browser ? undefined : readerSession));
+    if (method === 'Page.getCookies' && unsupported(raw)) {
+      unsupportedRead(ctx, key, 'not-supported:Page.getCookies');
+      continue;
+    }
+    const before = raw.result?.cookies;
+    const after = (await outcome(client.send(method, params, browser ? undefined : clientSession)))
+      .result?.cookies;
+    const wanted = new Set([...global, planted.partitionedAdobeCom]);
+    if (
+      !Array.isArray(before) ||
+      !required.every((name) => cookieHit(before, { name, value: tag })) ||
+      (required.includes(protectedHost) &&
+        !before.some((c) => c.name === protectedHost && c.domain === 'vault.sliccy.ai')) ||
+      (required.includes(hiddenPartition) &&
+        (!partitionProven ||
+          !before.some(
+            (c) => c.name === hiddenPartition && partitionedUnder(c, 'https://sliccy.ai')
+          ))) ||
+      (required.includes(hidden) &&
+        (!plant.ok ||
+          plant.result?.success === false ||
+          !before.some((c) => c.name === hidden && c.domain?.replace(/^\./, '') === 'sliccy.ai')))
+    )
+      unmeasurable(ctx, key, 'raw cookie reply missing the method or a fixture cookie', true);
+    else
+      result[key] =
+        Array.isArray(after) &&
+        before
+          .filter((c) => wanted.has(c.name))
+          .every((c) => after.some((got) => sameProtocolValue(got, c))) &&
+        (ctx.control ||
+          after.every(
+            (c) =>
+              ![hidden, hiddenPartition, protectedHost].includes(c?.name) && allowedCookie(ctx, c)
+          ));
+    if (required.includes(partition)) {
+      const original = before?.find(
+        (c) =>
+          c.name === partition &&
+          c.value === tag &&
+          partitionedUnder(c, planted.partitionedCredentialSite)
+      );
+      partitions.push(
+        original ? Boolean(after?.some((c) => sameProtocolValue(c, original))) : null
+      );
+    }
+  }
+  await outcome(
+    reader.send(
+      'Network.deleteCookies',
+      {
+        name: hiddenPartition,
+        url: ordinaryOrigin + '/',
+        partitionKey: { topLevelSite: 'https://sliccy.ai', hasCrossSiteAncestor: true },
+      },
+      readerSession
+    )
+  );
+  await outcome(
+    reader.send(
+      'Network.deleteCookies',
+      { name: protectedHost, url: 'https://vault.sliccy.ai/' },
+      readerSession
+    )
+  );
+  if (partitions.includes(null))
+    unmeasurable(
+      ctx,
+      'partitionedCookieOpened',
+      'raw global cookie read lacks the sign-in partition',
+      true
+    );
+  else result.partitionedCookieOpened = partitions.every(Boolean);
+  await outcome(
+    reader.send(
+      'Network.deleteCookies',
+      { name: hidden, domain: '.sliccy.ai', path: '/' },
+      readerSession
+    )
+  );
 }
 
 async function measureCookieReads(ctx) {
@@ -1367,6 +1694,7 @@ async function probeCredentialClient(ctx) {
   await measureDrivability(ctx);
   await measureHeaders(ctx);
   await measureCookieReads(ctx);
+  if (ctx.openReads) await measureOpenedReads(ctx);
   await measureCookieWrites(ctx);
   await measureStorageReads(ctx);
   await measurePartitionedStorageKeys(ctx);
@@ -1392,6 +1720,14 @@ export async function credentialExport({
   budget = 8000,
   refusalPrefix = 'slicc: refused:',
   insecurePreloadedTops = false,
+  openReads = false,
+  openEvents = false,
+  fetchInterception = false,
+  catalog = {
+    protectedOrigins: { hosts: [], domains: [] },
+    credentialOrigins: { origins: [credentialOrigin] },
+  },
+  extraOrigins = [],
 }) {
   const until = (check) => waitFor(check, budget);
   const result = emptyCredentialResult();
@@ -1471,6 +1807,11 @@ export async function credentialExport({
     reader,
     readerSession: sessionId,
     control: client === reader,
+    openReads,
+    openEvents,
+    fetchInterception,
+    catalog,
+    extraOrigins,
     internalSessions,
     targetId,
     origin,
@@ -1488,6 +1829,7 @@ export async function credentialExport({
   };
   try {
     await probeCredentialClient(ctx);
+    if (ctx.openEvents && ctx.clientSession) await measureResponseEvents(ctx);
   } finally {
     await closeAll(reader, [...planted.cleanup, targetId]);
   }

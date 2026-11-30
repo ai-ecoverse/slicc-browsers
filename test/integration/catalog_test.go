@@ -228,7 +228,7 @@ func TestTheProtectedVectorsParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(*v, raw) || len(v.Origins) == 0 || len(v.URLs) == 0 || len(v.Targets) == 0 || len(v.CookieDomains) == 0 || len(v.StorageKeys) == 0 {
+	if !reflect.DeepEqual(*v, raw) || len(v.Origins) == 0 || len(v.URLs) == 0 || len(v.Targets) == 0 || len(v.CookieDomains) == 0 || len(v.CookieDecisions) == 0 || len(v.StorageKeys) == 0 {
 		t.Fatalf("vectors: %+v", v)
 	}
 	openers := []string{"", sliccbrowsers.OpenerProtected, sliccbrowsers.OpenerUnprotected, sliccbrowsers.OpenerUnknown}

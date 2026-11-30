@@ -165,6 +165,21 @@
           "type": "string",
           "minLength": 1
         },
+        "signin-cookies-open-reads": {
+          "description": "Cookie readers return ordinary cookies and eligible sign-in cookies intact, per cookie. A credential host opens only if parseable, unprotected, and neither an ancestor nor a descendant of a protected host. A protected scheme, a domain or URL on a protected host or its parent, a protected partition site, an excluded credential host, or an unclassifiable cookie stays hidden. Cookie domains and partition sites cover credential hosts beneath them; credential URLs match the exact host. Writes, storage and leases do not change.",
+          "type": "string",
+          "minLength": 1
+        },
+        "signin-cookies-open-events": {
+          "description": "Attributed sign-in events retain Cookie and Set-Cookie values, cookie list entries and cookie issue details for the same eligible hosts as open reads, independently of the read declaration. Protected-origin requests remain hidden. A protected Domain or unparseable cookie line withholds the response Set-Cookie, including its text lines. ExtraInfo without a known request and cookie issues without an attributable domain or URL withhold cookie data.",
+          "type": "string",
+          "minLength": 1
+        },
+        "cookieTranscript": {
+          "description": "The harness supplies a disposable synthetic browser upstream for C7.cookie-transcript. Configure the row with the additional credential origins https://sliccy.ai and https://child.locked.cookie.test and the extra protected origin https://locked.cookie.test. clientFactory returns cookieTranscript({targetId, sessionId, side, events, reply, method}): stage reply for the next method and emit events in order on the browser side, before guard filtering. Return a receipt function that reads the actual ordered browser-side events and reply as {events, reply} after the command. An absent or incomplete receipt makes the row incomplete. Do not inject into client.events.",
+          "type": "string",
+          "minLength": 1
+        },
         "signInHold": {
           "type": "string",
           "minLength": 1
@@ -237,6 +252,9 @@
         "stockSetup",
         "syntheticAutoAttach",
         "closeProtected",
+        "signin-cookies-open-reads",
+        "signin-cookies-open-events",
+        "cookieTranscript",
         "signInHold",
         "iframeAutoAttach",
         "errorFrameClass",
@@ -657,6 +675,15 @@
             "requires": {
               "$ref": "#/$defs/requires"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cookieTranscript", "as"],
+          "properties": {
+            "cookieTranscript": { "const": true },
+            "as": { "$ref": "#/$defs/name" }
           }
         },
         {

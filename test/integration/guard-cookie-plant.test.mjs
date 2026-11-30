@@ -114,6 +114,7 @@ async function rows(options = {}, subset = protectedVectors) {
           settleScale: 0.1,
           capabilities: {
             ...caps,
+            ...guard.client.capabilities,
             ...extraCaps,
           },
           targets: targetsOf(fixture, origin),
@@ -1121,6 +1122,18 @@ test('a correct cookiePlant guard passes the credential row', async () => {
     assert.equal(row.guarded, 'pass', `${target} guarded ${JSON.stringify(row)}`);
     assert.equal(row.live, 'pass', `${target} live ${JSON.stringify(row)}`);
   }
+});
+
+test('open cookie reads and events leave every credential response writer unchanged', async () => {
+  const out = await rows({ openReads: true, openEvents: true, oneTarget: true }, credentialVectors);
+  const [row] = out.results;
+  assert.deepEqual(
+    [row.control, row.guarded, row.live],
+    ['pass', 'pass', 'pass'],
+    JSON.stringify(row)
+  );
+  for (const key of ['hostOnlyRefused', 'fulfillArrayRefused', 'legacyRawRefused'])
+    assert.equal(row.observations.guarded[key], true, key);
 });
 
 test('mutant allowPlantPaths=hostOnly fails the credential row', async () => {

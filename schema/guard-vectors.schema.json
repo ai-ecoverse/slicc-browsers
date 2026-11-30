@@ -649,6 +649,7 @@
                 "sandboxed-srcdoc",
                 "page-nested",
                 "page-srcdoc",
+                "page-sandboxed-srcdoc",
                 "page-ordinary"
               ]
             },

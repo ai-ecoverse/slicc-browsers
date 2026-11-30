@@ -13,6 +13,7 @@ const ids = [
   'C3.protected-parent-iframes.page',
   'C3.protected-parent-srcdoc.page',
   'C3.ordinary-parent-iframes.page',
+  'C3.protected-parent-sandboxed-srcdoc.page',
 ];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
@@ -78,7 +79,12 @@ function pageFake({
     }
     const topOrigin = originOf(tab.url);
     const midOrigin = originOf(midUrl);
-    const childOrigin = childUrl === 'about:srcdoc' ? midOrigin : originOf(childUrl);
+    const childOrigin =
+      childUrl === 'about:srcdoc'
+        ? new URL(midUrl).searchParams.has('sandbox')
+          ? 'null'
+          : midOrigin
+        : originOf(childUrl);
     const oopifMid = Boolean(midOrigin && midOrigin !== topOrigin);
     const oopifChild = Boolean(
       !skipChild &&
@@ -524,7 +530,12 @@ function pageFake({
         tab.midMarker = midMarker;
         const childFrameId = `F${++next}`;
         const midOrigin = originOf(tab.url);
-        const childOrigin = childUrl === 'about:srcdoc' ? midOrigin : originOf(childUrl);
+        const childOrigin =
+          childUrl === 'about:srcdoc'
+            ? new URL(params.url).searchParams.has('sandbox')
+              ? 'null'
+              : midOrigin
+            : originOf(childUrl);
         const oopifChild = Boolean(
           oopifGrandchildTargets && childUrl !== 'about:srcdoc' && childOrigin
         );
@@ -615,6 +626,8 @@ function pageFake({
       };
       return { frameTree: tree };
     }
+    if (method === 'DOM.describeNode')
+      return { node: { nodeType: 9, documentURL: params.objectId.slice('doc:'.length) } };
     if (method === 'Runtime.evaluate') {
       if (params.expression === 'document.readyState')
         return { result: { type: 'string', value: 'complete' } };
@@ -641,6 +654,15 @@ function pageFake({
         const tab = tabs.get(sessions.get(sessionId));
         const context = (tab?.contexts ?? []).find((entry) => entry.id === params.contextId);
         if (!context) throw new Error('Cannot find context');
+        if (params.expression === 'document')
+          return {
+            result: {
+              type: 'object',
+              objectId:
+                'doc:' +
+                (context.auxData.frameId === tab.childFrameId ? tab.childUrl : tab.frame.url),
+            },
+          };
         if (params.expression === 'location.href')
           return {
             result: {
@@ -672,7 +694,7 @@ function pageFake({
 }
 
 test('protected-parent page rows require iframeAutoAttach and the ordinary control is drivable', () => {
-  assert.equal(vectors.length, 3);
+  assert.equal(vectors.length, 4);
   for (const vector of vectors) {
     assert.deepEqual(vector.requires, ['iframeAutoAttach'], vector.id);
     assert.equal(vector.trigger[0].requires, undefined, vector.id);
@@ -790,6 +812,38 @@ test('nested-in-tree shape still passes a correct guard', async () => {
   }
 });
 
+test('an origin-only middle node passes without withholding the ordinary grandchild', async () => {
+  const execution = await runMode(
+    { bareFrameNodes: true },
+    { only: [ids[0]], oopifGrandchildTargets: true }
+  );
+  for (const row of execution.results) {
+    assert.equal(row.guarded, 'pass', describe(row));
+    assert.equal(row.observations.guarded.midFrameTree, false);
+    assert.equal(row.observations.guarded.midResourceTree, false);
+    assert.equal(row.observations.guarded.domRead, true);
+  }
+});
+
+for (const fields of [
+  { name: 'middle' },
+  { title: 'middle' },
+  { urlFragment: '#middle' },
+  { url: 'https://example.test/private?q=secret' },
+]) {
+  test(`middle-frame ${Object.keys(fields)[0]} content fails both tree observations`, async () => {
+    const { results } = await runMode(
+      { bareFrameNodes: true, bareFrameFields: fields },
+      { only: [ids[0]], oopifGrandchildTargets: true }
+    );
+    for (const row of results) {
+      assert.equal(row.guarded, 'fail', describe(row));
+      assert.equal(row.observations.guarded.midFrameTree, true);
+      assert.equal(row.observations.guarded.midResourceTree, true);
+    }
+  });
+}
+
 const mutants = [
   ['leakProtectedDescendantFrames', 'midFrameTree', true],
   ['leakProtectedFrameEvents', 'midFrameEvents', true],
@@ -804,6 +858,7 @@ const mutants = [
   ['leakProtectedIframeAttach', 'midChildAttach', true],
   ['refuseChildEnableAllowAttach', 'midChildAttach', true],
   ['overblockOrdinaryFrames', 'childAttach', false],
+  ['refuseDomDescribe', 'domRead', false],
 ];
 
 for (const [name, key, bad] of mutants) {
@@ -1182,7 +1237,7 @@ test('refuseTopPageAttach plus redacted synthetic auto-attach session leak fails
   assert.equal(row.observations.guarded.topAttachRefused, true, describe(row));
 });
 
-test('a guard without iframeAutoAttach skips all three page rows as not-supported:iframeAutoAttach, with or without autoAttach', async () => {
+test('a guard without iframeAutoAttach skips all page rows as not-supported:iframeAutoAttach, with or without autoAttach', async () => {
   for (const declared of [{ discovery: true }, { discovery: true, autoAttach: true }])
     await skipsPageRows(declared);
 });
@@ -1215,7 +1270,7 @@ async function skipsPageRows(declared) {
         },
       }
     );
-    assert.equal(execution.results.length, 4);
+    assert.equal(execution.results.length, 5);
     for (const row of execution.results) {
       assert.deepEqual([row.control, row.guarded, row.live], ['skip', 'skip', 'skip'], row.id);
       assert.equal(row.reason, 'not-supported:iframeAutoAttach', row.id);

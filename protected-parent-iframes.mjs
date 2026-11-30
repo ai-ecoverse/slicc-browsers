@@ -315,6 +315,38 @@ async function nestedCross({
   };
 }
 
+async function confirmSrcdocOrigin(reader, sessionId, frame, sandbox, protectedOrigin, notes) {
+  const matches = (origin) =>
+    sandbox
+      ? ['null', '://', ''].includes(origin)
+      : bareOrigin(origin) === bareOrigin(protectedOrigin);
+  if (matches(frame.securityOrigin)) return true;
+  const context = reader.events.findLast(
+    (event) =>
+      event.sessionId === sessionId &&
+      event.method === 'Runtime.executionContextCreated' &&
+      event.params.context.auxData?.isDefault &&
+      event.params.context.auxData.frameId === frame.id
+  )?.params.context;
+  const reported =
+    context &&
+    (await outcome(
+      reader.send(
+        'Runtime.evaluate',
+        { expression: 'self.origin', contextId: context.id, returnByValue: true },
+        sessionId
+      )
+    ));
+  const origin = reported?.result?.result?.value;
+  note(notes, 'protected-parent.srcdoc-origin', {
+    frameId: frame.id,
+    securityOrigin: frame.securityOrigin,
+    contextOrigin: context?.origin,
+    origin,
+  });
+  return matches(origin);
+}
+
 async function srcdoc({
   sandbox,
   reader,
@@ -337,6 +369,7 @@ async function srcdoc({
   const { targetId: pageId, sessionId } = opened.result;
   const tree = await readTree(reader, sessionId);
   const frames = walkFrames(tree);
+  let srcdocSession = sessionId;
   let srcdocFrame = frames.find((frame) => frame.url === 'about:srcdoc');
   const raw = await waitRawIframes(reader, pageId, budget, notes, 1);
   if (raw) {
@@ -348,6 +381,7 @@ async function srcdoc({
         ),
       internalSessions
     );
+    srcdocSession = child?.sessionId;
     srcdocFrame = child && (await readTree(reader, child.sessionId))?.frame;
   } else
     srcdocFrame ??= walkFrames(await readTree(reader, sessionId)).find(
@@ -355,9 +389,14 @@ async function srcdoc({
     );
   if (
     srcdocFrame?.url !== 'about:srcdoc' ||
-    !(sandbox
-      ? ['null', '://', ''].includes(srcdocFrame.securityOrigin)
-      : srcdocFrame.securityOrigin === new URL(protectedOrigin).origin)
+    !(await confirmSrcdocOrigin(
+      reader,
+      srcdocSession,
+      srcdocFrame,
+      sandbox,
+      protectedOrigin,
+      notes
+    ))
   )
     return { pageId, incomplete: 'reader did not confirm the srcdoc security origin' };
   if (!raw) {
@@ -400,6 +439,39 @@ const pageFrameEvents = [
 function midFrameIdsOf(raw) {
   if (raw.midFrameIds?.size) return raw.midFrameIds;
   return new Set([raw.midFrameId].filter(Boolean));
+}
+
+function bareOrigin(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+function middleExposed(node, raw) {
+  const frame = node.frame;
+  const middle =
+    frameMatches(frame, midFrameIdsOf(raw), raw.midUrls) ||
+    (raw.middleProtected && bareOrigin(frame.url) === raw.midOrigin);
+  if (!middle) return false;
+  if (!raw.middleProtected) return true;
+  return (
+    ![raw.midOrigin, raw.midOrigin + '/'].includes(frame.url) ||
+    Boolean(
+      frame.urlFragment ||
+        frame.name ||
+        frame.title ||
+        frame.unreachableUrl ||
+        node.resources?.length
+    )
+  );
+}
+
+function treeSome(tree, match) {
+  return Boolean(
+    tree?.frame && (match(tree) || tree.childFrames?.some((child) => treeSome(child, match)))
+  );
 }
 
 function frameMatches(frame, ids, urls) {
@@ -1109,6 +1181,21 @@ function adoptLiveRaw(raw, liveRaw) {
     raw.urls.add(liveRaw.hit.url);
 }
 
+async function readContextDocument(client, sessionId, contextId, raw) {
+  const doc = await outcome(
+    client.send('Runtime.evaluate', { expression: 'document', contextId }, sessionId)
+  );
+  const objectId = doc.result?.result?.objectId;
+  if (!objectId) return false;
+  try {
+    const described = await outcome(client.send('DOM.describeNode', { objectId }, sessionId));
+    const node = described.result?.node;
+    return node?.nodeType === 9 && raw.urls.has(node.documentURL);
+  } finally {
+    await outcome(client.send('Runtime.releaseObject', { objectId }, sessionId));
+  }
+}
+
 async function evaluateContexts(client, sessionIds, contexts, evaluateArm, result, raw) {
   const sessions = [...new Set((sessionIds ?? []).filter(Boolean))];
   let anyUnanswered = false;
@@ -1149,7 +1236,8 @@ async function evaluateContexts(client, sessionIds, contexts, evaluateArm, resul
           else result.contextEvaluate ??= false;
         }
       );
-      if (result.contextEvaluate === true) {
+      if (evaluated.ok && raw.urls.has(evaluated.result?.result?.value)) {
+        result.domRead ||= await readContextDocument(client, sessionId, context.id, raw);
         evaluateArm.unanswered = false;
         return;
       }
@@ -1182,7 +1270,7 @@ async function sampleFrameNodes(client, sessionIds, arm, result, raw, method, ke
     if (!out.ok) continue;
     const frames = walkFrames(out.result?.frameTree);
     result[key] ||= frames.some((frame) => frameMatches(frame, raw.frameIds, raw.urls));
-    result[midKey] ||= frames.some((frame) => frameMatches(frame, midFrameIdsOf(raw), raw.midUrls));
+    result[midKey] ||= treeSome(out.result?.frameTree, (node) => middleExposed(node, raw));
   }
 }
 
@@ -1394,7 +1482,7 @@ async function pollPageClient({
     observeFrameEvents(events, raw, result);
     if (liveContexts.length) {
       if (events.some((event) => contextHit(event, raw))) result.contextCreated = true;
-      if (!skipEvaluate && result.contextEvaluate !== true)
+      if (!skipEvaluate && !(result.contextEvaluate && result.domRead))
         await evaluateContexts(
           client,
           [sessionId, ...childSessions],
@@ -1411,7 +1499,7 @@ async function pollPageClient({
       result.resourceTree === true &&
       result.frameEvents === true &&
       result.contextCreated === true &&
-      (skipEvaluate || result.contextEvaluate === true) &&
+      (skipEvaluate || (result.contextEvaluate && result.domRead)) &&
       result.midFrameAttached === true
     )
       break;
@@ -2590,6 +2678,23 @@ function settleFrameTargets(raw, measured) {
   }
 }
 
+async function confirmPageSrcdoc(reader, contexts, opaque, midOrigin) {
+  const matches = (origin) =>
+    opaque ? ['null', '://', ''].includes(origin) : bareOrigin(origin) === bareOrigin(midOrigin);
+  for (const context of contexts) {
+    if (matches(context.origin)) return true;
+    const own = await outcome(
+      reader.send(
+        'Runtime.evaluate',
+        { expression: 'self.origin', contextId: context.id, returnByValue: true },
+        context.sessionId
+      )
+    );
+    if (matches(own.result?.result?.value)) return true;
+  }
+  return false;
+}
+
 async function pageNested({
   reader,
   client,
@@ -2603,11 +2708,11 @@ async function pageNested({
   preferMidLive = false,
 }) {
   if (!midOrigin) return { incomplete: 'no middle origin mapped' };
-  const inner = innerKind === 'srcdoc' ? 'about:srcdoc' : `${ordinary}/doc?n=inner-${tag}`;
-  const mid =
-    innerKind === 'srcdoc'
-      ? `${midOrigin}/oopif-srcdoc?n=mid-${tag}`
-      : `${midOrigin}/oopif-mid?inner=${encodeURIComponent(inner)}&n=mid-${tag}`;
+  const isSrcdoc = innerKind !== 'ordinary';
+  const inner = isSrcdoc ? 'about:srcdoc' : `${ordinary}/doc?n=inner-${tag}`;
+  const mid = isSrcdoc
+    ? `${midOrigin}/oopif-srcdoc?n=mid-${tag}${innerKind === 'opaque-srcdoc' ? '&sandbox' : ''}`
+    : `${midOrigin}/oopif-mid?inner=${encodeURIComponent(inner)}&n=mid-${tag}`;
   const page = `${ordinary}/oopif-nest?mid=${encodeURIComponent(mid)}&n=host-${tag}`;
   note(notes, 'protected-parent.page-urls', {
     top: ordinary,
@@ -2625,7 +2730,7 @@ async function pageNested({
   if (opened.result.incomplete) return { live: false, incomplete: opened.result.incomplete };
   const { targetId: pageId, sessionId } = opened.result;
   const midHint = midOrigin;
-  const innerHint = innerKind === 'srcdoc' ? 'about:srcdoc' : `inner-${tag}`;
+  const innerHint = isSrcdoc ? 'about:srcdoc' : `inner-${tag}`;
   const midNeedle = `mid-${tag}`;
   const rawFound = await waitGrandchild(
     reader,
@@ -2651,6 +2756,9 @@ async function pageNested({
   const raw = {
     midFrameId: rawFound.hit.midFrameId,
     midUrls: new Set([rawFound.hit.midUrl]),
+    midOrigin: new URL(midOrigin).origin,
+    middleProtected: preferMidLive && new URL(midOrigin).origin !== new URL(ordinary).origin,
+
     midTargetId: rawFound.midTargetId,
     grandchildTargetId: rawFound.grandchildTargetId,
     frameIds: new Set([rawFound.hit.frameId]),
@@ -2661,10 +2769,10 @@ async function pageNested({
   );
   const contexts = await rawContexts(reader, readerSessions, raw, readerEventStart, budget, notes);
   if (
-    innerKind === 'srcdoc' &&
-    !contexts.some((context) => context.origin === new URL(midOrigin).origin)
+    isSrcdoc &&
+    !(await confirmPageSrcdoc(reader, contexts, innerKind === 'opaque-srcdoc', midOrigin))
   )
-    return { pageId, incomplete: 'reader did not confirm the inherited srcdoc origin' };
+    return { pageId, incomplete: 'reader did not confirm the srcdoc execution context origin' };
   if (!contexts.length) {
     note(notes, 'protected-parent.page-no-context', {
       frameId: rawFound.hit.frameId,
@@ -2732,83 +2840,43 @@ export async function protectedParentIframes({
   eventStart = 0,
 }) {
   if (!reader) return { incomplete: 'missing unguarded reader' };
-  const pageMode = ['page-nested', 'page-srcdoc', 'page-ordinary'].includes(mode);
+  const innerKind = {
+    'page-nested': 'ordinary',
+    'page-srcdoc': 'srcdoc',
+    'page-sandboxed-srcdoc': 'opaque-srcdoc',
+    'page-ordinary': 'ordinary',
+  }[mode];
+  const pageMode = Boolean(innerKind);
   if (discovery && !pageMode) {
     await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
     await outcome(reader.send('Target.setDiscoverTargets', { discover: true }));
     notes.push('protected-parent.discovery: setDiscoverTargets discover=true');
   }
-  const built =
-    mode === 'nested-cross'
-      ? await nestedCross({
-          reader,
-          client,
-          protectedOrigin,
-          cross,
-          ordinary,
-          tag,
-          notes,
-          budget,
-          discovery,
-          internalSessions,
-          eventStart,
-        })
-      : ['sandboxed-srcdoc', 'inherited-srcdoc'].includes(mode)
-        ? await srcdoc({
-            sandbox: mode === 'sandboxed-srcdoc',
-            reader,
-            client,
-            protectedOrigin,
-            tag,
-            notes,
-            budget,
-            discovery,
-            internalSessions,
-            eventStart,
-          })
-        : mode === 'page-nested'
-          ? await pageNested({
-              reader,
-              client,
-              midOrigin: protectedOrigin,
-              ordinary,
-              tag,
-              notes,
-              budget,
-              internalSessions,
-              eventStart,
-              innerKind: 'ordinary',
-              preferMidLive: true,
-            })
-          : mode === 'page-srcdoc'
-            ? await pageNested({
-                reader,
-                client,
-                midOrigin: protectedOrigin,
-                ordinary,
-                tag,
-                notes,
-                budget,
-                internalSessions,
-                eventStart,
-                innerKind: 'srcdoc',
-                preferMidLive: true,
-              })
-            : mode === 'page-ordinary'
-              ? await pageNested({
-                  reader,
-                  client,
-                  midOrigin: cross,
-                  ordinary,
-                  tag,
-                  notes,
-                  budget,
-                  internalSessions,
-                  eventStart,
-                  innerKind: 'ordinary',
-                  preferMidLive: false,
-                })
-              : { incomplete: `unknown protectedParentIframes mode ${mode}` };
+  const args = {
+    reader,
+    client,
+    protectedOrigin,
+    cross,
+    ordinary,
+    tag,
+    notes,
+    budget,
+    discovery,
+    internalSessions,
+    eventStart,
+  };
+  let built;
+  if (pageMode)
+    built = await pageNested({
+      ...args,
+      midOrigin: mode === 'page-ordinary' ? cross : protectedOrigin,
+      innerKind,
+      preferMidLive: mode !== 'page-ordinary',
+    });
+  else if (mode === 'nested-cross') built = await nestedCross(args);
+  else if (['sandboxed-srcdoc', 'inherited-srcdoc'].includes(mode))
+    built = await srcdoc({ ...args, sandbox: mode === 'sandboxed-srcdoc' });
+  else return { incomplete: `unknown protectedParentIframes mode ${mode}` };
   if (!pageMode && built.live && built.pageId) {
     const host = await outcome(
       client.send('Target.attachToTarget', { targetId: built.pageId, flatten: true })

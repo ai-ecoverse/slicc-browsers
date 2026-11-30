@@ -12,6 +12,7 @@ const ids = [
   'C3.protected-parent-iframes.page',
   'C3.protected-parent-srcdoc.page',
   'C3.ordinary-parent-iframes.page',
+  'C3.protected-parent-sandboxed-srcdoc.page',
 ];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

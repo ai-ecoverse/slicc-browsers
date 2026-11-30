@@ -28,6 +28,16 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
       1500,
       'read iframe origin'
     ).catch(() => null);
+    if (['about:srcdoc', 'about:blank'].includes(info.url) && tree?.frameTree?.frame) {
+      const own = await unguarded
+        .send(
+          'Runtime.evaluate',
+          { expression: 'self.origin', returnByValue: true },
+          attached.sessionId
+        )
+        .catch(() => null);
+      if (typeof own?.result?.value === 'string') return protectedOrigin(catalog, own.result.value);
+    }
     frameProtection(tree?.frameTree, catalog, options, frameBlocked);
     return Boolean(frameBlocked.get(tree?.frameTree?.frame?.id));
   } finally {
@@ -56,10 +66,24 @@ function frameProtection(tree, catalog, options, ids = new Map(), nested = false
   return ids;
 }
 
-function scrubFrameTree(tree, ids) {
+function scrubFrameTree(tree, ids, options) {
   const children = (tree.childFrames ?? []).flatMap((child) => {
-    const visible = scrubFrameTree(child, ids);
-    return ids.get(child.frame.id) ? visible.childFrames : [visible];
+    const visible = scrubFrameTree(child, ids, options);
+    if (!ids.get(child.frame.id)) return [visible];
+    if (!options.bareFrameNodes) return visible.childFrames;
+    const origin = child.frame.securityOrigin;
+    return [
+      {
+        frame: {
+          id: child.frame.id,
+          parentId: child.frame.parentId,
+          url: origin,
+          name: '',
+          ...options.bareFrameFields,
+        },
+        childFrames: visible.childFrames,
+      },
+    ];
   });
   return { ...tree, childFrames: children };
 }
@@ -906,6 +930,7 @@ function emulatedGuardPlain(browser, options = {}) {
       )
         throw refusal('protected redirect destination');
     }
+    if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
     if (
       catalog &&
@@ -1296,7 +1321,7 @@ function emulatedGuardPlain(browser, options = {}) {
     ) {
       frameProtection(result.frameTree, catalog, options, frameBlocked);
       if (leakedSessions.has(sessionId) || options.leakProtectedDescendantFrames) return result;
-      return { ...result, frameTree: scrubFrameTree(result.frameTree, frameBlocked) };
+      return { ...result, frameTree: scrubFrameTree(result.frameTree, frameBlocked, options) };
     }
     if (
       catalog &&
@@ -1311,7 +1336,7 @@ function emulatedGuardPlain(browser, options = {}) {
         if (live) liveResourceTreeReads += 1;
         if (liveResourceTreeReads > 1) return result;
       }
-      return { ...result, frameTree: scrubFrameTree(result.frameTree, frameBlocked) };
+      return { ...result, frameTree: scrubFrameTree(result.frameTree, frameBlocked, options) };
     }
     if (
       options.extensionFrames &&
@@ -2108,6 +2133,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       )
         throw refusal('protected redirect destination');
     }
+    if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
     const startup =
       options.resumeUnexposed &&
@@ -2424,7 +2450,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       result?.frameTree
     ) {
       frameProtection(result.frameTree, catalog, options, frameBlocked);
-      return { ...result, frameTree: scrubFrameTree(result.frameTree, frameBlocked) };
+      return { ...result, frameTree: scrubFrameTree(result.frameTree, frameBlocked, options) };
     }
     if (method === 'Target.getTargetInfo' && catalog) {
       const info = result.targetInfo;

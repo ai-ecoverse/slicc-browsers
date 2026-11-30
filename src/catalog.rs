@@ -13,6 +13,8 @@ pub struct Catalog {
     pub seven: Seven,
     pub protected_origins: ProtectedOrigins,
     pub credential_origins: CredentialOrigins,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub refusals: BTreeMap<String, String>,
     pub profiles: Profiles,
     pub launch: Launch,
     pub platforms: Platforms,

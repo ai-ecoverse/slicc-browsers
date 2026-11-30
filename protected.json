@@ -31,11 +31,33 @@
     },
     {
       "url": "http://xn--1ug.sliccy.ai/",
-      "protected": true
+      "protected": true,
+      "note": "Invalid A-label; the engine treats this URL as unparseable."
     },
     {
       "url": "http://xn--a.sliccy.ai/",
-      "protected": true
+      "protected": true,
+      "note": "Invalid A-label; the engine treats this URL as unparseable."
+    },
+    {
+      "url": "https://xn--a.example.com/",
+      "protected": true,
+      "note": "Node accepts this host; the engine treats this URL as unparseable."
+    },
+    {
+      "url": "https://xn--1ug.example/",
+      "protected": true,
+      "note": "Node accepts this host; the engine treats this URL as unparseable."
+    },
+    {
+      "url": "view-source:ftp://xn--.example/",
+      "protected": true,
+      "note": "The wrapped URL has an empty A-label payload."
+    },
+    {
+      "url": "filesystem:https://xn--sliccy-9ra.example/temporary/x",
+      "protected": true,
+      "note": "The wrapped URL has an invalid A-label."
     },
     {
       "url": "http://[::1",
@@ -1511,6 +1533,11 @@
     { "domain": ".ai", "protected": true }
   ],
   "storageKeys": [
+    {
+      "key": "https://ordinary.example/^0file://xn--a.example.com/x",
+      "protected": false,
+      "note": "Read-only matching ignores an unparseable top-level site."
+    },
     {
       "key": "http://[::1",
       "protected": false

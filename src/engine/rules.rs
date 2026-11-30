@@ -1,11 +1,14 @@
 use crate::ProtectedOrigins;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct CatalogRules {
     schema: u32,
     pub protected_origins: ProtectedOrigins,
+    #[serde(default)]
+    pub refusals: BTreeMap<String, String>,
     seven: SevenRules,
 }
 
@@ -38,15 +41,129 @@ fn suffix<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
         .ok_or_else(|| serde::de::Error::custom("unsupported seven originHostPattern"))
 }
 
+fn hostname(s: &str) -> bool {
+    s.len() <= 253
+        && s.split('.').all(dns_label)
+        && url::Host::parse(s).is_ok_and(|h| h.to_string() == s)
+}
+
+fn scheme(s: &str) -> bool {
+    s.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && s.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')
+        })
+}
+
+fn method(s: &str) -> bool {
+    s.split_once('.').is_some_and(|(domain, method)| {
+        domain
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_uppercase)
+            && method
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_lowercase)
+            && [domain, method]
+                .iter()
+                .all(|s| s.bytes().all(|b| b.is_ascii_alphabetic()))
+    })
+}
+
+fn field(name: &str, valid: bool) -> Result<(), String> {
+    if valid {
+        Ok(())
+    } else {
+        Err(format!("invalid protectedOrigins.{name}"))
+    }
+}
+
+#[allow(deprecated)]
+fn validate(r: &ProtectedOrigins) -> Result<(), String> {
+    for (name, values) in [("hosts", &r.hosts), ("domains", &r.domains)] {
+        field(name, values.iter().all(|s| hostname(s)))?;
+    }
+    for zone in &r.zones {
+        field("zones.domain", hostname(&zone.domain))?;
+        field(
+            "zones.unprotectedLabels",
+            zone.unprotected_labels.iter().all(|s| dns_label(s)),
+        )?;
+    }
+    let frames = &r.extension_frames;
+    for (name, values) in [
+        ("schemes", &r.schemes),
+        ("innerSchemes", &r.inner_schemes),
+        ("anySchemes", &r.any_schemes),
+        ("protectedSchemes", &r.protected_schemes),
+        ("extensionFrames.schemes", &frames.schemes),
+    ] {
+        field(name, values.iter().all(|s| scheme(s)))?;
+    }
+    field(
+        "aboutScheme",
+        r.about_scheme.is_empty() || scheme(&r.about_scheme),
+    )?;
+    field(
+        "schemeExceptions",
+        r.scheme_exceptions.iter().all(|s| {
+            s.split_once("://")
+                .is_some_and(|(sc, h)| scheme(sc) && hostname(h))
+        }),
+    )?;
+    field(
+        "keptOrigins",
+        r.kept_origins
+            .iter()
+            .all(|s| s.strip_prefix("https://").is_some_and(hostname)),
+    )?;
+    field(
+        "inheriting",
+        r.inheriting.iter().all(|s| {
+            s.strip_prefix("about:")
+                .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_lowercase()))
+        }),
+    )?;
+    field(
+        "targetTypes",
+        r.target_types.iter().all(|s| !s.trim().is_empty()),
+    )?;
+    for (name, values) in [
+        ("extensionFrames.whenShown", &frames.when_shown),
+        ("extensionFrames.whilePresent", &frames.while_present),
+    ] {
+        field(name, values.iter().all(|s| method(s)))?;
+    }
+    Ok(())
+}
+
 impl CatalogRules {
     pub fn parse(input: &str) -> Result<Self, String> {
-        let rules: Self = serde_json::from_str(input).map_err(|e| e.to_string())?;
+        let mut parser = serde_json::Deserializer::from_str(input);
+        let rules: Self =
+            serde_path_to_error::deserialize(&mut parser).map_err(|e| e.to_string())?;
+        parser.end().map_err(|e| e.to_string())?;
         if rules.schema != crate::SCHEMA {
             return Err("unsupported catalog schema".into());
         }
         if rules.seven.origin_scheme != "https" {
             return Err("unsupported seven originScheme".into());
         }
+        if rules
+            .refusals
+            .values()
+            .any(|s| !s.starts_with("slicc: refused: "))
+        {
+            return Err("invalid catalog refusal text".into());
+        }
+        if rules.protected_origins.about_scheme.is_empty() {
+            let raw: serde_json::Value = serde_json::from_str(input).map_err(|e| e.to_string())?;
+            field(
+                "aboutScheme",
+                raw["protectedOrigins"].get("aboutScheme").is_none(),
+            )?;
+        }
+        validate(&rules.protected_origins)?;
         Ok(rules)
     }
 

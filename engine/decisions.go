@@ -82,7 +82,7 @@ func (e *Engine) Info() (Info, error) {
 }
 
 func (e *Engine) URLClass(url string) (URLClass, error) {
-	v, err := call[URLClass](e, map[string]string{"op": "urlClass", "url": url})
+	v, err := callJSON(e, map[string]string{"op": "urlClass", "url": url}, true, decode[URLClass])
 	if err != nil {
 		return URLClass{Protected: true, Role: Unparseable}, err
 	}
@@ -90,10 +90,13 @@ func (e *Engine) URLClass(url string) (URLClass, error) {
 }
 
 func (e *Engine) HAR(url string) (Har, error) {
-	v, err := call[Har](e, map[string]string{"op": "har", "url": url})
-	if err == nil && v != Include && v != Exclude {
-		err = errors.New("invalid engine HAR verdict")
-	}
+	v, err := callJSON(e, map[string]string{"op": "har", "url": url}, true, func(data json.RawMessage) (Har, error) {
+		h, err := decode[Har](data)
+		if err == nil && h != Include && h != Exclude {
+			return Exclude, errors.New("invalid engine HAR verdict")
+		}
+		return h, err
+	})
 	if err != nil {
 		return Exclude, err
 	}
@@ -101,7 +104,7 @@ func (e *Engine) HAR(url string) (Har, error) {
 }
 
 func guard(e *Engine, request any) (bool, error) {
-	v, err := call[bool](e, request)
+	v, err := callJSON(e, request, true, decode[bool])
 	return err != nil || v, err
 }
 
@@ -111,6 +114,18 @@ func (e *Engine) URL(url string) (bool, error) {
 
 func (e *Engine) URLReadOnly(url string) (bool, error) {
 	return guard(e, map[string]any{"op": "url", "url": url, "readOnly": true})
+}
+
+func (e *Engine) ZoneHost(host string) (bool, error) {
+	return guard(e, map[string]string{"op": "zoneHost", "host": host})
+}
+
+func (e *Engine) Inheriting(url string) (bool, error) {
+	return guard(e, map[string]string{"op": "inheriting", "url": url})
+}
+
+func (e *Engine) Refusal(key string) (string, error) {
+	return call[string](e, map[string]string{"op": "refusal", "key": key})
 }
 
 func (e *Engine) Kept(url string) (bool, error) {
@@ -148,14 +163,20 @@ type StorageKey struct {
 
 func (e *Engine) StorageKey(key string) (StorageKey, error) {
 	request := map[string]string{"op": "storageKey", "key": key}
-	wire, err := call[struct {
-		Protected *bool `json:"protected"`
-	}](e, request)
-	if err == nil && wire.Protected == nil {
-		err = errors.New("invalid engine storage key verdict")
-	}
+	v, err := callJSON(e, request, true, func(data json.RawMessage) (StorageKey, error) {
+		wire, err := decode[struct {
+			Protected *bool `json:"protected"`
+		}](data)
+		if err != nil {
+			return StorageKey{}, err
+		}
+		if wire.Protected == nil {
+			return StorageKey{}, errors.New("invalid engine storage key verdict")
+		}
+		return StorageKey{Protected: *wire.Protected}, nil
+	})
 	if err != nil {
 		return StorageKey{Protected: true}, err
 	}
-	return StorageKey{Protected: *wire.Protected}, nil
+	return v, nil
 }

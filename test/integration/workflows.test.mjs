@@ -307,11 +307,15 @@ test('the crates job takes only the crates.io 429 for too many versions of the c
   assert.equal(readFileSync(join(dir, 'cargo-args'), 'utf8').trimEnd().split('\n').length, 7);
 });
 
-test('a failed Linux byte comparison publishes both canonical files for recovery', () => {
+test('a failed Linux byte comparison publishes all canonical artifacts for recovery', () => {
   const recovery = job('engine-artifact');
   assert.match(recovery, /needs: ci/);
   assert.match(recovery, /npm ci && npm run engine/);
-  assert.match(recovery, /git diff --quiet -- engine\/engine\.wasm engine\/engine-wasm\.mjs/);
+  assert.match(
+    recovery,
+    /git diff --quiet -- engine\/engine\.wasm engine\/engine-wasm\.mjs protected\.mjs/
+  );
+  assert.match(recovery, /engine\/engine-wasm\.mjs\n +protected\.mjs/);
   assert.match(recovery, /failure\(\) && steps\.compare\.outcome == 'failure'/);
   assert.match(recovery, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(recovery, /if-no-files-found: error/);

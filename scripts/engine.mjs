@@ -72,3 +72,13 @@ writeFileSync(
 export default Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
 `
 );
+execFileSync(
+  process.execPath,
+  [
+    join(cwd, 'scripts/protected-bundle.mjs'),
+    '--write',
+    wasm,
+    join(args.length ? dir : cwd, 'protected.mjs'),
+  ],
+  { cwd, stdio: 'inherit' }
+);

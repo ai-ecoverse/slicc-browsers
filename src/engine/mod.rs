@@ -202,7 +202,7 @@ impl Engine {
             )
     }
 
-    fn inheriting(&self, text: &str) -> bool {
+    pub fn inheriting(&self, text: &str) -> bool {
         text.is_empty() || Url::parse(text).is_ok_and(|u| self.inheriting_about(&u))
     }
 
@@ -331,6 +331,18 @@ impl Engine {
         } else {
             self.kept(&facts.url)
         }
+    }
+
+    pub fn zone_host(&self, host: &str) -> bool {
+        self.rules().zones.iter().any(|zone| zone.protects(host))
+    }
+
+    pub fn refusal(&self, key: &str) -> Result<&str, String> {
+        self.catalog
+            .refusals
+            .get(key)
+            .map(String::as_str)
+            .ok_or_else(|| format!("unknown refusal key: {key}"))
     }
 
     pub fn cookie_domain(&self, text: &str) -> bool {

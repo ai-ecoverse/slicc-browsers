@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"os"
+	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -13,10 +16,10 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
-func decisions(t *testing.T, e *engine.Engine) {
+func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	t.Helper()
-	v, err := browsers.Protected()
-	if err != nil {
+	var v browsers.ProtectedVectors
+	if err := json.Unmarshal(raw, &v); err != nil {
 		t.Fatal(err)
 	}
 	check := func(input string, want bool) func(bool, error) {
@@ -33,6 +36,12 @@ func decisions(t *testing.T, e *engine.Engine) {
 		if err != nil || (h == engine.Exclude) != r.Protected {
 			t.Fatalf("HAR %q: %s %v", r.URL, h, err)
 		}
+	}
+	for _, r := range v.ZoneHosts {
+		check(r.Host, r.Protected)(e.ZoneHost(r.Host))
+	}
+	for _, r := range v.InheritingURLs {
+		check(r.URL, r.Inheriting)(e.Inheriting(r.URL))
 	}
 	for _, r := range v.CookieDomains {
 		check(r.Domain, r.Protected)(e.CookieDomain(r.Domain))
@@ -54,7 +63,7 @@ func decisions(t *testing.T, e *engine.Engine) {
 			Kept bool
 		}
 	}
-	if err := json.Unmarshal(browsers.ProtectedJSON(), &targets); err != nil {
+	if err := json.Unmarshal(raw, &targets); err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range targets.Targets {
@@ -74,6 +83,107 @@ func decisions(t *testing.T, e *engine.Engine) {
 	check("extension", true)(e.ExtensionFrame("chrome-extension://example/"))
 }
 
+func TestEngineMemoIsolation(t *testing.T) {
+	const url = "https://extra.test/page"
+	first := engine.New(engine.Config{ExtraOrigins: []string{"https://extra.test"}})
+	second := engine.New(engine.Config{})
+	t.Cleanup(func() {
+		if err := second.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	for range 2 {
+		protected, err := first.URL(url)
+		if err != nil || !protected {
+			t.Fatal(protected, err)
+		}
+		protected, err = second.URL(url)
+		if err != nil || protected {
+			t.Fatal(protected, err)
+		}
+		class, err := first.URLClass(url)
+		if err != nil || class.Origin == nil || *class.Origin != "https://extra.test" {
+			t.Fatal(class, err)
+		}
+		*class.Origin = "modified by caller"
+	}
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.URL(url); err == nil {
+		t.Fatal("memo used after close")
+	}
+}
+
+func TestEngineMemoAvoidsRepeatedInterpretation(t *testing.T) {
+	e := engine.New(engine.Config{RuntimeConfig: wazero.NewRuntimeConfigInterpreter()})
+	t.Cleanup(func() {
+		if err := e.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	var urls [16]string
+	for i := range urls {
+		urls[i] = fmt.Sprintf("https://www.sliccy.ai/page/%02d", i)
+	}
+	check := func(url string) {
+		if ok, err := e.URL(url); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+	}
+	i := 0
+	cold := testing.AllocsPerRun(10, func() { i++; check(urls[i]) })
+	warm := testing.AllocsPerRun(10, func() { check(urls[1]) })
+	if warm >= cold/2 {
+		t.Fatalf("repeated URL allocations %.1f, uncached %.1f", warm, cold)
+	}
+}
+
+func BenchmarkEngineInterpreterURL(b *testing.B) {
+	const prefix = "https://www.sliccy.ai/page/"
+	for _, warm := range []bool{false, true} {
+		name := "cold"
+		if warm {
+			name = "warm"
+		}
+		b.Run(name, func(b *testing.B) {
+			e := engine.New(engine.Config{RuntimeConfig: wazero.NewRuntimeConfigInterpreter()})
+			b.Cleanup(func() {
+				if err := e.Close(); err != nil {
+					b.Error(err)
+				}
+			})
+			urls := make([]string, 4097)
+			for i := range urls {
+				urls[i] = fmt.Sprintf("%s%04d", prefix, i)
+			}
+			if _, err := e.URL(urls[0]); err != nil {
+				b.Fatal(err)
+			}
+			i := 0
+			b.ReportAllocs()
+			for b.Loop() {
+				if !warm {
+					i = (i + 1) % len(urls)
+				}
+				if ok, err := e.URL(urls[i]); err != nil || !ok {
+					b.Fatal(ok, err)
+				}
+			}
+		})
+	}
+}
+
+func TestEngineDefaultRuntimeConfig(t *testing.T) {
+	want := wazero.NewRuntimeConfig()
+	if runtime.GOOS == "darwin" {
+		want = wazero.NewRuntimeConfigInterpreter()
+	}
+	if !reflect.DeepEqual(engine.DefaultRuntimeConfig(), want) {
+		t.Fatalf("unexpected default wazero runtime config on %s", runtime.GOOS)
+	}
+}
+
 func TestEngineVectors(t *testing.T) {
 	v, err := browsers.Protected()
 	if err != nil {
@@ -81,7 +191,75 @@ func TestEngineVectors(t *testing.T) {
 	}
 	for _, cfg := range []engine.Config{{ExtraOrigins: v.Origins}, {RuntimeConfig: wazero.NewRuntimeConfigInterpreter(), ExtraOrigins: v.Origins}} {
 		e := engine.New(cfg)
-		decisions(t, e)
+		t.Run("fresh", func(t *testing.T) { decisions(t, e, browsers.ProtectedJSON()) })
+		t.Run("cached", func(t *testing.T) { decisions(t, e, browsers.ProtectedJSON()) })
+		for key, want := range browsers.Default().Refusals {
+			if got, err := e.Refusal(key); got != want || err != nil {
+				t.Fatalf("refusal(%s): %q, %v; want %q", key, got, err, want)
+			}
+		}
+		if _, err := e.Refusal("unknown"); err == nil {
+			t.Fatal("accepted unknown refusal key")
+		}
+		if err := e.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestOptionalZoneVectors(t *testing.T) {
+	catalog, err := os.ReadFile("fixtures/zone-catalog.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("fixtures/zone-vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows browsers.ProtectedVectors
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatal(err)
+	}
+	e := engine.New(engine.Config{Catalog: string(catalog), ExtraOrigins: rows.Origins})
+	t.Cleanup(func() {
+		if err := e.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	decisions(t, e, raw)
+}
+
+func TestInvalidCustomRules(t *testing.T) {
+	data, err := os.ReadFile("fixtures/invalid-engine-rules.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		Field, Error string
+		Value        any
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		var rules map[string]any
+		if err := json.Unmarshal(browsers.CatalogJSON(), &rules); err != nil {
+			t.Fatal(err)
+		}
+		parts := strings.Split("protectedOrigins."+c.Field, ".")
+		node := rules
+		for _, k := range parts[:len(parts)-1] {
+			node = node[k].(map[string]any)
+		}
+		node[parts[len(parts)-1]] = c.Value
+		catalog, err := json.Marshal(rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := engine.New(engine.Config{Catalog: string(catalog)})
+		if _, err := e.Info(); err == nil || !strings.Contains(err.Error(), c.Error) {
+			t.Fatalf("%s: %v", c.Field, err)
+		}
 		if err := e.Close(); err != nil {
 			t.Fatal(err)
 		}

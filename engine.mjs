@@ -29,6 +29,8 @@ function valid(op, result) {
         typeof result.digest === 'string' &&
         /^[0-9a-f]{16}$/.test(result.digest)
       );
+    case 'refusal':
+      return typeof result === 'string' && result.startsWith('slicc: refused: ');
     case 'har':
       return result === 'include' || result === 'exclude';
     case 'storageKey':
@@ -92,6 +94,9 @@ function binding(module, config) {
     storageKey: (key) => call({ op: 'storageKey', key }),
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
     har: (url) => call({ op: 'har', url }),
+    zoneHost: (host) => call({ op: 'zoneHost', host }),
+    inheriting: (url) => call({ op: 'inheriting', url }),
+    refusal: (key) => call({ op: 'refusal', key }),
     info: () => call({ op: 'info' }),
     batch: (calls) => call({ op: 'batch', calls }),
   };

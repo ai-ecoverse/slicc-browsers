@@ -13,23 +13,20 @@ const hosts = ['ims-na1.adobelogin.com', 'ims-na1-stg1.adobelogin.com'];
 const core = set.vectors.find((v) => v.id === 'C7.ordinary-idp-cookies');
 const storage = set.vectors.find((v) => v.id === 'C7.ordinary-idp-storage-cookies');
 
-test('the catalog has no special sign-in hosts and the matcher still accepts an explicit list', () => {
+test('the catalog has no special sign-in hosts and explicit lists no longer match', () => {
   const empty = credentialOrigins(catalog.credentialOrigins);
   assert.deepEqual(empty.hosts(), []);
   assert.equal(empty.refusal(), catalog.credentialOrigins.refusal);
   const configured = credentialOrigins({ origins: hosts.map((host) => 'https://' + host) });
   for (const host of hosts) {
-    for (const [matcher, expected] of [
-      [empty, false],
-      [configured, true],
-    ]) {
-      assert.equal(matcher.url('https://' + host + '/signin'), expected);
+    for (const matcher of [empty, configured]) {
+      assert.equal(matcher.url('https://' + host + '/signin'), false);
       assert.equal(matcher.url('https://other.' + host), false);
-      assert.equal(matcher.cookieDomain('.adobelogin.com'), expected);
-      assert.equal(matcher.topLevelSite('https://adobelogin.com'), expected);
+      assert.equal(matcher.cookieDomain('.adobelogin.com'), false);
+      assert.equal(matcher.topLevelSite('https://adobelogin.com'), false);
       assert.equal(
         matcher.storageKey('https://ordinary.example.test/^0https://adobelogin.com'),
-        expected
+        false
       );
     }
   }

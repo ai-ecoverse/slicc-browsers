@@ -1,0 +1,42 @@
+[
+  { "field": "hosts", "value": ["UPPER.example"], "error": "hosts" },
+  { "field": "hosts", "value": ["xn--a.example"], "error": "hosts" },
+  { "field": "domains", "value": ["example.test/path"], "error": "domains" },
+  {
+    "field": "zones",
+    "value": [{ "domain": "a..b", "unprotectedLabels": [] }],
+    "error": "zones.domain"
+  },
+  {
+    "field": "zones",
+    "value": [{ "domain": "zone.test", "unprotectedLabels": ["x.y"] }],
+    "error": "zones.unprotectedLabels"
+  },
+  { "field": "schemes", "value": ["HTTPS"], "error": "schemes" },
+  { "field": "innerSchemes", "value": ["bad:"], "error": "innerSchemes" },
+  { "field": "anySchemes", "value": ["1scheme"], "error": "anySchemes" },
+  { "field": "protectedSchemes", "value": ["file "], "error": "protectedSchemes" },
+  { "field": "aboutScheme", "value": "", "error": "aboutScheme" },
+  { "field": "aboutScheme", "value": "Chrome", "error": "aboutScheme" },
+  { "field": "schemeExceptions", "value": ["Chrome://newtab"], "error": "schemeExceptions" },
+  {
+    "field": "extensionFrames.schemes",
+    "value": ["chrome extension"],
+    "error": "extensionFrames.schemes"
+  },
+  { "field": "keptOrigins", "value": ["http://kept.example"], "error": "keptOrigins" },
+  { "field": "keptOrigins", "value": ["https://kept.example/extra"], "error": "keptOrigins" },
+  { "field": "inheriting", "value": ["https://ordinary.example"], "error": "inheriting" },
+  { "field": "targetTypes", "value": [""], "error": "targetTypes" },
+  { "field": "targetTypes", "value": [3], "error": "targetTypes" },
+  {
+    "field": "extensionFrames.whenShown",
+    "value": ["Input."],
+    "error": "extensionFrames.whenShown"
+  },
+  {
+    "field": "extensionFrames.whilePresent",
+    "value": ["page.Capture"],
+    "error": "extensionFrames.whilePresent"
+  }
+]

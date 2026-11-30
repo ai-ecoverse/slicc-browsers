@@ -169,6 +169,10 @@
           "type": "string",
           "minLength": 1
         },
+        "protectedFrameDrivable": {
+          "type": "string",
+          "minLength": 1
+        },
         "iframeAutoAttach": {
           "type": "string",
           "minLength": 1
@@ -238,6 +242,7 @@
         "syntheticAutoAttach",
         "closeProtected",
         "signInHold",
+        "protectedFrameDrivable",
         "iframeAutoAttach",
         "errorFrameClass",
         "jsonList",

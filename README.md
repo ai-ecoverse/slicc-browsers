@@ -219,6 +219,7 @@ You supply:
 | capability | means the transport can |
 | --- | --- |
 | `autoAttach` | auto-attach to child targets |
+| `protectedFrameDrivable` | keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld |
 | `iframeAutoAttach` | auto-attach non-tab child targets (out-of-process iframes) under a page session |
 | `errorFrameClass` | tell whether a failed (error) iframe was loading a protected URL, without being given the URL |
 | `browserSession` | send `Target.*` and `Browser.*` on the browser session |

@@ -26,6 +26,7 @@ test('protected-parent page rows distinguish each frame across the top and visib
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [targets.seven, targets.vault],
+    protectedFrameDrivable: true,
   });
   const rows = [];
   try {
@@ -39,6 +40,7 @@ test('protected-parent page rows distinguish each frame across the top and visib
           discovery: true,
           autoAttach: true,
           iframeAutoAttach: true,
+          protectedFrameDrivable: true,
           browserSession: true,
           browserContexts: true,
         },

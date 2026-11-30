@@ -739,6 +739,7 @@ async function runMode(
     blockLiveMid = false,
     sameProcess = false,
     browserSession = true,
+    protectedFrameDrivable = true,
   } = {}
 ) {
   const fixture = await fixtureServer();
@@ -760,6 +761,7 @@ async function runMode(
         : emulatedGuard(browser, {
             protectedOrigins: catalog.protectedOrigins,
             extraOrigins: [targets.seven, targets.vault],
+            protectedFrameDrivable,
             ...mode,
           });
     try {
@@ -779,6 +781,7 @@ async function runMode(
             autoAttach: true,
             iframeAutoAttach: true,
             browserSession,
+            protectedFrameDrivable,
           },
           targets,
         }
@@ -808,6 +811,27 @@ function describe(row) {
     2
   );
 }
+
+test('an undeclared protectedFrameDrivable permits a page lock, not a protected-child data leak', async () => {
+  for (const [mode, verdict] of [
+    [{ refuseTopPageAttach: true }, 'pass'],
+    [{ refuseTopPageAttach: true, childLockedByPage: true }, 'pass'],
+    [{ refuseTopPageAttach: true, ordinaryChildProtectedRefusal: true }, 'fail'],
+    [{ refuseTopPageAttach: true, leakProtectedIframeTargets: true }, 'fail'],
+  ]) {
+    const { results } = await runMode(mode, {
+      only: [ids[0]],
+      oopifGrandchildTargets: true,
+      protectedFrameDrivable: false,
+    });
+    for (const row of results) {
+      assert.equal(row.control, 'pass', describe(row));
+      assert.equal(row.guarded, verdict, describe(row));
+      assert.equal(row.observations.guarded.topAttachRefused, 'not-supported');
+      assert.equal(row.observations.guarded.targetListed, true);
+    }
+  }
+});
 
 test('a correct guard passes protected-parent page rows and the ordinary control', async () => {
   const execution = await runMode({}, { oopifGrandchildTargets: true });
@@ -1983,5 +2007,113 @@ test('without a mapped {cross} the ordinary-parent page row is incomplete', asyn
     }
   } finally {
     await fixture.close();
+  }
+});
+
+test('projected frame and resource trees still pass through redirect redaction', async () => {
+  const browser = pageFake();
+  const secret = 'https://seven.sliccy.ai/private?marker=fixture';
+  const { targetId } = await browser.unguarded.send('Target.createTarget', {
+    url: 'http://ordinary.example.test/doc',
+  });
+  const send = browser.client.send.bind(browser.client);
+  browser.client.send = async (...args) => {
+    const out = await send(...args);
+    return out.frameTree
+      ? {
+          frameTree: {
+            ...out.frameTree,
+            frame: { ...out.frameTree.frame, unreachableUrl: secret },
+          },
+        }
+      : out;
+  };
+  const guard = emulatedGuard(browser, {
+    protectedOrigins: catalog.protectedOrigins,
+    redirectSecrets: true,
+  });
+  try {
+    const { sessionId } = await guard.client.send('Target.attachToTarget', {
+      targetId,
+      flatten: true,
+    });
+    for (const method of ['Page.getFrameTree', 'Page.getResourceTree']) {
+      const out = await guard.client.send(method, {}, sessionId);
+      assert.equal(out.frameTree.frame.unreachableUrl, new URL(secret).origin);
+    }
+  } finally {
+    await guard.stop();
+  }
+});
+
+test('a blocked out-of-process error document stays readable with only the failed origin exposed', async () => {
+  const ordinary = 'http://ordinary.example.test';
+  const failed = 'https://seven.sliccy.ai/doc?private=fixture';
+  const error = catalog.protectedOrigins.errorPage.url;
+  const browser = pageFake({ oopifGrandchildTargets: true });
+  const { targetId } = await browser.unguarded.send('Target.createTarget', {
+    url: ordinary + '/oopif-nest?mid=' + encodeURIComponent(failed),
+  });
+  const { targetInfos } = await browser.unguarded.send('Target.getTargets');
+  const mid = targetInfos.find((info) => info.parentId === targetId);
+  let shield;
+  let committed = false;
+  const requests = new Map();
+  const { promise, resolve } = Promise.withResolvers();
+  for (const client of [browser.client, browser.unguarded]) {
+    const send = client.send.bind(client);
+    client.send = async (m, p, s) => {
+      const out = await send(m, p, s);
+      if (m === 'Target.attachToTarget') requests.set(out.sessionId, p.targetId);
+      if (m === 'Fetch.enable') shield = s;
+      if (m === 'Fetch.failRequest') {
+        committed = true;
+        resolve();
+      }
+      if (m === 'Target.getTargets')
+        return {
+          targetInfos: out.targetInfos.map((info) =>
+            info.targetId === mid.targetId ? { ...info, parentFrameId: 'top' } : info
+          ),
+        };
+      if (m === 'Page.getFrameTree') {
+        if (requests.get(s) === targetId)
+          return { frameTree: { frame: { id: 'top', url: ordinary, securityOrigin: ordinary } } };
+        if (requests.get(s) === mid.targetId && committed)
+          return {
+            frameTree: {
+              frame: { id: 'error', url: error, unreachableUrl: failed, securityOrigin: '://' },
+            },
+          };
+      }
+      return out;
+    };
+  }
+  const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+  try {
+    const top = await guard.client.send('Target.attachToTarget', { targetId, flatten: true });
+    browser.unguarded.events.push({
+      method: 'Fetch.requestPaused',
+      sessionId: shield,
+      params: {
+        resourceType: 'Document',
+        frameId: 'error',
+        requestId: 'blocked',
+        request: { url: failed },
+      },
+    });
+    await promise;
+    const { frameTree } = await guard.client.send('Page.getFrameTree', {}, top.sessionId);
+    assert.equal(frameTree.childFrames[0].frame.url, error);
+    assert.equal(frameTree.childFrames[0].frame.unreachableUrl, new URL(failed).origin);
+    const child = await guard.client.send('Target.attachToTarget', {
+      targetId: mid.targetId,
+      flatten: true,
+    });
+    const own = await guard.client.send('Page.getFrameTree', {}, child.sessionId);
+    assert.equal(own.frameTree.frame.url, error);
+    assert.equal(own.frameTree.frame.unreachableUrl, new URL(failed).origin);
+  } finally {
+    await guard.stop();
   }
 });

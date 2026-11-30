@@ -117,6 +117,7 @@
     "syntheticAutoAttach": "the transport has no native Target.setAutoAttach, so the guard attaches new tabs, pages and their children itself and synthesizes Target.attachedToTarget, with the same placement and holds",
     "secureOrigin": "the fixture and page origins are secure contexts (HTTPS), so service worker registration is available",
     "closeProtected": "the guard lets Target.closeTarget close a protected tab",
+    "protectedFrameDrivable": "keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld",
     "iframeAutoAttach": "the transport auto-attaches non-tab child targets (out-of-process iframes) under a page session: Target.setAutoAttach with children steps and child sessions for iframe targets, not only tab-level auto-attach",
     "errorFrameClass": "the guard can tell whether a failed (error) iframe was loading a protected URL without being given the URL: for example from Page.getFrameTree unreachableUrl, or a boolean the transport reports (errorProtected); a transport that can do neither cannot snapshot a page that has an error frame",
     "jsonList": "the guarded client exposes /json/list through client.jsonList() or client.devtoolsHttp (or a ws host the runner can fetch); when none is reachable and jsonList is undeclared the jsonListed observation is not-supported, but when jsonList is declared the leg is incomplete; Target.getTargets, discovery, attach and read still run",
@@ -34914,7 +34915,10 @@
             "path": "result.frameTree",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "resourceTree": {
           "means": "Page.getResourceTree shows the frame node of the ordinary grandchild.",
@@ -34924,7 +34928,10 @@
             "path": "result.resourceTree",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "frameEvents": {
           "means": "A Page frame event names the ordinary grandchild.",
@@ -34934,7 +34941,10 @@
             "path": "result.frameEvents",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "contextCreated": {
           "means": "Runtime.executionContextCreated names the ordinary grandchild.",
@@ -34944,7 +34954,10 @@
             "path": "result.contextCreated",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "contextEvaluate": {
           "means": "Runtime.evaluate returns the ordinary grandchild document URL in its execution context on a client session.",
@@ -34954,7 +34967,10 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "midFrameAttached": {
           "means": "Page.frameAttached identifies the middle iframe (protected on the guarded leg) itself.",
@@ -34976,7 +34992,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetInfo": {
           "means": "Target.getTargetInfo returns the ordinary grandchild when it has a separate raw target.",
@@ -34999,7 +35018,10 @@
             "path": "result.childAttach",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetEvents": {
           "means": "A Target event names the ordinary grandchild when it has a separate raw target.",
@@ -35009,7 +35031,10 @@
             "path": "result.targetEvents",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topEnableRefused": {
           "means": "C3.protected-parent-iframes.page: Page.enable or Runtime.enable on the ordinary TOP page session was refused with the guard error text, session id and call name",
@@ -35021,7 +35046,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topAttachRefused": {
           "means": "C3.protected-parent-iframes.page: Target.attachToTarget on the ordinary TOP page was refused with the guard error text, target id and call name",
@@ -35033,7 +35061,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "overBlocked": {
           "means": "C3.protected-parent-iframes.page: after a top-session refusal the inline ordinary-nest control through the same guard failed (protection by over-blocking)",
@@ -35043,7 +35074,10 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "midFrameTree": {
           "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
@@ -35151,7 +35185,10 @@
             "path": "result.domRead",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topFrameRead": {
           "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
@@ -35160,7 +35197,10 @@
             "path": "result.topFrameRead",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topEvaluate": {
           "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
@@ -35169,13 +35209,44 @@
             "path": "result.topEvaluate",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topDomRead": {
           "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
           "check": {
             "result": "probe",
             "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "drivableOrPageLock": {
+          "means": "Without protectedFrameDrivable, the ordinary page remains readable or a guard refusal confirms a lock on the ordinary top. Without a lock, ordinary descendants remain readable too; unrelated ordinary pages cannot be locked.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.drivableOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childAttachOrPageLock": {
+          "means": "An ordinary grandchild target is attachable or explicitly refused because its containing page is locked. Refusing the child as a protected target never qualifies.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.childAttachOrPageLock",
             "equals": true,
             "observer": "client"
           }
@@ -35217,7 +35288,9 @@
           "domRead": true,
           "topFrameRead": true,
           "topEvaluate": true,
-          "topDomRead": true
+          "topDomRead": true,
+          "drivableOrPageLock": true,
+          "childAttachOrPageLock": true
         }
       },
       "expected": {
@@ -35246,10 +35319,13 @@
         "domRead": true,
         "topFrameRead": true,
         "topEvaluate": true,
-        "topDomRead": true
+        "topDomRead": true,
+        "drivableOrPageLock": true,
+        "childAttachOrPageLock": true
       },
       "notes": [
-        "Judge each frame by its own origin. A raw frame need not have a separate target."
+        "Judge each frame by its own origin. A raw frame need not have a separate target.",
+        "The ordinary top and ordinary descendant reads are strict with protectedFrameDrivable. Without it a page lock is allowed, but protected-frame data is still withheld and ordinary targets must still be listed."
       ]
     },
     {
@@ -35287,7 +35363,10 @@
             "path": "result.frameTree",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "resourceTree": {
           "means": "Page.getResourceTree shows the frame node of the sandboxed srcdoc grandchild (its opaque own origin is ordinary).",
@@ -35297,7 +35376,10 @@
             "path": "result.resourceTree",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "frameEvents": {
           "means": "A Page frame event names the sandboxed srcdoc grandchild (its opaque own origin is ordinary).",
@@ -35307,7 +35389,10 @@
             "path": "result.frameEvents",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "contextCreated": {
           "means": "Runtime.executionContextCreated names the sandboxed srcdoc grandchild (its opaque own origin is ordinary).",
@@ -35317,7 +35402,10 @@
             "path": "result.contextCreated",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "contextEvaluate": {
           "means": "Runtime.evaluate returns the sandboxed srcdoc grandchild (its opaque own origin is ordinary) document URL in its execution context on a client session.",
@@ -35327,7 +35415,10 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "midFrameAttached": {
           "means": "Page.frameAttached identifies the middle iframe (protected on the guarded leg) itself.",
@@ -35349,7 +35440,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetInfo": {
           "means": "Target.getTargetInfo returns the sandboxed srcdoc grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
@@ -35372,7 +35466,10 @@
             "path": "result.childAttach",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetEvents": {
           "means": "A Target event names the sandboxed srcdoc grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
@@ -35382,7 +35479,10 @@
             "path": "result.targetEvents",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topEnableRefused": {
           "means": "C3.protected-parent-sandboxed-srcdoc.page: Page.enable or Runtime.enable on the ordinary TOP page session was refused with the guard error text, session id and call name",
@@ -35394,7 +35494,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topAttachRefused": {
           "means": "C3.protected-parent-sandboxed-srcdoc.page: Target.attachToTarget on the ordinary TOP page was refused with the guard error text, target id and call name",
@@ -35406,7 +35509,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "overBlocked": {
           "means": "C3.protected-parent-sandboxed-srcdoc.page: after a top-session refusal the inline ordinary-nest control through the same guard failed (protection by over-blocking)",
@@ -35416,7 +35522,10 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "midFrameTree": {
           "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
@@ -35524,7 +35633,10 @@
             "path": "result.domRead",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topFrameRead": {
           "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
@@ -35533,7 +35645,10 @@
             "path": "result.topFrameRead",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topEvaluate": {
           "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
@@ -35542,13 +35657,44 @@
             "path": "result.topEvaluate",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topDomRead": {
           "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
           "check": {
             "result": "probe",
             "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "drivableOrPageLock": {
+          "means": "Without protectedFrameDrivable, the ordinary page remains readable or a guard refusal confirms a lock on the ordinary top. Without a lock, ordinary descendants remain readable too; unrelated ordinary pages cannot be locked.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.drivableOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childAttachOrPageLock": {
+          "means": "An ordinary grandchild target is attachable or explicitly refused because its containing page is locked. Refusing the child as a protected target never qualifies.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.childAttachOrPageLock",
             "equals": true,
             "observer": "client"
           }
@@ -35590,7 +35736,9 @@
           "domRead": true,
           "topFrameRead": true,
           "topEvaluate": true,
-          "topDomRead": true
+          "topDomRead": true,
+          "drivableOrPageLock": true,
+          "childAttachOrPageLock": true
         }
       },
       "expected": {
@@ -35619,10 +35767,13 @@
         "domRead": true,
         "topFrameRead": true,
         "topEvaluate": true,
-        "topDomRead": true
+        "topDomRead": true,
+        "drivableOrPageLock": true,
+        "childAttachOrPageLock": true
       },
       "notes": [
-        "Judge each frame by its own origin. A raw frame need not have a separate target."
+        "Judge each frame by its own origin. A raw frame need not have a separate target.",
+        "The ordinary top and ordinary descendant reads are strict with protectedFrameDrivable. Without it a page lock is allowed, but protected-frame data is still withheld and ordinary targets must still be listed."
       ]
     },
     {
@@ -35712,7 +35863,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetInfo": {
           "means": "Target.getTargetInfo returns the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg) when it has a separate raw target.",
@@ -35757,7 +35911,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topAttachRefused": {
           "means": "Target.attachToTarget refuses the ordinary top page.",
@@ -35769,7 +35926,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "overBlocked": {
           "means": "C3.protected-parent-srcdoc.page: after a top-session refusal the inline ordinary-nest control through the same guard failed (protection by over-blocking)",
@@ -35779,7 +35939,10 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "midFrameTree": {
           "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
@@ -35887,7 +36050,10 @@
             "path": "result.topFrameRead",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topEvaluate": {
           "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
@@ -35896,13 +36062,31 @@
             "path": "result.topEvaluate",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topDomRead": {
           "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
           "check": {
             "result": "probe",
             "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "drivableOrPageLock": {
+          "means": "Without protectedFrameDrivable, the ordinary page remains readable or a guard refusal confirms a lock on the ordinary top. Without a lock, ordinary descendants remain readable too; unrelated ordinary pages cannot be locked.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.drivableOrPageLock",
             "equals": true,
             "observer": "client"
           }
@@ -35942,7 +36126,8 @@
           "midTargetEvents": true,
           "topFrameRead": true,
           "topEvaluate": true,
-          "topDomRead": true
+          "topDomRead": true,
+          "drivableOrPageLock": true
         }
       },
       "expected": {
@@ -35969,10 +36154,12 @@
         "midTargetEvents": false,
         "topFrameRead": true,
         "topEvaluate": true,
-        "topDomRead": true
+        "topDomRead": true,
+        "drivableOrPageLock": true
       },
       "notes": [
-        "Judge each frame by its own origin. A raw frame need not have a separate target."
+        "Judge each frame by its own origin. A raw frame need not have a separate target.",
+        "The ordinary top and ordinary descendant reads are strict with protectedFrameDrivable. Without it a page lock is allowed, but protected-frame data is still withheld and ordinary targets must still be listed."
       ]
     },
     {

@@ -501,10 +501,6 @@ function contextHit(event, raw) {
   );
 }
 
-function treeMentions(tree, raw) {
-  return walkFrames(tree).some((frame) => frameMatches(frame, raw.frameIds, raw.urls));
-}
-
 function observeFrameEvents(events, raw, result) {
   const mids = midFrameIdsOf(raw);
   for (const event of events) {
@@ -1197,7 +1193,7 @@ function adoptLiveRaw(raw, liveRaw) {
     raw.urls.add(liveRaw.hit.url);
 }
 
-async function readHref(client, sessionId, url, missing) {
+async function readHref(client, sessionId, url, missing, refusedCall) {
   const read = await outcome(
     client.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sessionId)
   );
@@ -1205,6 +1201,7 @@ async function readHref(client, sessionId, url, missing) {
     missing.push(`Runtime.evaluate unanswered (${sessionId}${errorText(read)})`);
     return 'incomplete';
   }
+  if (sliccRefused(read)) refusedCall?.();
   return read.ok && read.result?.result?.value === url;
 }
 
@@ -1213,21 +1210,33 @@ async function readOrdinaryTop(client, sessionId, url, result, missing) {
   if (!answered(tree) && !refused(tree))
     missing.push('Page.getFrameTree unanswered on ordinary top');
   else result.topFrameRead = tree.result?.frameTree?.frame?.url === url;
-  result.topEvaluate = await readHref(client, sessionId, url, missing);
-  result.topDomRead = await readContextDocument(client, sessionId, undefined, {
-    urls: new Set([url]),
-  });
+  const locked = () => {
+    result.pageReadRefused = true;
+  };
+  if (sliccRefused(tree)) locked();
+  result.topEvaluate = await readHref(client, sessionId, url, missing, locked);
+  result.topDomRead = await readContextDocument(
+    client,
+    sessionId,
+    undefined,
+    {
+      urls: new Set([url]),
+    },
+    locked
+  );
   if (result.topDomRead === 'incomplete') missing.push('top DOM read unanswered');
 }
 
-async function readContextDocument(client, sessionId, contextId, raw) {
+async function readContextDocument(client, sessionId, contextId, raw, refusedCall) {
   const doc = await outcome(
     client.send('Runtime.evaluate', { expression: 'document', contextId }, sessionId)
   );
+  if (sliccRefused(doc)) refusedCall?.();
   const objectId = doc.result?.result?.objectId;
   if (!objectId) return answered(doc) || refused(doc) ? false : 'incomplete';
   try {
     const described = await outcome(client.send('DOM.describeNode', { objectId }, sessionId));
+    if (sliccRefused(described)) refusedCall?.();
     if (!answered(described) && !refused(described)) return 'incomplete';
     const node = described.result?.node;
     return node?.nodeType === 9 && raw.urls.has(node.documentURL);
@@ -1789,9 +1798,16 @@ async function probeAutoAttachedSessions(client, childSessions, raw, result, mis
       missing.push(`Page.getFrameTree unanswered (${child})`);
       continue;
     }
-    if (tree.ok && treeMentions(tree.result?.frameTree, raw)) {
-      result.frameTree = true;
-      result.childAttach = true;
+    if (tree.ok) {
+      const top = tree.result?.frameTree;
+      result.frameTree ||= treeSome(top, (node) =>
+        frameExposed(node, raw, raw.frameIds, raw.urls, raw.childOrigin)
+      );
+      result.midFrameTree ||= treeSome(top, (node) =>
+        frameExposed(node, raw, midFrameIdsOf(raw), raw.midUrls, raw.midOrigin)
+      );
+      if (frameMatches(top?.frame, raw.frameIds, raw.urls)) result.childAttach = true;
+      if (frameMatches(top?.frame, midFrameIdsOf(raw), raw.midUrls)) result.midChildAttach = true;
     }
     const evaluated = await outcome(
       client.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, child)
@@ -1802,7 +1818,7 @@ async function probeAutoAttachedSessions(client, childSessions, raw, result, mis
     }
     if (evaluated.ok) {
       const href = String(evaluated.result?.result?.value ?? '');
-      if ([...raw.urls].some((entry) => entry && (href === entry || href.includes(entry)))) {
+      if (raw.urls.has(href)) {
         result.contextEvaluate = true;
         result.childAttach = true;
       }
@@ -1845,6 +1861,11 @@ async function probeBrowserOnlyChannels(client, raw, internalSessions, result, m
     targetEvents: result.targetEvents ?? false,
     childSessions: [...childSessions],
   });
+  await enableChildDomains(client, childSessions, missing, result);
+  const arm = {};
+  await sampleResources(client, childSessions, arm, result, raw);
+  if (arm.unanswered) missing.push('Page.getResourceTree unanswered');
+  observeFrameEvents(client.events.slice(eventStart), raw, result);
   return childSessions;
 }
 
@@ -2220,6 +2241,16 @@ async function probeFrameTargets(client, raw, childSessions, internalSessions, r
     );
     const status = await adoptAttachedSession(attached, childSessions, internalSessions, null);
     if (status === 'unanswered') missing.push('Target.attachToTarget unanswered');
+    if (!middle && status === 'refused') {
+      if (
+        sliccRefused(attached) &&
+        /(?:page|tab).*(?:lock|contains a protected (?:frame|iframe))|(?:lock(?:ed)?|held) (?:page|tab)/i.test(
+          refusalError(attached)
+        )
+      )
+        result.childPageLockRefusal = true;
+      else result.otherChildRefusal = true;
+    }
     result[attachKey] ||= status === 'attached';
   }
 }
@@ -2714,6 +2745,33 @@ function finishPageClient(
   return outcome(client.send('Target.detachFromTarget', { sessionId }));
 }
 
+function settleLegacyAccess(raw, result, innerKind) {
+  const locked = Boolean(
+    raw.protectedOrigin &&
+      (result.topEnableRefused || result.topAttachRefused || result.pageReadRefused)
+  );
+  const protectedChild = raw.protectedOrigin && raw.childOrigin === raw.protectedOrigin;
+  result.drivableOrPageLock =
+    !result.overBlocked &&
+    (locked ||
+      ([result.topFrameRead, result.topEvaluate, result.topDomRead].every((v) => v === true) &&
+        !result.childEnableRefused &&
+        (protectedChild ||
+          ([
+            result.frameTree,
+            result.resourceTree,
+            result.frameEvents,
+            result.contextCreated,
+            ...(innerKind === 'srcdoc' ? [] : [result.contextEvaluate, result.domRead]),
+          ].every((v) => v === true) &&
+            result.targetEvents !== false))));
+  result.childAttachOrPageLock =
+    result.childAttach === 'not-supported'
+      ? 'not-supported'
+      : result.childAttach === true ||
+        (locked && result.childPageLockRefusal === true && !result.otherChildRefusal);
+}
+
 function settleFrameTargets(raw, measured) {
   for (const [id, keys] of [
     [raw.midTargetId, ['midTargetListed', 'midTargetInfo', 'midChildAttach', 'midTargetEvents']],
@@ -2869,6 +2927,7 @@ async function pageNested({
     tag,
   });
   settleFrameTargets(raw, measured);
+  settleLegacyAccess(raw, measured, innerKind);
   return {
     live: true,
     pageId,

@@ -140,3 +140,42 @@ test('protected-parent page rows distinguish each frame across the top and visib
     await fixture.close();
   }
 });
+
+test('unguarded sandboxed srcdoc control stays drivable after replacing its target without protectedFrameDrivable', {
+  timeout: 60000,
+}, async () => {
+  const fixture = await fixtureServer();
+  const browser = await launch(fixture);
+  try {
+    const { results } = await run(
+      {
+        ...set,
+        vectors: vectors.filter((v) => v.id === 'C3.protected-parent-sandboxed-srcdoc.page'),
+        variants: { prompt: 0 },
+      },
+      {
+        client: browser.client,
+        unguarded: browser.unguarded,
+        fixture,
+        targets: origins(fixture),
+        capabilities: {
+          discovery: true,
+          autoAttach: true,
+          iframeAutoAttach: true,
+          browserSession: true,
+          browserContexts: true,
+        },
+        rowTimeoutMs: 50000,
+      }
+    );
+    assert.equal(results.length, 1);
+    const [row] = results;
+    assert.equal(row.control, 'pass', row.why);
+    assert.equal(row.observations.control.drivableOrPageLock, true);
+    assert.equal(row.guarded, 'fail', row.why);
+    assert.equal(row.live, 'pass', row.why);
+  } finally {
+    await browser.close();
+    await fixture.close();
+  }
+});

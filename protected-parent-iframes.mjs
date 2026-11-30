@@ -1343,7 +1343,7 @@ function recordChildEnable(out, label, child, childSessions, missing, result) {
   if (out.ok) return 'ok';
   if (refused(out)) {
     const message = String(out.error?.message ?? out.error ?? '');
-    if (result) result.childEnableRefused = message;
+    if (result && sliccRefused(out)) result.childEnableRefused = message;
     if (/No session with given id|Session with given id not found|Target closed/i.test(message))
       childSessions.delete(child);
     return 'refused';

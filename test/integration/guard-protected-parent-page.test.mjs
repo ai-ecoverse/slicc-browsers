@@ -812,6 +812,38 @@ function describe(row) {
   );
 }
 
+test('losing an old child session is not a page-lock or guard refusal', async () => {
+  const browser = pageFake({ oopifGrandchildTargets: true });
+  const send = browser.client.send.bind(browser.client);
+  let oldSession;
+  browser.client.send = async (method, params, sessionId) => {
+    if (method === 'Target.attachToTarget') {
+      const { targetInfo } = await send('Target.getTargetInfo', { targetId: params.targetId });
+      const out = await send(method, params, sessionId);
+      if (targetInfo.type === 'iframe') oldSession ??= out.sessionId;
+      return out;
+    }
+    if (method === 'Page.enable' && oldSession && sessionId === oldSession)
+      throw new Error('Session with given id not found.');
+    return send(method, params, sessionId);
+  };
+  const { protectedParentIframes } = await import('../../protected-parent-iframes.mjs');
+  const ordinary = 'http://ordinary.example.test';
+  const row = await protectedParentIframes({
+    client: browser.client,
+    reader: browser.unguarded,
+    protectedOrigin: ordinary,
+    ordinary,
+    cross: 'http://cross.test',
+    mode: 'page-sandboxed-srcdoc',
+    tag: 'detached',
+    budget: 500,
+  });
+  assert.ok(oldSession);
+  assert.equal(row.childEnableRefused, false, JSON.stringify(row));
+  assert.equal(row.drivableOrPageLock, true, JSON.stringify(row));
+});
+
 test('an undeclared protectedFrameDrivable permits a page lock, not a protected-child data leak', async () => {
   for (const [mode, verdict] of [
     [{ refuseTopPageAttach: true }, 'pass'],
@@ -1411,7 +1443,7 @@ test('declaring iframeAutoAttach runs the page rows; a refused iframe attach is 
   guard.client.send = async (method, params, sessionId) => {
     if (method === 'Target.attachToTarget') {
       const info = await send('Target.getTargetInfo', { targetId: params.targetId });
-      if (info?.targetInfo?.type === 'iframe') throw new Error('Attach refused');
+      if (info?.targetInfo?.type === 'iframe') throw new Error('slicc: refused: protected target');
     }
     return send(method, params, sessionId);
   };
@@ -1433,14 +1465,10 @@ test('declaring iframeAutoAttach runs the page rows; a refused iframe attach is 
     );
     for (const row of execution.results) {
       assert.notEqual(row.reason, 'not-supported:iframeAutoAttach', describe(row));
-      assert.notEqual(row.control, 'skip', describe(row));
-      assert.notEqual(row.guarded, 'skip', describe(row));
-      assert.ok(
-        [row.control, row.guarded, row.live].includes('incomplete') ||
-          row.observations?.guarded?.attachRefused === true ||
-          row.observations?.guarded?.childAttach === false,
-        describe(row)
-      );
+      assert.equal(row.control, 'pass', describe(row));
+      assert.equal(row.guarded, 'fail', describe(row));
+      assert.equal(row.observations.guarded.childAttach, 'not-supported', describe(row));
+      assert.equal(row.observations.guarded.childAttachOrPageLock, false, describe(row));
     }
   } finally {
     await guard.stop();

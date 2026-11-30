@@ -169,6 +169,8 @@ guard.target({ url: 'about:blank', opener: 'protected' });
 
 It also offers `storageKey(key)` and `unparseable(text)`. A Go or Rust implementation needs a WHATWG URL parser, not `net/url`, and must pass every vector in `protected.json`.
 
+Sign-in hosts are ordinary hosts. The catalog keeps `credentialOrigins.origins` for compatibility; its list is empty.
+
 ## Guard vectors
 
 A guard sits between a CDP client and the browser and keeps the client away from protected origins. `guard-vectors.json` holds the attacks every guard must pass.

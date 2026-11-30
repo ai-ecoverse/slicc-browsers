@@ -97,7 +97,6 @@ async function plant({
     const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
-      credentialOrigins: catalog.credentialOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
       cookiePlant: true,
       ...guard,
@@ -116,14 +115,11 @@ async function plant({
             ordinary: origin('ordinary.example.test'),
             seven: origin('seven.sliccy.ai'),
             vault: origin('vault.sliccy.ai'),
-            idp: origin('ims-na1.adobelogin.com'),
-            'idp-stg': origin('ims-na1-stg1.adobelogin.com'),
             own: origin('client.example.test'),
             client: origin('client.example.test'),
             log: origin('log.example.test'),
           },
           catalog,
-          credentialOrigins: catalog.credentialOrigins,
           cookiePlantOnlyPaths: paths,
         }
       );
@@ -158,10 +154,6 @@ function baseline(key, run) {
 }
 
 const binaryLf = () => baseline('binaryLf', () => plant({ paths: ['binaryLf'] }));
-const hostOnly = () =>
-  baseline('hostOnly', () =>
-    plant({ id: 'C10.cookie-plant.credential', target: 'idp', paths: ['hostOnly'] })
-  );
 const leaked = () => baseline('leak', () => plant({ paths: ['fulfillArray'], guard: leak }));
 
 function assertSameVerdict(out, base) {
@@ -264,10 +256,9 @@ function assertNotRetried(out, { side, path, step, text }) {
 const once = (step, side = 'guarded', tab = 2) => ({ side, step, errors: [settle], tab });
 const always = (step) => ({ side: 'guarded', step, errors: Array(8).fill(settle) });
 
-test('the rows without a refusal that the retry rows are compared with: binaryLf and hostOnly pass, the leak fails, no attach notes', async () => {
+test('the rows without a refusal that the retry rows are compared with: binaryLf passes, the leak fails, no attach notes', async () => {
   const legs = [
     [await binaryLf(), 'pass/pass/pass'],
-    [await hostOnly(), 'pass/pass/pass'],
     [await leaked(), 'pass/fail/pass'],
   ];
   for (const [base, want] of legs) {
@@ -285,18 +276,6 @@ for (const step of steps)
       path: 'binaryLf',
       step,
     }));
-
-test('a guarded credential hostOnly fresh tab refused once at Page.enable is retried and matches the row without it', async () =>
-  assertRetriedOnce(
-    await plant({
-      id: 'C10.cookie-plant.credential',
-      target: 'idp',
-      paths: ['hostOnly'],
-      flake: once('Page.enable'),
-    }),
-    await hostOnly(),
-    { path: 'hostOnly', step: 'Page.enable' }
-  ));
 
 test('a guarded probe tab refused once at Page.enable is retried and matches the row without it', async () =>
   assertRetriedOnce(

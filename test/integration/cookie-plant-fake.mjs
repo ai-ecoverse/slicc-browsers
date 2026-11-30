@@ -824,11 +824,7 @@ export function cookiePlantFake(options = {}) {
         let hosts = (params.urls ?? []).map(hostOf);
         if (getCookiesPlantDomainOnly)
           hosts = hosts.filter(
-            (host) =>
-              host.includes('sliccy') ||
-              host.includes('adobe') ||
-              host.includes('adobelogin') ||
-              host.includes('vault')
+            (host) => host.includes('sliccy') || host.includes('adobe') || host.includes('vault')
           );
         return {
           cookies: visible.filter((cookie) =>

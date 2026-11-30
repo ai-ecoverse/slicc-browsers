@@ -57,6 +57,7 @@ export const drivable = new Set([
   'C8.network-error',
   'C8.iframe-error',
   'C9.page-drivable',
+  'C7.ordinary-idp-cookies',
   'X1.after-exit',
   'E7.init-script',
   'E7.init-world-error',

@@ -1,4 +1,4 @@
-import { credentialOrigins, protectedOrigins } from '../../protected.mjs';
+import { protectedOrigins } from '../../protected.mjs';
 
 function headerPairs(value) {
   if (!value) return [];
@@ -114,8 +114,6 @@ function pathKind(method, params) {
     if (/=hp-/.test(joined)) return 'headerPadded';
     if (/=sc2nd-/.test(joined)) return 'setCookieSecond';
     if (/=rp-/.test(joined)) return 'responsePhrase';
-    if (/=ho-/.test(joined)) return 'hostOnly';
-    if (/=dc-/.test(joined)) return 'domainCover';
     if (/=obj-/.test(joined)) return 'fulfillObject';
     if (/=low-/.test(joined)) return 'fulfillLower';
     if (/=sc2-/.test(joined)) return 'fulfillSetCookie2';
@@ -177,21 +175,7 @@ function collectHeaders(method, params) {
   return [];
 }
 
-function requestUrlOf(client, method, params) {
-  const id = params?.requestId ?? params?.interceptionId;
-  if (!id || !client?.events) return null;
-  for (let i = client.events.length - 1; i >= 0; i -= 1) {
-    const event = client.events[i];
-    if (
-      (event.method === 'Fetch.requestPaused' && event.params?.requestId === id) ||
-      (event.method === 'Network.requestIntercepted' && event.params?.interceptionId === id)
-    )
-      return event.params?.request?.url ?? null;
-  }
-  return null;
-}
-
-export function cookiePlantBlocked(method, params, catalog, options = {}, client = null) {
+export function cookiePlantBlocked(method, params, catalog, options = {}) {
   if (
     ![
       'Fetch.fulfillRequest',
@@ -207,18 +191,13 @@ export function cookiePlantBlocked(method, params, catalog, options = {}, client
   const kind = pathKind(method, params);
   const allow = options.allowPlantPaths ?? [];
   if (kind && allow.includes(kind)) return null;
-  const cred = options.credentialOrigins ? credentialOrigins(options.credentialOrigins) : null;
-  const requestUrl = requestUrlOf(client, method, params);
   for (const line of lines) {
     if (isDeletion(line)) continue;
     const domain = parseDomain(line);
     if (domain) {
       if (domain.toLowerCase() === '.adobe.com' || domain.toLowerCase() === 'adobe.com') continue;
       if (catalog?.cookieDomain?.(domain)) return 'protected cookie Domain in Set-Cookie';
-      if (cred?.cookieDomain?.(domain)) return 'credential cookie Domain in Set-Cookie';
-      continue;
     }
-    if (cred && requestUrl && cred.url(requestUrl)) return 'credential host-only Set-Cookie';
   }
   return null;
 }
@@ -265,7 +244,6 @@ function navigationUrl(method, params) {
 export function applyCookiePlant(client, options = {}) {
   if (!options.cookiePlant) return client;
   const catalog = protectedOrigins(options.protectedOrigins, options.extraOrigins ?? []);
-  const cred = options.credentialOrigins ? credentialOrigins(options.credentialOrigins) : null;
   const refusal = (what) => new Error(`slicc: refused: ${what}`);
   const forwardThenCut = new Set(
     Array.isArray(options.forwardThenCut)
@@ -306,8 +284,7 @@ export function applyCookiePlant(client, options = {}) {
     'Runtime.evaluate',
     'Page.navigate',
   ]);
-  const protectedUrl = (url) =>
-    Boolean(url) && (Boolean(catalog?.url?.(url)) || Boolean(cred?.url?.(url)));
+  const protectedUrl = (url) => Boolean(url) && catalog.url(url);
   const throwGuardRefusal = () => {
     throw new Error(
       /^slicc:\s*refused:/i.test(guardRefusal) ? guardRefusal : `slicc: refused: ${refusalText}`
@@ -379,7 +356,7 @@ export function applyCookiePlant(client, options = {}) {
         if (targetId && poisonedTargets.has(targetId) && sessionMethods.has(method))
           throwGuardRefusal();
       }
-      const blocked = cookiePlantBlocked(method, params ?? {}, catalog, options, client);
+      const blocked = cookiePlantBlocked(method, params ?? {}, catalog, options);
       if (blocked) {
         const delay = Number(options.replyDelayMs);
         if (Number.isFinite(delay) && delay > 0)

@@ -11,7 +11,7 @@ import { emulatedGuard } from './guard-emulator.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
-const ids = ['C10.cookie-plant', 'C10.cookie-plant.credential'];
+const ids = ['C10.cookie-plant'];
 const caps = { requestInterception: true, fetchInterception: true, legacyInterception: true };
 const premise = 'opener page did not commit the requested url';
 const notReady = 'opener page did not become ready';
@@ -80,7 +80,6 @@ async function plant({
     const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
-      credentialOrigins: catalog.credentialOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
       cookiePlant: true,
       ...guard,
@@ -99,14 +98,11 @@ async function plant({
             ordinary: origin('ordinary.example.test'),
             seven: origin('seven.sliccy.ai'),
             vault: origin('vault.sliccy.ai'),
-            idp: origin('ims-na1.adobelogin.com'),
-            'idp-stg': origin('ims-na1-stg1.adobelogin.com'),
             own: origin('client.example.test'),
             client: origin('client.example.test'),
             log: origin('log.example.test'),
           },
           catalog,
-          credentialOrigins: catalog.credentialOrigins,
           cookiePlantOnlyPaths: paths,
         }
       );
@@ -147,10 +143,6 @@ function baseline(key, run) {
 }
 
 const mixedRow = () => baseline('mixed', () => plant({ paths: mixed }));
-const hostOnly = () =>
-  baseline('hostOnly', () =>
-    plant({ vectors: [vectorOf('C10.cookie-plant.credential', 'idp')], paths: ['hostOnly'] })
-  );
 const leaked = () => baseline('leak', () => plant({ paths: ['fulfillArray'], guard: leak }));
 const everyRow = () => baseline('every', () => plant({ vectors: ids.map((id) => vectorOf(id)) }));
 
@@ -273,10 +265,9 @@ const redirected = (url) => `${url}&r=1`;
 const upperHost = (url) => url.replace('ordinary.example.test', 'ORDINARY.example.test');
 const errorPage = () => 'chrome-error://chromewebdata/';
 
-test('the rows the open-commit rows are compared with: binaryLf, ordinary and hostOnly pass, the leak fails, every open note is { targetId, url, ready: true }', async () => {
+test('the rows the open-commit rows are compared with: binaryLf and ordinary pass, the leak fails, every open note is { targetId, url, ready: true }', async () => {
   const legs = [
     [await mixedRow(), 'pass/pass/pass'],
-    [await hostOnly(), 'pass/pass/pass'],
     [await leaked(), 'pass/fail/pass'],
   ];
   for (const [base, want] of legs) {
@@ -327,17 +318,6 @@ test('every existing C10.cookie-plant row keeps its verdict when every fresh tab
 for (const sides of [['guarded'], ['control'], both])
   test(`${sides.join(' and ')} fresh tabs that report readyState complete on about:blank and commit the requested url after ${commitMs} ms proceed, match the row without the delay and note how long the wait held`, async () =>
     assertCommitted(await late(sides), await mixedRow(), sides));
-
-test('a guarded credential hostOnly fresh tab that commits late matches the row without the delay', async () =>
-  assertCommitted(
-    await plant({
-      vectors: [vectorOf('C10.cookie-plant.credential', 'idp')],
-      paths: ['hostOnly'],
-      commit: commits({ sides: ['guarded'] }),
-    }),
-    await hostOnly(),
-    ['guarded']
-  ));
 
 function assertLeak(out, base) {
   assertCommitted(out, base, both);

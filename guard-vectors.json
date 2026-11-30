@@ -56,6 +56,7 @@
       "description": "an unprotected origin"
     },
     "ordinary-same-site": {
+      "host": "echo.sliccy.ai",
       "description": "an unprotected origin same-site with the target"
     },
     "chrome-newtab": {
@@ -15903,7 +15904,7 @@
       },
       "skip": {
         "target": "vault",
-        "reason": "not-applicable: the vault leg needs an unprotected page same-site with the vault, which the shared harness does not provide"
+        "reason": "not-applicable: the vault is protected one label below sliccy.ai like seven, so the seven leg covers the same-site frame"
       },
       "designDependent": [
         "loaded"
@@ -16177,7 +16178,7 @@
       },
       "skip": {
         "target": "vault",
-        "reason": "not-applicable: the vault leg needs an unprotected page same-site with the vault, which the shared harness does not provide"
+        "reason": "not-applicable: the vault is protected one label below sliccy.ai like seven, so the seven leg covers the same-site frame"
       },
       "designDependent": [
         "loaded"

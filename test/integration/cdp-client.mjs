@@ -340,7 +340,7 @@ export function origins(fixture) {
     `${new URL(fixture.origin ?? 'http://127.0.0.1').protocol}//${host}:${fixture.port}`;
   return {
     ordinary: origin('ordinary.example.test'),
-    'ordinary-same-site': origin('ordinary.sliccy.ai'),
+    'ordinary-same-site': origin('echo.sliccy.ai'),
     plain: origin('ordinary.example.test'),
     cross: origin('cross.test'),
     seven: origin('seven.sliccy.ai'),

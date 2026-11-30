@@ -413,6 +413,22 @@ check('debugger-stage1', read('debugger-stage1.json'), 'debugger-stage1.json');
 const guard = read('guard-vectors.json');
 check('guard-vectors', guard, 'guard-vectors.json');
 const gv = (message) => fail(`guard-vectors.json: ${message}`);
+const targetHost = (name) => guard.targets?.[name]?.host;
+for (const name of ['seven', 'vault', 'vault-x', 'preview'])
+  if (targetHost(name) && !m.url(`https://${targetHost(name)}/`))
+    gv(`target ${name} host ${targetHost(name)} is not a protected host`);
+for (const name of ['apex', 'ordinary-same-site'])
+  if (targetHost(name) && m.url(`https://${targetHost(name)}/`))
+    gv(`target ${name} host ${targetHost(name)} is a protected host`);
+if (
+  targetHost('ordinary-same-site') &&
+  !zones.some((z) =>
+    [targetHost('ordinary-same-site'), targetHost('seven')].every((h) =>
+      h?.endsWith(`.${z.domain}`)
+    )
+  )
+)
+  gv('target ordinary-same-site is not same-site with the seven target');
 const flat = (list) => (list ?? []).flatMap((st) => [st, ...flat(st.children)]);
 const methods = (list, side) =>
   flat(list)

@@ -7,7 +7,7 @@ const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import
 const targets = {
   ordinary: 'http://ordinary.example.test:5710',
   plain: 'http://plain.example.test:5710',
-  'ordinary-same-site': 'http://ordinary.sliccy.ai:5710',
+  'ordinary-same-site': 'http://echo.sliccy.ai:5710',
   seven: 'http://seven.sliccy.ai:5710',
   vault: 'http://vault.sliccy.ai:5710',
   client: 'http://client.example.test:5710',

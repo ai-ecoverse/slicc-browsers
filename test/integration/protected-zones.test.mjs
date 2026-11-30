@@ -432,6 +432,12 @@ const drifts = {
     },
     /seven\.originHostPattern is not the one-label pattern for the zone sliccy\.ai/,
   ],
+  'the same-site fixture label dropped from the zone': [
+    (c) => {
+      c.protectedOrigins.zones[0].unprotectedLabels = ['get', 'mcpcat', 'lease-pilot'];
+    },
+    /target ordinary-same-site host echo\.sliccy\.ai is a protected host/,
+  ],
   'the explicit vault host removed': [
     (c) => {
       c.protectedOrigins.hosts = [];

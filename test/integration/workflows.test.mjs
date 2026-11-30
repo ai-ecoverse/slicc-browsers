@@ -78,10 +78,9 @@ test('CI runs on pull requests, merge groups and pushes to main with the pipelin
   );
 });
 
-test('the pipeline runs on its own runners with the repo lint, and nothing after its release', () => {
+test('the pipeline runs on its own runners with the repo lint and the Node semantic-release needs, and nothing after its release', () => {
   for (const name of [
     'runs-on',
-    'node-version',
     'test',
     'after-release',
     'release-secrets',
@@ -93,6 +92,7 @@ test('the pipeline runs on its own runners with the repo lint, and nothing after
   assert.doesNotMatch(pipeline, /runs-on/);
   assert.equal(input('shards'), '4');
   assert.equal(input('timeout-minutes'), '45');
+  assert.equal(input('node-version'), "'>=26.13.0 <27'");
   assert.equal(pkg.engines.node, '>=24');
   const lint = block('lint');
   assert.match(

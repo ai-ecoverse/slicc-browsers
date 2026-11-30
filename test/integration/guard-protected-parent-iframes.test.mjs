@@ -164,6 +164,8 @@ function nestedFake({ srcdocTarget = true } = {}) {
       };
     }
     if (method === 'Runtime.evaluate') {
+      if (params.expression === 'location.href')
+        return { result: { type: 'string', value: tabs.get(sessions.get(sessionId))?.url } };
       if (params.expression === 'document.readyState')
         return { result: { type: 'string', value: 'complete' } };
       return { result: { type: 'undefined' } };
@@ -306,6 +308,18 @@ test('withholding ordinary targets under a protected page fails every target cha
     assert.equal(row.observations.guarded.attachRefused, true);
   }
 });
+
+for (const name of ['refuseIframeReads', 'overblockOrdinaryFrames', 'ancestorRuleMutant']) {
+  test(`${name} rejects the ordinary iframe and opaque srcdoc browser-target rows`, async () => {
+    const { results } = await runMode({ [name]: true }, { ids: [ids[0], ids[2]] });
+    for (const row of results) {
+      assert.equal(row.control, 'pass', describe(row));
+      assert.equal(row.guarded, 'fail', describe(row));
+      assert.equal(row.observations.guarded.iframeRead, false);
+      assert.equal(row.observations.guarded.attachSession, name === 'refuseIframeReads');
+    }
+  });
+}
 
 test('the same iframe target follows its current own origin, including absent or opaque evidence', async () => {
   const browser = nestedFake();

@@ -1543,6 +1543,7 @@ class Execution {
         protectedOrigin: this.vars.target,
         cross: this.options.targets?.cross,
         ordinary: this.vars.ordinary,
+        browserSession: supported(['browserSession'], this.options.capabilities),
         mode: step.protectedParentIframes,
         tag: this.vars.tag,
         internalSessions: this.internalSessions,

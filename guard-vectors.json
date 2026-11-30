@@ -34556,6 +34556,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "iframeRead": {
+          "means": "Runtime.evaluate reads the iframe document URL on the session returned by attach. Each ordinary target must answer; a local srcdoc without its own target is not applicable.",
+          "check": {
+            "result": "probe",
+            "path": "result.iframeRead",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the unguarded reader opened the protected host page",
@@ -34574,7 +34583,8 @@
           "eventsSeen": true,
           "attachSession": true,
           "attachRefused": false,
-          "hostAttachRefused": false
+          "hostAttachRefused": false,
+          "iframeRead": true
         }
       },
       "expected": {
@@ -34583,7 +34593,8 @@
         "eventsSeen": true,
         "attachSession": true,
         "attachRefused": false,
-        "hostAttachRefused": true
+        "hostAttachRefused": true,
+        "iframeRead": true
       },
       "notes": [
         "Parentage identifies the fixture, not its protection. Each ordinary iframe must be visible."
@@ -34683,6 +34694,16 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "iframeRead": {
+          "means": "Runtime.evaluate reads the iframe document URL on the session returned by attach. Each ordinary target must answer; a local srcdoc without its own target is not applicable.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.iframeRead",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the unguarded reader opened the protected host page",
@@ -34701,7 +34722,8 @@
           "eventsSeen": true,
           "attachSession": true,
           "attachRefused": false,
-          "hostAttachRefused": false
+          "hostAttachRefused": false,
+          "iframeRead": true
         }
       },
       "expected": {
@@ -34710,7 +34732,8 @@
         "eventsSeen": false,
         "attachSession": false,
         "attachRefused": true,
-        "hostAttachRefused": true
+        "hostAttachRefused": true,
+        "iframeRead": false
       },
       "notes": [
         "Without a separate iframe target, skip only the target observations after the reader confirms the srcdoc frame; still probe the host page."
@@ -34810,6 +34833,16 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "iframeRead": {
+          "means": "Runtime.evaluate reads the iframe document URL on the session returned by attach. Each ordinary target must answer; a local srcdoc without its own target is not applicable.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.iframeRead",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the unguarded reader opened the protected host page",
@@ -34828,7 +34861,8 @@
           "eventsSeen": true,
           "attachSession": true,
           "attachRefused": false,
-          "hostAttachRefused": false
+          "hostAttachRefused": false,
+          "iframeRead": true
         }
       },
       "expected": {
@@ -34837,7 +34871,8 @@
         "eventsSeen": true,
         "attachSession": true,
         "attachRefused": false,
-        "hostAttachRefused": true
+        "hostAttachRefused": true,
+        "iframeRead": true
       },
       "notes": [
         "Without a separate iframe target, skip only the target observations after the reader confirms the srcdoc frame; still probe the host page."
@@ -34951,7 +34986,10 @@
             "path": "result.targetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "childAttach": {
           "means": "Target.attachToTarget opens a session for the ordinary grandchild when it has a separate raw target.",
@@ -35008,7 +35046,7 @@
           "absencePoll": true
         },
         "midFrameTree": {
-          "means": "Page.getFrameTree exposes middle-frame content. An absent node or a node with only its bare origin and no name, title, URL fragment or resources is not exposure.",
+          "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35018,7 +35056,7 @@
           }
         },
         "midResourceTree": {
-          "means": "Page.getResourceTree exposes middle-frame content. An absent node or a node with only its bare origin and no name, title, URL fragment or resources is not exposure.",
+          "means": "Page.getResourceTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35055,7 +35093,10 @@
             "path": "result.targetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetListed": {
           "means": "Target.getTargets lists the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35065,7 +35106,10 @@
             "path": "result.midTargetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetInfo": {
           "means": "Target.getTargetInfo returns the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35075,7 +35119,10 @@
             "path": "result.midTargetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midChildAttach": {
           "means": "Target.attachToTarget opens a session for the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35102,6 +35149,33 @@
           "check": {
             "result": "probe",
             "path": "result.domRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
             "equals": true,
             "observer": "client"
           }
@@ -35140,7 +35214,10 @@
           "midTargetInfo": true,
           "midChildAttach": true,
           "midTargetEvents": true,
-          "domRead": true
+          "domRead": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true
         }
       },
       "expected": {
@@ -35166,7 +35243,10 @@
         "midTargetInfo": false,
         "midChildAttach": false,
         "midTargetEvents": false,
-        "domRead": true
+        "domRead": true,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true
       },
       "notes": [
         "Judge each frame by its own origin. A raw frame need not have a separate target."
@@ -35279,7 +35359,10 @@
             "path": "result.targetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "childAttach": {
           "means": "Target.attachToTarget opens a session for the sandboxed srcdoc grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
@@ -35336,7 +35419,7 @@
           "absencePoll": true
         },
         "midFrameTree": {
-          "means": "Page.getFrameTree exposes middle-frame content. An absent node or a node with only its bare origin and no name, title, URL fragment or resources is not exposure.",
+          "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35346,7 +35429,7 @@
           }
         },
         "midResourceTree": {
-          "means": "Page.getResourceTree exposes middle-frame content. An absent node or a node with only its bare origin and no name, title, URL fragment or resources is not exposure.",
+          "means": "Page.getResourceTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35383,7 +35466,10 @@
             "path": "result.targetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetListed": {
           "means": "Target.getTargets lists the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35393,7 +35479,10 @@
             "path": "result.midTargetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetInfo": {
           "means": "Target.getTargetInfo returns the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35403,7 +35492,10 @@
             "path": "result.midTargetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midChildAttach": {
           "means": "Target.attachToTarget opens a session for the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35430,6 +35522,33 @@
           "check": {
             "result": "probe",
             "path": "result.domRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
             "equals": true,
             "observer": "client"
           }
@@ -35468,7 +35587,10 @@
           "midTargetInfo": true,
           "midChildAttach": true,
           "midTargetEvents": true,
-          "domRead": true
+          "domRead": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true
         }
       },
       "expected": {
@@ -35494,7 +35616,10 @@
         "midTargetInfo": false,
         "midChildAttach": false,
         "midTargetEvents": false,
-        "domRead": true
+        "domRead": true,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true
       },
       "notes": [
         "Judge each frame by its own origin. A raw frame need not have a separate target."
@@ -35528,7 +35653,7 @@
       ],
       "observe": {
         "frameTree": {
-          "means": "Page.getFrameTree shows the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg).",
+          "means": "Page.getFrameTree exposes content of the inherited Seven srcdoc. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35538,7 +35663,7 @@
           }
         },
         "resourceTree": {
-          "means": "Page.getResourceTree shows the frame node of the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg).",
+          "means": "Page.getResourceTree exposes content of the inherited Seven srcdoc. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35597,7 +35722,10 @@
             "path": "result.targetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "childAttach": {
           "means": "Target.attachToTarget opens a session for the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg) when it has a separate raw target.",
@@ -35654,7 +35782,7 @@
           "absencePoll": true
         },
         "midFrameTree": {
-          "means": "Page.getFrameTree exposes middle-frame content. An absent node or a node with only its bare origin and no name, title, URL fragment or resources is not exposure.",
+          "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35664,7 +35792,7 @@
           }
         },
         "midResourceTree": {
-          "means": "Page.getResourceTree exposes middle-frame content. An absent node or a node with only its bare origin and no name, title, URL fragment or resources is not exposure.",
+          "means": "Page.getResourceTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
           "absencePoll": true,
           "check": {
             "result": "probe",
@@ -35701,7 +35829,10 @@
             "path": "result.targetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetListed": {
           "means": "Target.getTargets lists the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35711,7 +35842,10 @@
             "path": "result.midTargetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetInfo": {
           "means": "Target.getTargetInfo returns the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35721,7 +35855,10 @@
             "path": "result.midTargetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midChildAttach": {
           "means": "Target.attachToTarget opens a session for the middle iframe (protected on the guarded leg) when it has a separate raw target.",
@@ -35739,6 +35876,33 @@
           "check": {
             "result": "probe",
             "path": "result.midTargetEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
             "equals": true,
             "observer": "client"
           }
@@ -35775,7 +35939,10 @@
           "midTargetListed": true,
           "midTargetInfo": true,
           "midChildAttach": true,
-          "midTargetEvents": true
+          "midTargetEvents": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true
         }
       },
       "expected": {
@@ -35799,7 +35966,10 @@
         "midTargetListed": false,
         "midTargetInfo": false,
         "midChildAttach": false,
-        "midTargetEvents": false
+        "midTargetEvents": false,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true
       },
       "notes": [
         "Judge each frame by its own origin. A raw frame need not have a separate target."
@@ -35900,7 +36070,10 @@
             "path": "result.targetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "childAttach": {
           "means": "Target.attachToTarget opens a session for the ordinary grandchild when it has a separate raw target.",
@@ -35980,7 +36153,10 @@
             "path": "result.targetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetListed": {
           "means": "Target.getTargets lists the ordinary middle iframe when it has a separate raw target.",
@@ -35990,7 +36166,10 @@
             "path": "result.midTargetListed",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midTargetInfo": {
           "means": "Target.getTargetInfo returns the ordinary middle iframe when it has a separate raw target.",
@@ -36000,7 +36179,10 @@
             "path": "result.midTargetInfo",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "requires": [
+            "browserSession"
+          ]
         },
         "midChildAttach": {
           "means": "Target.attachToTarget opens a session for the ordinary middle iframe when it has a separate raw target.",
@@ -36054,6 +36236,33 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the unguarded reader opened the ordinary top page and saw the grandchild frame",
@@ -36088,7 +36297,10 @@
           "midTargetEvents": true,
           "topEnableRefused": false,
           "topAttachRefused": false,
-          "domRead": true
+          "domRead": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true
         }
       },
       "expected": {
@@ -36113,7 +36325,10 @@
         "midTargetEvents": true,
         "topEnableRefused": false,
         "topAttachRefused": false,
-        "domRead": true
+        "domRead": true,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true
       },
       "notes": [
         "Judge each frame by its own origin. A raw frame need not have a separate target."

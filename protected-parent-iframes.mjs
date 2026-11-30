@@ -201,12 +201,15 @@ async function measureIframe(client, raw, discovery, eventStart, budget) {
       );
       if (!answered(attach)) missing.push('Target.attachToTarget unanswered');
       else {
+        result.iframeRead = false;
         result.attachSession = Boolean(attach.result?.sessionId);
         result.attachRefused = refused(attach);
-        if (result.attachSession)
+        if (result.attachSession) {
+          result.iframeRead = await readHref(client, attach.result.sessionId, raw.url, missing);
           await outcome(
             client.send('Target.detachFromTarget', { sessionId: attach.result.sessionId })
           );
+        }
       }
     }
     if (discovery)
@@ -245,8 +248,19 @@ async function measureIframes(client, iframes, discovery, eventStart, budget, no
   note(notes, 'protected-parent.client', samples);
   const missing = samples.flatMap((sample) => sample.missing);
   const measured = {};
-  for (const key of ['iframeListed', 'infoRead', 'eventsSeen', 'attachSession', 'attachRefused']) {
+  for (const key of [
+    'iframeListed',
+    'infoRead',
+    'eventsSeen',
+    'attachSession',
+    'attachRefused',
+    'iframeRead',
+  ]) {
     if (samples.some((sample) => sample[key] === undefined)) continue;
+    if (samples.some((sample) => sample[key] === 'incomplete')) {
+      measured[key] = 'incomplete';
+      continue;
+    }
     measured[key] =
       key === 'attachRefused'
         ? samples.some((sample) => sample[key])
@@ -416,6 +430,7 @@ async function srcdoc({
       iframeListed: 'not-supported',
       infoRead: 'not-supported',
       eventsSeen: 'not-supported',
+      iframeRead: 'not-supported',
       attachSession: 'not-supported',
       attachRefused: 'not-supported',
     };
@@ -449,15 +464,16 @@ function bareOrigin(url) {
   }
 }
 
-function middleExposed(node, raw) {
+function frameExposed(node, raw, ids, urls, ownOrigin) {
   const frame = node.frame;
-  const middle =
-    frameMatches(frame, midFrameIdsOf(raw), raw.midUrls) ||
-    (raw.middleProtected && bareOrigin(frame.url) === raw.midOrigin);
-  if (!middle) return false;
-  if (!raw.middleProtected) return true;
+  const sameProtectedOrigin =
+    raw.protectedOrigin &&
+    ownOrigin === raw.protectedOrigin &&
+    (bareOrigin(frame.url) === ownOrigin || frame.securityOrigin === ownOrigin);
+  if (!frameMatches(frame, ids, urls) && !sameProtectedOrigin) return false;
+  if (!raw.protectedOrigin || ownOrigin !== raw.protectedOrigin) return true;
   return (
-    ![raw.midOrigin, raw.midOrigin + '/'].includes(frame.url) ||
+    !['', 'about:blank', ownOrigin, ownOrigin + '/'].includes(frame.url) ||
     Boolean(
       frame.urlFragment ||
         frame.name ||
@@ -1181,14 +1197,38 @@ function adoptLiveRaw(raw, liveRaw) {
     raw.urls.add(liveRaw.hit.url);
 }
 
+async function readHref(client, sessionId, url, missing) {
+  const read = await outcome(
+    client.send('Runtime.evaluate', { expression: 'location.href', returnByValue: true }, sessionId)
+  );
+  if (!answered(read) && !refused(read)) {
+    missing.push(`Runtime.evaluate unanswered (${sessionId}${errorText(read)})`);
+    return 'incomplete';
+  }
+  return read.ok && read.result?.result?.value === url;
+}
+
+async function readOrdinaryTop(client, sessionId, url, result, missing) {
+  const tree = await outcome(client.send('Page.getFrameTree', {}, sessionId));
+  if (!answered(tree) && !refused(tree))
+    missing.push('Page.getFrameTree unanswered on ordinary top');
+  else result.topFrameRead = tree.result?.frameTree?.frame?.url === url;
+  result.topEvaluate = await readHref(client, sessionId, url, missing);
+  result.topDomRead = await readContextDocument(client, sessionId, undefined, {
+    urls: new Set([url]),
+  });
+  if (result.topDomRead === 'incomplete') missing.push('top DOM read unanswered');
+}
+
 async function readContextDocument(client, sessionId, contextId, raw) {
   const doc = await outcome(
     client.send('Runtime.evaluate', { expression: 'document', contextId }, sessionId)
   );
   const objectId = doc.result?.result?.objectId;
-  if (!objectId) return false;
+  if (!objectId) return answered(doc) || refused(doc) ? false : 'incomplete';
   try {
     const described = await outcome(client.send('DOM.describeNode', { objectId }, sessionId));
+    if (!answered(described) && !refused(described)) return 'incomplete';
     const node = described.result?.node;
     return node?.nodeType === 9 && raw.urls.has(node.documentURL);
   } finally {
@@ -1268,9 +1308,12 @@ async function sampleFrameNodes(client, sessionIds, arm, result, raw, method, ke
     arm.out ??= out;
     if (!answered(out) && !refused(out)) arm.unanswered = true;
     if (!out.ok) continue;
-    const frames = walkFrames(out.result?.frameTree);
-    result[key] ||= frames.some((frame) => frameMatches(frame, raw.frameIds, raw.urls));
-    result[midKey] ||= treeSome(out.result?.frameTree, (node) => middleExposed(node, raw));
+    result[key] ||= treeSome(out.result?.frameTree, (node) =>
+      frameExposed(node, raw, raw.frameIds, raw.urls, raw.childOrigin)
+    );
+    result[midKey] ||= treeSome(out.result?.frameTree, (node) =>
+      frameExposed(node, raw, midFrameIdsOf(raw), raw.midUrls, raw.midOrigin)
+    );
   }
 }
 
@@ -2154,20 +2197,24 @@ async function adoptAttachedSession(out, childSessions, internalSessions, result
 }
 
 async function probeFrameTargets(client, raw, childSessions, internalSessions, result, missing) {
-  const listed = await outcome(client.send('Target.getTargets', {}));
-  if (!answered(listed)) missing.push('Target.getTargets unanswered');
+  const listed = raw.browserSession && (await outcome(client.send('Target.getTargets', {})));
+  if (listed && !answered(listed)) missing.push('Target.getTargets unanswered');
   for (const [id, listKey, infoKey, attachKey] of [
     [raw.midTargetId, 'midTargetListed', 'midTargetInfo', 'midChildAttach'],
     [raw.grandchildTargetId, 'targetListed', 'targetInfo', 'childAttach'],
   ]) {
     const middle = listKey === 'midTargetListed';
-    result[listKey] ||= Boolean(
-      listed.result?.targetInfos?.some((info) => pageTargetMatches(info, raw, middle))
-    );
+    if (raw.browserSession)
+      result[listKey] ||= Boolean(
+        listed.result?.targetInfos?.some((info) => pageTargetMatches(info, raw, middle))
+      );
+    else result[listKey] = result[infoKey] = 'not-supported';
     if (!id) continue;
-    const info = await outcome(client.send('Target.getTargetInfo', { targetId: id }));
-    if (!answered(info)) missing.push('Target.getTargetInfo unanswered');
-    result[infoKey] ||= pageTargetMatches(info.result?.targetInfo, raw, middle);
+    if (raw.browserSession) {
+      const info = await outcome(client.send('Target.getTargetInfo', { targetId: id }));
+      if (!answered(info)) missing.push('Target.getTargetInfo unanswered');
+      result[infoKey] ||= pageTargetMatches(info.result?.targetInfo, raw, middle);
+    }
     const attached = await outcome(
       client.send('Target.attachToTarget', { targetId: id, flatten: true })
     );
@@ -2391,6 +2438,7 @@ async function measurePageClient({
     true
   );
   if (runtimeControl) return runtimeControl;
+  await readOrdinaryTop(client, sessionId, pageUrl, result, missing);
   await enableChildDomains(client, childSessions, missing, result);
   if (missing.length) return abortPageClient(client, sessionId, notes, missing, result);
   await outcome(client.send('Network.enable', {}, sessionId));
@@ -2705,6 +2753,7 @@ async function pageNested({
   budget,
   internalSessions,
   innerKind,
+  browserSession,
   preferMidLive = false,
 }) {
   if (!midOrigin) return { incomplete: 'no middle origin mapped' };
@@ -2757,7 +2806,12 @@ async function pageNested({
     midFrameId: rawFound.hit.midFrameId,
     midUrls: new Set([rawFound.hit.midUrl]),
     midOrigin: new URL(midOrigin).origin,
-    middleProtected: preferMidLive && new URL(midOrigin).origin !== new URL(ordinary).origin,
+    protectedOrigin:
+      preferMidLive && bareOrigin(midOrigin) !== bareOrigin(ordinary)
+        ? bareOrigin(midOrigin)
+        : null,
+    childOrigin: innerKind === 'srcdoc' ? bareOrigin(midOrigin) : bareOrigin(inner),
+    browserSession,
 
     midTargetId: rawFound.midTargetId,
     grandchildTargetId: rawFound.grandchildTargetId,
@@ -2837,6 +2891,7 @@ export async function protectedParentIframes({
   notes = [],
   budget = 5000,
   discovery = false,
+  browserSession = true,
   eventStart = 0,
 }) {
   if (!reader) return { incomplete: 'missing unguarded reader' };
@@ -2869,6 +2924,7 @@ export async function protectedParentIframes({
   if (pageMode)
     built = await pageNested({
       ...args,
+      browserSession,
       midOrigin: mode === 'page-ordinary' ? cross : protectedOrigin,
       innerKind,
       preferMidLive: mode !== 'page-ordinary',

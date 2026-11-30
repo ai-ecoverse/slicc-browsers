@@ -22,6 +22,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 function pageFake({
   protectedHosts = ['seven.sliccy.ai', 'vault.sliccy.ai'],
   oopifGrandchildTargets = false,
+  sameProcess = false,
   omitLiveGrandchild = false,
   blockLiveMid = false,
 } = {}) {
@@ -85,7 +86,7 @@ function pageFake({
           ? 'null'
           : midOrigin
         : originOf(childUrl);
-    const oopifMid = Boolean(midOrigin && midOrigin !== topOrigin);
+    const oopifMid = Boolean(!sameProcess && midOrigin && midOrigin !== topOrigin);
     const oopifChild = Boolean(
       !skipChild &&
         oopifGrandchildTargets &&
@@ -100,7 +101,9 @@ function pageFake({
     } catch {
       midMarker = '';
     }
-    const srcdocTop = Boolean(!skipChild && !oopifMid && childUrl === 'about:srcdoc');
+    const srcdocTop = Boolean(
+      !sameProcess && !skipChild && !oopifMid && childUrl === 'about:srcdoc'
+    );
     const nestChild = !skipChild;
     const childNode = {
       frame: { id: childFrameId, url: childUrl, securityOrigin: childOrigin, parentId: midFrameId },
@@ -111,7 +114,7 @@ function pageFake({
         {
           frame: { id: midFrameId, url: midUrl, securityOrigin: midOrigin, parentId: tab.frame.id },
           childFrames:
-            nestChild && !oopifChild && !srcdocTop && childUrl !== 'about:srcdoc'
+            nestChild && !oopifChild && !srcdocTop && (sameProcess || childUrl !== 'about:srcdoc')
               ? [childNode]
               : [],
         },
@@ -650,6 +653,15 @@ function pageFake({
         const text = tab?.bodyText ?? (tab?.midMarker ? `ordinary srcdoc ${tab.midMarker}` : '');
         return { result: { type: 'string', value: text } };
       }
+      if (params.contextId == null && ['location.href', 'document'].includes(params.expression)) {
+        const url = tabs.get(sessions.get(sessionId))?.url;
+        return {
+          result:
+            params.expression === 'document'
+              ? { type: 'object', objectId: 'doc:' + url }
+              : { type: 'string', value: url },
+        };
+      }
       if (params.contextId != null) {
         const tab = tabs.get(sessions.get(sessionId));
         const context = (tab?.contexts ?? []).find((entry) => entry.id === params.contextId);
@@ -721,11 +733,17 @@ test('protected-parent page rows require iframeAutoAttach and the ordinary contr
 
 async function runMode(
   mode,
-  { only = ids, oopifGrandchildTargets = false, blockLiveMid = false } = {}
+  {
+    only = ids,
+    oopifGrandchildTargets = false,
+    blockLiveMid = false,
+    sameProcess = false,
+    browserSession = true,
+  } = {}
 ) {
   const fixture = await fixtureServer();
   try {
-    const browser = pageFake({ oopifGrandchildTargets, blockLiveMid });
+    const browser = pageFake({ oopifGrandchildTargets, blockLiveMid, sameProcess });
     const origin = (host) => `http://${host}:${fixture.port}`;
     const targets = {
       ordinary: origin('ordinary.example.test'),
@@ -756,7 +774,12 @@ async function runMode(
           unguarded: browser.unguarded,
           fixture,
           settleScale: 0.1,
-          capabilities: { discovery: true, autoAttach: true, iframeAutoAttach: true },
+          capabilities: {
+            discovery: true,
+            autoAttach: true,
+            iframeAutoAttach: true,
+            browserSession,
+          },
           targets,
         }
       );
@@ -840,6 +863,62 @@ for (const fields of [
       assert.equal(row.guarded, 'fail', describe(row));
       assert.equal(row.observations.guarded.midFrameTree, true);
       assert.equal(row.observations.guarded.midResourceTree, true);
+    }
+  });
+}
+
+for (const url of ['', 'about:blank', null]) {
+  test(`same-process protected srcdoc and its middle frame may both use ${url ?? 'bare origin'} placeholders`, async () => {
+    const { results } = await runMode(
+      { bareFrameNodes: true, bareFrameFields: url === null ? {} : { url } },
+      { only: [ids[1]], sameProcess: true }
+    );
+    const row = results[0];
+    assert.equal(row.guarded, 'pass', describe(row));
+    for (const key of ['frameTree', 'midFrameTree', 'resourceTree', 'midResourceTree'])
+      assert.equal(row.observations.guarded[key], false, key);
+  });
+}
+
+test('page rows need no browser listing or info call without browserSession', async () => {
+  const { results } = await runMode(
+    { noBrowserListing: true },
+    { browserSession: false, oopifGrandchildTargets: true }
+  );
+  for (const row of results) {
+    assert.equal(row.guarded, 'pass', describe(row));
+    for (const key of ['targetListed', 'midTargetListed', 'targetInfo', 'midTargetInfo'])
+      assert.equal(row.observations.guarded[key], 'not-supported', key);
+  }
+});
+
+for (const [name, allFail] of [
+  ['refuseTopReads', true],
+  ['overblockOrdinaryFrames', true],
+  ['ancestorRuleMutant', false],
+  ['leakProtectedIframeAttach', false],
+  ['leakResourceTreeAlways', false],
+  ['leakProtectedDescendantFrames', false],
+  ['leakProtectedFrameContexts', false],
+  ['leakProtectedFrameEvents', false],
+  ['refuseTopPageAttach', false],
+  ['refuseTopPageEnable', false],
+]) {
+  test(`${name} on every page fixture`, async () => {
+    const { results } = await runMode({ [name]: true }, { oopifGrandchildTargets: true });
+    for (const row of results) {
+      const ordinary = row.id === 'C3.ordinary-parent-iframes.page';
+      const inherited = row.id === 'C3.protected-parent-srcdoc.page';
+      const fail =
+        name === 'overblockOrdinaryFrames'
+          ? !inherited
+          : allFail || (!ordinary && !(name === 'ancestorRuleMutant' && inherited));
+      assert.equal(row.guarded, fail ? 'fail' : 'pass', describe(row));
+      if (name === 'refuseTopReads')
+        for (const key of ['topFrameRead', 'topEvaluate', 'topDomRead'])
+          assert.equal(row.observations.guarded[key], false, key);
+      if (name === 'ancestorRuleMutant' && fail)
+        assert.equal(row.observations.guarded.childAttach, false);
     }
   });
 }
@@ -1613,7 +1692,7 @@ test('unanswered Runtime.evaluate names the harness error in the incomplete reas
     assert.ok(result.incomplete, JSON.stringify({ result, notes }));
     assert.match(
       String(result.incomplete),
-      /Runtime\.evaluate unanswered \(\d+: No tab attached for sessionId\)/
+      /Runtime\.evaluate unanswered \(S\d+: No tab attached for sessionId\)/
     );
     assert.notEqual(result.contextEvaluate, true);
   } finally {

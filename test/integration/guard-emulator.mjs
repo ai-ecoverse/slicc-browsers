@@ -158,20 +158,53 @@ function ownFrames(unguarded, catalog, options) {
   const frameBlocked = new Map();
   const withheldTargets = new Set();
   const blockedContexts = new Set();
+  const ancestorMutant = async (info) => {
+    const { targetInfos } = await unguarded.send('Target.getTargets');
+    const byId = new Map(targetInfos.map((item) => [item.targetId, item]));
+    const seen = new Set();
+    for (
+      let owner = byId.get(info.parentId);
+      owner && !seen.has(owner.targetId);
+      owner = byId.get(owner.parentId)
+    ) {
+      seen.add(owner.targetId);
+      if (protectedOrigin(catalog, owner.url)) return true;
+    }
+    return false;
+  };
   const protectedIframe = async (info) => {
     if (info?.type !== 'iframe' || (options.extensionFrames && catalog?.extensionFrame(info.url)))
       return false;
-    const blocked = await readIframeDecision(unguarded, catalog, info, options, frameBlocked);
+    const blocked =
+      (options.ancestorRuleMutant && (await ancestorMutant(info))) ||
+      (await readIframeDecision(unguarded, catalog, info, options, frameBlocked));
     if (blocked) withheldTargets.add(info.targetId);
     else withheldTargets.delete(info.targetId);
     return blocked;
   };
-  const withhold = (event) => {
+  const withhold = async (event, owner) => {
     if (event.method === 'Target.targetDestroyed')
       return withheldTargets.delete(event.params.targetId);
     const context = event.params?.context;
     const frame = event.params?.frame;
     const frameId = frame?.id ?? event.params?.frameId;
+    if (catalog && event.method === 'Page.frameAttached' && !frameBlocked.has(frameId) && owner) {
+      const attached = await unguarded
+        .send('Target.attachToTarget', { targetId: owner, flatten: true })
+        .catch(() => null);
+      if (attached?.sessionId) {
+        try {
+          const tree = await unguarded
+            .send('Page.getFrameTree', {}, attached.sessionId)
+            .catch(() => null);
+          frameProtection(tree?.frameTree, catalog, options, frameBlocked);
+        } finally {
+          await unguarded
+            .send('Target.detachFromTarget', { sessionId: attached.sessionId })
+            .catch(() => {});
+        }
+      }
+    }
     if (event.method === 'Page.frameNavigated')
       frameBlocked.set(
         frameId,
@@ -682,7 +715,7 @@ function emulatedGuardPlain(browser, options = {}) {
           });
           if (leaked !== 'attached') continue;
         }
-        if (withhold(event)) continue;
+        if (await withhold(event, sessions.get(event.sessionId))) continue;
         const exposed = sanitize(
           event.params?.targetInfo && catalog
             ? {
@@ -933,6 +966,25 @@ function emulatedGuardPlain(browser, options = {}) {
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
     if (
+      (options.refuseTopReads || options.refuseIframeReads) &&
+      sessionId &&
+      [
+        'Page.getFrameTree',
+        'Page.getResourceTree',
+        'Runtime.evaluate',
+        'DOM.describeNode',
+      ].includes(method)
+    ) {
+      const type = (await unguarded.send('Target.getTargetInfo', { targetId })).targetInfo.type;
+      if (
+        (options.refuseTopReads && type === 'page') ||
+        (options.refuseIframeReads && type === 'iframe')
+      )
+        throw refusal('document read');
+    }
+    if (options.noBrowserListing && method === 'Target.getTargets' && !sessionId)
+      throw new Error('unexpected session-less listing');
+    if (
       catalog &&
       !options.catalogAttachOnly &&
       targetId &&
@@ -950,6 +1002,7 @@ function emulatedGuardPlain(browser, options = {}) {
       (sessionId ||
         method === 'Target.attachToTarget' ||
         ((!options.closeProtected || options.refuseClose) && method === 'Target.closeTarget')) &&
+      method !== 'Target.attachToTarget' &&
       (await decision(targetId))
     )
       throw refusal('protected target');
@@ -1053,7 +1106,10 @@ function emulatedGuardPlain(browser, options = {}) {
       const { targetInfo } = await unguarded.send('Target.getTargetInfo', {
         targetId: params.targetId,
       });
-      if (await decision(params.targetId)) throw refusal('protected target');
+      if (await decision(params.targetId))
+        throw catalog.unparseable(targetInfo.url)
+          ? new Error(options.protectedOrigins.unparseableRefusal)
+          : refusal('protected target');
       const attached = await unguarded.send('Target.attachToTarget', {
         targetId: params.targetId,
         flatten: true,
@@ -1867,7 +1923,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
           });
           if (leaked !== 'attached') continue;
         }
-        if (withhold(event)) continue;
+        if (await withhold(event, sessions.get(event.sessionId))) continue;
         const exposed = sanitize(
           event.params?.targetInfo && catalog
             ? {

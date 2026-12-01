@@ -164,6 +164,7 @@ type InheritingURLVector struct {
 }
 
 type TargetVector struct {
+	Role           string `json:"role,omitempty"`
 	SecurityOrigin string `json:"securityOrigin,omitempty"`
 	DocumentURL    string `json:"documentURL,omitempty"`
 	UnreachableURL string `json:"unreachableURL,omitempty"`

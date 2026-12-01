@@ -19,6 +19,8 @@ const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function valid(request, result) {
   switch (request.op) {
+    case 'targetClass':
+    case 'frameClass':
     case 'urlClass':
       return (
         typeof result?.protected === 'boolean' &&
@@ -90,7 +92,11 @@ function encode(value) {
 }
 
 function preserveFailedURL(request) {
-  if (!['target', 'frame'].includes(request?.op) || typeof request.url !== 'string') return request;
+  if (
+    !['target', 'frame', 'targetClass', 'frameClass'].includes(request?.op) ||
+    typeof request.url !== 'string'
+  )
+    return request;
   const failed = request.unreachableURL ?? request.unreachableUrl;
   if (
     typeof failed !== 'string' ||
@@ -141,6 +147,8 @@ function binding(module, config) {
     capture: (facts) => call({ ...facts, op: 'capture' }),
     reply: (facts) => call({ ...facts, op: 'reply' }),
     frame: (facts) => call({ ...facts, op: 'frame' }),
+    targetClass: (facts) => call({ ...facts, op: 'targetClass' }),
+    frameClass: (facts) => call({ ...facts, op: 'frameClass' }),
     kept: (url) => call({ op: 'kept', url }),
     keptTarget: (facts) => call({ ...facts, op: 'keptTarget' }),
     unparseable: (url) => call({ op: 'unparseable', url }),

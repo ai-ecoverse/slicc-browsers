@@ -13,6 +13,9 @@ const exercises = {
     for (const e of [engine(), asyncEngine]) {
       if (
         e.urlClass('https://seven.sliccy.ai/').role !== 'seven' ||
+        e.targetClass({ url: 'about:blank', contextOrigin: 'https://seven.sliccy.ai' }).role !==
+          'seven' ||
+        e.frameClass({ url: 'https://vault.sliccy.ai/doc' }).origin !== 'https://vault.sliccy.ai' ||
         e.refusal('url.invalid') !== catalog.refusals['url.invalid']
       )
         return false;

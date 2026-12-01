@@ -9,6 +9,15 @@
   "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
   "origins": ["http://127.0.0.1:5710", "https://seven.example.test"],
   "urls": [
+    { "url": "wss://seven.example.test/", "protected": true, "readOnly": true },
+    { "url": "wss://seven.example.test:443/socket", "protected": true, "readOnly": true },
+    { "url": "wss://seven.example.test:444/", "protected": false, "readOnly": false },
+    { "url": "ws://seven.example.test:443/", "protected": false, "readOnly": false },
+    { "url": "ws://seven.example.test/", "protected": false, "readOnly": false },
+    { "url": "ws://127.0.0.1:5710/", "protected": true, "readOnly": true },
+    { "url": "ws://127.0.0.1:5711/", "protected": false, "readOnly": false },
+    { "url": "wss://127.0.0.1:5710/", "protected": false, "readOnly": false },
+    { "url": "ws://127.0.0.1/", "protected": false, "readOnly": false },
     {
       "url": "file://xn--a.example.com/x",
       "protected": true,
@@ -1484,6 +1493,7 @@
       "url": "about:blank",
       "contextOrigin": "https://main--seven.sliccy.ai",
       "opener": "protected",
+      "role": "seven",
       "protected": true
     },
     {
@@ -1517,12 +1527,14 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://main--seven.sliccy.ai/path?secret=query#fragment",
       "navigating": true,
+      "role": "ordinary",
       "protected": false
     },
     {
       "url": "https://main--seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://main--seven.sliccy.ai/path?secret=query#fragment",
+      "role": "ordinary",
       "protected": false
     },
     {
@@ -1533,6 +1545,30 @@
     }
   ],
   "frames": [
+    { "url": "wss://seven.example.test/", "type": "worker", "protected": true, "role": "extra" },
+    {
+      "url": "wss://seven.example.test:443/socket",
+      "type": "worker",
+      "protected": true,
+      "role": "extra"
+    },
+    {
+      "url": "wss://seven.example.test:444/",
+      "type": "worker",
+      "protected": false,
+      "role": "ordinary"
+    },
+    {
+      "url": "ws://seven.example.test:443/",
+      "type": "worker",
+      "protected": false,
+      "role": "ordinary"
+    },
+    { "url": "ws://seven.example.test/", "type": "worker", "protected": false, "role": "ordinary" },
+    { "url": "ws://127.0.0.1:5710/", "type": "worker", "protected": true, "role": "extra" },
+    { "url": "ws://127.0.0.1:5711/", "type": "worker", "protected": false, "role": "ordinary" },
+    { "url": "wss://127.0.0.1:5710/", "type": "worker", "protected": false, "role": "ordinary" },
+    { "url": "ws://127.0.0.1/", "type": "worker", "protected": false, "role": "ordinary" },
     {
       "url": "https://ordinary.example/",
       "securityOrigin": "https://vault.sliccy.ai",
@@ -1552,17 +1588,22 @@
       "contextOrigin": "https://vault.sliccy.ai",
       "protected": true
     },
-    { "url": "https://seven.sliccy.ai/", "type": "iframe", "protected": true },
+    { "url": "https://seven.sliccy.ai/", "type": "iframe", "role": "seven", "protected": true },
     { "url": "https://www.sliccy.ai/", "type": "iframe", "protected": true },
     { "url": "https://main--seven.sliccy.ai/", "type": "iframe", "protected": true },
     { "url": "https://vault.sliccy.ai/", "type": "iframe", "protected": true },
-    { "url": "https://vault-x.sliccy.ai/", "type": "iframe", "protected": true },
+    { "url": "https://vault-x.sliccy.ai/", "type": "iframe", "role": "slicc", "protected": true },
     { "url": "https://get.sliccy.ai/", "type": "iframe", "protected": false },
     { "url": "https://echo.sliccy.ai/", "type": "iframe", "protected": false },
     { "url": "https://a.b.sliccy.ai/", "type": "iframe", "protected": false },
     { "url": "https://sliccy.ai/", "protected": false },
     { "url": "https://ordinary.example", "protected": false },
-    { "url": "about:blank", "contextOrigin": "https://seven.sliccy.ai", "protected": true },
+    {
+      "url": "about:blank",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true
+    },
     { "url": "about:blank", "contextOrigin": "https://ordinary.example", "protected": false },
     { "url": "about:blank", "securityOrigin": "null", "protected": false },
     { "url": "about:blank", "protected": false },
@@ -1590,15 +1631,22 @@
       "url": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai",
       "previous": true,
+      "role": "ordinary",
       "protected": false
     },
     {
       "url": "chrome-error://chromewebdata/",
       "unreachableURL": "https://ordinary.example",
+      "role": "ordinary",
       "protected": false
     },
-    { "url": "chrome-error://chromewebdata/", "protected": false },
-    { "url": "chrome-error://chromewebdata/", "unreachableURL": "http://[", "protected": true },
+    { "url": "chrome-error://chromewebdata/", "role": "ordinary", "protected": false },
+    {
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "http://[",
+      "role": "unparseable",
+      "protected": true
+    },
     {
       "url": "https://seven.sliccy.ai",
       "documentURL": "chrome-error://chromewebdata/",
@@ -1656,7 +1704,13 @@
       "protected": true
     },
     { "url": "about:blank", "type": "iframe", "contextOrigin": "http://[", "protected": true },
-    { "url": "about:srcdoc", "type": "iframe", "contextOrigin": "file://", "protected": true },
+    {
+      "url": "about:srcdoc",
+      "type": "iframe",
+      "contextOrigin": "file://",
+      "role": "file",
+      "protected": true
+    },
     {
       "url": "about:srcdoc",
       "type": "iframe",
@@ -1695,6 +1749,7 @@
       "url": "",
       "type": "worker",
       "contextOrigin": "https://seven.example.test",
+      "role": "extra",
       "protected": true
     },
     { "url": "", "type": "worker", "contextOrigin": "http://[", "protected": true },
@@ -1864,6 +1919,16 @@
     { "domain": ".ai", "protected": true }
   ],
   "storageKeys": [
+    { "key": "https://ordinary.example/^0wss://seven.example.test/", "protected": true },
+    { "key": "https://ordinary.example/^0wss://seven.example.test:443/socket", "protected": true },
+    { "key": "https://ordinary.example/^0wss://seven.example.test:444/", "protected": false },
+    { "key": "https://ordinary.example/^0ws://seven.example.test:443/", "protected": false },
+    { "key": "https://ordinary.example/^0ws://seven.example.test/", "protected": false },
+    { "key": "https://ordinary.example/^0ws://127.0.0.1:5710/", "protected": true },
+    { "key": "https://ordinary.example/^0ws://127.0.0.1:5711/", "protected": false },
+    { "key": "https://ordinary.example/^0wss://127.0.0.1:5710/", "protected": false },
+    { "key": "https://ordinary.example/^0ws://127.0.0.1/", "protected": false },
+    { "key": "ws://127.0.0.1:5710/", "protected": true },
     { "key": "file://xn--a.example.com/x", "protected": true },
     { "key": "https://ordinary.example/^0chrome://[bad/x", "protected": true },
     { "key": "chrome-extension://[bad/x", "protected": true },

@@ -53,8 +53,15 @@ test('the shipped vector decisions agree across JS bindings', async () => {
       if (method === 'url' && row.readOnly !== undefined)
         assert.equal(e.urlReadOnly(input), row.readOnly, reason);
       if (method === 'frame' || method === 'target') {
-        assert.equal(e.target(input), row.protected, reason);
-        assert.equal(e.frame(input), row.protected, reason);
+        const target = e.targetClass(input),
+          frame = e.frameClass(input);
+        assert.equal(target.protected, e.target(input), reason);
+        assert.equal(frame.protected, e.frame(input), reason);
+        assert.equal(target.protected, row.protected, reason);
+        assert.deepEqual(target, frame, reason);
+        assert.deepEqual(reference.targetClass(input), target, reason);
+        assert.deepEqual(reference.frameClass(input), frame, reason);
+        if (row.role) assert.equal(target.role, row.role, reason);
       }
       const actual = e[method](input);
       assert.deepEqual(actual, expectedResult, reason);
@@ -136,6 +143,64 @@ test('the raw-authority read fallback unwraps custom innerSchemes', () => {
     const url = 'WRAPPER:https://' + host + '/';
     assert.equal(e.urlReadOnly(url), want);
     assert.equal(e.storageKey(url).protected, want);
+  }
+});
+
+test('document classes report the winning role and origin, not the failed destination', () => {
+  const e = engine();
+  const error = catalog.protectedOrigins.errorPage.url;
+  for (const [facts, role, origin] of [
+    [
+      { url: 'about:blank', contextOrigin: 'https://seven.sliccy.ai' },
+      'seven',
+      'https://seven.sliccy.ai',
+    ],
+    [{ url: 'https://vault.sliccy.ai/path' }, 'slicc', 'https://vault.sliccy.ai'],
+    [
+      {
+        url: 'https://seven.sliccy.ai/path',
+        documentURL: error,
+        unreachableUrl: 'https://seven.sliccy.ai/path',
+      },
+      'ordinary',
+      'chrome-error://chromewebdata',
+    ],
+    [{ url: error, unreachableUrl: 'http://[' }, 'unparseable', null],
+  ]) {
+    const want = { role, origin, protected: role !== 'ordinary' };
+    assert.deepEqual(e.targetClass(facts), want);
+    assert.deepEqual(e.frameClass(facts), want);
+  }
+});
+
+test('extra HTTP(S) origins protect exactly their corresponding socket host and effective port', () => {
+  for (const [extra, secure, port] of [
+    ['https://extra.test', true, 443],
+    ['https://extra.test:443', true, 443],
+    ['http://extra.test', false, 80],
+    ['http://extra.test:80', false, 80],
+    ['https://extra.test:8443', true, 8443],
+    ['http://extra.test:5710', false, 5710],
+  ]) {
+    const e = engine({ extraOrigins: [extra] });
+    for (const scheme of ['ws', 'wss'])
+      for (const specified of [null, 80, 443, 5710, 8443]) {
+        const url =
+          scheme + '://extra.test' + (specified === null ? '' : ':' + specified) + '/socket';
+        const want =
+          (scheme === 'wss') === secure && (specified ?? (scheme === 'wss' ? 443 : 80)) === port;
+        assert.equal(e.url(url), want, url);
+        assert.equal(e.urlReadOnly(url), want, url);
+        const facts = { url: 'about:blank', securityOrigin: url };
+        assert.equal(e.targetClass(facts).role, want ? 'extra' : 'ordinary', url);
+        assert.deepEqual(e.frameClass(facts), e.targetClass(facts));
+        assert.equal(e.frame(facts), want);
+        assert.equal(e.target(facts), want);
+        assert.equal(e.storageKey(url).protected, want, url);
+        assert.equal(e.storageKey('https://ordinary.example/^0' + url).protected, want, url);
+      }
+    assert.equal(e.cookieDomain('extra.test'), true);
+    assert.equal(e.cookieDomain('other.test'), false);
   }
 });
 

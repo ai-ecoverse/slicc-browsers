@@ -116,6 +116,10 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
             let facts: FrameFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
             e.frame(&facts)
         }
+        "targetClass" | "frameClass" => {
+            let facts: FrameFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            return Ok(json!(e.frame_class(&facts)));
+        }
         "keptTarget" => {
             let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
             e.kept_target(&facts)

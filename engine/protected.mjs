@@ -42,6 +42,8 @@ export function protectedOrigins(rules, extraOrigins = []) {
     capture: entry.matcher.capture,
     reply: entry.matcher.reply,
     frame: (input) => entry.matcher.frame(facts(input)),
+    targetClass: (input) => entry.matcher.targetClass(facts(input)),
+    frameClass: (input) => entry.matcher.frameClass(facts(input)),
     zoneHost: entry.matcher.zoneHost,
     inheriting: entry.matcher.inheriting,
     kept: (value) => kept(string(value) ?? invalidURL),

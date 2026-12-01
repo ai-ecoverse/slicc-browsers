@@ -59,6 +59,7 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	var targets struct {
 		Targets, Frames []struct {
 			engine.TargetFacts
+			Role      engine.Role
 			Protected bool
 		}
 		KeptTargets []struct {
@@ -72,6 +73,13 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	for _, r := range append(targets.Targets, targets.Frames...) {
 		check(r.URL, r.Protected)(e.Target(r.TargetFacts))
 		check(r.URL, r.Protected)(e.Frame(r.TargetFacts))
+		target, err := e.TargetClass(r.TargetFacts)
+		check(r.URL, r.Protected)(target.Protected, err)
+		frame, err := e.FrameClass(r.TargetFacts)
+		check(r.URL, r.Protected)(frame.Protected, err)
+		if !reflect.DeepEqual(frame, target) || (r.Role != "" && frame.Role != r.Role) {
+			t.Fatalf("%s: frame %+v, target %+v, expected role %q", r.URL, frame, target, r.Role)
+		}
 	}
 	for _, r := range targets.KeptTargets {
 		check(r.URL, r.Kept)(e.KeptTarget(r.TargetFacts))

@@ -63,6 +63,18 @@
           "opener": { "enum": ["protected", "unprotected", "unknown"] },
           "contextOrigin": { "type": "string" },
           "securityOrigin": { "type": "string" },
+          "role": {
+            "enum": [
+              "ordinary",
+              "seven",
+              "slicc",
+              "extra",
+              "browser",
+              "extension",
+              "file",
+              "unparseable"
+            ]
+          },
           "protected": { "type": "boolean" }
         }
       }

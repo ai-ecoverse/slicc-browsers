@@ -89,7 +89,11 @@ func (e *Engine) Info() (Info, error) {
 }
 
 func (e *Engine) URLClass(url string) (URLClass, error) {
-	v, err := callJSON(e, map[string]string{"op": "urlClass", "url": url}, true, decode[URLClass])
+	return classify(e, map[string]string{"op": "urlClass", "url": url})
+}
+
+func classify(e *Engine, request any) (URLClass, error) {
+	v, err := callJSON(e, request, true, decode[URLClass])
 	if err != nil {
 		return URLClass{Protected: true, Role: Unparseable}, err
 	}
@@ -150,6 +154,14 @@ func (e *Engine) Target(facts TargetFacts) (bool, error) {
 
 func (e *Engine) Frame(facts TargetFacts) (bool, error) {
 	return guard(e, targetRequest{"frame", facts})
+}
+
+func (e *Engine) TargetClass(facts TargetFacts) (URLClass, error) {
+	return classify(e, targetRequest{"targetClass", facts})
+}
+
+func (e *Engine) FrameClass(facts TargetFacts) (URLClass, error) {
+	return classify(e, targetRequest{"frameClass", facts})
 }
 
 func (e *Engine) KeptTarget(facts TargetFacts) (bool, error) {

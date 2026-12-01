@@ -183,6 +183,11 @@ impl Engine {
         engine.extra_hosts.clear();
         for u in origins.iter().filter_map(|o| Url::parse(o).ok()) {
             if let Some(o) = origin(&u) {
+                match u.scheme() {
+                    "https" => engine.extra.push(o.replacen("https:", "wss:", 1)),
+                    "http" => engine.extra.push(o.replacen("http:", "ws:", 1)),
+                    _ => {}
+                }
                 engine.extra.push(o);
                 engine.extra_hosts.push(host(&u));
             }
@@ -408,7 +413,7 @@ impl Engine {
         reported.unwrap_or(class)
     }
 
-    fn classify_document(&self, facts: &TargetFacts, security_origin: Option<&str>) -> bool {
+    fn classify_document(&self, facts: &TargetFacts, security_origin: Option<&str>) -> UrlClass {
         let error = &self.rules().error_page.url;
         let failed = facts.unreachable_url.as_deref();
         let confirmed_error = !error.is_empty()
@@ -423,15 +428,22 @@ impl Engine {
                 .into_iter()
                 .chain(facts.context_origin.as_deref()),
         )
-        .protected
     }
 
-    pub fn frame(&self, facts: &FrameFacts) -> bool {
+    pub fn frame_class(&self, facts: &FrameFacts) -> UrlClass {
         self.classify_document(&facts.target, facts.security_origin.as_deref())
     }
 
-    pub fn target(&self, facts: &TargetFacts) -> bool {
+    pub fn target_class(&self, facts: &TargetFacts) -> UrlClass {
         self.classify_document(facts, None)
+    }
+
+    pub fn frame(&self, facts: &FrameFacts) -> bool {
+        self.frame_class(facts).protected
+    }
+
+    pub fn target(&self, facts: &TargetFacts) -> bool {
+        self.target_class(facts).protected
     }
 
     pub fn kept(&self, text: &str) -> bool {

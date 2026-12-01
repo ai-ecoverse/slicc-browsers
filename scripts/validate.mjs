@@ -281,6 +281,12 @@ for (const [field, run, label] of vectorChecks) {
       fail(`protected.json: ${field} ${JSON.stringify(label(v))} should be ${v.protected}`);
   }
 }
+for (const row of [...vectors.targets, ...(vectors.frames ?? [])]) {
+  if (!row.role) continue;
+  const classification = m.targetClass(row);
+  if (classification.role !== row.role || classification.protected !== row.protected)
+    fail(`protected.json: targetClass disagrees for ${JSON.stringify(row)}`);
+}
 for (const row of vectors.urls)
   if (m.unparseable(row.url) !== (row.unparseable ?? false))
     fail(`protected.json: unparseable flag disagrees for ${row.url}`);

@@ -13,10 +13,17 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
     }
     for row in vectors.targets.into_iter().chain(vectors.frames) {
         let facts: FrameFacts = serde_json::from_value(json!(row)).unwrap();
+        let frame = e.frame_class(&facts);
+        assert_eq!(frame.protected, e.frame(&facts), "{row:?}");
+        assert_eq!(frame.protected, row.protected, "{row:?}");
+        let target = e.target_class(&facts.target);
+        assert_eq!(target.protected, e.target(&facts.target), "{row:?}");
         if facts.security_origin.is_none() {
-            assert_eq!(e.target(&facts.target), row.protected, "{row:?}");
+            assert_eq!(frame, target, "{row:?}");
         }
-        assert_eq!(e.frame(&facts), row.protected, "{row:?}");
+        if let Some(role) = &row.role {
+            assert_eq!(json!(frame.role), json!(role), "{row:?}");
+        }
     }
     for row in vectors.zone_hosts {
         assert_eq!(e.zone_host(&row.host), row.protected, "{row:?}");

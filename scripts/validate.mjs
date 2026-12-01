@@ -28,6 +28,7 @@ for (const name of [
   'corpus',
   'protected',
   'guard-vectors',
+  'engine-vectors',
   'debugger-stage1',
 ])
   ajv.addSchema(read(`schema/${name}.schema.json`));
@@ -36,9 +37,11 @@ const schemaURL = (name) =>
 
 function check(name, data, label) {
   const validate = ajv.getSchema(schemaURL(name));
-  if (!validate(data)) {
+  const valid = validate(data);
+  if (!valid) {
     for (const e of validate.errors) fail(`${label}${e.instancePath}: ${e.message}`);
   }
+  return valid;
 }
 
 const catalog = read('catalog.json');
@@ -229,6 +232,16 @@ for (const { name, case: c, expected } of corpus.cases ?? []) {
     fail(`${label}: needs installed iff it has installed`);
 }
 
+const engineVectors = read('engine-vectors.json');
+if (check('engine-vectors', engineVectors, 'engine-vectors.json')) {
+  const engineIds = new Set();
+  for (const row of engineVectors.rows) {
+    if (engineIds.has(row.id)) fail(`engine-vectors.json: duplicate row ${row.id}`);
+    if (row.page && !Object.hasOwn(engineVectors.pages, row.page))
+      fail(`engine-vectors.json: unknown page ${row.page}`);
+    engineIds.add(row.id);
+  }
+}
 const vectors = read('protected.json');
 check('protected', vectors, 'protected.json');
 const po = catalog.protectedOrigins;

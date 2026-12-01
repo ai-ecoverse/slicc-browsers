@@ -37,6 +37,34 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
 }
 
 #[test]
+fn mixed_page_vectors_run_through_native_decisions() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    for row in v["rows"].as_array().unwrap() {
+        let page = row["page"].as_str().map(|name| v["pages"][name].clone());
+        let got = match row["op"].as_str().unwrap() {
+            "capture" => json!(e.capture(&serde_json::from_value(row["frame"].clone()).unwrap())),
+            "page" => json!(e
+                .page(&serde_json::from_value(page.unwrap()).unwrap())
+                .unwrap()),
+            "reply" => {
+                let mut facts = row.clone();
+                facts["page"] = page.unwrap();
+                json!(e.reply(serde_json::from_value(facts).unwrap()).unwrap())
+            }
+            op => panic!("unknown op {op}"),
+        };
+        let mut want = row["expect"].clone();
+        if let Some(rects) = want.pointer_mut("/result/rects") {
+            let typed: Vec<slicc_browsers::engine::Rect> =
+                serde_json::from_value(rects.take()).unwrap();
+            *rects = json!(typed);
+        }
+        assert_eq!(got, want, "{}", row["id"]);
+    }
+}
+
+#[test]
 fn every_protected_vector_runs_through_native_decisions() {
     let rows = protected::vectors();
     let engine = Engine::embedded()

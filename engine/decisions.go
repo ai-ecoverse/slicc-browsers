@@ -19,6 +19,14 @@ const (
 	Ordinary    Role = "ordinary"
 )
 
+func validRole(role Role) bool {
+	switch role {
+	case Seven, Slicc, Extra, Browser, Extension, File, Unparseable, Ordinary:
+		return true
+	}
+	return false
+}
+
 type URLClass struct {
 	Protected bool    `json:"protected"`
 	Role      Role    `json:"role"`
@@ -37,9 +45,7 @@ func (v *URLClass) UnmarshalJSON(data []byte) error {
 	if wire.Protected == nil || len(wire.Origin) == 0 {
 		return errors.New("incomplete engine URL class")
 	}
-	switch wire.Role {
-	case Seven, Slicc, Extra, Browser, Extension, File, Unparseable, Ordinary:
-	default:
+	if !validRole(wire.Role) {
 		return errors.New("invalid engine role")
 	}
 	v.Protected, v.Role = *wire.Protected, wire.Role

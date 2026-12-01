@@ -14,8 +14,11 @@ const roles = [
 ];
 let compiled;
 
-function valid(op, result) {
-  switch (op) {
+const captureDecision = (v) => v === 'allow' || v === 'blank';
+const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function valid(request, result) {
+  switch (request.op) {
     case 'urlClass':
       return (
         typeof result?.protected === 'boolean' &&
@@ -28,6 +31,31 @@ function valid(op, result) {
         Number.isInteger(result.catalogSchema) &&
         typeof result.digest === 'string' &&
         /^[0-9a-f]{16}$/.test(result.digest)
+      );
+    case 'page':
+      return (
+        typeof result?.mixed === 'boolean' &&
+        record(result.frames) &&
+        Object.keys(result.frames).length === request.frames.length &&
+        request.frames.every((f) => Object.hasOwn(result.frames, f.id)) &&
+        Object.values(result.frames).every(
+          (v) =>
+            typeof v?.protected === 'boolean' &&
+            roles.includes(v.role) &&
+            captureDecision(v.capture)
+        )
+      );
+    case 'capture':
+      return captureDecision(result);
+    case 'reply':
+      return (
+        record(result) &&
+        ((Object.keys(result).length === 1 &&
+          Object.hasOwn(result, 'result') &&
+          record(result.result)) ||
+          (Object.keys(result).length === 2 &&
+            result.action === 'refuse' &&
+            typeof result.reason === 'string'))
       );
     case 'refusal':
       return typeof result === 'string' && result.startsWith('slicc: refused: ');
@@ -98,8 +126,8 @@ function binding(module, config) {
         request.op === 'batch'
           ? Array.isArray(result) &&
             result.length === request.calls.length &&
-            result.every((v, i) => valid(request.calls[i].op, v))
-          : valid(request.op, result);
+            result.every((v, i) => valid(request.calls[i], v))
+          : valid(request, result);
       if (!ok) throw new Error(`invalid engine result for ${request.op}`);
       return result;
     } catch (error) {
@@ -112,6 +140,9 @@ function binding(module, config) {
     urlReadOnly: (url) => call({ op: 'url', url, readOnly: true }),
     urlClass: (url) => call({ op: 'urlClass', url }),
     target: (facts) => call({ ...facts, op: 'target' }),
+    page: (facts) => call({ ...facts, op: 'page' }),
+    capture: (facts) => call({ ...facts, op: 'capture' }),
+    reply: (facts) => call({ ...facts, op: 'reply' }),
     kept: (url) => call({ op: 'kept', url }),
     keptTarget: (facts) => call({ ...facts, op: 'keptTarget' }),
     unparseable: (url) => call({ op: 'unparseable', url }),

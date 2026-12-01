@@ -10,6 +10,11 @@ pub const BROWSERS_SCHEMA: &str = include_str!("../schema/browsers.schema.json")
 
 pub const CORPUS_SCHEMA: &str = include_str!("../schema/corpus.schema.json");
 
+pub const ENGINE_VECTORS_SCHEMA: &str = include_str!("../schema/engine-vectors.schema.json");
+
+#[cfg(feature = "corpus")]
+pub const ENGINE_VECTORS: &str = include_str!("../engine-vectors.json");
+
 pub const PROTECTED_SCHEMA: &str = include_str!("../schema/protected.schema.json");
 
 pub const GUARD_VECTORS_SCHEMA: &str = include_str!("../schema/guard-vectors.schema.json");

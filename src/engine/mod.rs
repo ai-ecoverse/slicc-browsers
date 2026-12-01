@@ -1,7 +1,11 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod page;
+mod reply;
 mod rules;
 use crate::ProtectedOrigins;
+pub use page::{Capture, FrameContext, FrameDecision, PageDecision, PageFacts, PageFrame, Rect};
+pub use reply::{Observation, Refuse, Reply, ReplyFacts};
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;

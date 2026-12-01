@@ -92,6 +92,10 @@ pub extern "C" fn engine_init(ptr: u32, len: u32) -> u64 {
     })
 }
 
+fn facts<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
+    serde_json::from_value(value).map_err(|_| "invalid engine facts".into())
+}
+
 fn run(e: &Engine, request: Value) -> Result<Value, String> {
     let field = |key: &str| {
         request
@@ -117,6 +121,9 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
                 e.target(&facts)
             }
         }
+        "page" => return Ok(json!(e.page(&facts(request)?)?)),
+        "capture" => return Ok(json!(e.capture(&facts(request)?))),
+        "reply" => return Ok(json!(e.reply(facts(request)?)?)),
         "urlClass" => return Ok(json!(e.url_class(field("url")?))),
         "zoneHost" => e.zone_host(field("host")?),
         "inheriting" => e.inheriting(field("url")?),

@@ -43,6 +43,9 @@ export function protectedOrigins(rules, extraOrigins = []) {
     url: (value, options) =>
       url(string(value) ?? invalidURL, { readOnly: Boolean(options?.readOnly) }),
     target: (input) => target(facts(input)),
+    page: entry.matcher.page,
+    capture: entry.matcher.capture,
+    reply: entry.matcher.reply,
     zoneHost: entry.matcher.zoneHost,
     inheriting: entry.matcher.inheriting,
     kept: (value) => kept(string(value) ?? invalidURL),

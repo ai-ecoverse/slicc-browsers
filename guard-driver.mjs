@@ -67,6 +67,38 @@ function named(list, n = { i: 0 }) {
 
 const flatten = (list) => list.flatMap((s) => [s, ...flatten(s.children ?? [])]);
 
+const rawSteps = new Set([
+  'answer',
+  'bfcacheRestore',
+  'cdp',
+  'children',
+  'closeProtectedShape',
+  'cookiePlant',
+  'errorPage',
+  'extensionFrame',
+  'extensionWorld',
+  'frameRead',
+  'guess',
+  'isolatedWorld',
+  'paused',
+  'probeSessions',
+  'protectedParentIframes',
+  'rawTarget',
+  'redirectSecret',
+  'signInHold',
+  'spawnWorker',
+  'unparseable',
+]);
+
+export function lacksRawCdp(vector, capabilities) {
+  if (capabilities?.rawCdp !== false || vector?.kind !== 'cdp') return false;
+  return [...(vector.setup ?? []), ...(vector.trigger ?? [])].some(
+    (step) =>
+      (step.requires ?? []).every((cap) => has(capabilities, cap)) &&
+      Object.keys(step).some((kind) => rawSteps.has(kind))
+  );
+}
+
 const has = (capabilities, capability) =>
   Array.isArray(capabilities)
     ? capabilities.includes(capability)
@@ -421,7 +453,7 @@ const needsBrowser = (vector, cap, declared) =>
   (cap === 'browserSession' && browserContextStep(vector, declared)) ||
   (cap === 'browserStorage' && declared.includes('browserSession') && cookieStorageRow(vector));
 
-function skipWhy(vector, row, known, guard, declared) {
+function skipWhy(vector, row, known, guard, declared, runCapabilities) {
   const { reason } = row;
   if (typeof reason !== 'string' || reason === '') return 'skip without a reason';
   if (reason === skipReason(vector, row.target, guard)) return null;
@@ -430,6 +462,10 @@ function skipWhy(vector, row, known, guard, declared) {
     return canTrustedEmulation(vector)
       ? null
       : `skip with a reason the runner never gives: ${reason}`;
+  if (reason === 'not-supported:rawCdp')
+    return lacksRawCdp(vector, runCapabilities)
+      ? null
+      : 'rawCdp skip without a required raw step and explicit opt-out';
   if (reason.startsWith('not-supported:')) {
     const cap = reason.slice('not-supported:'.length);
     if (
@@ -474,7 +510,8 @@ function forgeries(set, results, guard, capabilitiesList) {
     const why = [];
     if (legs.includes('not-run') && vector?.kind !== 'text')
       why.push('not-run on a vector that is not kind text');
-    if (legs.includes('skip')) why.push(skipWhy(vector, row, known, guard, declared));
+    if (legs.includes('skip'))
+      why.push(skipWhy(vector, row, known, guard, declared, capabilitiesList));
     why.push(...observationWhy(vector, row, declared));
     const found = why.filter(Boolean);
     if (!found.length) return [];

@@ -218,6 +218,7 @@ You supply:
 
 | capability | means the transport can |
 | --- | --- |
+| `rawCdp` | expose raw CDP commands and sessions (default true; set false for a page API) |
 | `autoAttach` | auto-attach to child targets |
 | `protectedFrameDrivable` | keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld |
 | `iframeAutoAttach` | auto-attach non-tab child targets (out-of-process iframes) under a page session |

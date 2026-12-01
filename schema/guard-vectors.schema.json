@@ -97,6 +97,10 @@
         "secureOrigin"
       ],
       "properties": {
+        "rawCdp": {
+          "type": "string",
+          "minLength": 1
+        },
         "autoAttach": {
           "type": "string",
           "minLength": 1

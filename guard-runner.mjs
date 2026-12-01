@@ -21,6 +21,7 @@ import {
   inapplicable,
   isRefusal,
   knownOrigins,
+  lacksRawCdp,
   loadedAfter,
   originDefaults,
   outcome,
@@ -3332,6 +3333,7 @@ async function executeRow(job, opts, made, set, slot, index, flights) {
     cookieStorageRow(vector)
   )
     return skipRow(base, 'not-supported:browserStorage');
+  if (lacksRawCdp(vector, opts.capabilities)) return skipRow(base, 'not-supported:rawCdp');
   const observerReason = observerSkip(vector, opts, made, clients);
   if (observerReason) return skipRow(base, observerReason);
   const legs = {};

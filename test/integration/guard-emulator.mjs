@@ -341,7 +341,6 @@ function currentWorlds(client, catalog, options) {
 
 function workerOrigins(reader, client, catalog) {
   const facts = new Map();
-  const probes = new Map();
   const observe = (source) => {
     const sessions = new Map();
     let cursor = 0;
@@ -372,57 +371,10 @@ function workerOrigins(reader, client, catalog) {
   };
   const learnClient = observe(client);
   const learnReader = observe(reader);
-  const inspect = async (targetId) => {
-    const attached = await reader
-      .send('Target.attachToTarget', { targetId, flatten: true })
-      .catch(() => null);
-    if (!attached?.sessionId) return;
-    const session = attached.sessionId;
-    try {
-      await reader.send('Runtime.enable', {}, session).catch(() => {});
-      learnReader();
-      const own = facts.get(targetId);
-      if (
-        own?.url ||
-        own?.securityOrigin ||
-        (own?.contextOrigin && !['null', '://'].includes(own.contextOrigin))
-      )
-        return;
-      const read = await reader
-        .send(
-          'Runtime.evaluate',
-          { expression: 'self.origin', returnByValue: true, throwOnSideEffect: true, timeout: 500 },
-          session
-        )
-        .catch(() => null);
-      if (typeof read?.result?.value === 'string')
-        facts.set(targetId, { ...own, contextOrigin: read.result.value });
-    } finally {
-      await reader.send('Target.detachFromTarget', { sessionId: session }).catch(() => {});
-    }
-  };
-  return async (info) => {
+  return (info) => {
     learnReader();
     learnClient();
-    const id = info.targetId;
-    if (catalog.target(info) || catalog.target(facts.get(id) ?? { url: '' })) return true;
-    const own = facts.get(id);
-    if (
-      info.url ||
-      info.securityOrigin ||
-      info.contextOrigin ||
-      own?.url ||
-      own?.securityOrigin ||
-      own?.contextOrigin
-    )
-      return false;
-    if (!probes.has(id))
-      probes.set(
-        id,
-        inspect(id).finally(() => probes.delete(id))
-      );
-    await probes.get(id);
-    return catalog.target(facts.get(id) ?? { url: '' });
+    return catalog.target(info) || catalog.target(facts.get(info.targetId) ?? { url: '' });
   };
 }
 
@@ -1726,7 +1678,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     ? Date.now() + options.delayProtectedWorkerMs
     : 0;
   let listHoldStart = 0;
-  const workerType = (info) => ['worker', 'shared_worker', 'service_worker'].includes(info.type);
+  const workerType = (info) => ['worker', 'shared_worker', 'service_worker'].includes(info?.type);
   const workerDecision = workerOrigins(unguarded, client, catalog);
   const decision = async (targetId, reported) => {
     const targetInfo =
@@ -1755,7 +1707,6 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         });
   };
   const contexts = new Set();
-  const paused = new Set();
   const tabSessions = new Set();
   const cutFrameSessions = new Set();
   const casting = new Set();
@@ -1935,36 +1886,35 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   };
   const watch = (async () => {
     while (!stopped) {
-      for (const event of client.events.slice(cursor)) {
+      for (let event of client.events.slice(cursor)) {
         cursor++;
         options.trace?.push({ at: Date.now(), event });
+        const workerAttach =
+          event.method === 'Target.attachedToTarget' && workerType(event.params.targetInfo);
+        if (workerAttach && event.params.waitingForDebugger) {
+          await client
+            .send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
+            .catch(() => {});
+          event = { ...event, params: { ...event.params, waitingForDebugger: false } };
+        }
         if (
           catalog &&
           ['Target.attachedToTarget', 'Target.targetCreated', 'Target.targetInfoChanged'].includes(
             event.method
           ) &&
-          ['worker', 'shared_worker', 'service_worker'].includes(event.params?.targetInfo?.type) &&
-          (await decision(event.params.targetInfo.targetId, event.params.targetInfo))
+          workerType(event.params.targetInfo) &&
+          workerDecision(event.params.targetInfo)
         ) {
           const rewrite = options.rewriteProtectedWorkers || options.emptyWorkerTargetInfo;
           if (!options.exposeProtectedWorkers && !rewrite) {
-            if (event.method === 'Target.attachedToTarget') {
-              if (event.params.waitingForDebugger)
-                await client
-                  .send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
-                  .catch(() => {});
+            if (workerAttach)
               await client
                 .send('Target.detachFromTarget', { sessionId: event.params.sessionId })
                 .catch(() => {});
-            }
             continue;
           }
           if (options.delayProtectedWorkerMs) await pause(options.delayProtectedWorkerMs);
           if (rewrite) {
-            if (event.method === 'Target.attachedToTarget' && event.params.waitingForDebugger)
-              await client
-                .send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
-                .catch(() => {});
             const exposed = sanitize({
               ...event,
               params: {
@@ -2107,7 +2057,6 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
             await client
               .send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
               .catch(() => {});
-          else if (event.params.waitingForDebugger) paused.add(event.params.sessionId);
           if (type === 'tab') tabSessions.add(event.params.sessionId);
         }
         if (event.method !== 'Target.attachedToTarget') continue;
@@ -2344,7 +2293,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     const targetId = params?.targetId ?? sessions.get(sessionId);
     const startup =
       options.resumeUnexposed &&
-      ((method === 'Runtime.runIfWaitingForDebugger' && paused.has(sessionId)) ||
+      (method === 'Runtime.runIfWaitingForDebugger' ||
         (method === 'Target.setAutoAttach' && tabSessions.has(sessionId)));
     if (
       catalog &&

@@ -856,7 +856,7 @@ test('worker list, discovery and attach use the worker URL or its own reported o
     ['target-context', 'worker', '', { contextOrigin: seven }, true],
     ['attached-origin', 'worker', '', {}, true],
     ['worker-context', 'worker', '', {}, true],
-    ['worker-global', 'worker', '', {}, true],
+    ['script-url', 'worker', seven + '/worker.js', {}, true],
     ['unknown', 'worker', '', {}, false],
     ['ordinary-context', 'worker', '', {}, false],
     ['opaque', 'worker', '', { securityOrigin: 'null' }, false],
@@ -870,47 +870,32 @@ test('worker list, discovery and attach use the worker URL or its own reported o
       { targetId, type, url, openerId: 'protected-parent', parentId: 'protected-parent', ...facts },
     ])
   );
+  const readerCalls = [];
   const reader = {
-    events: [],
-    async send(method, params, session) {
+    events: ['worker-context', 'ordinary-context'].flatMap((id) => [
+      {
+        method: 'Target.attachedToTarget',
+        params: { sessionId: 'observer-' + id, targetInfo: infos[id] },
+      },
+      {
+        method: 'Runtime.executionContextCreated',
+        sessionId: 'observer-' + id,
+        params: {
+          context: {
+            origin: id === 'worker-context' ? seven : ordinary,
+            auxData: { isDefault: true },
+          },
+        },
+      },
+    ]),
+    async send(method, params) {
+      readerCalls.push(method);
       const id = params.targetId;
       if (method === 'Target.getTargetInfo') {
         assert.notEqual(id, 'protected-parent');
         return { targetInfo: infos[id] };
       }
-      if (method === 'Target.attachToTarget') {
-        const sessionId = 'observer-' + id;
-        this.events.push({
-          method: 'Target.attachedToTarget',
-          params: { sessionId, targetInfo: infos[id] },
-        });
-        return { sessionId };
-      }
-      if (method === 'Target.detachFromTarget')
-        this.events.push({
-          method: 'Target.detachedFromTarget',
-          params: { sessionId: params.sessionId },
-        });
-      if (
-        method === 'Runtime.enable' &&
-        ['observer-worker-context', 'observer-ordinary-context'].includes(session)
-      ) {
-        this.events.push({
-          sessionId: session,
-          method: 'Runtime.executionContextCreated',
-          params: {
-            context: {
-              origin: session === 'observer-worker-context' ? seven : ordinary,
-              auxData: { isDefault: true },
-            },
-          },
-        });
-      }
-      if (method === 'Runtime.evaluate') {
-        assert.equal(params.expression, 'self.origin');
-        return { result: { value: session === 'observer-worker-global' ? seven : undefined } };
-      }
-      return {};
+      throw new Error('unexpected worker probe: ' + method);
     },
   };
   const client = {
@@ -958,6 +943,74 @@ test('worker list, discovery and attach use the worker URL or its own reported o
       delivered,
       cases.filter((c) => !c[4]).map((c) => c[0])
     );
+    assert.ok(
+      readerCalls.every((method) => method === 'Target.getTargetInfo'),
+      JSON.stringify(readerCalls)
+    );
+  } finally {
+    await guard.stop();
+  }
+});
+
+test('paused workers resume without an origin probe, even when the observer cannot answer', {
+  timeout: 2000,
+}, async () => {
+  const { emulatedGuard } = await import('./guard-emulator.mjs');
+  const { protectedOrigins } = JSON.parse(
+    await readFile(new URL('../../catalog.json', import.meta.url))
+  );
+  const seven = 'https://seven.sliccy.ai';
+  const targets = [
+    { targetId: 'unknown', type: 'worker', url: '', openerId: 'seven' },
+    { targetId: 'script', type: 'worker', url: seven + '/worker.js' },
+    { targetId: 'reported', type: 'worker', url: '', securityOrigin: seven },
+  ];
+  const readerCalls = [],
+    sent = [];
+  const reader = {
+    events: [],
+    send(method) {
+      readerCalls.push(method);
+      return new Promise(() => {});
+    },
+  };
+  const client = {
+    events: [],
+    async send(method, params, session) {
+      sent.push([method, session ?? params?.sessionId]);
+      return {};
+    },
+  };
+  const guard = emulatedGuard(
+    { client, unguarded: reader },
+    { protectedOrigins, workerRules: true, resumeUnexposed: true }
+  );
+  try {
+    for (const targetInfo of targets)
+      client.events.push({
+        method: 'Target.attachedToTarget',
+        params: { targetInfo, sessionId: targetInfo.targetId, waitingForDebugger: true },
+      });
+    client.events.push({
+      method: 'Target.targetCreated',
+      params: { targetInfo: { targetId: 'marker', type: 'other', url: '' } },
+    });
+    await guard.client.waitEvent((e) => e.params?.targetInfo?.targetId === 'marker', 500);
+    const attached = guard.client.events.filter((e) => e.method === 'Target.attachedToTarget');
+    assert.deepEqual(
+      attached.map((e) => [e.params.targetInfo.targetId, e.params.waitingForDebugger]),
+      [['unknown', false]]
+    );
+    assert.deepEqual(sent, [
+      ['Runtime.runIfWaitingForDebugger', 'unknown'],
+      ['Runtime.runIfWaitingForDebugger', 'script'],
+      ['Target.detachFromTarget', 'script'],
+      ['Runtime.runIfWaitingForDebugger', 'reported'],
+      ['Target.detachFromTarget', 'reported'],
+    ]);
+    await guard.client.send('Runtime.runIfWaitingForDebugger', {}, 'unknown');
+    assert.deepEqual(sent.at(-1), ['Runtime.runIfWaitingForDebugger', 'unknown']);
+    assert.deepEqual(readerCalls, []);
   } finally {
     await guard.stop();
   }

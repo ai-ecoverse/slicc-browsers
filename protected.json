@@ -10,6 +10,32 @@
   "origins": ["http://127.0.0.1:5710", "https://seven.example.test"],
   "urls": [
     {
+      "url": "file://xn--a.example.com/x",
+      "protected": true,
+      "unparseable": true,
+      "readOnly": true
+    },
+    { "url": "chrome://[bad/x", "protected": true, "unparseable": true, "readOnly": true },
+    {
+      "url": "chrome-extension://[bad/x",
+      "protected": true,
+      "unparseable": true,
+      "readOnly": true
+    },
+    {
+      "url": "blob:filesystem:view-source:ChRoMe://[bad/x",
+      "protected": true,
+      "unparseable": true,
+      "readOnly": true
+    },
+    { "url": "devtools://[bad/x", "protected": true, "unparseable": true, "readOnly": true },
+    {
+      "url": "chrome-extension-like://[bad/x",
+      "protected": true,
+      "unparseable": true,
+      "readOnly": false
+    },
+    {
       "url": "https://xn--a.%73liccy.ai/",
       "unparseable": true,
       "protected": true,
@@ -1838,6 +1864,15 @@
     { "domain": ".ai", "protected": true }
   ],
   "storageKeys": [
+    { "key": "file://xn--a.example.com/x", "protected": true },
+    { "key": "https://ordinary.example/^0chrome://[bad/x", "protected": true },
+    { "key": "chrome-extension://[bad/x", "protected": true },
+    {
+      "key": "https://ordinary.example/^0blob:filesystem:view-source:CHROME-EXTENSION://[bad/x",
+      "protected": true
+    },
+    { "key": "https://ordinary.example/^1file://xn--a.example.com/x", "protected": false },
+    { "key": "https://ordinary.example/^0chrome-extension-like://[bad/x", "protected": false },
     {
       "key": "https://xn--a.%73liccy.ai/",
       "protected": true
@@ -1877,8 +1912,8 @@
 
     {
       "key": "https://ordinary.example/^0file://xn--a.example.com/x",
-      "protected": false,
-      "note": "Read-only matching ignores an unparseable top-level site."
+      "protected": true,
+      "note": "The protected file scheme survives a rejected top-level site host."
     },
     {
       "key": "http://[::1",

@@ -139,6 +139,25 @@ test('the raw-authority read fallback unwraps custom innerSchemes', () => {
   }
 });
 
+test('rejected reads recognize both configured scheme lists after unwrapping', () => {
+  const c = structuredClone(catalog);
+  c.protectedOrigins.anySchemes = ['any-only'];
+  c.protectedOrigins.protectedSchemes = ['protected-only'];
+  c.protectedOrigins.innerSchemes = ['wrapper'];
+  const e = engine({ catalog: c });
+  for (const [scheme, want] of [
+    ['ANY-ONLY', true],
+    ['PrOtEcTeD-OnLy', true],
+    ['protected-only-other', false],
+    ['file', false],
+  ]) {
+    const url = 'Wrapper:' + scheme + '://[bad/x';
+    assert.equal(e.unparseable(url), true, url);
+    assert.equal(e.urlReadOnly(url), want, url);
+    assert.equal(e.storageKey('https://ordinary.example/^0' + url).protected, want, url);
+  }
+});
+
 test('the matcher reuses the engine without sharing extra origins across callers', (t) => {
   const create = WebAssembly.Instance;
   let count = 0;

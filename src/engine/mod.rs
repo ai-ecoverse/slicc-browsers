@@ -304,18 +304,25 @@ impl Engine {
         self.url_class(text).protected
     }
 
-    fn protected_authority(&self, text: &str) -> bool {
+    fn protected_raw_url(&self, text: &str) -> bool {
+        let r = self.rules();
         let mut text = text.trim();
         while let Some((scheme, rest)) = text.split_once(':') {
-            if !self
-                .rules()
-                .inner_schemes
+            if r.inner_schemes
                 .iter()
                 .any(|s| scheme.eq_ignore_ascii_case(s))
             {
-                break;
+                text = rest;
+                continue;
             }
-            text = rest;
+            if r.protected_schemes
+                .iter()
+                .chain(&r.any_schemes)
+                .any(|s| scheme.eq_ignore_ascii_case(s))
+            {
+                return true;
+            }
+            break;
         }
         let Some(authority) = text
             .strip_prefix("//")
@@ -338,7 +345,6 @@ impl Engine {
             .strip_suffix('.')
             .unwrap_or(&decoded)
             .to_ascii_lowercase();
-        let r = self.rules();
         r.hosts
             .iter()
             .chain(&r.domains)
@@ -350,7 +356,7 @@ impl Engine {
     pub fn url_read_only(&self, text: &str) -> bool {
         let class = self.url_class(text);
         if class.role == Role::Unparseable {
-            self.protected_authority(text)
+            self.protected_raw_url(text)
         } else {
             class.protected
         }

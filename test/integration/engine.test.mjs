@@ -176,6 +176,38 @@ test('hostile JS values do not escape the legacy matcher interface', () => {
   }
 });
 
+test('the error page retains the original URL comparison, including in a batch', () => {
+  const old = frozen(catalog.protectedOrigins);
+  const matcher = protectedOrigins(catalog.protectedOrigins);
+  const e = engine();
+  const url = 'https://seven.sliccy.ai/\ud800';
+  const documentURL = catalog.protectedOrigins.errorPage.url;
+  const cases = [url, 'https://seven.sliccy.ai/\udc00', 'https://seven.sliccy.ai/\ufffd'].map(
+    (unreachableURL) => ({ url, unreachableURL, documentURL })
+  );
+  const want = cases.map(old.target);
+  assert.deepEqual(want, [false, true, true]);
+  assert.deepEqual(cases.map(matcher.target), want);
+  assert.deepEqual(cases.map(e.target), want);
+  assert.deepEqual(e.batch(cases.map((f) => ({ ...f, op: 'target' }))), want);
+});
+
+test('the raw-authority read fallback unwraps custom innerSchemes', () => {
+  const c = structuredClone(catalog);
+  c.protectedOrigins.innerSchemes.push('wrapper');
+  const e = engine({ catalog: c });
+  const old = frozen(c.protectedOrigins);
+  for (const [host, want] of [
+    ['xn--a-lld.sliccy.ai', true],
+    ['xn--a-lld.example', false],
+  ]) {
+    const url = 'WRAPPER:https://' + host + '/';
+    assert.equal(e.urlReadOnly(url), want);
+    assert.equal(e.storageKey(url).protected, want);
+    if (URL.canParse('https://' + host)) assert.equal(old.url(url, { readOnly: true }), want);
+  }
+});
+
 test('a seeded URL corpus never loses a protected navigation or target', () => {
   const now = protectedOrigins(catalog.protectedOrigins);
   const old = frozen(catalog.protectedOrigins);

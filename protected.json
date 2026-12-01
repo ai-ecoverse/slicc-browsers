@@ -5,6 +5,18 @@
   "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
   "origins": ["http://127.0.0.1:5710", "https://seven.example.test"],
   "urls": [
+    {
+      "url": "https://xn--a.%73liccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "A rejected A-label still protects an authority with an encoded zone suffix."
+    },
+    {
+      "url": "https://xn--a.sliccy%2eai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "A rejected A-label still protects an authority with an encoded zone suffix."
+    },
     { "url": "http://sliccy.ai/cdp-premise", "protected": false },
     { "url": "https://sliccy.ai/cdp-premise", "protected": false },
     { "url": "http://www.sliccy.ai/cdp-premise", "protected": true },
@@ -1576,6 +1588,14 @@
     { "domain": ".ai", "protected": true }
   ],
   "storageKeys": [
+    {
+      "key": "https://xn--a.%73liccy.ai/",
+      "protected": true
+    },
+    {
+      "key": "https://xn--a.sliccy%2eai/",
+      "protected": true
+    },
     {
       "key": "http://xn--a.sliccy.ai/",
       "protected": true

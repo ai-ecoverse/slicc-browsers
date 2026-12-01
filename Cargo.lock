@@ -233,6 +233,7 @@ dependencies = [
 name = "slicc-browsers"
 version = "0.0.0"
 dependencies = [
+ "percent-encoding",
  "serde",
  "serde_json",
  "serde_path_to_error",

@@ -285,7 +285,9 @@ impl Engine {
     fn protected_authority(&self, text: &str) -> bool {
         let mut text = text.trim();
         while let Some((scheme, rest)) = text.split_once(':') {
-            if !["blob", "filesystem", "view-source"]
+            if !self
+                .rules()
+                .inner_schemes
                 .iter()
                 .any(|s| scheme.eq_ignore_ascii_case(s))
             {
@@ -309,7 +311,11 @@ impl Engine {
         } else {
             host_port.split(':').next().unwrap_or_default()
         };
-        let host = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+        let decoded = percent_encoding::percent_decode_str(host).decode_utf8_lossy();
+        let host = decoded
+            .strip_suffix('.')
+            .unwrap_or(&decoded)
+            .to_ascii_lowercase();
         let r = self.rules();
         r.hosts
             .iter()

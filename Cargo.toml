@@ -31,9 +31,10 @@ path = "src/lib.rs"
 default = []
 serde = ["dep:serde", "dep:serde_json"]
 corpus = ["serde"]
-engine = ["serde", "dep:url", "dep:serde_path_to_error"]
+engine = ["serde", "dep:url", "dep:serde_path_to_error", "dep:percent-encoding"]
 
 [dependencies]
+percent-encoding = { version = "2.3", optional = true }
 url = { version = "2.5", optional = true }
 serde_path_to_error = { version = "0.1", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }

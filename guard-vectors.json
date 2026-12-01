@@ -105,6 +105,7 @@
     "lagging": 8000
   },
   "capabilities": {
+    "rawCdp": "the guard exposes raw CDP commands and sessions; defaults to true",
     "autoAttach": "Target.setAutoAttach, the children steps and child sessions",
     "browserSession": "session-less Target.* and Browser.* calls on the browser session; session-less Storage.* there is browserStorage",
     "browserStorage": "session-less Storage.* calls on the browser session, with or without browserContextId; needs browserSession; a run that declares browserSession without browserStorage skips every row with a page-or-browser Storage.getCookies, Storage.setCookies or Storage.clearCookies step as not-supported:browserStorage; a run that declares neither sends those steps on the row's page session",

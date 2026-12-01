@@ -2,6 +2,7 @@ use serde_json::json;
 use slicc_browsers::engine::{Engine, Har, Role, TargetFacts, ABI};
 use slicc_browsers::{protected, CATALOG};
 
+#[allow(deprecated)]
 fn decisions(e: &Engine, vectors: protected::Vectors) {
     for row in vectors.urls {
         assert_eq!(e.url(&row.url), row.protected, "{row:?}");
@@ -46,16 +47,6 @@ fn every_protected_vector_runs_through_native_decisions() {
         assert_eq!(engine.refusal(&key).unwrap(), text);
     }
     assert!(engine.refusal("missing").is_err());
-}
-
-#[test]
-fn optional_zone_vectors_run_through_native_decisions() {
-    let rows: protected::Vectors =
-        serde_json::from_str(include_str!("fixtures/zone-vectors.json")).unwrap();
-    let engine = Engine::from_catalog(include_str!("fixtures/zone-catalog.json"))
-        .unwrap()
-        .with_extra_origins(&rows.origins);
-    decisions(&engine, rows);
 }
 
 #[test]

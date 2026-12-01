@@ -237,28 +237,6 @@ func TestEngineVectors(t *testing.T) {
 	}
 }
 
-func TestOptionalZoneVectors(t *testing.T) {
-	catalog, err := os.ReadFile("fixtures/zone-catalog.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile("fixtures/zone-vectors.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rows browsers.ProtectedVectors
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		t.Fatal(err)
-	}
-	e := engine.New(engine.Config{Catalog: string(catalog), ExtraOrigins: rows.Origins})
-	t.Cleanup(func() {
-		if err := e.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	decisions(t, e, raw)
-}
-
 func TestInvalidCustomRules(t *testing.T) {
 	data, err := os.ReadFile("fixtures/invalid-engine-rules.json")
 	if err != nil {

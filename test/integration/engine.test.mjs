@@ -12,9 +12,6 @@ import {
   credentialOrigins as frozenCredentials,
 } from './fixtures/protected-before-engine.mjs';
 
-import zoneCatalog from './fixtures/zone-catalog.json' with { type: 'json' };
-import zoneVectors from './fixtures/zone-vectors.json' with { type: 'json' };
-
 const disk = readFileSync(new URL('../../engine/engine.wasm', import.meta.url));
 const config = { extraOrigins: vectors.origins };
 const checks = [
@@ -47,35 +44,28 @@ test('the shipped wasm is import-free, within budget, and byte-identical in both
   assert.deepEqual(engine({ catalog: raw }).info(), e.info());
 });
 
-for (const [name, rules, rows] of [
-  ['embedded', catalog, vectors],
-  ['optional zone', zoneCatalog, zoneVectors],
-]) {
-  test(`all ${name} vector decisions agree across JS bindings`, async () => {
-    const config = { catalog: rules, extraOrigins: rows.origins };
-    const e = engine(config);
-    const other = await loadEngine(config);
-    const reference = protectedOrigins(rules.protectedOrigins, rows.origins);
-    for (const [group, method, key, expected] of checks) {
-      for (const row of rows[group] ?? []) {
-        const input = key ? row[key] : row;
-        const reason = `${group}: ${JSON.stringify(row)}`;
-        const expectedResult =
-          method === 'storageKey' ? { protected: row[expected] } : row[expected];
-        if (method === 'url' && row.readOnly !== undefined)
-          assert.equal(e.urlReadOnly(input), row.readOnly, reason);
-        const actual = e[method](input);
-        assert.deepEqual(actual, expectedResult, reason);
-        assert.equal(
-          method === 'storageKey' ? actual.protected : actual,
-          reference[method](input),
-          reason
-        );
-        assert.deepEqual(other[method](input), actual, reason);
-      }
+test('the shipped vector decisions agree across JS bindings', async () => {
+  const e = engine(config);
+  const other = await loadEngine(config);
+  const reference = protectedOrigins(catalog.protectedOrigins, vectors.origins);
+  for (const [group, method, key, expected] of checks) {
+    for (const row of vectors[group] ?? []) {
+      const input = key ? row[key] : row;
+      const reason = `${group}: ${JSON.stringify(row)}`;
+      const expectedResult = method === 'storageKey' ? { protected: row[expected] } : row[expected];
+      if (method === 'url' && row.readOnly !== undefined)
+        assert.equal(e.urlReadOnly(input), row.readOnly, reason);
+      const actual = e[method](input);
+      assert.deepEqual(actual, expectedResult, reason);
+      assert.equal(
+        method === 'storageKey' ? actual.protected : actual,
+        reference[method](input),
+        reason
+      );
+      assert.deepEqual(other[method](input), actual, reason);
     }
-  });
-}
+  }
+});
 
 test('embedded rules govern refusals, HAR, classes and extension frames', async () => {
   const e = engine(config);

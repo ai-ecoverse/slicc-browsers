@@ -1453,6 +1453,26 @@
       "protected": false
     }
   ],
+  "zoneHosts": [
+    { "host": "www.sliccy.ai", "protected": true },
+    { "host": "PREVIEW.SLICCY.AI.", "protected": true },
+    { "host": "vault-x.sliccy.ai", "protected": true },
+    { "host": "get.sliccy.ai", "protected": false },
+    { "host": "sliccy.ai", "protected": false },
+    { "host": "a.b.sliccy.ai", "protected": false },
+    { "host": "x.sliccy.ai..", "protected": false },
+    { "host": ".sliccy.ai", "protected": true }
+  ],
+  "inheritingUrls": [
+    { "url": "", "inheriting": true },
+    { "url": "ABOUT:blank#doc", "inheriting": true },
+    { "url": "about:srcdoc?x", "inheriting": true },
+    { "url": "about://", "inheriting": false },
+    { "url": "null", "inheriting": false },
+    { "url": "broken", "inheriting": false },
+    { "url": "https://example.test/", "inheriting": false },
+    { "url": "blob:about:blank", "inheriting": false }
+  ],
   "cookieDomains": [
     {
       "domain": "sliccy.ai",

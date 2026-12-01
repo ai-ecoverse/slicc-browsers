@@ -111,10 +111,11 @@ fn validate(r: &ProtectedOrigins) -> Result<(), String> {
                 .is_some_and(|(sc, h)| scheme(sc) && hostname(h))
         }),
     )?;
+    #[allow(deprecated)]
+    let kept = &r.kept_origins;
     field(
         "keptOrigins",
-        r.kept_origins
-            .iter()
+        kept.iter()
             .all(|s| s.strip_prefix("https://").is_some_and(hostname)),
     )?;
     field(

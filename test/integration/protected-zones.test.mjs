@@ -52,7 +52,14 @@ const judge = (o = {}, rules = po) => {
     return zoned(o.caseSensitive ? authority(text) : u.hostname);
   };
   const url = (text) => base.url(text) || zonedURL(text);
-  const read = (text) => base.storageKey(text) || zonedURL(text);
+  const rawZone = (text) => {
+    if (o.noZones || !base.unparseable(text)) return false;
+    const inner = text.trim().replace(/^(?:(?:blob|filesystem|view-source):)+/i, '');
+    const authority = /^(?:[^:]+:)?\/\/([^/?#\\]*)/.exec(inner)?.[1];
+    const host = authority?.split('@').at(-1).split(':')[0].toLowerCase().replace(/\.$/, '');
+    return host === zone.domain || host?.endsWith(`.${zone.domain}`);
+  };
+  const read = (text) => base.storageKey(text) || zonedURL(text) || rawZone(text);
   const ancestor = (host) => host === zone.domain || zone.domain.endsWith(`.${host}`);
   const cookieDomain = (domain) => {
     if (base.cookieDomain(domain)) return true;

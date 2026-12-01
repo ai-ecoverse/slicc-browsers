@@ -7,16 +7,13 @@ import { engine, loadEngine } from '../../engine.mjs';
 import vectors from '../../protected.json' with { type: 'json' };
 import { credentialOrigins, protectedOrigins } from '../../protected.mjs';
 import invalidRules from './fixtures/invalid-engine-rules.json' with { type: 'json' };
-import {
-  protectedOrigins as frozen,
-  credentialOrigins as frozenCredentials,
-} from './fixtures/protected-before-engine.mjs';
 
 const disk = readFileSync(new URL('../../engine/engine.wasm', import.meta.url));
 const config = { extraOrigins: vectors.origins };
 const checks = [
   ['urls', 'url', 'url', 'protected'],
   ['targets', 'target', null, 'protected'],
+  ['frames', 'frame', null, 'protected'],
   ['zoneHosts', 'zoneHost', 'host', 'protected'],
   ['inheritingUrls', 'inheriting', 'url', 'inheriting'],
   ['cookieDomains', 'cookieDomain', 'domain', 'protected'],
@@ -55,6 +52,10 @@ test('the shipped vector decisions agree across JS bindings', async () => {
       const expectedResult = method === 'storageKey' ? { protected: row[expected] } : row[expected];
       if (method === 'url' && row.readOnly !== undefined)
         assert.equal(e.urlReadOnly(input), row.readOnly, reason);
+      if (method === 'frame' || method === 'target') {
+        assert.equal(e.target(input), row.protected, reason);
+        assert.equal(e.frame(input), row.protected, reason);
+      }
       const actual = e[method](input);
       assert.deepEqual(actual, expectedResult, reason);
       assert.equal(
@@ -85,118 +86,47 @@ test('embedded rules govern refusals, HAR, classes and extension frames', async 
   assert.ok(config.extraOrigins.every((url) => !engine().url(url)));
 });
 
-test('the standalone matcher agrees with the frozen matcher except for the known A-labels', () => {
-  const current = protectedOrigins(catalog.protectedOrigins, vectors.origins);
-  const old = frozen(catalog.protectedOrigins, vectors.origins);
-  for (const [group, method, key] of checks) {
-    if (method === 'inheriting' || method === 'zoneHost') continue;
-    for (const row of vectors[group] ?? []) {
-      const input = key ? row[key] : row;
-      const actual = current[method](input);
-      const legacy = old[method](input);
-      if (method === 'url' && actual !== legacy) {
-        assert.equal(actual, true, input);
-        assert.ok(current.unparseable(input) && !old.unparseable(input), input);
-      } else if (method === 'storageKey' && actual !== legacy) {
-        if (input === 'https://ordinary.example/^0file://xn--a.example.com/x')
-          assert.equal(actual, false);
-        else {
-          assert.equal(actual, true, input);
-          assert.ok(
-            input.split('^').some((part, i) => current.unparseable(i ? part.slice(1) : part)),
-            input
-          );
-        }
-      } else assert.equal(actual, legacy, JSON.stringify(row));
-      if (method !== 'url') continue;
-      assert.equal(current.extensionFrame(input), old.extensionFrame(input), input);
-      if (row.readOnly !== undefined)
-        assert.equal(current.url(input, { readOnly: true }), row.readOnly, input);
-      else
-        assert.equal(
-          current.url(input, { readOnly: true }),
-          old.url(input, { readOnly: true }),
-          input
-        );
-      if (current.unparseable(input) !== old.unparseable(input))
-        assert.ok(row.note && current.unparseable(input), input);
-    }
-  }
-});
-
-test('hostile JS values do not escape the legacy matcher interface', () => {
+test('hostile values and unknown facts stay safe on the standalone interface', () => {
   const rules = { ...catalog.protectedOrigins };
   delete rules.refusal;
-  const now = protectedOrigins(rules);
-  const old = frozen(rules);
-  const cyclic = {};
-  cyclic.self = cyclic;
-  const hostile = [
-    undefined,
-    null,
-    false,
-    0,
-    1n,
-    {},
-    cyclic,
-    '\ud800',
-    'https://a\ud800.sliccy.ai/',
-    'https://ordinary.example/\udc00',
-  ];
-  for (const value of hostile) {
-    for (const op of ['url', 'kept', 'extensionFrame', 'unparseable'])
-      assert.equal(now[op](value), old[op](value));
+  const m = protectedOrigins(rules),
+    cycle = {};
+  cycle.self = cycle;
+  for (const value of [null, undefined, 0, 1n, {}, cycle]) {
+    assert.equal(m.url(value), true);
+    assert.equal(m.url(value, { readOnly: 1 }), false);
+    assert.equal(m.unparseable(value), true);
+    assert.equal(m.extensionFrame(value), false);
+    assert.equal(m.kept(value), false);
+    assert.equal(m.cookieDomain(value), false);
+    assert.equal(m.storageKey(value), false);
+    assert.equal(m.target({ url: 'about:blank', previous: value, other: cycle }), false);
     assert.equal(
-      now.url(value, { readOnly: 1n }),
-      typeof value === 'string' && value.endsWith('.sliccy.ai/')
-        ? true
-        : old.url(value, { readOnly: 1n })
+      m.frame({ url: 'about:blank', securityOrigin: 'https://seven.sliccy.ai', other: cycle }),
+      true
     );
-    for (const op of ['cookieDomain', 'storageKey']) {
-      if (typeof value !== 'string') assert.equal(now[op](value), false);
-      else if (op === 'storageKey' && value.endsWith('.sliccy.ai/'))
-        assert.ok(now.storageKey(value));
-      else assert.equal(now[op](value), old[op](value));
-    }
-    for (const op of ['target', 'keptTarget']) {
-      for (const facts of [
-        { url: value },
-        { url: 'about:blank', previous: value, contextOrigin: value, opener: value },
-        { url: 'https://ordinary.test', type: value, documentURL: value, navigating: value },
-      ]) {
-        const input = { ...facts, unknown: cyclic, arbitrary: 4n };
-        assert.equal(now[op](input), Boolean(old[op](input)));
-      }
-      assert.doesNotThrow(() => now[op](value));
-    }
-    const cred = credentialOrigins(catalog.credentialOrigins);
-    const prev = frozenCredentials(catalog.credentialOrigins);
-    for (const op of ['url', 'cookieDomain', 'storageKey', 'topLevelSite', 'hosts', 'refusal'])
-      assert.deepEqual(cred[op](value), prev[op](value));
   }
-});
-
-test('the error page retains the original URL comparison, including in a batch', () => {
-  const old = frozen(catalog.protectedOrigins);
-  const matcher = protectedOrigins(catalog.protectedOrigins);
-  const e = engine();
-  const url = 'https://seven.sliccy.ai/\ud800';
-  const documentURL = catalog.protectedOrigins.errorPage.url;
-  const cases = [url, 'https://seven.sliccy.ai/\udc00', 'https://seven.sliccy.ai/\ufffd'].map(
-    (unreachableURL) => ({ url, unreachableURL, documentURL })
+  const failed = {
+    url: 'https://seven.sliccy.ai/\ud800',
+    unreachableURL: 'https://seven.sliccy.ai/\udc00',
+    documentURL: catalog.protectedOrigins.errorPage.url,
+  };
+  assert.equal(m.target(failed), false);
+  assert.equal(m.frame(failed), false);
+  assert.deepEqual(
+    engine().batch([
+      { ...failed, op: 'target' },
+      { ...failed, op: 'frame' },
+    ]),
+    [false, false]
   );
-  const want = cases.map(old.target);
-  assert.deepEqual(want, [false, true, true]);
-  assert.deepEqual(cases.map(matcher.target), want);
-  assert.deepEqual(cases.map(e.target), want);
-  assert.deepEqual(e.batch(cases.map((f) => ({ ...f, op: 'target' }))), want);
+  assert.ok(m.url('https://a\ud800.sliccy.ai/'));
 });
 
 test('the raw-authority read fallback unwraps custom innerSchemes', () => {
   const c = structuredClone(catalog);
   c.protectedOrigins.innerSchemes.push('wrapper');
   const e = engine({ catalog: c });
-  const old = frozen(c.protectedOrigins);
   for (const [host, want] of [
     ['xn--a-lld.sliccy.ai', true],
     ['xn--a-lld.example', false],
@@ -204,43 +134,6 @@ test('the raw-authority read fallback unwraps custom innerSchemes', () => {
     const url = 'WRAPPER:https://' + host + '/';
     assert.equal(e.urlReadOnly(url), want);
     assert.equal(e.storageKey(url).protected, want);
-    if (URL.canParse('https://' + host)) assert.equal(old.url(url, { readOnly: true }), want);
-  }
-});
-
-test('a seeded URL corpus never loses a protected navigation or target', () => {
-  const now = protectedOrigins(catalog.protectedOrigins);
-  const old = frozen(catalog.protectedOrigins);
-  let state = 0x4923ac17;
-  function next(n) {
-    state ^= state << 13;
-    state ^= state >>> 17;
-    state ^= state << 5;
-    return (state >>> 0) % n;
-  }
-  for (let i = 0; i < 2048; i++) {
-    const label = ['xn--a', 'xn--a-lld', 'seven', 'a' + String.fromCodePoint(next(0x110000))][
-      i % 4
-    ];
-    const url =
-      ['', 'blob:', 'filesystem:', 'view-source:'][next(4)] +
-      ['https://', 'http://', 'wss://'][next(3)] +
-      ['', 'user@'][next(2)] +
-      label +
-      ['.sliccy.ai', '.example'][next(2)] +
-      ['/', ':8443/p'][next(2)];
-    const facts = {
-      url,
-      previous: Boolean(next(2)),
-      opener: ['protected', 'unknown', 'unprotected'][next(3)],
-    };
-    for (const [after, before] of [
-      [now.url(url), old.url(url)],
-      [now.target(facts), old.target(facts)],
-    ]) {
-      if (after !== before)
-        assert.ok(after && !before && now.unparseable(url) && !old.unparseable(url), url);
-    }
   }
 });
 

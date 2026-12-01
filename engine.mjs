@@ -89,21 +89,6 @@ function encode(value) {
   );
 }
 
-function preserveTargetComparison(request) {
-  if (
-    request?.op !== 'target' ||
-    typeof request.url !== 'string' ||
-    typeof request.unreachableURL !== 'string'
-  )
-    return request;
-  if (
-    request.url !== request.unreachableURL &&
-    request.url.toWellFormed() === request.unreachableURL.toWellFormed()
-  )
-    return { ...request, unreachableURL: undefined };
-  return request;
-}
-
 function binding(module, config) {
   const input = encode(config);
   function create() {
@@ -117,11 +102,7 @@ function binding(module, config) {
   function call(request) {
     try {
       instance ??= create();
-      const wire =
-        request.op === 'batch' && Array.isArray(request.calls)
-          ? { ...request, calls: request.calls.map(preserveTargetComparison) }
-          : preserveTargetComparison(request);
-      const result = exchange(instance, 'engine_call', encode(wire));
+      const result = exchange(instance, 'engine_call', encode(request));
       const ok =
         request.op === 'batch'
           ? Array.isArray(result) &&
@@ -143,6 +124,7 @@ function binding(module, config) {
     page: (facts) => call({ ...facts, op: 'page' }),
     capture: (facts) => call({ ...facts, op: 'capture' }),
     reply: (facts) => call({ ...facts, op: 'reply' }),
+    frame: (facts) => call({ ...facts, op: 'frame' }),
     kept: (url) => call({ op: 'kept', url }),
     keptTarget: (facts) => call({ ...facts, op: 'keptTarget' }),
     unparseable: (url) => call({ op: 'unparseable', url }),

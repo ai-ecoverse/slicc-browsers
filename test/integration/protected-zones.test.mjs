@@ -90,9 +90,8 @@ const judge = (o = {}, rules = po) => {
       .some((text) => read(text) || site(text));
   };
   const target = (v) => {
-    const committed =
-      v.documentURL === po.errorPage.url && v.unreachableURL === v.url && !v.navigating;
-    return base.target(v) || (!committed && zonedURL(v.url));
+    if (v.documentURL === po.errorPage.url || v.url === po.errorPage.url) return base.target(v);
+    return base.target(v) || zonedURL(v.contextOrigin || v.url);
   };
   return { url, target, cookieDomain, storageKey };
 };

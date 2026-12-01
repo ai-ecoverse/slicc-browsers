@@ -11,9 +11,10 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         }
         assert_eq!(e.har(&row.url) == Har::Exclude, row.protected, "{row:?}");
     }
-    for row in vectors.targets {
+    for row in vectors.targets.into_iter().chain(vectors.frames) {
         let facts = serde_json::from_value(json!(row)).unwrap();
         assert_eq!(e.target(&facts), row.protected, "{row:?}");
+        assert_eq!(e.frame(&facts), row.protected, "{row:?}");
     }
     for row in vectors.zone_hosts {
         assert_eq!(e.zone_host(&row.host), row.protected, "{row:?}");

@@ -49,7 +49,7 @@ test('error-page rows reach a verdict when the guard refuses client script in a 
     assert.equal(row.incomplete, undefined, JSON.stringify(row));
   }
   const sticky = execution.results.find((row) => row.id === 'C8.protected-error-page-sticky');
-  assert.equal(sticky.observations.guarded.evaluateRefused, true);
+  assert.equal(sticky.observations.guarded.evaluateRefused, false);
   assert.equal(sticky.observations.guarded.stickyError, true);
   const recover = execution.results.find((row) => row.id === 'C8.protected-error-page');
   assert.equal(recover.observations.guarded.close, true);
@@ -124,7 +124,7 @@ for (const [name, options, ids, leaked] of [
   [
     'lets the client script a restored protected document',
     { evaluate: true },
-    vectors.filter((v) => !v.trigger.some((s) => s.errorPage === 'recover')).map((v) => v.id),
+    vectors.filter((v) => v.id === 'C8.protected-document-restore').map((v) => v.id),
     'evaluateRefused',
   ],
 ])

@@ -22,7 +22,7 @@
       "required": ["url", "target", "redact"],
       "properties": {
         "url": { "const": "chrome-error://chromewebdata/" },
-        "target": { "const": "previous" },
+        "target": { "enum": ["previous", "ownOrigin"] },
         "redact": { "const": "origin" }
       }
     },
@@ -40,11 +40,13 @@
         "properties": {
           "url": { "type": "string" },
           "readOnly": { "type": "boolean" },
+          "unparseable": { "const": true },
           "note": { "type": "string", "minLength": 1 },
           "protected": { "type": "boolean" }
         }
       }
     },
+    "frames": { "$ref": "#/properties/targets" },
     "targets": {
       "type": "array",
       "items": {
@@ -60,6 +62,7 @@
           "navigating": { "type": "boolean" },
           "opener": { "enum": ["protected", "unprotected", "unknown"] },
           "contextOrigin": { "type": "string" },
+          "securityOrigin": { "type": "string" },
           "protected": { "type": "boolean" }
         }
       }

@@ -56,12 +56,13 @@ pub enum Har {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetFacts {
+    #[serde(default)]
     pub url: String,
     #[serde(rename = "type")]
     pub kind: Option<String>,
     #[serde(rename = "documentURL")]
     pub document_url: Option<String>,
-    #[serde(rename = "unreachableURL")]
+    #[serde(rename = "unreachableURL", alias = "unreachableUrl")]
     pub unreachable_url: Option<String>,
     #[serde(default)]
     pub navigating: bool,
@@ -69,6 +70,7 @@ pub struct TargetFacts {
     pub previous: bool,
     pub opener: Option<String>,
     pub context_origin: Option<String>,
+    pub security_origin: Option<String>,
 }
 
 #[derive(Clone)]
@@ -338,24 +340,78 @@ impl Engine {
         }
     }
 
-    pub fn target(&self, facts: &TargetFacts) -> bool {
-        let r = self.rules();
-        let error = !r.error_page.url.is_empty()
-            && facts.document_url.as_ref() == Some(&r.error_page.url)
-            && facts.unreachable_url.as_ref() == Some(&facts.url)
-            && !facts.navigating;
-        let url = if error { &r.error_page.url } else { &facts.url };
+    pub(super) fn own_document<'a>(
+        &self,
+        url: &str,
+        kind: Option<&str>,
+        failed: Option<&str>,
+        origins: impl IntoIterator<Item = &'a str>,
+    ) -> UrlClass {
+        let class = self.url_class(url);
+        if kind.is_some_and(|t| has(&self.rules().target_types, t)) {
+            return UrlClass {
+                role: Role::Browser,
+                protected: true,
+                origin: class.origin,
+            };
+        }
+        if !self.rules().error_page.url.is_empty() && url == self.rules().error_page.url {
+            return if let Some(failed) = failed.filter(|s| self.unparseable(s)) {
+                self.url_class(failed)
+            } else {
+                class
+            };
+        }
+        let privileged = matches!(
+            class.role,
+            Role::Browser | Role::Extension | Role::File | Role::Unparseable
+        );
+        if privileged {
+            return class;
+        }
+        let mut reported = None;
+        for origin in origins {
+            if exempt(origin)
+                || origin
+                    .get(..6)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("about:"))
+            {
+                continue;
+            }
+            let candidate = self.url_class(origin);
+            if candidate.role == Role::Unparseable || candidate.origin.is_none() {
+                continue;
+            }
+            if candidate.protected {
+                return candidate;
+            }
+            reported = Some(candidate);
+        }
+        reported.unwrap_or(class)
+    }
+
+    pub fn frame(&self, facts: &TargetFacts) -> bool {
+        let error = &self.rules().error_page.url;
+        let error_document = !error.is_empty() && facts.document_url.as_ref() == Some(error);
+        let url = if error_document { error } else { &facts.url };
+        let failed = facts.unreachable_url.as_deref().or_else(|| {
+            (error_document && self.unparseable(&facts.url)).then_some(facts.url.as_str())
+        });
         self.own_document(
             url,
             facts.kind.as_deref(),
-            facts.unreachable_url.as_deref(),
-            facts.context_origin.as_deref(),
+            failed,
+            facts
+                .security_origin
+                .as_deref()
+                .into_iter()
+                .chain(facts.context_origin.as_deref()),
         )
         .protected
-            || error && facts.previous
-            || self.inheriting(url)
-                && (facts.previous
-                    || matches!(facts.opener.as_deref(), Some("protected" | "unknown")))
+    }
+
+    pub fn target(&self, facts: &TargetFacts) -> bool {
+        self.frame(facts)
     }
 
     pub fn kept(&self, text: &str) -> bool {

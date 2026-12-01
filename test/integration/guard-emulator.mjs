@@ -36,7 +36,8 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
           attached.sessionId
         )
         .catch(() => null);
-      if (typeof own?.result?.value === 'string') return protectedOrigin(catalog, own.result.value);
+      if (typeof own?.result?.value === 'string')
+        return catalog.frame({ ...tree.frameTree.frame, contextOrigin: own.result.value });
     }
     frameProtection(tree?.frameTree, catalog, options, frameBlocked);
     return Boolean(frameBlocked.get(tree?.frameTree?.frame?.id));
@@ -128,13 +129,7 @@ function frameProtection(tree, catalog, options, ids = new Map(), nested = false
   if (tree?.frame) {
     ids.set(
       tree.frame.id,
-      Boolean(
-        (tree.frame.url === options.protectedOrigins.errorPage?.url
-          ? protectedOrigin(catalog, tree.frame.url)
-          : protectedOrigin(catalog, tree.frame.securityOrigin) ||
-            privilegedDocument(catalog, options.protectedOrigins, tree.frame.url)) ||
-          (options.overblockOrdinaryFrames && nested)
-      )
+      Boolean(catalog?.frame(tree.frame) || (options.overblockOrdinaryFrames && nested))
     );
     for (const child of tree.childFrames ?? []) frameProtection(child, catalog, options, ids, true);
   }
@@ -288,14 +283,13 @@ function ownFrames(unguarded, catalog, options) {
     if (event.method === 'Page.frameNavigated')
       frameBlocked.set(
         frameId,
-        protectedOrigin(catalog, frame?.securityOrigin) ||
-          (options.overblockOrdinaryFrames && Boolean(frame?.parentId))
+        catalog?.frame(frame) || (options.overblockOrdinaryFrames && Boolean(frame?.parentId))
       );
     if (event.method === 'Runtime.executionContextCreated') {
       const key = `${event.sessionId}:${context.id}`;
       if (
         context.auxData?.isDefault &&
-        (protectedOrigin(catalog, context.origin) ||
+        (catalog?.frame({ url: 'about:blank', contextOrigin: context.origin }) ||
           (options.overblockOrdinaryFrames && frameBlocked.get(context.auxData.frameId)))
       ) {
         blockedContexts.add(key);
@@ -349,7 +343,6 @@ function emulatedGuardPlain(browser, options = {}) {
   const readyShields = new Map();
   const sessions = new Map();
   const leakedSessions = new Set();
-  const decisions = new Map();
   const frames = new Map();
   const navigating = new Set();
   const navigationURLs = new Map();
@@ -404,15 +397,6 @@ function emulatedGuardPlain(browser, options = {}) {
         const f = event.params.frame;
         frames.set(owner.targetId, f);
         clearPending(owner.targetId);
-        const previous = decisions.get(owner.targetId) ?? false;
-        decisions.set(
-          owner.targetId,
-          f.unreachableUrl && f.url === options.protectedOrigins.errorPage?.url
-            ? options.unlockErrorPage
-              ? false
-              : previous
-            : catalog.url(f.url)
-        );
       }
       if (
         event.method === 'Page.frameStoppedLoading' &&
@@ -450,19 +434,14 @@ function emulatedGuardPlain(browser, options = {}) {
       );
     learnFrames();
     const f = frames.get(targetId);
-    const documentURL = f?.url;
-    const unreachableURL = f?.unreachableUrl;
-    const previous = decisions.get(targetId) ?? false;
-    const blocked = options.targetURLOnly
+    return options.targetURLOnly
       ? catalog.target(targetInfo)
       : catalog.target({
           ...targetInfo,
-          documentURL,
-          unreachableURL,
-          navigating: navigating.has(targetId),
-          previous: options.unlockErrorPage ? false : previous,
+          documentURL: f?.url,
+          securityOrigin: f?.securityOrigin,
+          unreachableUrl: f?.unreachableUrl,
         });
-    return blocked;
   };
   const keepClosed = async (targetId) => {
     if (options.allowKeptClose) return false;
@@ -1581,7 +1560,6 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const readyShields = new Map();
   const sessions = new Map();
   const leakedSessions = new Set();
-  const decisions = new Map();
   const frames = new Map();
   const navigating = new Set();
   const navigationURLs = new Map();
@@ -1604,15 +1582,6 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         const f = event.params.frame;
         frames.set(owner.targetId, f);
         clearPending(owner.targetId);
-        const previous = decisions.get(owner.targetId) ?? false;
-        decisions.set(
-          owner.targetId,
-          f.unreachableUrl && f.url === options.protectedOrigins.errorPage?.url
-            ? options.unlockErrorPage
-              ? false
-              : previous
-            : catalog.url(f.url)
-        );
       }
       if (
         event.method === 'Page.frameStartedNavigating' &&
@@ -1654,34 +1623,6 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     : 0;
   let listHoldStart = 0;
   const workerType = (info) => ['worker', 'shared_worker', 'service_worker'].includes(info.type);
-  const ownerOpener = async (info) => {
-    const ownerIds = [
-      ...new Set([info.openerId, info.parentId, info.openerFrameId].filter(Boolean)),
-    ];
-    if (!ownerIds.length) return info.url ? undefined : 'unknown';
-    for (const ownerId of ownerIds) {
-      if (decisions.get(ownerId) === true) return 'protected';
-      const frame = frames.get(ownerId);
-      if (frame?.url && catalog.url(frame.url)) return 'protected';
-      if (frame?.unreachableUrl && catalog.url(frame.unreachableUrl)) return 'protected';
-      const got = await unguarded
-        .send('Target.getTargetInfo', { targetId: ownerId })
-        .catch(() => null);
-      const owner = got?.targetInfo;
-      if (!owner) continue;
-      if (catalog.url(owner.url)) return 'protected';
-      if (
-        catalog.target({
-          ...owner,
-          documentURL: frame?.url,
-          unreachableURL: frame?.unreachableUrl,
-          previous: decisions.get(ownerId) ?? false,
-        })
-      )
-        return 'protected';
-    }
-    return 'unprotected';
-  };
   const decision = async (targetId) => {
     const got = await unguarded.send('Target.getTargetInfo', { targetId }).catch(() => null);
     if (!got?.targetInfo) return false;
@@ -1697,29 +1638,14 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       );
     learnFrames();
     const f = frames.get(targetId);
-    const documentURL = f?.url;
-    const unreachableURL = f?.unreachableUrl;
-    const previous = decisions.get(targetId) ?? false;
-    const blocked = options.targetURLOnly
+    return options.targetURLOnly
       ? catalog.target(targetInfo)
       : catalog.target({
           ...targetInfo,
-          documentURL,
-          unreachableURL,
-          navigating: navigating.has(targetId),
-          previous: options.unlockErrorPage ? false : previous,
+          documentURL: f?.url,
+          securityOrigin: f?.securityOrigin,
+          unreachableUrl: f?.unreachableUrl,
         });
-    if (blocked || options.targetURLOnly || !workerType(targetInfo)) return blocked;
-    const opener = await ownerOpener(targetInfo);
-    if (opener === undefined) return blocked;
-    return catalog.target({
-      ...targetInfo,
-      documentURL,
-      unreachableURL,
-      navigating: navigating.has(targetId),
-      previous: options.unlockErrorPage ? false : previous,
-      opener,
-    });
   };
   const contexts = new Set();
   const extensionContexts = new Map();

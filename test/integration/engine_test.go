@@ -57,7 +57,7 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 		check(r.URL, r.Kept)(e.Kept(r.URL))
 	}
 	var targets struct {
-		Targets []struct {
+		Targets, Frames []struct {
 			engine.TargetFacts
 			Protected bool
 		}
@@ -69,8 +69,9 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	if err := json.Unmarshal(raw, &targets); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range targets.Targets {
+	for _, r := range append(targets.Targets, targets.Frames...) {
 		check(r.URL, r.Protected)(e.Target(r.TargetFacts))
+		check(r.URL, r.Protected)(e.Frame(r.TargetFacts))
 	}
 	for _, r := range targets.KeptTargets {
 		check(r.URL, r.Kept)(e.KeptTarget(r.TargetFacts))

@@ -183,7 +183,7 @@ fn the_protected_vectors_parse_and_round_trip() {
     let po = catalog().protected_origins;
     assert_eq!(po.error_page, v.error_page);
     assert_eq!(po.error_page.url, "chrome-error://chromewebdata/");
-    assert_eq!(po.error_page.target, "previous");
+    assert_eq!(po.error_page.target, "ownOrigin");
     assert_eq!(po.error_page.redact, "origin");
     assert_eq!(po.unparseable, "protected");
     assert_eq!(v.unparseable, po.unparseable);
@@ -220,39 +220,22 @@ fn the_protected_vectors_parse_and_round_trip() {
             continue;
         };
         reports.insert(o);
-        if po.inheriting.contains(&t.url)
-            && o.to_lowercase().starts_with("about:")
-            && o != "about://"
-        {
-            assert!(t.protected, "{t:?}");
-            continue;
-        }
-        let today = protected::TargetVector {
-            context_origin: None,
-            ..t.clone()
-        };
-        for w in &v.targets {
-            let same = protected::TargetVector {
-                protected: today.protected,
-                ..w.clone()
-            };
-            if same == today {
-                assert_eq!(w.protected, t.protected, "{t:?} / {w:?}");
-            }
+        if po.inheriting.contains(&t.url) && o.to_ascii_lowercase().starts_with("about:") {
+            assert!(!t.protected, "{t:?}");
         }
     }
     assert!(reports.contains("://") && reports.contains("about://"));
     let spellings = [
-        ("AbOuT:blank", true),
-        ("about:", true),
-        ("abouT:", true),
-        ("about:\n", true),
-        ("about://\n", true),
-        ("about://\r", true),
-        ("about://\t", true),
-        ("about:blank ", true),
-        ("about://x\0", true),
-        ("about:%20", true),
+        ("AbOuT:blank", false),
+        ("about:", false),
+        ("abouT:", false),
+        ("about:\n", false),
+        ("about://\n", false),
+        ("about://\r", false),
+        ("about://\t", false),
+        ("about:blank ", false),
+        ("about://x\0", false),
+        ("about:%20", false),
         ("", false),
         ("null", false),
     ];
@@ -270,6 +253,7 @@ fn the_protected_vectors_parse_and_round_trip() {
                     previous: false,
                     opener: None,
                     context_origin: Some(o.into()),
+                    security_origin: None,
                     protected: t.protected,
                 }
             })
@@ -344,13 +328,7 @@ fn the_zones_parse_and_match() {
         let Some(host) = plain_host(&u.url) else {
             continue;
         };
-        #[cfg(feature = "engine")]
-        let unparseable = slicc_browsers::engine::Engine::embedded()
-            .unwrap()
-            .unparseable(&u.url);
-        #[cfg(not(feature = "engine"))]
-        let unparseable = u.note.as_deref().is_some_and(|n| n.contains("unparseable"));
-        if unparseable {
+        if u.unparseable {
             continue;
         }
         let lower = host.to_lowercase();

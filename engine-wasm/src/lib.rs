@@ -112,7 +112,7 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
                 _ => return Err("invalid readOnly".into()),
             }
         }
-        "target" | "keptTarget" => {
+        "target" | "frame" | "keptTarget" => {
             let kept = field("op")? == "keptTarget";
             let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
             if kept {

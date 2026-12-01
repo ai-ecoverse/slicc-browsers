@@ -6,21 +6,14 @@ const string = (value) => (typeof value === 'string' ? value : undefined);
 const invalidURL = 'not a URL';
 
 function facts(input) {
-  const { url, previous, opener, type, documentURL, unreachableURL, navigating, contextOrigin } =
+  const { url, type, documentURL, unreachableURL, unreachableUrl, securityOrigin, contextOrigin } =
     input ?? {};
   return {
-    url: string(url) ?? invalidURL,
-    previous: Boolean(previous),
-    opener: string(opener),
+    url: string(url) ?? (url == null ? '' : invalidURL),
     type: string(type),
     documentURL: string(documentURL),
-    unreachableURL:
-      typeof url === 'string'
-        ? string(unreachableURL)
-        : unreachableURL === url
-          ? invalidURL
-          : undefined,
-    navigating: Boolean(navigating),
+    unreachableURL: string(unreachableURL ?? unreachableUrl),
+    securityOrigin: string(securityOrigin),
     contextOrigin: string(contextOrigin),
   };
 }
@@ -46,6 +39,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
     page: entry.matcher.page,
     capture: entry.matcher.capture,
     reply: entry.matcher.reply,
+    frame: (input) => entry.matcher.frame(facts(input)),
     zoneHost: entry.matcher.zoneHost,
     inheriting: entry.matcher.inheriting,
     kept: (value) => kept(string(value) ?? invalidURL),

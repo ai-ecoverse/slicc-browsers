@@ -36,7 +36,7 @@ const exercises = {
         documentURL: 'chrome-error://chromewebdata/',
         unreachableURL: 'https://seven.sliccy.ai/secret',
       }) &&
-      p.target({
+      !p.target({
         url: 'https://seven.sliccy.ai/secret',
         documentURL: 'chrome-error://chromewebdata/',
         unreachableURL: 'https://seven.sliccy.ai/secret',

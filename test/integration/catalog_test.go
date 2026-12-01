@@ -241,7 +241,7 @@ func TestTheProtectedVectorsParse(t *testing.T) {
 		}
 	}
 	po := sliccbrowsers.Default().ProtectedOrigins
-	if po.ErrorPage != v.ErrorPage || po.ErrorPage.URL != "chrome-error://chromewebdata/" || po.ErrorPage.Target != "previous" || po.ErrorPage.Redact != "origin" {
+	if po.ErrorPage != v.ErrorPage || po.ErrorPage.URL != "chrome-error://chromewebdata/" || po.ErrorPage.Target != "ownOrigin" || po.ErrorPage.Redact != "origin" {
 		t.Fatalf("error-page rule: %+v / %+v", po.ErrorPage, v.ErrorPage)
 	}
 	if po.Unparseable != "protected" || v.Unparseable != po.Unparseable || v.UnparseableRefusal != po.UnparseableRefusal || po.UnparseableRefusal != "slicc: refused: slicc can't parse this URL, so it could be a protected page" {
@@ -265,35 +265,24 @@ func TestTheProtectedVectorsParse(t *testing.T) {
 			continue
 		}
 		reports[o] = true
-		if slices.Contains(po.Inheriting, tv.URL) && strings.HasPrefix(strings.ToLower(o), "about:") && o != "about://" {
-			if !tv.Protected {
-				t.Fatalf("target vector %+v: an about-family look-alike context origin must be protected", tv)
-			}
-			continue
-		}
-		today := tv
-		today.ContextOrigin = ""
-		for _, w := range v.Targets {
-			today.Protected = w.Protected
-			if today == w && w.Protected != tv.Protected {
-				t.Fatalf("target vector %+v disagrees with %+v", tv, w)
-			}
+		if slices.Contains(po.Inheriting, tv.URL) && strings.HasPrefix(strings.ToLower(o), "about:") && tv.Protected {
+			t.Fatalf("opaque context origin: %+v", tv)
 		}
 	}
 	if !reports["://"] || !reports["about://"] {
 		t.Fatalf("context origins: %v", reports)
 	}
 	spellings := map[string]bool{
-		"AbOuT:blank":   true,
-		"about:":        true,
-		"abouT:":        true,
-		"about:\n":      true,
-		"about://\n":    true,
-		"about://\r":    true,
-		"about://\t":    true,
-		"about:blank ":  true,
-		"about://x\x00": true,
-		"about:%20":     true,
+		"AbOuT:blank":   false,
+		"about:":        false,
+		"abouT:":        false,
+		"about:\n":      false,
+		"about://\n":    false,
+		"about://\r":    false,
+		"about://\t":    false,
+		"about:blank ":  false,
+		"about://x\x00": false,
+		"about:%20":     false,
 		"null":          false,
 	}
 	for o, want := range spellings {

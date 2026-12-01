@@ -307,7 +307,7 @@
           "required": ["url", "target", "redact"],
           "properties": {
             "url": { "const": "chrome-error://chromewebdata/" },
-            "target": { "const": "previous" },
+            "target": { "enum": ["previous", "ownOrigin"] },
             "redact": { "const": "origin" }
           }
         },

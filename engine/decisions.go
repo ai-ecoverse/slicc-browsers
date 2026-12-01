@@ -67,6 +67,7 @@ type TargetFacts struct {
 	Previous       bool    `json:"previous,omitempty"`
 	Opener         string  `json:"opener,omitempty"`
 	ContextOrigin  string  `json:"contextOrigin,omitempty"`
+	SecurityOrigin string  `json:"securityOrigin,omitempty"`
 }
 
 type Har string
@@ -145,6 +146,10 @@ type targetRequest struct {
 
 func (e *Engine) Target(facts TargetFacts) (bool, error) {
 	return guard(e, targetRequest{"target", facts})
+}
+
+func (e *Engine) Frame(facts TargetFacts) (bool, error) {
+	return guard(e, targetRequest{"frame", facts})
 }
 
 func (e *Engine) KeptTarget(facts TargetFacts) (bool, error) {

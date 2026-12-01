@@ -135,6 +135,7 @@ type ProtectedVectors struct {
 	Schema             int                   `json:"schema"`
 	Origins            []string              `json:"origins"`
 	URLs               []URLVector           `json:"urls"`
+	Frames             []TargetVector        `json:"frames,omitempty"`
 	Targets            []TargetVector        `json:"targets"`
 	ZoneHosts          []ZoneHostVector      `json:"zoneHosts,omitempty"`
 	InheritingURLs     []InheritingURLVector `json:"inheritingUrls,omitempty"`
@@ -145,10 +146,11 @@ type ProtectedVectors struct {
 }
 
 type URLVector struct {
-	ReadOnly  *bool  `json:"readOnly,omitempty"`
-	Note      string `json:"note,omitempty"`
-	URL       string `json:"url"`
-	Protected bool   `json:"protected"`
+	Unparseable bool   `json:"unparseable,omitempty"`
+	ReadOnly    *bool  `json:"readOnly,omitempty"`
+	Note        string `json:"note,omitempty"`
+	URL         string `json:"url"`
+	Protected   bool   `json:"protected"`
 }
 
 type ZoneHostVector struct {
@@ -162,6 +164,7 @@ type InheritingURLVector struct {
 }
 
 type TargetVector struct {
+	SecurityOrigin string `json:"securityOrigin,omitempty"`
 	DocumentURL    string `json:"documentURL,omitempty"`
 	UnreachableURL string `json:"unreachableURL,omitempty"`
 	Navigating     bool   `json:"navigating,omitempty"`

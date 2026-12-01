@@ -326,7 +326,7 @@ export function quarantining(
     locked.set(
       tab.targetId,
       tab.frame.unreachableUrl
-        ? (locked.get(tab.targetId) ?? false)
+        ? false
         : protectedHost(tab.frame.url) ||
             keptDocument(tab.url) ||
             (tab.frame.url === 'about:blank' && keptDocument(tab.frame.securityOrigin))
@@ -361,9 +361,9 @@ export function quarantining(
       method === 'Runtime.evaluate' &&
       tab &&
       !evaluate &&
-      (quarantined(tab) || (closeProtected && keepClosed(tab)))
+      (locked.get(tab.targetId) || (closeProtected && keepClosed(tab)))
     )
-      refuse("this tab's history holds a protected page");
+      refuse('protected document');
     if (method === 'Page.navigate' && protectedHost(params.url)) refuse('protected URL');
     if (method === 'Page.navigate' && refuseURL(params.url)) refuse('inherited origin');
     if (method === 'Page.navigate' && tab && unanswered(params.url))

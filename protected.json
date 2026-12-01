@@ -1,18 +1,24 @@
 {
   "schema": 1,
-  "errorPage": { "url": "chrome-error://chromewebdata/", "target": "previous", "redact": "origin" },
+  "errorPage": {
+    "url": "chrome-error://chromewebdata/",
+    "target": "ownOrigin",
+    "redact": "origin"
+  },
   "unparseable": "protected",
   "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
   "origins": ["http://127.0.0.1:5710", "https://seven.example.test"],
   "urls": [
     {
       "url": "https://xn--a.%73liccy.ai/",
+      "unparseable": true,
       "protected": true,
       "readOnly": true,
       "note": "A rejected A-label still protects an authority with an encoded zone suffix."
     },
     {
       "url": "https://xn--a.sliccy%2eai/",
+      "unparseable": true,
       "protected": true,
       "readOnly": true,
       "note": "A rejected A-label still protects an authority with an encoded zone suffix."
@@ -32,114 +38,138 @@
     {
       "url": "http://exa mple.sliccy.ai/",
       "readOnly": true,
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://exa%20mple.sliccy.ai/",
       "readOnly": true,
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://‍.sliccy.ai/",
       "readOnly": true,
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://xn--1ug.sliccy.ai/",
       "readOnly": true,
+      "unparseable": true,
       "protected": true,
       "note": "Invalid A-label; the engine treats this URL as unparseable."
     },
     {
       "url": "http://xn--a.sliccy.ai/",
       "readOnly": true,
+      "unparseable": true,
       "protected": true,
       "note": "Invalid A-label; the engine treats this URL as unparseable."
     },
     {
       "url": "https://aࡳ.sliccy.ai/",
+      "unparseable": true,
       "protected": true,
       "readOnly": true,
       "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
     },
     {
       "url": "https://xn--a-lld.sliccy.ai/",
+      "unparseable": true,
       "protected": true,
       "readOnly": true,
       "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
     },
     {
       "url": "https://xn--a-7w4i.sliccy.ai/",
+      "unparseable": true,
       "protected": true,
       "readOnly": true,
       "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
     },
     {
       "url": "https://xn--a.example.com/",
+      "unparseable": true,
       "protected": true,
       "note": "Node accepts this host; the engine treats this URL as unparseable."
     },
     {
       "url": "https://xn--1ug.example/",
+      "unparseable": true,
       "protected": true,
       "note": "Node accepts this host; the engine treats this URL as unparseable."
     },
     {
       "url": "view-source:ftp://xn--.example/",
+      "unparseable": true,
       "protected": true,
       "note": "The wrapped URL has an empty A-label payload."
     },
     {
       "url": "filesystem:https://xn--sliccy-9ra.example/temporary/x",
+      "unparseable": true,
       "protected": true,
       "note": "The wrapped URL has an invalid A-label."
     },
     {
       "url": "http://[::1",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://a:99999/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://1.2.3.4.5/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://%zz/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://[1::2::3]/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://a^b/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "blob:http://[::1",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "http://‍.example/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "https://exa mple.com/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "https://exa%20mple.com/",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:https://example.com/",
+      "unparseable": true,
       "protected": true
     },
     {
@@ -416,6 +446,7 @@
     },
     {
       "url": "blob:null/0b9e0f6c",
+      "unparseable": true,
       "protected": true
     },
     {
@@ -452,14 +483,17 @@
     },
     {
       "url": "https://",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "seven.sliccy.ai",
+      "unparseable": true,
       "protected": true
     },
     {
       "url": "not a url",
+      "unparseable": true,
       "protected": true
     },
     {
@@ -902,19 +936,19 @@
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/other",
-      "protected": true
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/path?secret=query#fragment",
       "navigating": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
-      "protected": true
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
@@ -927,7 +961,7 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/path?secret=query#fragment",
       "previous": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
@@ -1093,7 +1127,7 @@
     {
       "url": "about:blank",
       "opener": "protected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "https://example.com/",
@@ -1126,38 +1160,38 @@
     {
       "url": "about:blank",
       "opener": "protected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "opener": "unknown",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "previous": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "previous": true,
       "opener": "unprotected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank#top",
       "previous": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank?x=1",
       "opener": "protected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:srcdoc",
       "previous": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:srcdoc",
@@ -1167,7 +1201,7 @@
     {
       "url": "",
       "opener": "protected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "",
@@ -1197,19 +1231,19 @@
       "url": "about:blank",
       "contextOrigin": "about://",
       "opener": "protected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about://",
       "opener": "unknown",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about://",
       "previous": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:settings",
@@ -1229,17 +1263,17 @@
     {
       "url": "about:blank",
       "contextOrigin": "ABOUT://",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about://x",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about:blank",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
@@ -1251,7 +1285,7 @@
       "url": "about:blank",
       "contextOrigin": "https://example.test",
       "opener": "protected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
@@ -1261,52 +1295,52 @@
     {
       "url": "about:blank",
       "contextOrigin": "AbOuT:blank",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about:",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "abouT:",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about:\n",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about://\n",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about://\r",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about://\t",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about:blank ",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about://x\u0000",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "about:%20",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
@@ -1405,13 +1439,13 @@
       "url": "about:blank",
       "contextOrigin": "https://get.sliccy.ai",
       "opener": "protected",
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
       "contextOrigin": "https://sliccy.ai",
       "previous": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "about:blank",
@@ -1436,7 +1470,7 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://get.sliccy.ai/path?secret=query#fragment",
       "previous": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "https://get.sliccy.ai/path?secret=query#fragment",
@@ -1450,7 +1484,7 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://main--seven.sliccy.ai/path?secret=query#fragment",
       "navigating": true,
-      "protected": true
+      "protected": false
     },
     {
       "url": "https://main--seven.sliccy.ai/path?secret=query#fragment",
@@ -1464,6 +1498,84 @@
       "unreachableURL": "https://sliccy.ai/other",
       "protected": false
     }
+  ],
+  "frames": [
+    {
+      "url": "https://ordinary.example/",
+      "securityOrigin": "https://vault.sliccy.ai",
+      "type": "worker",
+      "protected": true
+    },
+    {
+      "url": "https://seven.sliccy.ai/",
+      "securityOrigin": "https://ordinary.example",
+      "type": "iframe",
+      "protected": false
+    },
+    { "url": "https://seven.sliccy.ai/", "securityOrigin": "null", "protected": true },
+    {
+      "url": "about:srcdoc",
+      "securityOrigin": "://",
+      "contextOrigin": "https://vault.sliccy.ai",
+      "protected": true
+    },
+    { "url": "https://seven.sliccy.ai/", "type": "iframe", "protected": true },
+    { "url": "https://www.sliccy.ai/", "type": "iframe", "protected": true },
+    { "url": "https://main--seven.sliccy.ai/", "type": "iframe", "protected": true },
+    { "url": "https://vault.sliccy.ai/", "type": "iframe", "protected": true },
+    { "url": "https://vault-x.sliccy.ai/", "type": "iframe", "protected": true },
+    { "url": "https://get.sliccy.ai/", "type": "iframe", "protected": false },
+    { "url": "https://echo.sliccy.ai/", "type": "iframe", "protected": false },
+    { "url": "https://a.b.sliccy.ai/", "type": "iframe", "protected": false },
+    { "url": "https://sliccy.ai/", "protected": false },
+    { "url": "https://ordinary.example", "protected": false },
+    { "url": "about:blank", "contextOrigin": "https://seven.sliccy.ai", "protected": true },
+    { "url": "about:blank", "contextOrigin": "https://ordinary.example", "protected": false },
+    { "url": "about:blank", "securityOrigin": "null", "protected": false },
+    { "url": "about:blank", "protected": false },
+    { "url": "about:blank", "contextOrigin": "about://seven.sliccy.ai", "protected": false },
+    { "url": "about:srcdoc", "contextOrigin": "https://seven.sliccy.ai", "protected": true },
+    { "url": "about:srcdoc", "contextOrigin": "https://ordinary.example", "protected": false },
+    { "url": "about:srcdoc", "securityOrigin": "null", "protected": false },
+    { "url": "about:srcdoc", "protected": false },
+    { "url": "about:srcdoc", "contextOrigin": "about://seven.sliccy.ai", "protected": false },
+    { "url": "", "type": "worker", "securityOrigin": "https://seven.sliccy.ai", "protected": true },
+    { "url": "about:blank", "opener": "protected", "protected": false },
+    { "url": "about:blank", "opener": "unknown", "protected": false },
+    { "url": "about:srcdoc", "previous": true, "protected": false },
+    { "url": "data:text/html,sandbox", "securityOrigin": "null", "protected": false },
+    { "url": "data:text/html,ordinary", "protected": false },
+    { "url": "http://[", "securityOrigin": "https://ordinary.example", "protected": true },
+    { "url": "about:blank", "type": "browser_ui", "protected": true },
+    { "url": "blob:https://seven.sliccy.ai/x", "protected": true },
+    { "url": "blob:https://ordinary.example/x", "protected": false },
+    { "url": "filesystem:https://seven.sliccy.ai/x", "protected": true },
+    { "url": "filesystem:https://ordinary.example/x", "protected": false },
+    { "url": "view-source:https://seven.sliccy.ai/x", "protected": true },
+    { "url": "view-source:https://ordinary.example/x", "protected": false },
+    {
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://seven.sliccy.ai",
+      "previous": true,
+      "protected": false
+    },
+    {
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://ordinary.example",
+      "protected": false
+    },
+    { "url": "chrome-error://chromewebdata/", "protected": false },
+    { "url": "chrome-error://chromewebdata/", "unreachableURL": "http://[", "protected": true },
+    {
+      "url": "https://seven.sliccy.ai",
+      "documentURL": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://seven.sliccy.ai",
+      "navigating": true,
+      "protected": false
+    },
+    { "url": "http://[", "documentURL": "chrome-error://chromewebdata/", "protected": true },
+    { "url": "chrome-extension://id/frame", "protected": true },
+    { "url": "chrome://newtab/", "protected": false }
   ],
   "zoneHosts": [
     { "host": "www.sliccy.ai", "protected": true },

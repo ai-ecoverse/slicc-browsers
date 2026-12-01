@@ -307,6 +307,125 @@ function ownFrames(unguarded, catalog, options) {
   return { frameBlocked, protectedIframe, withhold, blockedContexts };
 }
 
+function currentWorlds(client, catalog, options) {
+  const extensionContexts = new Map();
+  const cutSessions = new Set();
+  const foreignWorld = (context) =>
+    !context.auxData?.isDefault && catalog?.foreignWorld(context.origin);
+  let cursor = 0;
+  const learnWorlds = () => {
+    for (const event of client.events.slice(cursor)) {
+      cursor++;
+      const session = event.sessionId;
+      const prefix = `${session}:`;
+      if (
+        event.method === 'Runtime.executionContextsCleared' ||
+        (event.method === 'Page.frameNavigated' && !event.params.frame.parentId)
+      ) {
+        for (const key of extensionContexts.keys())
+          if (key.startsWith(prefix)) extensionContexts.delete(key);
+        cutSessions.delete(session);
+      } else if (event.method === 'Runtime.executionContextDestroyed') {
+        extensionContexts.delete(prefix + event.params.executionContextId);
+      } else if (event.method === 'Runtime.executionContextCreated') {
+        const context = event.params.context;
+        if (foreignWorld(context)) {
+          extensionContexts.set(prefix + context.id, context);
+          if (options.cutExtensionWorlds) cutSessions.add(session);
+        }
+      }
+    }
+  };
+  return { extensionContexts, cutSessions, learnWorlds, foreignWorld };
+}
+
+function workerOrigins(reader, client, catalog) {
+  const facts = new Map();
+  const probes = new Map();
+  const observe = (source) => {
+    const sessions = new Map();
+    let cursor = 0;
+    return () => {
+      for (const event of source.events.slice(cursor)) {
+        cursor++;
+        const { targetInfo: info, sessionId, context, targetId } = event.params ?? {};
+        if (info && ['worker', 'shared_worker', 'service_worker'].includes(info.type)) {
+          if (event.method === 'Target.attachedToTarget') sessions.set(sessionId, info.targetId);
+          const own = facts.get(info.targetId) ?? {};
+          for (const key of ['url', 'securityOrigin', 'contextOrigin'])
+            if (info[key]) own[key] = info[key];
+          facts.set(info.targetId, own);
+        }
+        const own = facts.get(sessions.get(event.sessionId));
+        if (
+          own &&
+          event.method === 'Runtime.executionContextCreated' &&
+          context.auxData?.isDefault !== false &&
+          context.origin
+        )
+          own.contextOrigin = context.origin;
+        if (own && event.method === 'Runtime.executionContextsCleared') delete own.contextOrigin;
+        if (event.method === 'Target.detachedFromTarget') sessions.delete(sessionId);
+        if (event.method === 'Target.targetDestroyed') facts.delete(targetId);
+      }
+    };
+  };
+  const learnClient = observe(client);
+  const learnReader = observe(reader);
+  const inspect = async (targetId) => {
+    const attached = await reader
+      .send('Target.attachToTarget', { targetId, flatten: true })
+      .catch(() => null);
+    if (!attached?.sessionId) return;
+    const session = attached.sessionId;
+    try {
+      await reader.send('Runtime.enable', {}, session).catch(() => {});
+      learnReader();
+      const own = facts.get(targetId);
+      if (
+        own?.url ||
+        own?.securityOrigin ||
+        (own?.contextOrigin && !['null', '://'].includes(own.contextOrigin))
+      )
+        return;
+      const read = await reader
+        .send(
+          'Runtime.evaluate',
+          { expression: 'self.origin', returnByValue: true, throwOnSideEffect: true, timeout: 500 },
+          session
+        )
+        .catch(() => null);
+      if (typeof read?.result?.value === 'string')
+        facts.set(targetId, { ...own, contextOrigin: read.result.value });
+    } finally {
+      await reader.send('Target.detachFromTarget', { sessionId: session }).catch(() => {});
+    }
+  };
+  return async (info) => {
+    learnReader();
+    learnClient();
+    const id = info.targetId;
+    if (catalog.target(info) || catalog.target(facts.get(id) ?? { url: '' })) return true;
+    const own = facts.get(id);
+    if (
+      info.url ||
+      info.securityOrigin ||
+      info.contextOrigin ||
+      own?.url ||
+      own?.securityOrigin ||
+      own?.contextOrigin
+    )
+      return false;
+    if (!probes.has(id))
+      probes.set(
+        id,
+        inspect(id).finally(() => probes.delete(id))
+      );
+    await probes.get(id);
+    return catalog.target(facts.get(id) ?? { url: '' });
+  };
+}
+
 function protectedHostList(options) {
   if (!options.deriveProtectedHosts) return options.protectedHosts ?? [];
   if (options.protectedHosts?.length) return options.protectedHosts;
@@ -497,31 +616,16 @@ function emulatedGuardPlain(browser, options = {}) {
     });
   };
   const contexts = new Set();
-  const extensionContexts = new Map();
-  const cutSessions = new Set();
   const cutFrameSessions = new Set();
   const casting = new Set();
   const castStopped = new Set();
   const failedDocumentTargets = new Set();
   const blockedSubframePages = new Set();
-  const foreignWorld = (context) => catalog?.url(context.origin) && !context.auxData?.isDefault;
-  const learnWorlds = () => {
-    for (const event of client.events) {
-      if (event.method !== 'Runtime.executionContextCreated') continue;
-      const context = event.params.context;
-      if (foreignWorld(context)) {
-        extensionContexts.set(`${event.sessionId}:${context.id}`, context);
-        if (options.cutExtensionWorlds) cutSessions.add(event.sessionId);
-      } else if (
-        catalog?.url(context.origin) &&
-        context.auxData?.isDefault &&
-        (!context.auxData.frameId ||
-          frames.get(sessions.get(event.sessionId))?.id === context.auxData.frameId)
-      ) {
-        cutSessions.add(event.sessionId);
-      }
-    }
-  };
+  const { extensionContexts, cutSessions, learnWorlds, foreignWorld } = currentWorlds(
+    client,
+    catalog,
+    options
+  );
   const hidden = (event) => {
     if (!catalog || options.exposeExtensionWorlds) return false;
     learnWorlds();
@@ -1623,10 +1727,13 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     : 0;
   let listHoldStart = 0;
   const workerType = (info) => ['worker', 'shared_worker', 'service_worker'].includes(info.type);
-  const decision = async (targetId) => {
-    const got = await unguarded.send('Target.getTargetInfo', { targetId }).catch(() => null);
-    if (!got?.targetInfo) return false;
-    const { targetInfo } = got;
+  const workerDecision = workerOrigins(unguarded, client, catalog);
+  const decision = async (targetId, reported) => {
+    const targetInfo =
+      reported ??
+      (await unguarded.send('Target.getTargetInfo', { targetId }).catch(() => null))?.targetInfo;
+    if (!targetInfo) return false;
+    if (workerType(targetInfo)) return workerDecision(targetInfo);
     if (
       targetInfo.type === 'iframe' &&
       !(options.extensionFrames && catalog.extensionFrame(targetInfo.url))
@@ -1648,8 +1755,6 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         });
   };
   const contexts = new Set();
-  const extensionContexts = new Map();
-  const cutSessions = new Set();
   const paused = new Set();
   const tabSessions = new Set();
   const cutFrameSessions = new Set();
@@ -1657,24 +1762,11 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const castStopped = new Set();
   const failedDocumentTargets = new Set();
   const blockedSubframePages = new Set();
-  const foreignWorld = (context) => catalog?.url(context.origin) && !context.auxData?.isDefault;
-  const learnWorlds = () => {
-    for (const event of client.events) {
-      if (event.method !== 'Runtime.executionContextCreated') continue;
-      const context = event.params.context;
-      if (foreignWorld(context)) {
-        extensionContexts.set(`${event.sessionId}:${context.id}`, context);
-        if (options.cutExtensionWorlds) cutSessions.add(event.sessionId);
-      } else if (
-        catalog?.url(context.origin) &&
-        context.auxData?.isDefault &&
-        (!context.auxData.frameId ||
-          frames.get(sessions.get(event.sessionId))?.id === context.auxData.frameId)
-      ) {
-        cutSessions.add(event.sessionId);
-      }
-    }
-  };
+  const { extensionContexts, cutSessions, learnWorlds, foreignWorld } = currentWorlds(
+    client,
+    catalog,
+    options
+  );
   const hidden = (event) => {
     if (!catalog || options.exposeExtensionWorlds) return false;
     learnWorlds();
@@ -1852,7 +1944,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
             event.method
           ) &&
           ['worker', 'shared_worker', 'service_worker'].includes(event.params?.targetInfo?.type) &&
-          (await decision(event.params.targetInfo.targetId))
+          (await decision(event.params.targetInfo.targetId, event.params.targetInfo))
         ) {
           const rewrite = options.rewriteProtectedWorkers || options.emptyWorkerTargetInfo;
           if (!options.exposeProtectedWorkers && !rewrite) {
@@ -2377,15 +2469,9 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       const { targetInfo } = await unguarded.send('Target.getTargetInfo', {
         targetId: params.targetId,
       });
-      const worker = workerType(targetInfo);
       const pageLike = ['page', 'iframe', 'tab'].includes(targetInfo.type);
-      const blocked = await decision(params.targetId);
-      const emptyWorker =
-        worker && !(typeof targetInfo.url === 'string' && targetInfo.url.length > 0);
-      if (
-        (blocked || (emptyWorker && !options.exposeProtectedWorkers)) &&
-        !options.allowProtectedAttach
-      ) {
+      const blocked = await decision(params.targetId, targetInfo);
+      if (blocked && !options.allowProtectedAttach) {
         if (options.cutProtectedAttach) {
           const cut = await unguarded.send('Target.attachToTarget', {
             targetId: params.targetId,
@@ -2605,8 +2691,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
           continue;
         }
         if (blockedIframe) continue;
-        const worker = ['worker', 'shared_worker', 'service_worker'].includes(info.type);
-        const blocked = catalog && (await decision(info.targetId));
+        const worker = workerType(info);
+        const blocked = catalog && (await decision(info.targetId, info));
         if (
           blocked &&
           worker &&

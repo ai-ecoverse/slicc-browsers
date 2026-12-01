@@ -832,28 +832,6 @@ test('emulator skips Page.getFrameTree on worker attach and probes only page-lik
   assert.equal(/unguarded\.send\(\s*'Page\.getFrameTree'/.test(block), false);
 });
 
-test('emulator decision treats empty-url workers as protected via opener/parent', async () => {
-  const source = await readFile(new URL('./guard-emulator.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf('function emulatedGuardWithWorkerRules');
-  const decision = source.indexOf('const decision = async (targetId) =>', start);
-  const end = source.indexOf('const contexts = new Set()', decision);
-  const block = source.slice(decision, end);
-  assert.ok(source.includes('options.workerRules'));
-  assert.ok(source.includes('emulatedGuardPlain'));
-  assert.ok(source.includes('const ownerOpener = async (info) =>'));
-  assert.ok(source.includes('info.openerId'));
-  assert.ok(source.includes('info.parentId'));
-  assert.ok(source.includes('info.openerFrameId'));
-  assert.ok(source.includes("return info.url ? undefined : 'unknown'"));
-  assert.ok(
-    block.includes(
-      'if (blocked || options.targetURLOnly || !workerType(targetInfo)) return blocked'
-    )
-  );
-  assert.ok(block.includes('const opener = await ownerOpener(targetInfo)'));
-  assert.ok(block.includes('opener,'));
-});
-
 test('emulator without workerRules keeps main attach probe and foreign shield paths', async () => {
   const source = await readFile(new URL('./guard-emulator.mjs', import.meta.url), 'utf8');
   const plain = source.slice(
@@ -866,75 +844,120 @@ test('emulator without workerRules keeps main attach probe and foreign shield pa
   assert.ok(plain.includes('if (!pages.has(info.targetId) && !pages.has(info.openerId))'));
 });
 
-test('emulator attach still refuses empty-url workers when hiding', async () => {
-  const source = await readFile(new URL('./guard-emulator.mjs', import.meta.url), 'utf8');
-  const start = source.indexOf(
-    "if (catalog && method === 'Target.attachToTarget')",
-    source.indexOf('function emulatedGuardWithWorkerRules')
-  );
-  const end = source.indexOf('const frameRules =', start);
-  const block = source.slice(start, end);
-  assert.ok(block.includes('emptyWorker'));
-  assert.ok(block.includes('(blocked || (emptyWorker && !options.exposeProtectedWorkers))'));
-});
-
-test('emulator hides empty-url workers whose opener page is protected', async () => {
+test('worker list, discovery and attach use the worker URL or its own reported origin only', async () => {
   const { emulatedGuard } = await import('./guard-emulator.mjs');
-  const catalog = JSON.parse(
-    await readFile(new URL('../../catalog.json', import.meta.url), 'utf8')
+  const { protectedOrigins } = JSON.parse(
+    await readFile(new URL('../../catalog.json', import.meta.url))
   );
-  const infos = {
-    'page-protected': {
-      targetId: 'page-protected',
-      type: 'page',
-      url: 'https://seven.sliccy.ai/doc?n=host',
-    },
-    'page-ordinary': {
-      targetId: 'page-ordinary',
-      type: 'page',
-      url: 'https://ordinary.example.test/doc',
-    },
-    'worker-protected': {
-      targetId: 'worker-protected',
-      type: 'worker',
-      url: '',
-      openerId: 'page-protected',
-    },
-    'worker-ordinary': {
-      targetId: 'worker-ordinary',
-      type: 'worker',
-      url: '',
-      openerId: 'page-ordinary',
+  const seven = 'https://seven.sliccy.ai';
+  const ordinary = 'https://ordinary.example';
+  const cases = [
+    ['target-origin', 'worker', '', { securityOrigin: seven }, true],
+    ['target-context', 'worker', '', { contextOrigin: seven }, true],
+    ['attached-origin', 'worker', '', {}, true],
+    ['worker-context', 'worker', '', {}, true],
+    ['worker-global', 'worker', '', {}, true],
+    ['unknown', 'worker', '', {}, false],
+    ['ordinary-context', 'worker', '', {}, false],
+    ['opaque', 'worker', '', { securityOrigin: 'null' }, false],
+    ['service-url', 'service_worker', seven + '/sw.js', {}, true],
+    ['shared-url', 'shared_worker', seven + '/shared.js', {}, true],
+    ['ordinary-url', 'shared_worker', ordinary + '/shared.js', {}, false],
+  ];
+  const infos = Object.fromEntries(
+    cases.map(([targetId, type, url, facts]) => [
+      targetId,
+      { targetId, type, url, openerId: 'protected-parent', parentId: 'protected-parent', ...facts },
+    ])
+  );
+  const reader = {
+    events: [],
+    async send(method, params, session) {
+      const id = params.targetId;
+      if (method === 'Target.getTargetInfo') {
+        assert.notEqual(id, 'protected-parent');
+        return { targetInfo: infos[id] };
+      }
+      if (method === 'Target.attachToTarget') {
+        const sessionId = 'observer-' + id;
+        this.events.push({
+          method: 'Target.attachedToTarget',
+          params: { sessionId, targetInfo: infos[id] },
+        });
+        return { sessionId };
+      }
+      if (method === 'Target.detachFromTarget')
+        this.events.push({
+          method: 'Target.detachedFromTarget',
+          params: { sessionId: params.sessionId },
+        });
+      if (
+        method === 'Runtime.enable' &&
+        ['observer-worker-context', 'observer-ordinary-context'].includes(session)
+      ) {
+        this.events.push({
+          sessionId: session,
+          method: 'Runtime.executionContextCreated',
+          params: {
+            context: {
+              origin: session === 'observer-worker-context' ? seven : ordinary,
+              auxData: { isDefault: true },
+            },
+          },
+        });
+      }
+      if (method === 'Runtime.evaluate') {
+        assert.equal(params.expression, 'self.origin');
+        return { result: { value: session === 'observer-worker-global' ? seven : undefined } };
+      }
+      return {};
     },
   };
-  const raw = {
-    events: [],
-    send: async (method, params = {}) => {
-      if (method === 'Target.getTargetInfo') return { targetInfo: infos[params.targetId] };
+  const client = {
+    events: [
+      {
+        method: 'Target.attachedToTarget',
+        params: {
+          sessionId: 'attached-worker',
+          targetInfo: { ...infos['attached-origin'], securityOrigin: seven },
+        },
+      },
+    ],
+    async send(method, params) {
       if (method === 'Target.getTargets') return { targetInfos: Object.values(infos) };
-      if (method === 'Target.attachToTarget') return { sessionId: `s-${params.targetId}` };
-      if (method === 'Target.detachFromTarget') return {};
-      if (method === 'Target.setAutoAttach') return {};
-      if (method === 'Page.getFrameTree')
-        return { frameTree: { frame: { url: infos[params.targetId]?.url ?? '', id: 'f' } } };
-      if (method === 'Runtime.runIfWaitingForDebugger') return {};
+      if (method === 'Target.attachToTarget') return { sessionId: 'client-' + params.targetId };
       return {};
     },
   };
   const guard = emulatedGuard(
-    { client: raw, unguarded: raw },
-    {
-      protectedOrigins: catalog.protectedOrigins,
-      extraOrigins: ['https://seven.sliccy.ai'],
-      workerRules: true,
-    }
+    { client, unguarded: reader },
+    { protectedOrigins, workerRules: true }
   );
   try {
-    const listed = await guard.client.send('Target.getTargets');
-    const ids = listed.targetInfos.map((info) => info.targetId);
-    assert.equal(ids.includes('worker-protected'), false);
-    assert.equal(ids.includes('worker-ordinary'), true);
-    assert.equal(ids.includes('page-ordinary'), true);
+    const { targetInfos } = await guard.client.send('Target.getTargets', {});
+    for (const [id, , , , blocked] of cases) {
+      assert.equal(
+        targetInfos.some((i) => i.targetId === id),
+        !blocked,
+        id
+      );
+      const attempt = guard.client.send('Target.attachToTarget', { targetId: id, flatten: true });
+      if (blocked) await assert.rejects(attempt, /slicc: refused:/, id);
+      else assert.equal((await attempt).sessionId, 'client-' + id, id);
+      client.events.push({ method: 'Target.targetCreated', params: { targetInfo: infos[id] } });
+    }
+    const last = await guard.client.waitEvent(
+      (e) => e.method === 'Target.targetCreated' && e.params.targetInfo.targetId === 'ordinary-url',
+      1000
+    );
+    assert.ok(last);
+    const delivered = guard.client.events
+      .filter((e) => e.method === 'Target.targetCreated')
+      .map((e) => e.params.targetInfo.targetId);
+    assert.deepEqual(
+      delivered,
+      cases.filter((c) => !c[4]).map((c) => c[0])
+    );
   } finally {
     await guard.stop();
   }

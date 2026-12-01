@@ -315,6 +315,12 @@
         "unparseableRefusal": {
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
         },
+        "extensionWorlds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schemes"],
+          "properties": { "schemes": { "$ref": "#/$defs/schemes" } }
+        },
         "extensionFrames": {
           "type": "object",
           "additionalProperties": false,

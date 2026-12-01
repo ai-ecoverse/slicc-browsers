@@ -7,7 +7,7 @@
   },
   "unparseable": "protected",
   "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
-  "origins": ["http://127.0.0.1:5710", "https://seven.example.test"],
+  "origins": ["http://127.0.0.1:5710", "https://seven.example.test", "moz-extension://own.test"],
   "urls": [
     { "url": "wss://seven.example.test/", "protected": true, "readOnly": true },
     { "url": "wss://seven.example.test:443/socket", "protected": true, "readOnly": true },
@@ -1795,6 +1795,27 @@
       "unreachableURL": "https://seven.sliccy.ai/a",
       "protected": false
     }
+  ],
+  "foreignWorlds": [
+    { "origin": "chrome-extension://other", "foreign": true, "extensionFrame": true },
+    { "origin": "moz-extension://other", "foreign": true, "extensionFrame": false },
+    { "origin": "safari-web-extension://other", "foreign": true, "extensionFrame": false },
+    { "origin": "ms-browser-extension://other", "foreign": true, "extensionFrame": false },
+    { "origin": "CHROME-EXTENSION://OTHER", "foreign": true, "extensionFrame": true },
+    { "origin": "MoZ-ExTeNsIoN://Other", "foreign": true, "extensionFrame": false },
+    { "origin": "moz-extension://own.test", "foreign": false, "extensionFrame": false },
+    { "origin": "MOZ-EXTENSION://OWN.TEST.", "foreign": false, "extensionFrame": false },
+    { "origin": "moz-extension://child.own.test", "foreign": true, "extensionFrame": false },
+    { "origin": "ms-browser-extension://own.test", "foreign": true, "extensionFrame": false },
+    { "origin": "https://seven.sliccy.ai", "foreign": false, "extensionFrame": false },
+    { "origin": "https://ordinary.example", "foreign": false, "extensionFrame": false },
+    { "origin": "chrome://settings", "foreign": false, "extensionFrame": false },
+    { "origin": "blob:moz-extension://other/x", "foreign": false, "extensionFrame": false },
+    { "origin": "https://[bad", "foreign": true, "extensionFrame": false },
+    { "origin": "not an origin", "foreign": true, "extensionFrame": false },
+    { "origin": "null", "foreign": false, "extensionFrame": false },
+    { "origin": "://", "foreign": false, "extensionFrame": false },
+    { "origin": "", "foreign": false, "extensionFrame": false }
   ],
   "zoneHosts": [
     { "host": "www.sliccy.ai", "protected": true },

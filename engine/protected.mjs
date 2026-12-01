@@ -51,6 +51,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
     cookieDomain: (domain) => cookieDomain(string(domain) ?? ''),
     storageKey: (key) => storageKey(string(key) ?? '').protected,
     unparseable: (value) => unparseable(string(value) ?? invalidURL),
+    foreignWorld: (value) => entry.matcher.foreignWorld(string(value) ?? invalidURL),
     extensionFrame: (value) => extensionFrame(string(value) ?? invalidURL),
   };
 }

@@ -48,6 +48,15 @@ const catalog = read('catalog.json');
 check('catalog', catalog, 'catalog.json');
 {
   const frames = catalog.protectedOrigins?.extensionFrames ?? {};
+  const worlds = catalog.protectedOrigins?.extensionWorlds?.schemes ?? [];
+  if (
+    !['chrome-extension', 'moz-extension', 'safari-web-extension', 'ms-browser-extension'].every(
+      (s) => worlds.includes(s)
+    )
+  )
+    fail('catalog.json: extensionWorlds.schemes must cover the four extension transports');
+  if (frames.schemes?.length !== 1 || frames.schemes[0] !== 'chrome-extension')
+    fail('catalog.json: extensionFrames.schemes must stay chrome-extension only');
   const input = (frames.whenShown ?? []).filter((method) => method.startsWith('Input.'));
   if (shownRefusal !== frames.shownRefusal)
     fail('extension-frames-rules.mjs: shownRefusal does not match catalog.json');
@@ -280,6 +289,13 @@ for (const [field, run, label] of vectorChecks) {
     if (run(v) !== v.protected)
       fail(`protected.json: ${field} ${JSON.stringify(label(v))} should be ${v.protected}`);
   }
+}
+for (const row of vectors.foreignWorlds ?? []) {
+  if (
+    m.foreignWorld(row.origin) !== row.foreign ||
+    m.extensionFrame(row.origin) !== row.extensionFrame
+  )
+    fail(`protected.json: foreignWorlds disagrees for ${row.origin}`);
 }
 for (const row of [...vectors.targets, ...(vectors.frames ?? [])]) {
   if (!row.role) continue;

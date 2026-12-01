@@ -172,6 +172,10 @@ func (e *Engine) Unparseable(url string) (bool, error) {
 	return guard(e, map[string]string{"op": "unparseable", "url": url})
 }
 
+func (e *Engine) ForeignWorld(origin string) (bool, error) {
+	return guard(e, map[string]string{"op": "foreignWorld", "origin": origin})
+}
+
 func (e *Engine) ExtensionFrame(url string) (bool, error) {
 	return guard(e, map[string]string{"op": "extensionFrame", "url": url})
 }

@@ -15,6 +15,8 @@ const checks = [
   ['targets', 'target', null, 'protected'],
   ['frames', 'frame', null, 'protected'],
   ['zoneHosts', 'zoneHost', 'host', 'protected'],
+  ['foreignWorlds', 'foreignWorld', 'origin', 'foreign'],
+  ['foreignWorlds', 'extensionFrame', 'origin', 'extensionFrame'],
   ['inheritingUrls', 'inheriting', 'url', 'inheriting'],
   ['cookieDomains', 'cookieDomain', 'domain', 'protected'],
   ['storageKeys', 'storageKey', 'key', 'protected'],
@@ -144,6 +146,21 @@ test('the raw-authority read fallback unwraps custom innerSchemes', () => {
     assert.equal(e.urlReadOnly(url), want);
     assert.equal(e.storageKey(url).protected, want);
   }
+});
+
+test('extension worlds and capture schemes are independently configurable', () => {
+  const c = structuredClone(catalog);
+  delete c.protectedOrigins.extensionWorlds;
+  const old = engine({ catalog: c });
+  assert.equal(old.foreignWorld('moz-extension://other'), false);
+  assert.equal(old.foreignWorld('http://['), true);
+  assert.equal(old.extensionFrame('chrome-extension://other'), true);
+  c.protectedOrigins.extensionWorlds = { schemes: ['isolated-world'] };
+  const e = engine({ catalog: c, extraOrigins: ['isolated-world://own'] });
+  assert.equal(e.foreignWorld('isolated-world://other'), true);
+  assert.equal(e.foreignWorld('isolated-world://own/path'), false);
+  assert.equal(e.foreignWorld('chrome-extension://other'), false);
+  assert.equal(e.extensionFrame('isolated-world://other'), false);
 });
 
 test('document classes report the winning role and origin, not the failed destination', () => {

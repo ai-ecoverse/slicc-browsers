@@ -12,6 +12,8 @@ const exercises = {
     const asyncEngine = await loadEngine();
     for (const e of [engine(), asyncEngine]) {
       if (
+        !e.foreignWorld('moz-extension://other') ||
+        e.extensionFrame('moz-extension://other') ||
         e.urlClass('https://seven.sliccy.ai/').role !== 'seven' ||
         e.targetClass({ url: 'about:blank', contextOrigin: 'https://seven.sliccy.ai' }).role !==
           'seven' ||

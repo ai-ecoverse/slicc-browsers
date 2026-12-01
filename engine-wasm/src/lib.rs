@@ -135,6 +135,7 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         "unparseable" => e.unparseable(field("url")?),
         "cookieDomain" => e.cookie_domain(field("domain")?),
         "storageKey" => return Ok(json!(e.storage_key(field("key")?))),
+        "foreignWorld" => e.foreign_world(field("origin")?),
         "extensionFrame" => e.extension_frame(field("url")?),
         "har" => return Ok(json!(e.har(field("url")?))),
         "info" => return Ok(json!(e.info())),

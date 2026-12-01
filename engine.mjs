@@ -154,6 +154,7 @@ function binding(module, config) {
     unparseable: (url) => call({ op: 'unparseable', url }),
     cookieDomain: (domain) => call({ op: 'cookieDomain', domain }),
     storageKey: (key) => call({ op: 'storageKey', key }),
+    foreignWorld: (origin) => call({ op: 'foreignWorld', origin }),
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
     har: (url) => call({ op: 'har', url }),
     zoneHost: (host) => call({ op: 'zoneHost', host }),

@@ -78,6 +78,16 @@ test('validate checks both missing and spurious unparseable URL flags', async ()
   assert.equal(run.stderr.match(/unparseable flag disagrees/g)?.length, 2);
 });
 
+test('catalog validation keeps world schemes separate from capture schemes', async () => {
+  const run = await validateMutation(({ protectedOrigins: rules }) => {
+    rules.extensionWorlds.schemes = ['chrome-extension'];
+    rules.extensionFrames.schemes.push('moz-extension');
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /extensionWorlds.schemes must cover/);
+  assert.match(run.stderr, /extensionFrames.schemes must stay/);
+});
+
 test('corpus.json is the bundle of corpus/', () => {
   const run = node('scripts/corpus.mjs', '--check');
   assert.equal(run.status, 0, run.stderr);

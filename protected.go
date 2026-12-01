@@ -27,6 +27,10 @@ type ErrorPageRule struct {
 	Redact string `json:"redact"`
 }
 
+type ExtensionWorldRule struct {
+	Schemes []string `json:"schemes"`
+}
+
 type ExtensionFrameRule struct {
 	Schemes        []string `json:"schemes"`
 	WhenShown      []string `json:"whenShown"`
@@ -36,23 +40,24 @@ type ExtensionFrameRule struct {
 }
 
 type ProtectedOrigins struct {
-	ErrorPage          ErrorPageRule      `json:"errorPage"`
-	Domains            []string           `json:"domains"`
-	Hosts              []string           `json:"hosts"`
-	KeptOrigins        []string           `json:"keptOrigins,omitempty"`
-	Zones              []ProtectedZone    `json:"zones,omitempty"`
-	Schemes            []string           `json:"schemes"`
-	InnerSchemes       []string           `json:"innerSchemes"`
-	AnySchemes         []string           `json:"anySchemes"`
-	ProtectedSchemes   []string           `json:"protectedSchemes"`
-	SchemeExceptions   []string           `json:"schemeExceptions"`
-	AboutScheme        string             `json:"aboutScheme"`
-	TargetTypes        []string           `json:"targetTypes"`
-	Inheriting         []string           `json:"inheriting"`
-	Unparseable        string             `json:"unparseable"`
-	UnparseableRefusal string             `json:"unparseableRefusal"`
-	ExtensionFrames    ExtensionFrameRule `json:"extensionFrames"`
-	Refusal            string             `json:"refusal"`
+	ErrorPage          ErrorPageRule       `json:"errorPage"`
+	Domains            []string            `json:"domains"`
+	Hosts              []string            `json:"hosts"`
+	KeptOrigins        []string            `json:"keptOrigins,omitempty"`
+	Zones              []ProtectedZone     `json:"zones,omitempty"`
+	Schemes            []string            `json:"schemes"`
+	InnerSchemes       []string            `json:"innerSchemes"`
+	AnySchemes         []string            `json:"anySchemes"`
+	ProtectedSchemes   []string            `json:"protectedSchemes"`
+	SchemeExceptions   []string            `json:"schemeExceptions"`
+	AboutScheme        string              `json:"aboutScheme"`
+	TargetTypes        []string            `json:"targetTypes"`
+	Inheriting         []string            `json:"inheriting"`
+	Unparseable        string              `json:"unparseable"`
+	UnparseableRefusal string              `json:"unparseableRefusal"`
+	ExtensionWorlds    *ExtensionWorldRule `json:"extensionWorlds,omitempty"`
+	ExtensionFrames    ExtensionFrameRule  `json:"extensionFrames"`
+	Refusal            string              `json:"refusal"`
 }
 
 type ProtectedZone struct {
@@ -138,6 +143,7 @@ type ProtectedVectors struct {
 	Frames             []TargetVector        `json:"frames,omitempty"`
 	Targets            []TargetVector        `json:"targets"`
 	ZoneHosts          []ZoneHostVector      `json:"zoneHosts,omitempty"`
+	ForeignWorlds      []ForeignWorldVector  `json:"foreignWorlds,omitempty"`
 	InheritingURLs     []InheritingURLVector `json:"inheritingUrls,omitempty"`
 	CookieDomains      []CookieVector        `json:"cookieDomains"`
 	StorageKeys        []KeyVector           `json:"storageKeys"`
@@ -156,6 +162,12 @@ type URLVector struct {
 type ZoneHostVector struct {
 	Host      string `json:"host"`
 	Protected bool   `json:"protected"`
+}
+
+type ForeignWorldVector struct {
+	Origin         string `json:"origin"`
+	Foreign        bool   `json:"foreign"`
+	ExtensionFrame bool   `json:"extensionFrame"`
 }
 
 type InheritingURLVector struct {

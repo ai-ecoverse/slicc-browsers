@@ -25,6 +25,14 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
             assert_eq!(json!(frame.role), json!(role), "{row:?}");
         }
     }
+    for row in vectors.foreign_worlds {
+        assert_eq!(e.foreign_world(&row.origin), row.foreign, "{row:?}");
+        assert_eq!(
+            e.extension_frame(&row.origin),
+            row.extension_frame,
+            "{row:?}"
+        );
+    }
     for row in vectors.zone_hosts {
         assert_eq!(e.zone_host(&row.host), row.protected, "{row:?}");
     }

@@ -192,6 +192,11 @@ pub struct ErrorPageRule {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ExtensionWorldRule {
+    pub schemes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionFrameRule {
     pub schemes: Vec<String>,
@@ -231,6 +236,8 @@ pub struct ProtectedOrigins {
     pub unparseable_refusal: String,
     #[serde(default)]
     pub extension_frames: ExtensionFrameRule,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extension_worlds: Option<ExtensionWorldRule>,
     #[serde(default = "default_protected_refusal")]
     pub refusal: String,
 }

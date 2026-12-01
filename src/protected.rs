@@ -21,6 +21,8 @@ pub struct Vectors {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zone_hosts: Vec<ZoneHostVector>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub foreign_worlds: Vec<ForeignWorldVector>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inheriting_urls: Vec<InheritingUrlVector>,
     pub cookie_domains: Vec<CookieVector>,
     pub storage_keys: Vec<KeyVector>,
@@ -48,6 +50,14 @@ pub struct UrlVector {
 pub struct ZoneHostVector {
     pub host: String,
     pub protected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignWorldVector {
+    pub origin: String,
+    pub foreign: bool,
+    pub extension_frame: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

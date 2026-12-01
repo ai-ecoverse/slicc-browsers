@@ -79,6 +79,19 @@
         }
       }
     },
+    "foreignWorlds": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["origin", "foreign", "extensionFrame"],
+        "properties": {
+          "origin": { "type": "string" },
+          "foreign": { "type": "boolean" },
+          "extensionFrame": { "type": "boolean" }
+        }
+      }
+    },
     "zoneHosts": {
       "type": "array",
       "items": {

@@ -791,6 +791,14 @@
     },
     "unparseable": "protected",
     "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
+    "extensionWorlds": {
+      "schemes": [
+        "chrome-extension",
+        "moz-extension",
+        "safari-web-extension",
+        "ms-browser-extension"
+      ]
+    },
     "extensionFrames": {
       "schemes": ["chrome-extension"],
       "whenShown": [

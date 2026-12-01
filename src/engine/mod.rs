@@ -504,6 +504,17 @@ impl Engine {
         }
     }
 
+    pub fn foreign_world(&self, text: &str) -> bool {
+        let Ok(u) = Url::parse(text) else {
+            return !exempt(text);
+        };
+        self.rules()
+            .extension_worlds
+            .as_ref()
+            .is_some_and(|worlds| has(&worlds.schemes, u.scheme()))
+            && !origin(&u).is_some_and(|o| has(&self.extra, &o))
+    }
+
     pub fn extension_frame(&self, text: &str) -> bool {
         Url::parse(text).is_ok_and(|u| {
             has(&self.rules().extension_frames.schemes, u.scheme())

@@ -89,6 +89,18 @@ function encode(value) {
   );
 }
 
+function preserveFailedURL(request) {
+  if (!['target', 'frame'].includes(request?.op) || typeof request.url !== 'string') return request;
+  const failed = request.unreachableURL ?? request.unreachableUrl;
+  if (
+    typeof failed !== 'string' ||
+    failed === request.url ||
+    failed.toWellFormed() !== request.url.toWellFormed()
+  )
+    return request;
+  return { ...request, documentURL: undefined };
+}
+
 function binding(module, config) {
   const input = encode(config);
   function create() {
@@ -102,7 +114,11 @@ function binding(module, config) {
   function call(request) {
     try {
       instance ??= create();
-      const result = exchange(instance, 'engine_call', encode(request));
+      const wire =
+        request.op === 'batch' && Array.isArray(request.calls)
+          ? { ...request, calls: request.calls.map(preserveFailedURL) }
+          : preserveFailedURL(request);
+      const result = exchange(instance, 'engine_call', encode(wire));
       const ok =
         request.op === 'batch'
           ? Array.isArray(result) &&

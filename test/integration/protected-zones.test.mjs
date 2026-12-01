@@ -90,15 +90,22 @@ const judge = (o = {}, rules = po) => {
       .some((text) => read(text) || site(text));
   };
   const target = (v) => {
-    if (v.documentURL === po.errorPage.url || v.url === po.errorPage.url) return base.target(v);
-    return base.target(v) || zonedURL(v.contextOrigin || v.url);
+    const error =
+      v.url === po.errorPage.url ||
+      (v.documentURL === po.errorPage.url && (v.url === '' || v.url === v.unreachableURL));
+    return (
+      base.target(v) ||
+      zonedURL(v.securityOrigin) ||
+      zonedURL(v.contextOrigin) ||
+      (!error && (zonedURL(v.url) || zonedURL(v.unreachableURL)))
+    );
   };
   return { url, target, cookieDomain, storageKey };
 };
 
 const disagreements = (j) => [
   ...vectors.urls.filter((v) => j.url(v.url) !== v.protected).map((v) => `url ${v.url}`),
-  ...vectors.targets
+  ...[...vectors.targets, ...vectors.frames]
     .filter((v) => j.target(v) !== v.protected)
     .map((v) => `target ${JSON.stringify(v)}`),
   ...vectors.cookieDomains

@@ -36,7 +36,7 @@ test('error documents are ordinary unless the failed URL is unparseable', () => 
       for (const navigating of [true, false]) {
         assert.equal(
           m.target({ ...facts, unreachableURL, previous, navigating }),
-          unreachableURL === 'http://['
+          unreachableURL !== facts.url
         );
       }
   }

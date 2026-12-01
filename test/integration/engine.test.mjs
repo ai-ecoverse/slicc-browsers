@@ -111,14 +111,14 @@ test('hostile values and unknown facts stay safe on the standalone interface', (
     unreachableURL: 'https://seven.sliccy.ai/\udc00',
     documentURL: catalog.protectedOrigins.errorPage.url,
   };
-  assert.equal(m.target(failed), false);
-  assert.equal(m.frame(failed), false);
+  assert.equal(m.target(failed), true);
+  assert.equal(m.frame(failed), true);
   assert.deepEqual(
     engine().batch([
       { ...failed, op: 'target' },
       { ...failed, op: 'frame' },
     ]),
-    [false, false]
+    [true, true]
   );
   assert.ok(m.url('https://a\ud800.sliccy.ai/'));
 });

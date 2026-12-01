@@ -70,7 +70,23 @@ pub struct TargetFacts {
     pub previous: bool,
     pub opener: Option<String>,
     pub context_origin: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameFacts {
+    #[serde(flatten)]
+    pub target: TargetFacts,
     pub security_origin: Option<String>,
+}
+
+impl TargetFacts {
+    pub fn with_security_origin(self, security_origin: Option<String>) -> FrameFacts {
+        FrameFacts {
+            target: self,
+            security_origin,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -355,19 +371,16 @@ impl Engine {
                 origin: class.origin,
             };
         }
-        if !self.rules().error_page.url.is_empty() && url == self.rules().error_page.url {
-            return if let Some(failed) = failed.filter(|s| self.unparseable(s)) {
-                self.url_class(failed)
-            } else {
-                class
-            };
-        }
-        let privileged = matches!(
-            class.role,
-            Role::Browser | Role::Extension | Role::File | Role::Unparseable
-        );
-        if privileged {
+        if class.protected {
             return class;
+        }
+        if let Some(failed) = failed {
+            let failure = self.url_class(failed);
+            let error_page =
+                !self.rules().error_page.url.is_empty() && url == self.rules().error_page.url;
+            if failure.protected && (!error_page || failure.role == Role::Unparseable) {
+                return failure;
+            }
         }
         let mut reported = None;
         for origin in origins {
@@ -379,39 +392,40 @@ impl Engine {
                 continue;
             }
             let candidate = self.url_class(origin);
-            if candidate.role == Role::Unparseable || candidate.origin.is_none() {
-                continue;
-            }
             if candidate.protected {
                 return candidate;
             }
-            reported = Some(candidate);
+            if candidate.origin.is_some() {
+                reported = Some(candidate);
+            }
         }
         reported.unwrap_or(class)
     }
 
-    pub fn frame(&self, facts: &TargetFacts) -> bool {
+    fn classify_document(&self, facts: &TargetFacts, security_origin: Option<&str>) -> bool {
         let error = &self.rules().error_page.url;
-        let error_document = !error.is_empty() && facts.document_url.as_ref() == Some(error);
-        let url = if error_document { error } else { &facts.url };
-        let failed = facts.unreachable_url.as_deref().or_else(|| {
-            (error_document && self.unparseable(&facts.url)).then_some(facts.url.as_str())
-        });
+        let failed = facts.unreachable_url.as_deref();
+        let confirmed_error = !error.is_empty()
+            && facts.document_url.as_ref() == Some(error)
+            && (failed == Some(facts.url.as_str()) || facts.url.is_empty());
+        let url = if confirmed_error { error } else { &facts.url };
         self.own_document(
             url,
             facts.kind.as_deref(),
             failed,
-            facts
-                .security_origin
-                .as_deref()
+            security_origin
                 .into_iter()
                 .chain(facts.context_origin.as_deref()),
         )
         .protected
     }
 
+    pub fn frame(&self, facts: &FrameFacts) -> bool {
+        self.classify_document(&facts.target, facts.security_origin.as_deref())
+    }
+
     pub fn target(&self, facts: &TargetFacts) -> bool {
-        self.frame(facts)
+        self.classify_document(facts, None)
     }
 
     pub fn kept(&self, text: &str) -> bool {

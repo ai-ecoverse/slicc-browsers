@@ -1,5 +1,5 @@
 use serde_json::json;
-use slicc_browsers::engine::{Engine, Har, Role, TargetFacts, ABI};
+use slicc_browsers::engine::{Engine, FrameFacts, Har, Role, TargetFacts, ABI};
 use slicc_browsers::{protected, CATALOG};
 
 #[allow(deprecated)]
@@ -12,8 +12,10 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         assert_eq!(e.har(&row.url) == Har::Exclude, row.protected, "{row:?}");
     }
     for row in vectors.targets.into_iter().chain(vectors.frames) {
-        let facts = serde_json::from_value(json!(row)).unwrap();
-        assert_eq!(e.target(&facts), row.protected, "{row:?}");
+        let facts: FrameFacts = serde_json::from_value(json!(row)).unwrap();
+        if facts.security_origin.is_none() {
+            assert_eq!(e.target(&facts.target), row.protected, "{row:?}");
+        }
         assert_eq!(e.frame(&facts), row.protected, "{row:?}");
     }
     for row in vectors.zone_hosts {
@@ -75,6 +77,28 @@ fn mixed_page_vectors_run_through_native_decisions() {
         }
         assert_eq!(got, want, "{}", row["id"]);
     }
+}
+
+#[test]
+fn cdp_client_can_construct_both_target_fact_literals() {
+    let engine = Engine::embedded().unwrap();
+    let partial = TargetFacts {
+        kind: Some("browser_ui".into()),
+        ..TargetFacts::default()
+    };
+    assert!(engine.target(&partial));
+    let facts = TargetFacts {
+        url: "about:blank".into(),
+        kind: None,
+        previous: true,
+        navigating: false,
+        document_url: None,
+        unreachable_url: None,
+        opener: Some("protected".into()),
+        context_origin: None,
+    };
+    assert!(!engine.target(&facts));
+    assert!(engine.frame(&facts.with_security_origin(Some("file://".into()))));
 }
 
 #[test]

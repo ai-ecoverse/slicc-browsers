@@ -40,6 +40,18 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
 fn mixed_page_vectors_run_through_native_decisions() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    for row in v["invalidPages"].as_array().unwrap() {
+        let page = serde_json::from_value(row["page"].clone()).unwrap();
+        let msg = row["error"].as_str().unwrap();
+        assert_eq!(e.page(&page).unwrap_err(), msg, "{}", row["id"]);
+        let f = json!({"page":page,"method":"Page.getFrameTree","result":{}});
+        assert_eq!(
+            e.reply(serde_json::from_value(f).unwrap()).unwrap_err(),
+            msg,
+            "{}",
+            row["id"]
+        );
+    }
     for row in v["rows"].as_array().unwrap() {
         let page = row["page"].as_str().map(|name| v["pages"][name].clone());
         let got = match row["op"].as_str().unwrap() {

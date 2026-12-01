@@ -1,6 +1,6 @@
 use super::{has, Engine, Role, UrlClass};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Rect {
@@ -117,37 +117,83 @@ impl Partition<'_> {
     }
 
     pub(super) fn mixed(&self) -> bool {
-        !self.protected_root() && self.frames.values().any(|p| p.class.protected)
+        !self.protected_root()
+            && self
+                .frames
+                .values()
+                .any(|p| p.class.protected && !p.foreign_extension)
     }
 }
 
 impl Engine {
-    pub(super) fn document_class(&self, f: &PageFrame) -> UrlClass {
-        let url = self.url_class(&f.url);
-        if f.kind
-            .as_ref()
-            .is_some_and(|t| has(&self.rules().target_types, t))
-        {
+    pub(super) fn own_document<'a>(
+        &self,
+        url: &str,
+        kind: Option<&str>,
+        failed: Option<&str>,
+        origins: impl IntoIterator<Item = &'a str>,
+    ) -> UrlClass {
+        let error = url == self.rules().error_page.url;
+        let inheriting = self.inheriting(url);
+        let mut class = self.url_class(url);
+        if kind.is_some_and(|t| has(&self.rules().target_types, t)) {
             return UrlClass {
                 role: Role::Browser,
                 protected: true,
-                origin: url.origin,
+                origin: class.origin,
             };
         }
-        if matches!(
-            url.role,
-            Role::Unparseable | Role::File | Role::Extension | Role::Browser
-        ) {
-            return url;
-        }
-        if f.url == self.rules().error_page.url {
-            if let Some(failed) = &f.unreachable_url {
-                if self.unparseable(failed) {
-                    return self.url_class(failed);
-                }
+        if error {
+            if let Some(unparseable) = failed.filter(|u| self.unparseable(u)) {
+                return self.url_class(unparseable);
             }
-            return url;
         }
+        let rank = |c: &UrlClass| {
+            if !c.protected {
+                0
+            } else if c.role == Role::Seven {
+                1
+            } else if c.role == Role::Extension {
+                2
+            } else {
+                3
+            }
+        };
+        for origin in origins {
+            let candidate = if origin == "about://" {
+                continue;
+            } else if origin
+                .get(..6)
+                .is_some_and(|s| s.eq_ignore_ascii_case("about:"))
+            {
+                UrlClass {
+                    protected: true,
+                    role: Role::Unparseable,
+                    origin: None,
+                }
+            } else {
+                self.url_class(origin)
+            };
+            let same_wrapped_origin = candidate.role == Role::Seven
+                && class.role == Role::Slicc
+                && class.origin == candidate.origin
+                && url.split_once(':').is_some_and(|(s, _)| {
+                    self.rules()
+                        .inner_schemes
+                        .iter()
+                        .any(|rule| s.eq_ignore_ascii_case(rule))
+                });
+            if rank(&candidate) > rank(&class)
+                || (inheriting && !class.protected && candidate.origin.is_some())
+                || same_wrapped_origin
+            {
+                class = candidate
+            }
+        }
+        class
+    }
+
+    pub(super) fn document_class(&self, f: &PageFrame) -> UrlClass {
         let observed = f.default_context.as_ref().filter(|c| {
             !f.id.is_empty()
                 && c.frame_id == f.id
@@ -155,14 +201,15 @@ impl Engine {
                 && Some(&c.loader_id) == f.loader_id.as_ref()
                 && !c.origin.is_empty()
         });
-        match observed
-            .map(|c| c.origin.as_str())
-            .or(f.security_origin.as_deref())
-        {
-            None | Some("") => url,
-            Some(o) if o.to_ascii_lowercase().starts_with("about:") => self.url_class(""),
-            Some(o) => self.url_class(o),
-        }
+        self.own_document(
+            &f.url,
+            f.kind.as_deref(),
+            f.unreachable_url.as_deref(),
+            f.security_origin
+                .as_deref()
+                .into_iter()
+                .chain(observed.map(|c| c.origin.as_str())),
+        )
     }
 
     fn place<'a>(&self, f: &'a PageFrame) -> Placed<'a> {
@@ -197,6 +244,24 @@ impl Engine {
             {
                 return Err("ambiguous page root".into());
             }
+        }
+        let mut checked = BTreeSet::new();
+        for &start in view.frames.keys() {
+            let mut path = BTreeSet::new();
+            let mut next = Some(start);
+            while let Some(id) = next {
+                if checked.contains(id) {
+                    break;
+                }
+                if !path.insert(id) {
+                    return Err("cyclic frame parents".into());
+                }
+                next = view
+                    .frames
+                    .get(id)
+                    .and_then(|p| p.facts.parent_id.as_deref());
+            }
+            checked.extend(path);
         }
         Ok(view)
     }

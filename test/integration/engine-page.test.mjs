@@ -34,18 +34,21 @@ test('capture roles and extension method restrictions follow the loaded catalog'
   assert.equal(e.capture({ url: 'https://other.sliccy.ai/path' }), 'blank');
   assert.equal(e.capture({ url: 'https://vault.sliccy.ai/path' }), 'allow');
   const row = vectors.rows.find((r) => r.id === 'extension.pdf');
-  assert.deepEqual(e.reply(facts(row)), { result: { rects: [] } });
+  assert.deepEqual(e.reply(facts(row)), { result: row.result });
 });
 
 test('ambiguous frame identity is an input error, not a clean page or a partial result', () => {
   const e = engine();
-  for (const frames of [
-    [{}],
-    [{ id: 'x' }, { id: 'x', parentId: 'y' }],
-    [{ id: 'a' }, { id: 'b' }],
-  ]) {
-    assert.throws(() => e.page({ frames }));
-    assert.throws(() => e.reply({ method: 'Page.getFrameTree', result: {}, page: { frames } }));
+  for (const { id, page, error } of vectors.invalidPages) {
+    for (const m of [e, protectedOrigins(catalog.protectedOrigins)]) {
+      assert.throws(() => m.page(page), { message: error }, id);
+      assert.throws(
+        () => m.reply({ method: 'Page.getFrameTree', result: {}, page }),
+        { message: error },
+        id
+      );
+    }
+    assert.throws(() => e.batch([{ op: 'page', ...page }]), { message: error }, id);
   }
   assert.deepEqual(e.page({ frames: [] }), { mixed: false, frames: {} });
 });

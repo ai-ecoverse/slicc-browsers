@@ -6,15 +6,8 @@
   "additionalProperties": false,
   "required": ["schema", "pages", "rows"],
   "properties": {
-    "schema": {
-      "const": 1
-    },
-    "pages": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/page"
-      }
-    },
+    "schema": { "const": 1 },
+    "pages": { "type": "object", "additionalProperties": { "$ref": "#/$defs/page" } },
     "rows": {
       "type": "array",
       "minItems": 1,
@@ -25,19 +18,10 @@
             "additionalProperties": false,
             "required": ["id", "op", "frame", "expect"],
             "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "op": {
-                "const": "capture"
-              },
-              "frame": {
-                "$ref": "#/$defs/frame"
-              },
-              "expect": {
-                "$ref": "#/$defs/capture"
-              }
+              "id": { "type": "string", "minLength": 1 },
+              "op": { "const": "capture" },
+              "frame": { "$ref": "#/$defs/frame" },
+              "expect": { "$ref": "#/$defs/capture" }
             }
           },
           {
@@ -45,20 +29,10 @@
             "additionalProperties": false,
             "required": ["id", "op", "page", "expect"],
             "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "op": {
-                "const": "page"
-              },
-              "page": {
-                "type": "string",
-                "minLength": 1
-              },
-              "expect": {
-                "$ref": "#/$defs/pageDecision"
-              }
+              "id": { "type": "string", "minLength": 1 },
+              "op": { "const": "page" },
+              "page": { "type": "string", "minLength": 1 },
+              "expect": { "$ref": "#/$defs/pageDecision" }
             }
           },
           {
@@ -66,37 +40,40 @@
             "additionalProperties": false,
             "required": ["id", "op", "page", "method", "result", "expect"],
             "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "op": {
-                "const": "reply"
-              },
-              "page": {
-                "type": "string",
-                "minLength": 1
-              },
-              "method": {
-                "type": "string",
-                "minLength": 1
-              },
-              "params": {
-                "type": "object"
-              },
-              "result": {
-                "type": "object"
-              },
+              "id": { "type": "string", "minLength": 1 },
+              "op": { "const": "reply" },
+              "page": { "type": "string", "minLength": 1 },
+              "method": { "type": "string", "minLength": 1 },
+              "params": { "type": "object" },
+              "result": { "type": "object" },
               "observed": {
                 "$ref": "#/$defs/observation",
-                "description": "Partition at dispatch (at observation for a screencast frame). Mixed capture plans require the same freshly verified revision at release. Apply the plan privately; never forward raw pixels or stream handles."
+                "description": "Record the dispatch revision. For a capture, observed.mixed is the logical OR of all mixed observations from dispatch through release, including both endpoints (per screencast frame). At release pass the freshly verified page. Reject an unstable mixed capture; apply screenshot and screencast masks privately. PDFs requiring blanking are refused, not overpainted."
               },
-              "expect": {
-                "$ref": "#/$defs/replyDecision"
-              }
+              "expect": { "$ref": "#/$defs/replyDecision" }
             }
           }
         ]
+      }
+    },
+    "invalidPages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "page", "error"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "page": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["frames"],
+            "properties": { "frames": { "type": "array", "items": { "$ref": "#/$defs/frame" } } }
+          },
+          "error": {
+            "enum": ["missing or duplicate frame id", "ambiguous page root", "cyclic frame parents"]
+          }
+        }
       }
     }
   },
@@ -106,49 +83,23 @@
       "additionalProperties": false,
       "required": [],
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "parentId": {
-          "type": "string",
-          "minLength": 1
-        },
-        "loaderId": {
-          "type": "string"
-        },
-        "url": {
-          "type": "string"
-        },
-        "securityOrigin": {
-          "type": "string"
-        },
-        "unreachableUrl": {
-          "type": "string"
-        },
-        "type": {
-          "type": "string"
-        },
-        "shown": {
-          "type": "boolean"
-        },
+        "id": { "type": "string", "minLength": 1 },
+        "parentId": { "type": "string", "minLength": 1 },
+        "loaderId": { "type": "string" },
+        "url": { "type": "string" },
+        "securityOrigin": { "type": "string" },
+        "unreachableUrl": { "type": "string" },
+        "type": { "type": "string" },
+        "shown": { "type": "boolean" },
         "box": {
           "type": "object",
           "additionalProperties": false,
           "required": ["x", "y", "width", "height"],
           "properties": {
-            "x": {
-              "type": "number"
-            },
-            "y": {
-              "type": "number"
-            },
-            "width": {
-              "type": "number"
-            },
-            "height": {
-              "type": "number"
-            }
+            "x": { "type": "number" },
+            "y": { "type": "number" },
+            "width": { "type": "number" },
+            "height": { "type": "number" }
           },
           "description": "Frame box in the top page CSS pixel coordinate system of this capture. A zero area is a measured empty box, not a missing measurement."
         },
@@ -157,29 +108,15 @@
           "additionalProperties": false,
           "required": ["frameId", "loaderId", "origin"],
           "properties": {
-            "frameId": {
-              "type": "string",
-              "minLength": 1
-            },
-            "loaderId": {
-              "type": "string",
-              "minLength": 1
-            },
-            "origin": {
-              "type": "string"
-            }
+            "frameId": { "type": "string", "minLength": 1 },
+            "loaderId": { "type": "string", "minLength": 1 },
+            "origin": { "type": "string" }
           },
           "description": "Default context observed by the guard; only the same frame and loader identify this document."
         },
-        "opener": {
-          "type": "string"
-        },
-        "previous": {
-          "type": "boolean"
-        },
-        "creator": {
-          "type": "string"
-        }
+        "opener": { "type": "string" },
+        "previous": { "type": "boolean" },
+        "creator": { "type": "string" }
       }
     },
     "page": {
@@ -212,13 +149,8 @@
       "additionalProperties": false,
       "required": ["revision", "mixed"],
       "properties": {
-        "revision": {
-          "type": "string",
-          "minLength": 1
-        },
-        "mixed": {
-          "type": "boolean"
-        }
+        "revision": { "type": "string", "minLength": 1 },
+        "mixed": { "type": "boolean" }
       }
     },
     "pageDecision": {
@@ -226,9 +158,7 @@
       "additionalProperties": false,
       "required": ["mixed", "frames"],
       "properties": {
-        "mixed": {
-          "type": "boolean"
-        },
+        "mixed": { "type": "boolean" },
         "frames": {
           "type": "object",
           "additionalProperties": {
@@ -236,9 +166,7 @@
             "additionalProperties": false,
             "required": ["protected", "role", "capture"],
             "properties": {
-              "protected": {
-                "type": "boolean"
-              },
+              "protected": { "type": "boolean" },
               "role": {
                 "enum": [
                   "seven",
@@ -251,9 +179,7 @@
                   "ordinary"
                 ]
               },
-              "capture": {
-                "$ref": "#/$defs/capture"
-              }
+              "capture": { "$ref": "#/$defs/capture" }
             }
           }
         }
@@ -265,23 +191,18 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["result"],
-          "properties": {
-            "result": {
-              "type": "object"
-            }
-          }
+          "properties": { "result": { "type": "object" } }
         },
         {
           "type": "object",
           "additionalProperties": false,
           "required": ["action", "reason"],
           "properties": {
-            "action": {
-              "const": "refuse"
-            },
+            "action": { "const": "refuse" },
             "reason": {
               "enum": [
                 "surface.protected",
+                "resource.protected",
                 "extension.present",
                 "extension.shown",
                 "reply.unprojectable"

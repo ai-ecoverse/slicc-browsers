@@ -340,29 +340,22 @@ impl Engine {
 
     pub fn target(&self, facts: &TargetFacts) -> bool {
         let r = self.rules();
-        if facts
-            .kind
-            .as_ref()
-            .is_some_and(|t| !t.is_empty() && has(&r.target_types, t))
-        {
-            return true;
-        }
-        if !r.error_page.url.is_empty()
+        let error = !r.error_page.url.is_empty()
             && facts.document_url.as_ref() == Some(&r.error_page.url)
             && facts.unreachable_url.as_ref() == Some(&facts.url)
-            && !facts.navigating
-        {
-            return facts.previous;
-        }
-        if self.inheriting(&facts.url) {
-            return facts.previous
-                || matches!(facts.opener.as_deref(), Some("protected" | "unknown"))
-                || facts
-                    .context_origin
-                    .as_deref()
-                    .is_some_and(|o| o != "about://" && o.to_lowercase().starts_with("about:"));
-        }
-        self.url(&facts.url)
+            && !facts.navigating;
+        let url = if error { &r.error_page.url } else { &facts.url };
+        self.own_document(
+            url,
+            facts.kind.as_deref(),
+            facts.unreachable_url.as_deref(),
+            facts.context_origin.as_deref(),
+        )
+        .protected
+            || error && facts.previous
+            || self.inheriting(url)
+                && (facts.previous
+                    || matches!(facts.opener.as_deref(), Some("protected" | "unknown")))
     }
 
     pub fn kept(&self, text: &str) -> bool {

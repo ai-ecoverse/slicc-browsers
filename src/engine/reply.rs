@@ -146,11 +146,39 @@ impl Tree<'_, '_> {
 }
 
 impl Engine {
-    fn tree_reports_protected(&self, result: &Value) -> bool {
+    pub(super) fn extension_refusal(
+        &self,
+        page: &Partition<'_>,
+        method: &str,
+    ) -> Option<&'static str> {
+        let method = if method == "Page.screencastFrame" {
+            "Page.startScreencast"
+        } else {
+            method
+        };
+        let rules = &self.rules().extension_frames;
+        let mut foreign = page.frames.values().filter(|p| p.foreign_extension);
+        if super::has(&rules.while_present, method) && foreign.clone().next().is_some() {
+            Some("extension.present")
+        } else if super::has(&rules.when_shown, method)
+            && foreign.any(|p| p.facts.shown != Some(false))
+        {
+            Some("extension.shown")
+        } else {
+            None
+        }
+    }
+
+    fn tree_needs_projection(&self, result: &Value) -> bool {
         let mut nodes: Vec<_> = result.get("frameTree").into_iter().collect();
         while let Some(n) = nodes.pop() {
             if let Some(frame) = n.get("frame") {
-                if self.document_class(&carrier(frame)).protected {
+                if self.document_class(&carrier(frame)).protected
+                    || frame
+                        .get("unreachableUrl")
+                        .and_then(Value::as_str)
+                        .is_some_and(|u| self.url(u))
+                {
                     return true;
                 }
             }
@@ -182,14 +210,18 @@ impl Engine {
                 return Ok(refuse("reply.unprojectable"));
             }
         }
-        if !mixed {
-            if matches!(
-                facts.method.as_str(),
-                "Page.getFrameTree" | "Page.getResourceTree"
-            ) && self.tree_reports_protected(&facts.result)
-            {
-                return Ok(refuse("reply.unprojectable"));
-            }
+        if let Some(key) = self.extension_refusal(&page, &facts.method) {
+            return Ok(refuse(key));
+        }
+        let tree = matches!(
+            facts.method.as_str(),
+            "Page.getFrameTree" | "Page.getResourceTree"
+        );
+        if !mixed
+            && !(tree
+                && (page.frames.values().any(|f| f.foreign_extension)
+                    || self.tree_needs_projection(&facts.result)))
+        {
             return Ok(Reply::Result {
                 result: facts.result,
             });
@@ -225,27 +257,15 @@ impl Engine {
             | "Page.printToPDF"
             | "Page.startScreencast"
             | "Page.screencastFrame" => {
-                let method = if facts.method == "Page.screencastFrame" {
-                    "Page.startScreencast"
-                } else {
-                    &facts.method
-                };
-                let ext = &self.rules().extension_frames;
-                let foreign = || page.frames.values().filter(|p| p.foreign_extension);
-                if super::has(&ext.while_present, method) && foreign().next().is_some() {
-                    return Ok(refuse("extension.present"));
-                }
-                if super::has(&ext.when_shown, method)
-                    && foreign().any(|p| p.facts.shown != Some(false))
-                {
-                    return Ok(refuse("extension.shown"));
-                }
                 let mut rects = vec![];
                 for p in page
                     .frames
                     .values()
                     .filter(|p| !p.foreign_extension && p.capture() == Capture::Blank)
                 {
+                    if facts.method == "Page.printToPDF" {
+                        return Ok(refuse("resource.protected"));
+                    }
                     let Some(rect) = p.facts.bounds.as_ref().filter(|r| r.valid()) else {
                         return Ok(refuse("reply.unprojectable"));
                     };

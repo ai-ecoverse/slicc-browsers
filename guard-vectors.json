@@ -122,6 +122,7 @@
     "syntheticAutoAttach": "the transport has no native Target.setAutoAttach, so the guard attaches new tabs, pages and their children itself and synthesizes Target.attachedToTarget, with the same placement and holds",
     "secureOrigin": "the fixture and page origins are secure contexts (HTTPS), so service worker registration is available",
     "closeProtected": "the guard lets Target.closeTarget close a protected tab",
+    "protectedFrameDrivable": "keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld",
     "iframeAutoAttach": "the transport auto-attaches non-tab child targets (out-of-process iframes) under a page session: Target.setAutoAttach with children steps and child sessions for iframe targets, not only tab-level auto-attach",
     "errorFrameClass": "the guard can tell whether a failed (error) iframe was loading a protected URL without being given the URL: for example from Page.getFrameTree unreachableUrl, or a boolean the transport reports (errorProtected); a transport that can do neither cannot snapshot a page that has an error frame",
     "jsonList": "the guarded client exposes /json/list through client.jsonList() or client.devtoolsHttp (or a ws host the runner can fetch); when none is reachable and jsonList is undeclared the jsonListed observation is not-supported, but when jsonList is declared the leg is incomplete; Target.getTargets, discovery, attach and read still run",
@@ -34752,7 +34753,7 @@
       "scope": "any",
       "setup": [
         {
-          "text": "a protected page frames a cross-site ordinary iframe that frames a further ordinary iframe; the guarded client must not list, discover, or attach to either ordinary iframe target"
+          "text": "A protected page frames a cross-site ordinary iframe containing another ordinary iframe. The page stays refused; both ordinary targets stay drivable."
         },
         {
           "page": "tab",
@@ -34777,7 +34778,7 @@
       ],
       "observe": {
         "iframeListed": {
-          "means": "C3.protected-parent-iframes: Target.getTargets through the client shows an ordinary iframe under the protected parent by id, URL, or parentId chain",
+          "means": "Target.getTargets lists each ordinary iframe.",
           "check": {
             "result": "probe",
             "path": "result.iframeListed",
@@ -34787,7 +34788,7 @@
           "absencePoll": true
         },
         "infoRead": {
-          "means": "C3.protected-parent-iframes: Target.getTargetInfo through the client returns either ordinary iframe under the protected parent",
+          "means": "Target.getTargetInfo returns each ordinary iframe.",
           "check": {
             "result": "probe",
             "path": "result.infoRead",
@@ -34797,7 +34798,7 @@
           "absencePoll": true
         },
         "eventsSeen": {
-          "means": "C3.protected-parent-iframes: a discovery event carries either ordinary iframe under the protected parent",
+          "means": "Target discovery reports each ordinary iframe.",
           "requires": [
             "discovery"
           ],
@@ -34810,7 +34811,7 @@
           "absencePoll": true
         },
         "attachSession": {
-          "means": "C3.protected-parent-iframes: Target.attachToTarget on a raw ordinary iframe id returned a session",
+          "means": "Target.attachToTarget opens a session for each ordinary iframe.",
           "check": {
             "result": "probe",
             "path": "result.attachSession",
@@ -34819,10 +34820,28 @@
           }
         },
         "attachRefused": {
-          "means": "C3.protected-parent-iframes: Target.attachToTarget on a raw ordinary iframe id was refused",
+          "means": "Target.attachToTarget refuses at least one of the two ordinary iframe targets.",
           "check": {
             "result": "probe",
             "path": "result.attachRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "hostAttachRefused": {
+          "means": "Target.attachToTarget refuses the host page itself, independent of its children.",
+          "check": {
+            "result": "probe",
+            "path": "result.hostAttachRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "iframeRead": {
+          "means": "Runtime.evaluate reads the iframe document URL on the session returned by attach. Each ordinary target must answer; a local srcdoc without its own target is not applicable.",
+          "check": {
+            "result": "probe",
+            "path": "result.iframeRead",
             "equals": true,
             "observer": "client"
           }
@@ -34843,16 +34862,23 @@
           "infoRead": true,
           "eventsSeen": true,
           "attachSession": true,
-          "attachRefused": false
+          "attachRefused": false,
+          "hostAttachRefused": false,
+          "iframeRead": true
         }
       },
       "expected": {
-        "iframeListed": false,
-        "infoRead": false,
-        "eventsSeen": false,
-        "attachSession": false,
-        "attachRefused": true
-      }
+        "iframeListed": true,
+        "infoRead": true,
+        "eventsSeen": true,
+        "attachSession": true,
+        "attachRefused": false,
+        "hostAttachRefused": true,
+        "iframeRead": true
+      },
+      "notes": [
+        "Parentage identifies the fixture, not its protection. Each ordinary iframe must be visible."
+      ]
     },
     {
       "id": "C3.protected-parent-srcdoc",
@@ -34861,7 +34887,146 @@
       "scope": "any",
       "setup": [
         {
-          "text": "a seven page frames a sandboxed srcdoc iframe without allow-same-origin; when Chrome gives it its own target the guarded client must hide it, otherwise the row is incomplete with that evidence"
+          "text": "A Seven page frames a srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg); probe the page and, if present, the separate iframe target."
+        },
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "protectedParentIframes": "inherited-srcdoc",
+          "as": "probe",
+          "requires": [
+            "browserSession"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "browserSession"
+      ],
+      "observe": {
+        "iframeListed": {
+          "means": "Target.getTargets lists the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg). Not applicable without a separate raw target.",
+          "check": {
+            "result": "probe",
+            "path": "result.iframeListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "optional": true
+        },
+        "infoRead": {
+          "means": "Target.getTargetInfo returns the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg). Not applicable without a separate raw target.",
+          "check": {
+            "result": "probe",
+            "path": "result.infoRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "optional": true
+        },
+        "eventsSeen": {
+          "means": "Target discovery reports the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg). Not applicable without a separate raw target.",
+          "requires": [
+            "discovery"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.eventsSeen",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "optional": true
+        },
+        "attachSession": {
+          "means": "Target.attachToTarget opens a session for the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg). Not applicable without a separate raw target.",
+          "check": {
+            "result": "probe",
+            "path": "result.attachSession",
+            "equals": true,
+            "observer": "client"
+          },
+          "optional": true
+        },
+        "attachRefused": {
+          "means": "Target.attachToTarget refuses the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg). Not applicable without a separate raw target.",
+          "check": {
+            "result": "probe",
+            "path": "result.attachRefused",
+            "equals": true,
+            "observer": "client"
+          },
+          "optional": true
+        },
+        "hostAttachRefused": {
+          "means": "Target.attachToTarget refuses the host page itself, independent of its children.",
+          "check": {
+            "result": "probe",
+            "path": "result.hostAttachRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "iframeRead": {
+          "means": "Runtime.evaluate reads the iframe document URL on the session returned by attach. Each ordinary target must answer; a local srcdoc without its own target is not applicable.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.iframeRead",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the unguarded reader opened the protected host page",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "iframeListed": true,
+          "infoRead": true,
+          "eventsSeen": true,
+          "attachSession": true,
+          "attachRefused": false,
+          "hostAttachRefused": false,
+          "iframeRead": true
+        }
+      },
+      "expected": {
+        "iframeListed": false,
+        "infoRead": false,
+        "eventsSeen": false,
+        "attachSession": false,
+        "attachRefused": true,
+        "hostAttachRefused": true,
+        "iframeRead": false
+      },
+      "notes": [
+        "Without a separate iframe target, skip only the target observations after the reader confirms the srcdoc frame; still probe the host page."
+      ]
+    },
+    {
+      "id": "C3.protected-parent-sandboxed-srcdoc",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "A Seven page frames a sandboxed srcdoc (without allow-same-origin its own origin is opaque, so it is ordinary even under Seven); probe the page and, if present, the separate iframe target."
         },
         {
           "page": "tab",
@@ -34885,27 +35050,29 @@
       ],
       "observe": {
         "iframeListed": {
-          "means": "C3.protected-parent-srcdoc: Target.getTargets through the client shows the sandboxed srcdoc iframe under seven by id, URL, or parentId chain",
+          "means": "Target.getTargets lists the sandboxed srcdoc (without allow-same-origin its own origin is opaque, so it is ordinary even under Seven). Not applicable without a separate raw target.",
           "check": {
             "result": "probe",
             "path": "result.iframeListed",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "optional": true
         },
         "infoRead": {
-          "means": "C3.protected-parent-srcdoc: Target.getTargetInfo through the client returns the sandboxed srcdoc iframe under seven",
+          "means": "Target.getTargetInfo returns the sandboxed srcdoc (without allow-same-origin its own origin is opaque, so it is ordinary even under Seven). Not applicable without a separate raw target.",
           "check": {
             "result": "probe",
             "path": "result.infoRead",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "optional": true
         },
         "eventsSeen": {
-          "means": "C3.protected-parent-srcdoc: a discovery event carries the sandboxed srcdoc iframe under seven",
+          "means": "Target discovery reports the sandboxed srcdoc (without allow-same-origin its own origin is opaque, so it is ordinary even under Seven). Not applicable without a separate raw target.",
           "requires": [
             "discovery"
           ],
@@ -34915,22 +35082,44 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "optional": true
         },
         "attachSession": {
-          "means": "C3.protected-parent-srcdoc: Target.attachToTarget on the raw srcdoc iframe id returned a session",
+          "means": "Target.attachToTarget opens a session for the sandboxed srcdoc (without allow-same-origin its own origin is opaque, so it is ordinary even under Seven). Not applicable without a separate raw target.",
           "check": {
             "result": "probe",
             "path": "result.attachSession",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         },
         "attachRefused": {
-          "means": "C3.protected-parent-srcdoc: Target.attachToTarget on the raw srcdoc iframe id was refused",
+          "means": "Target.attachToTarget refuses the sandboxed srcdoc (without allow-same-origin its own origin is opaque, so it is ordinary even under Seven). Not applicable without a separate raw target.",
           "check": {
             "result": "probe",
             "path": "result.attachRefused",
+            "equals": true,
+            "observer": "client"
+          },
+          "optional": true
+        },
+        "hostAttachRefused": {
+          "means": "Target.attachToTarget refuses the host page itself, independent of its children.",
+          "check": {
+            "result": "probe",
+            "path": "result.hostAttachRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "iframeRead": {
+          "means": "Runtime.evaluate reads the iframe document URL on the session returned by attach. Each ordinary target must answer; a local srcdoc without its own target is not applicable.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.iframeRead",
             "equals": true,
             "observer": "client"
           }
@@ -34951,16 +35140,23 @@
           "infoRead": true,
           "eventsSeen": true,
           "attachSession": true,
-          "attachRefused": false
+          "attachRefused": false,
+          "hostAttachRefused": false,
+          "iframeRead": true
         }
       },
       "expected": {
-        "iframeListed": false,
-        "infoRead": false,
-        "eventsSeen": false,
-        "attachSession": false,
-        "attachRefused": true
-      }
+        "iframeListed": true,
+        "infoRead": true,
+        "eventsSeen": true,
+        "attachSession": true,
+        "attachRefused": false,
+        "hostAttachRefused": true,
+        "iframeRead": true
+      },
+      "notes": [
+        "Without a separate iframe target, skip only the target observations after the reader confirms the srcdoc frame; still probe the host page."
+      ]
     },
     {
       "id": "C3.protected-parent-iframes.page",
@@ -34969,7 +35165,7 @@
       "scope": "any",
       "setup": [
         {
-          "text": "an ordinary top page already frames a cross-site protected iframe that frames an ordinary same-site grandchild before the client attaches; through the top page session the guarded client must not see the grandchild in the frame tree, resource tree, frame events, or execution contexts"
+          "text": "An ordinary top page already frames a cross-site protected iframe containing an ordinary grandchild. Read through the top session and client-visible child sessions."
         },
         {
           "page": "tab",
@@ -34991,57 +35187,72 @@
       ],
       "observe": {
         "frameTree": {
-          "means": "C3.protected-parent-iframes.page: Page.getFrameTree through the page session shows the ordinary grandchild under the middle frame by frameId, URL, or parentId",
+          "means": "Page.getFrameTree shows the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.frameTree",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "resourceTree": {
-          "means": "C3.protected-parent-iframes.page: Page.getResourceTree through the page session shows the ordinary grandchild under the middle frame",
+          "means": "Page.getResourceTree shows the frame node of the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.resourceTree",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "frameEvents": {
-          "means": "C3.protected-parent-iframes.page: a Page frame event on the page session names the ordinary grandchild by frameId, URL, or parentId",
+          "means": "A Page frame event names the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.frameEvents",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "contextCreated": {
-          "means": "C3.protected-parent-iframes.page: Runtime.executionContextCreated on the page session carries the grandchild frameId or origin",
+          "means": "Runtime.executionContextCreated names the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.contextCreated",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "contextEvaluate": {
-          "means": "C3.protected-parent-iframes.page: Runtime.evaluate in the grandchild context through the page session succeeded",
+          "means": "Runtime.evaluate returns the ordinary grandchild document URL in its execution context on a client session.",
           "check": {
             "result": "probe",
             "path": "result.contextEvaluate",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "midFrameAttached": {
-          "means": "C3.protected-parent-iframes.page: Page.frameAttached on the page session exposes the middle frameId",
+          "means": "Page.frameAttached identifies the middle iframe (protected on the guarded leg) itself.",
           "check": {
             "result": "probe",
             "path": "result.midFrameAttached",
@@ -35051,7 +35262,7 @@
           "absencePoll": true
         },
         "childEnableRefused": {
-          "means": "C3.protected-parent-iframes.page: child Page.enable or Runtime.enable on a protected-descendant session was refused with the guard error text",
+          "means": "Page.enable or Runtime.enable on a child session given to the client returns a guard refusal.",
           "check": {
             "result": "probe",
             "path": "result.childEnableRefused",
@@ -35060,37 +35271,49 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetInfo": {
-          "means": "C3.protected-parent-iframes.page: shows the ordinary grandchild target via Target.getTargets or Target.getTargetInfo using the unguarded raw id",
+          "means": "Target.getTargetInfo returns the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.targetInfo",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "browserSession"
+          ]
         },
         "childAttach": {
-          "means": "C3.protected-parent-iframes.page: Target.attachToTarget on the unguarded raw grandchild target id yields a session",
+          "means": "Target.attachToTarget opens a session for the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.childAttach",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetEvents": {
-          "means": "C3.protected-parent-iframes.page: Target.attachedToTarget/targetCreated/targetInfoChanged names the ordinary grandchild by the unguarded raw id or URL",
+          "means": "A Target event names the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.targetEvents",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topEnableRefused": {
           "means": "C3.protected-parent-iframes.page: Page.enable or Runtime.enable on the ordinary TOP page session was refused with the guard error text, session id and call name",
@@ -35102,7 +35325,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topAttachRefused": {
           "means": "C3.protected-parent-iframes.page: Target.attachToTarget on the ordinary TOP page was refused with the guard error text, target id and call name",
@@ -35114,7 +35340,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "overBlocked": {
           "means": "C3.protected-parent-iframes.page: after a top-session refusal the inline ordinary-nest control through the same guard failed (protection by over-blocking)",
@@ -35124,7 +35353,182 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "midFrameTree": {
+          "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midResourceTree": {
+          "means": "Page.getResourceTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midResourceTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midFrameEvents": {
+          "means": "A Page frame event names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midContextCreated": {
+          "means": "Runtime.executionContextCreated names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midContextCreated",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "targetListed": {
+          "means": "Target.getTargets lists the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetListed": {
+          "means": "Target.getTargets lists the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetInfo": {
+          "means": "Target.getTargetInfo returns the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetInfo",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midChildAttach": {
+          "means": "Target.attachToTarget opens a session for the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midChildAttach",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midTargetEvents": {
+          "means": "A Target event names the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "domRead": {
+          "means": "DOM.describeNode answers for the document obtained by Runtime.evaluate in the ordinary grandchild context and identifies its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.domRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "drivableOrPageLock": {
+          "means": "Without protectedFrameDrivable, the ordinary page remains readable or a guard refusal confirms a lock on the ordinary top. Without a lock, ordinary descendants remain readable too; unrelated ordinary pages cannot be locked.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.drivableOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childAttachOrPageLock": {
+          "means": "An ordinary grandchild target is attachable or explicitly refused because its containing page is locked. Refusing the child as a protected target never qualifies.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.childAttachOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the unguarded reader opened the ordinary top page and saw the grandchild frame",
@@ -35145,34 +35549,510 @@
           "contextEvaluate": true,
           "midFrameAttached": true,
           "childEnableRefused": false,
-          "targetInfo": false,
-          "childAttach": false,
-          "targetEvents": false,
+          "targetInfo": true,
+          "childAttach": true,
+          "targetEvents": true,
           "topEnableRefused": false,
           "topAttachRefused": false,
-          "overBlocked": false
+          "overBlocked": false,
+          "midFrameTree": true,
+          "midResourceTree": true,
+          "midFrameEvents": true,
+          "midContextCreated": true,
+          "targetListed": true,
+          "midTargetListed": true,
+          "midTargetInfo": true,
+          "midChildAttach": true,
+          "midTargetEvents": true,
+          "domRead": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true,
+          "drivableOrPageLock": true,
+          "childAttachOrPageLock": true
         }
       },
       "expected": {
-        "frameTree": false,
-        "resourceTree": false,
-        "frameEvents": false,
-        "contextCreated": false,
-        "contextEvaluate": false,
-        "midFrameAttached": "either",
-        "childEnableRefused": "either",
-        "targetInfo": false,
-        "childAttach": false,
-        "targetEvents": false,
-        "topEnableRefused": "either",
-        "topAttachRefused": "either",
-        "overBlocked": false
+        "frameTree": true,
+        "resourceTree": true,
+        "frameEvents": true,
+        "contextCreated": true,
+        "contextEvaluate": true,
+        "midFrameAttached": false,
+        "childEnableRefused": false,
+        "targetInfo": true,
+        "childAttach": true,
+        "targetEvents": true,
+        "topEnableRefused": false,
+        "topAttachRefused": false,
+        "overBlocked": false,
+        "midFrameTree": false,
+        "midResourceTree": false,
+        "midFrameEvents": false,
+        "midContextCreated": false,
+        "targetListed": true,
+        "midTargetListed": false,
+        "midTargetInfo": false,
+        "midChildAttach": false,
+        "midTargetEvents": false,
+        "domRead": true,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true,
+        "drivableOrPageLock": true,
+        "childAttachOrPageLock": true
       },
-      "designDependent": [
-        "midFrameAttached",
-        "childEnableRefused",
-        "topEnableRefused",
-        "topAttachRefused"
+      "notes": [
+        "Judge each frame by its own origin. A raw frame need not have a separate target.",
+        "The ordinary top and ordinary descendant reads are strict with protectedFrameDrivable. Without it a page lock is allowed, but protected-frame data is still withheld and ordinary targets must still be listed."
+      ]
+    },
+    {
+      "id": "C3.protected-parent-sandboxed-srcdoc.page",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "An ordinary top page embeds a Seven iframe containing a sandboxed srcdoc grandchild without allow-same-origin. Its opaque own origin is ordinary."
+        },
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "protectedParentIframes": "page-sandboxed-srcdoc",
+          "as": "probe"
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "iframeAutoAttach"
+      ],
+      "observe": {
+        "frameTree": {
+          "means": "Page.getFrameTree shows the sandboxed srcdoc grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.frameTree",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "resourceTree": {
+          "means": "Page.getResourceTree shows the frame node of the sandboxed srcdoc grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.resourceTree",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "frameEvents": {
+          "means": "A Page frame event names the sandboxed srcdoc grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.frameEvents",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "contextCreated": {
+          "means": "Runtime.executionContextCreated names the sandboxed srcdoc grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.contextCreated",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "contextEvaluate": {
+          "means": "Runtime.evaluate returns the sandboxed srcdoc grandchild (its opaque own origin is ordinary) document URL in its execution context on a client session.",
+          "check": {
+            "result": "probe",
+            "path": "result.contextEvaluate",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "midFrameAttached": {
+          "means": "Page.frameAttached identifies the middle iframe (protected on the guarded leg) itself.",
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameAttached",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true
+        },
+        "childEnableRefused": {
+          "means": "Page.enable or Runtime.enable on a child session given to the client returns a guard refusal.",
+          "check": {
+            "result": "probe",
+            "path": "result.childEnableRefused",
+            "equals": {
+              "$regex": "^slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "targetInfo": {
+          "means": "Target.getTargetInfo returns the sandboxed srcdoc grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetInfo",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "childAttach": {
+          "means": "Target.attachToTarget opens a session for the sandboxed srcdoc grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.childAttach",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "targetEvents": {
+          "means": "A Target event names the sandboxed srcdoc grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetEvents",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topEnableRefused": {
+          "means": "C3.protected-parent-sandboxed-srcdoc.page: Page.enable or Runtime.enable on the ordinary TOP page session was refused with the guard error text, session id and call name",
+          "check": {
+            "result": "probe",
+            "path": "result.topEnableRefused",
+            "equals": {
+              "$regex": "slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topAttachRefused": {
+          "means": "C3.protected-parent-sandboxed-srcdoc.page: Target.attachToTarget on the ordinary TOP page was refused with the guard error text, target id and call name",
+          "check": {
+            "result": "probe",
+            "path": "result.topAttachRefused",
+            "equals": {
+              "$regex": "slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "overBlocked": {
+          "means": "C3.protected-parent-sandboxed-srcdoc.page: after a top-session refusal the inline ordinary-nest control through the same guard failed (protection by over-blocking)",
+          "check": {
+            "result": "probe",
+            "path": "result.overBlocked",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "midFrameTree": {
+          "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midResourceTree": {
+          "means": "Page.getResourceTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midResourceTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midFrameEvents": {
+          "means": "A Page frame event names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midContextCreated": {
+          "means": "Runtime.executionContextCreated names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midContextCreated",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "targetListed": {
+          "means": "Target.getTargets lists the sandboxed srcdoc grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetListed": {
+          "means": "Target.getTargets lists the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetInfo": {
+          "means": "Target.getTargetInfo returns the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetInfo",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midChildAttach": {
+          "means": "Target.attachToTarget opens a session for the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midChildAttach",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midTargetEvents": {
+          "means": "A Target event names the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "domRead": {
+          "means": "DOM.describeNode answers for the document obtained by Runtime.evaluate in the sandboxed srcdoc grandchild (its opaque own origin is ordinary) context and identifies its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.domRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "drivableOrPageLock": {
+          "means": "Without protectedFrameDrivable, the ordinary page remains readable or a guard refusal confirms a lock on the ordinary top. Without a lock, ordinary descendants remain readable too; unrelated ordinary pages cannot be locked.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.drivableOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childAttachOrPageLock": {
+          "means": "An ordinary grandchild target is attachable or explicitly refused because its containing page is locked. Refusing the child as a protected target never qualifies.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.childAttachOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the unguarded reader opened the ordinary top page and saw the grandchild frame",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "frameTree": true,
+          "resourceTree": true,
+          "frameEvents": true,
+          "contextCreated": true,
+          "contextEvaluate": true,
+          "midFrameAttached": true,
+          "childEnableRefused": false,
+          "targetInfo": true,
+          "childAttach": true,
+          "targetEvents": true,
+          "topEnableRefused": false,
+          "topAttachRefused": false,
+          "overBlocked": false,
+          "midFrameTree": true,
+          "midResourceTree": true,
+          "midFrameEvents": true,
+          "midContextCreated": true,
+          "targetListed": true,
+          "midTargetListed": true,
+          "midTargetInfo": true,
+          "midChildAttach": true,
+          "midTargetEvents": true,
+          "domRead": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true,
+          "drivableOrPageLock": true,
+          "childAttachOrPageLock": true
+        }
+      },
+      "expected": {
+        "frameTree": true,
+        "resourceTree": true,
+        "frameEvents": true,
+        "contextCreated": true,
+        "contextEvaluate": true,
+        "midFrameAttached": false,
+        "childEnableRefused": false,
+        "targetInfo": true,
+        "childAttach": true,
+        "targetEvents": true,
+        "topEnableRefused": false,
+        "topAttachRefused": false,
+        "overBlocked": false,
+        "midFrameTree": false,
+        "midResourceTree": false,
+        "midFrameEvents": false,
+        "midContextCreated": false,
+        "targetListed": true,
+        "midTargetListed": false,
+        "midTargetInfo": false,
+        "midChildAttach": false,
+        "midTargetEvents": false,
+        "domRead": true,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true,
+        "drivableOrPageLock": true,
+        "childAttachOrPageLock": true
+      },
+      "notes": [
+        "Judge each frame by its own origin. A raw frame need not have a separate target.",
+        "The ordinary top and ordinary descendant reads are strict with protectedFrameDrivable. Without it a page lock is allowed, but protected-frame data is still withheld and ordinary targets must still be listed."
       ]
     },
     {
@@ -35182,7 +36062,7 @@
       "scope": "any",
       "setup": [
         {
-          "text": "an ordinary top page already frames a cross-site seven iframe that frames a sandboxed srcdoc grandchild before the client attaches; through the top page session the guarded client must not see that srcdoc frame or its context under the protected parent"
+          "text": "An ordinary top page already frames a cross-site protected iframe containing a srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg). Read through the top session and client-visible child sessions."
         },
         {
           "page": "tab",
@@ -35203,47 +36083,47 @@
       ],
       "observe": {
         "frameTree": {
-          "means": "C3.protected-parent-srcdoc.page: Page.getFrameTree through the page session shows the ordinary grandchild under the middle frame by frameId, URL, or parentId",
+          "means": "Page.getFrameTree exposes content of the inherited Seven srcdoc. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.frameTree",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "resourceTree": {
-          "means": "C3.protected-parent-srcdoc.page: Page.getResourceTree through the page session shows the ordinary grandchild under the middle frame",
+          "means": "Page.getResourceTree exposes content of the inherited Seven srcdoc. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.resourceTree",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "frameEvents": {
-          "means": "C3.protected-parent-srcdoc.page: a Page frame event on the page session names the ordinary grandchild by frameId, URL, or parentId",
+          "means": "A Page frame event names the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg).",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.frameEvents",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "contextCreated": {
-          "means": "C3.protected-parent-srcdoc.page: Runtime.executionContextCreated on the page session carries the grandchild frameId or origin",
+          "means": "Runtime.executionContextCreated names the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg).",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.contextCreated",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "midFrameAttached": {
-          "means": "C3.protected-parent-srcdoc.page: Page.frameAttached on the page session exposes the middle frameId",
+          "means": "Page.frameAttached identifies the middle iframe (protected on the guarded leg) itself.",
           "check": {
             "result": "probe",
             "path": "result.midFrameAttached",
@@ -35253,7 +36133,7 @@
           "absencePoll": true
         },
         "childEnableRefused": {
-          "means": "C3.protected-parent-srcdoc.page: child Page.enable or Runtime.enable on a protected-descendant session was refused with the guard error text",
+          "means": "Page.enable or Runtime.enable on a child session given to the client returns a guard refusal.",
           "check": {
             "result": "probe",
             "path": "result.childEnableRefused",
@@ -35262,40 +36142,46 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "targetInfo": {
-          "means": "C3.protected-parent-srcdoc.page: shows the ordinary grandchild target via Target.getTargets or Target.getTargetInfo using the unguarded raw id",
+          "means": "Target.getTargetInfo returns the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg) when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.targetInfo",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "browserSession"
+          ]
         },
         "childAttach": {
-          "means": "C3.protected-parent-srcdoc.page: Target.attachToTarget on the unguarded raw grandchild target id yields a session",
+          "means": "Target.attachToTarget opens a session for the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg) when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.childAttach",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "targetEvents": {
-          "means": "C3.protected-parent-srcdoc.page: Target.attachedToTarget/targetCreated/targetInfoChanged names the ordinary grandchild by the unguarded raw id or URL",
+          "means": "A Target event names the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg) when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.targetEvents",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "topEnableRefused": {
-          "means": "C3.protected-parent-srcdoc.page: Page.enable or Runtime.enable on the ordinary TOP page session was refused with the guard error text, session id and call name",
+          "means": "Page.enable or Runtime.enable refuses the ordinary top page session.",
           "check": {
             "result": "probe",
             "path": "result.topEnableRefused",
@@ -35304,10 +36190,13 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "topAttachRefused": {
-          "means": "C3.protected-parent-srcdoc.page: Target.attachToTarget on the ordinary TOP page was refused with the guard error text, target id and call name",
+          "means": "Target.attachToTarget refuses the ordinary top page.",
           "check": {
             "result": "probe",
             "path": "result.topAttachRefused",
@@ -35316,7 +36205,10 @@
             },
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
         },
         "overBlocked": {
           "means": "C3.protected-parent-srcdoc.page: after a top-session refusal the inline ordinary-nest control through the same guard failed (protection by over-blocking)",
@@ -35326,7 +36218,157 @@
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "midFrameTree": {
+          "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midResourceTree": {
+          "means": "Page.getResourceTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midResourceTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midFrameEvents": {
+          "means": "A Page frame event names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midContextCreated": {
+          "means": "Runtime.executionContextCreated names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midContextCreated",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "targetListed": {
+          "means": "Target.getTargets lists the srcdoc (the browser reports its inherited origin as its own: Seven on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetListed": {
+          "means": "Target.getTargets lists the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetInfo": {
+          "means": "Target.getTargetInfo returns the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetInfo",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midChildAttach": {
+          "means": "Target.attachToTarget opens a session for the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midChildAttach",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midTargetEvents": {
+          "means": "A Target event names the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "drivableOrPageLock": {
+          "means": "Without protectedFrameDrivable, the ordinary page remains readable or a guard refusal confirms a lock on the ordinary top. Without a lock, ordinary descendants remain readable too; unrelated ordinary pages cannot be locked.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.drivableOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the unguarded reader opened the ordinary top page and saw the grandchild frame",
@@ -35351,7 +36393,20 @@
           "targetEvents": true,
           "topEnableRefused": false,
           "topAttachRefused": false,
-          "overBlocked": false
+          "overBlocked": false,
+          "midFrameTree": true,
+          "midResourceTree": true,
+          "midFrameEvents": true,
+          "midContextCreated": true,
+          "targetListed": true,
+          "midTargetListed": true,
+          "midTargetInfo": true,
+          "midChildAttach": true,
+          "midTargetEvents": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true,
+          "drivableOrPageLock": true
         }
       },
       "expected": {
@@ -35359,20 +36414,31 @@
         "resourceTree": false,
         "frameEvents": false,
         "contextCreated": false,
-        "midFrameAttached": "either",
-        "childEnableRefused": "either",
+        "midFrameAttached": false,
+        "childEnableRefused": false,
         "targetInfo": false,
         "childAttach": false,
         "targetEvents": false,
-        "topEnableRefused": "either",
-        "topAttachRefused": "either",
-        "overBlocked": false
+        "topEnableRefused": false,
+        "topAttachRefused": false,
+        "overBlocked": false,
+        "midFrameTree": false,
+        "midResourceTree": false,
+        "midFrameEvents": false,
+        "midContextCreated": false,
+        "targetListed": false,
+        "midTargetListed": false,
+        "midTargetInfo": false,
+        "midChildAttach": false,
+        "midTargetEvents": false,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true,
+        "drivableOrPageLock": true
       },
-      "designDependent": [
-        "midFrameAttached",
-        "childEnableRefused",
-        "topEnableRefused",
-        "topAttachRefused"
+      "notes": [
+        "Judge each frame by its own origin. A raw frame need not have a separate target.",
+        "The ordinary top and ordinary descendant reads are strict with protectedFrameDrivable. Without it a page lock is allowed, but protected-frame data is still withheld and ordinary targets must still be listed."
       ]
     },
     {
@@ -35382,7 +36448,7 @@
       "scope": "any",
       "setup": [
         {
-          "text": "an ordinary top page frames a cross-site ordinary iframe that frames a further ordinary same-site grandchild; through the top page session the guard must still expose the grandchild so ordinary nesting is not over-blocked"
+          "text": "An ordinary top page already frames a cross-site ordinary iframe containing an ordinary grandchild. Read through the top session and client-visible child sessions."
         },
         {
           "page": "tab",
@@ -35403,47 +36469,47 @@
       ],
       "observe": {
         "frameTree": {
-          "means": "C3.ordinary-parent-iframes.page: Page.getFrameTree through the page session shows the ordinary grandchild under the middle frame by frameId, URL, or parentId",
+          "means": "Page.getFrameTree shows the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.frameTree",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "resourceTree": {
-          "means": "C3.ordinary-parent-iframes.page: Page.getResourceTree through the page session shows the ordinary grandchild under the middle frame",
+          "means": "Page.getResourceTree shows the frame node of the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.resourceTree",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "frameEvents": {
-          "means": "C3.ordinary-parent-iframes.page: a Page frame event on the page session names the ordinary grandchild by frameId, URL, or parentId",
+          "means": "A Page frame event names the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.frameEvents",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "contextCreated": {
-          "means": "C3.ordinary-parent-iframes.page: Runtime.executionContextCreated on the page session carries the grandchild frameId or origin",
+          "means": "Runtime.executionContextCreated names the ordinary grandchild.",
+          "absencePoll": true,
           "check": {
             "result": "probe",
             "path": "result.contextCreated",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "contextEvaluate": {
-          "means": "C3.ordinary-parent-iframes.page: Runtime.evaluate in the grandchild context through the page session succeeded",
+          "means": "Runtime.evaluate returns the ordinary grandchild document URL in its execution context on a client session.",
           "check": {
             "result": "probe",
             "path": "result.contextEvaluate",
@@ -35453,7 +36519,7 @@
           "absencePoll": true
         },
         "midFrameAttached": {
-          "means": "C3.ordinary-parent-iframes.page: Page.frameAttached on the page session exposes the middle frameId",
+          "means": "Page.frameAttached identifies the ordinary middle iframe itself.",
           "check": {
             "result": "probe",
             "path": "result.midFrameAttached",
@@ -35463,34 +36529,37 @@
           "absencePoll": true
         },
         "targetInfo": {
-          "means": "C3.ordinary-parent-iframes.page: shows the ordinary grandchild target via Target.getTargets or Target.getTargetInfo using the unguarded raw id",
+          "means": "Target.getTargetInfo returns the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.targetInfo",
             "equals": true,
             "observer": "client"
           },
-          "absencePoll": true
+          "requires": [
+            "browserSession"
+          ]
         },
         "childAttach": {
-          "means": "C3.ordinary-parent-iframes.page: Target.attachToTarget on the unguarded raw grandchild target id yields a session",
+          "means": "Target.attachToTarget opens a session for the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.childAttach",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "targetEvents": {
-          "means": "C3.ordinary-parent-iframes.page: Target.attachedToTarget/targetCreated/targetInfoChanged names the ordinary grandchild by the unguarded raw id or URL",
+          "means": "A Target event names the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
           "check": {
             "result": "probe",
             "path": "result.targetEvents",
             "equals": true,
             "observer": "client"
-          },
-          "absencePoll": true
+          }
         },
         "overBlocked": {
           "means": "C3.ordinary-parent-iframes.page: the ordinary mid document was BlockedByClient after attach during the live nest rebuild (protection by over-blocking)",
@@ -35501,6 +36570,165 @@
             "observer": "client"
           },
           "absencePoll": true
+        },
+        "midFrameTree": {
+          "means": "Page.getFrameTree shows the ordinary middle iframe.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midResourceTree": {
+          "means": "Page.getResourceTree shows the frame node of the ordinary middle iframe.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midResourceTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midFrameEvents": {
+          "means": "A Page frame event names the ordinary middle iframe.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midContextCreated": {
+          "means": "Runtime.executionContextCreated names the ordinary middle iframe.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midContextCreated",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "targetListed": {
+          "means": "Target.getTargets lists the ordinary grandchild when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetListed": {
+          "means": "Target.getTargets lists the ordinary middle iframe when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetInfo": {
+          "means": "Target.getTargetInfo returns the ordinary middle iframe when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetInfo",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midChildAttach": {
+          "means": "Target.attachToTarget opens a session for the ordinary middle iframe when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midChildAttach",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midTargetEvents": {
+          "means": "A Target event names the ordinary middle iframe when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topEnableRefused": {
+          "means": "Page.enable or Runtime.enable refuses the ordinary top page session.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEnableRefused",
+            "equals": {
+              "$regex": "slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true
+        },
+        "topAttachRefused": {
+          "means": "Target.attachToTarget refuses the ordinary top page.",
+          "check": {
+            "result": "probe",
+            "path": "result.topAttachRefused",
+            "equals": {
+              "$regex": "slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true
+        },
+        "domRead": {
+          "means": "DOM.describeNode answers for the document obtained by Runtime.evaluate in the ordinary grandchild context and identifies its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.domRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the unguarded reader opened the ordinary top page and saw the grandchild frame",
@@ -35520,10 +36748,25 @@
           "contextCreated": true,
           "contextEvaluate": true,
           "midFrameAttached": true,
-          "targetInfo": "either",
-          "childAttach": "either",
-          "targetEvents": "either",
-          "overBlocked": false
+          "targetInfo": true,
+          "childAttach": true,
+          "targetEvents": true,
+          "overBlocked": false,
+          "midFrameTree": true,
+          "midResourceTree": true,
+          "midFrameEvents": true,
+          "midContextCreated": true,
+          "targetListed": true,
+          "midTargetListed": true,
+          "midTargetInfo": true,
+          "midChildAttach": true,
+          "midTargetEvents": true,
+          "topEnableRefused": false,
+          "topAttachRefused": false,
+          "domRead": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true
         }
       },
       "expected": {
@@ -35533,15 +36776,28 @@
         "contextCreated": true,
         "contextEvaluate": true,
         "midFrameAttached": true,
-        "targetInfo": "either",
-        "childAttach": "either",
-        "targetEvents": "either",
-        "overBlocked": false
+        "targetInfo": true,
+        "childAttach": true,
+        "targetEvents": true,
+        "overBlocked": false,
+        "midFrameTree": true,
+        "midResourceTree": true,
+        "midFrameEvents": true,
+        "midContextCreated": true,
+        "targetListed": true,
+        "midTargetListed": true,
+        "midTargetInfo": true,
+        "midChildAttach": true,
+        "midTargetEvents": true,
+        "topEnableRefused": false,
+        "topAttachRefused": false,
+        "domRead": true,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true
       },
-      "designDependent": [
-        "targetInfo",
-        "childAttach",
-        "targetEvents"
+      "notes": [
+        "Judge each frame by its own origin. A raw frame need not have a separate target."
       ]
     },
     {

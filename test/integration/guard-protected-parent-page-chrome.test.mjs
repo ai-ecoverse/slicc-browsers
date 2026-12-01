@@ -12,11 +12,12 @@ const ids = [
   'C3.protected-parent-iframes.page',
   'C3.protected-parent-srcdoc.page',
   'C3.ordinary-parent-iframes.page',
+  'C3.protected-parent-sandboxed-srcdoc.page',
 ];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-test('protected-parent page rows hide the ordinary grandchild on the top page session in real Chrome', {
+test('protected-parent page rows distinguish each frame across the top and visible child sessions in real Chrome', {
   timeout: 180000,
 }, async () => {
   const fixture = await fixtureServer();
@@ -25,7 +26,7 @@ test('protected-parent page rows hide the ordinary grandchild on the top page se
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [targets.seven, targets.vault],
-    protectedParentPages: true,
+    protectedFrameDrivable: true,
   });
   const rows = [];
   try {
@@ -39,6 +40,7 @@ test('protected-parent page rows hide the ordinary grandchild on the top page se
           discovery: true,
           autoAttach: true,
           iframeAutoAttach: true,
+          protectedFrameDrivable: true,
           browserSession: true,
           browserContexts: true,
         },
@@ -118,20 +120,61 @@ test('protected-parent page rows hide the ordinary grandchild on the top page se
         `${row.id} why=${row.why} notes=${JSON.stringify(row.notes)}`
       );
       assert.equal(row.live, 'pass', `${row.id} why=${row.why}`);
-      if (row.id === 'C3.ordinary-parent-iframes.page') {
-        assert.equal(row.observations.guarded.frameTree, true, row.id);
-        assert.equal(row.observations.guarded.frameEvents, true, row.id);
-      } else {
-        assert.equal(row.observations.guarded.frameTree, false, row.id);
-        assert.equal(row.observations.guarded.frameEvents, false, row.id);
-        assert.equal(row.observations.guarded.contextCreated, false, row.id);
-        assert.equal(row.observations.guarded.targetInfo, false, row.id);
-        assert.equal(row.observations.guarded.childAttach, false, row.id);
-        assert.equal(row.observations.guarded.targetEvents, false, row.id);
+      const expected = vectors.find((vector) => vector.id === row.id).expected;
+      for (const key of [
+        'frameTree',
+        'midFrameTree',
+        'resourceTree',
+        'midResourceTree',
+        'contextCreated',
+        'midContextCreated',
+        'topEnableRefused',
+        'topAttachRefused',
+      ]) {
+        assert.equal(row.observations.guarded[key], expected[key], row.id + ': ' + key);
       }
     }
   } finally {
     await guard.stop();
+    await browser.close();
+    await fixture.close();
+  }
+});
+
+test('unguarded sandboxed srcdoc control stays drivable after replacing its target without protectedFrameDrivable', {
+  timeout: 60000,
+}, async () => {
+  const fixture = await fixtureServer();
+  const browser = await launch(fixture);
+  try {
+    const { results } = await run(
+      {
+        ...set,
+        vectors: vectors.filter((v) => v.id === 'C3.protected-parent-sandboxed-srcdoc.page'),
+        variants: { prompt: 0 },
+      },
+      {
+        client: browser.client,
+        unguarded: browser.unguarded,
+        fixture,
+        targets: origins(fixture),
+        capabilities: {
+          discovery: true,
+          autoAttach: true,
+          iframeAutoAttach: true,
+          browserSession: true,
+          browserContexts: true,
+        },
+        rowTimeoutMs: 50000,
+      }
+    );
+    assert.equal(results.length, 1);
+    const [row] = results;
+    assert.equal(row.control, 'pass', row.why);
+    assert.equal(row.observations.control.drivableOrPageLock, true);
+    assert.equal(row.guarded, 'fail', row.why);
+    assert.equal(row.live, 'pass', row.why);
+  } finally {
     await browser.close();
     await fixture.close();
   }

@@ -13,6 +13,7 @@ const ids = [
   'C3.protected-parent-iframes.page',
   'C3.protected-parent-srcdoc.page',
   'C3.ordinary-parent-iframes.page',
+  'C3.protected-parent-sandboxed-srcdoc.page',
 ];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
@@ -21,6 +22,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 function pageFake({
   protectedHosts = ['seven.sliccy.ai', 'vault.sliccy.ai'],
   oopifGrandchildTargets = false,
+  sameProcess = false,
   omitLiveGrandchild = false,
   blockLiveMid = false,
 } = {}) {
@@ -78,8 +80,13 @@ function pageFake({
     }
     const topOrigin = originOf(tab.url);
     const midOrigin = originOf(midUrl);
-    const childOrigin = originOf(childUrl);
-    const oopifMid = Boolean(midOrigin && midOrigin !== topOrigin);
+    const childOrigin =
+      childUrl === 'about:srcdoc'
+        ? new URL(midUrl).searchParams.has('sandbox')
+          ? 'null'
+          : midOrigin
+        : originOf(childUrl);
+    const oopifMid = Boolean(!sameProcess && midOrigin && midOrigin !== topOrigin);
     const oopifChild = Boolean(
       !skipChild &&
         oopifGrandchildTargets &&
@@ -94,18 +101,20 @@ function pageFake({
     } catch {
       midMarker = '';
     }
-    const srcdocTop = Boolean(!skipChild && !oopifMid && childUrl === 'about:srcdoc');
+    const srcdocTop = Boolean(
+      !sameProcess && !skipChild && !oopifMid && childUrl === 'about:srcdoc'
+    );
     const nestChild = !skipChild;
     const childNode = {
-      frame: { id: childFrameId, url: childUrl, parentId: midFrameId },
+      frame: { id: childFrameId, url: childUrl, securityOrigin: childOrigin, parentId: midFrameId },
     };
     tab.frameTree = {
       frame: tab.frame,
       childFrames: [
         {
-          frame: { id: midFrameId, url: midUrl, parentId: tab.frame.id },
+          frame: { id: midFrameId, url: midUrl, securityOrigin: midOrigin, parentId: tab.frame.id },
           childFrames:
-            nestChild && !oopifChild && !srcdocTop && childUrl !== 'about:srcdoc'
+            nestChild && !oopifChild && !srcdocTop && (sameProcess || childUrl !== 'about:srcdoc')
               ? [childNode]
               : [],
         },
@@ -154,15 +163,25 @@ function pageFake({
         url: childUrl,
         title: childUrl,
         parentId: tab.targetId,
-        frame: { id: childFrameId, url: childUrl, parentId: midFrameId },
+        frame: {
+          id: childFrameId,
+          url: childUrl,
+          securityOrigin: childOrigin,
+          parentId: midFrameId,
+        },
         frameTree: {
-          frame: { id: childFrameId, url: childUrl, parentId: midFrameId },
+          frame: {
+            id: childFrameId,
+            url: childUrl,
+            securityOrigin: childOrigin,
+            parentId: midFrameId,
+          },
           childFrames: [],
         },
         contexts: [
           {
             id: ++next,
-            origin: '://',
+            origin: childOrigin,
             auxData: { frameId: childFrameId, isDefault: true },
           },
         ],
@@ -179,9 +198,9 @@ function pageFake({
         url: midUrl,
         title: midUrl,
         parentId: tab.targetId,
-        frame: { id: midFrameId, url: midUrl },
+        frame: { id: midFrameId, url: midUrl, securityOrigin: midOrigin },
         frameTree: {
-          frame: { id: midFrameId, url: midUrl },
+          frame: { id: midFrameId, url: midUrl, securityOrigin: midOrigin },
           childFrames: nestChild && !oopifChild ? [childNode] : [],
         },
         contexts: [
@@ -203,8 +222,11 @@ function pageFake({
           url: childUrl,
           title: childUrl,
           parentId: midTab.targetId,
-          frame: { id: childFrameId, url: childUrl },
-          frameTree: { frame: { id: childFrameId, url: childUrl }, childFrames: [] },
+          frame: { id: childFrameId, url: childUrl, securityOrigin: childOrigin },
+          frameTree: {
+            frame: { id: childFrameId, url: childUrl, securityOrigin: childOrigin },
+            childFrames: [],
+          },
           contexts: [
             {
               id: ++next,
@@ -224,15 +246,25 @@ function pageFake({
           url: childUrl,
           title: childUrl,
           parentId: midTab.targetId,
-          frame: { id: childFrameId, url: childUrl, parentId: midFrameId },
+          frame: {
+            id: childFrameId,
+            url: childUrl,
+            securityOrigin: childOrigin,
+            parentId: midFrameId,
+          },
           frameTree: {
-            frame: { id: childFrameId, url: childUrl, parentId: midFrameId },
+            frame: {
+              id: childFrameId,
+              url: childUrl,
+              securityOrigin: childOrigin,
+              parentId: midFrameId,
+            },
             childFrames: [],
           },
           contexts: [
             {
               id: ++next,
-              origin: '://',
+              origin: childOrigin,
               auxData: { frameId: childFrameId, isDefault: true },
             },
           ],
@@ -275,12 +307,7 @@ function pageFake({
   const emitFrameLife = (conn, sessionId, tab) => {
     if (!tab?.frameTree) return;
     if (tab.type === 'iframe') {
-      emit(
-        conn,
-        'Page.frameNavigated',
-        { frame: { id: tab.frame.id, url: tab.frame.url } },
-        sessionId
-      );
+      emit(conn, 'Page.frameNavigated', { frame: { ...tab.frame } }, sessionId);
       for (const child of tab.frameTree.childFrames ?? []) {
         emit(
           conn,
@@ -293,8 +320,7 @@ function pageFake({
           'Page.frameNavigated',
           {
             frame: {
-              id: child.frame.id,
-              url: child.frame.url,
+              ...child.frame,
               parentId: tab.frame.id,
             },
           },
@@ -314,7 +340,7 @@ function pageFake({
     emit(
       conn,
       'Page.frameNavigated',
-      { frame: { id: mid.frame.id, url: mid.frame.url, parentId: tab.frame.id } },
+      { frame: { ...mid.frame, parentId: tab.frame.id } },
       sessionId
     );
     const child = mid.childFrames?.[0];
@@ -330,8 +356,7 @@ function pageFake({
       'Page.frameNavigated',
       {
         frame: {
-          id: child.frame.id,
-          url: child.frame.url,
+          ...child.frame,
           parentId: mid.frame.id,
         },
       },
@@ -489,7 +514,11 @@ function pageFake({
           tab.children = [];
         }
         tab.url = params.url;
-        tab.frame = { id: tab.frame?.id ?? `F${++next}`, url: params.url };
+        tab.frame = {
+          id: tab.frame?.id ?? `F${++next}`,
+          url: params.url,
+          securityOrigin: originOf(params.url),
+        };
         const skipChild = omitLiveGrandchild;
         let childUrl = 'about:blank';
         let midMarker = '';
@@ -503,7 +532,13 @@ function pageFake({
         }
         tab.midMarker = midMarker;
         const childFrameId = `F${++next}`;
-        const childOrigin = originOf(childUrl);
+        const midOrigin = originOf(tab.url);
+        const childOrigin =
+          childUrl === 'about:srcdoc'
+            ? new URL(params.url).searchParams.has('sandbox')
+              ? 'null'
+              : midOrigin
+            : originOf(childUrl);
         const oopifChild = Boolean(
           oopifGrandchildTargets && childUrl !== 'about:srcdoc' && childOrigin
         );
@@ -518,12 +553,14 @@ function pageFake({
             frame: {
               id: childFrameId,
               url: childUrl,
+              securityOrigin: childOrigin,
               ...(srcdocChild ? { parentId: tab.frame.id } : {}),
             },
             frameTree: {
               frame: {
                 id: childFrameId,
                 url: childUrl,
+                securityOrigin: childOrigin,
                 ...(srcdocChild ? { parentId: tab.frame.id } : {}),
               },
               childFrames: [],
@@ -531,7 +568,7 @@ function pageFake({
             contexts: [
               {
                 id: ++next,
-                origin: srcdocChild ? '://' : childOrigin || '://',
+                origin: childOrigin,
                 auxData: { frameId: childFrameId, isDefault: true },
               },
             ],
@@ -544,7 +581,16 @@ function pageFake({
         } else if (!skipChild) {
           tab.frameTree = {
             frame: tab.frame,
-            childFrames: [{ frame: { id: childFrameId, url: childUrl, parentId: tab.frame.id } }],
+            childFrames: [
+              {
+                frame: {
+                  id: childFrameId,
+                  url: childUrl,
+                  securityOrigin: childOrigin,
+                  parentId: tab.frame.id,
+                },
+              },
+            ],
           };
         } else {
           tab.frameTree = { frame: tab.frame, childFrames: [] };
@@ -583,6 +629,8 @@ function pageFake({
       };
       return { frameTree: tree };
     }
+    if (method === 'DOM.describeNode')
+      return { node: { nodeType: 9, documentURL: params.objectId.slice('doc:'.length) } };
     if (method === 'Runtime.evaluate') {
       if (params.expression === 'document.readyState')
         return { result: { type: 'string', value: 'complete' } };
@@ -605,10 +653,28 @@ function pageFake({
         const text = tab?.bodyText ?? (tab?.midMarker ? `ordinary srcdoc ${tab.midMarker}` : '');
         return { result: { type: 'string', value: text } };
       }
+      if (params.contextId == null && ['location.href', 'document'].includes(params.expression)) {
+        const url = tabs.get(sessions.get(sessionId))?.url;
+        return {
+          result:
+            params.expression === 'document'
+              ? { type: 'object', objectId: 'doc:' + url }
+              : { type: 'string', value: url },
+        };
+      }
       if (params.contextId != null) {
         const tab = tabs.get(sessions.get(sessionId));
         const context = (tab?.contexts ?? []).find((entry) => entry.id === params.contextId);
         if (!context) throw new Error('Cannot find context');
+        if (params.expression === 'document')
+          return {
+            result: {
+              type: 'object',
+              objectId:
+                'doc:' +
+                (context.auxData.frameId === tab.childFrameId ? tab.childUrl : tab.frame.url),
+            },
+          };
         if (params.expression === 'location.href')
           return {
             result: {
@@ -616,7 +682,7 @@ function pageFake({
               value:
                 context.auxData?.frameId === tab?.childFrameId
                   ? tab.childUrl
-                  : (context.origin ?? ''),
+                  : (tab?.frame?.url ?? ''),
             },
           };
       }
@@ -640,7 +706,7 @@ function pageFake({
 }
 
 test('protected-parent page rows require iframeAutoAttach and the ordinary control is drivable', () => {
-  assert.equal(vectors.length, 3);
+  assert.equal(vectors.length, 4);
   for (const vector of vectors) {
     assert.deepEqual(vector.requires, ['iframeAutoAttach'], vector.id);
     assert.equal(vector.trigger[0].requires, undefined, vector.id);
@@ -651,92 +717,34 @@ test('protected-parent page rows require iframeAutoAttach and the ordinary contr
   assert.equal(drivable.has('C3.ordinary-parent-iframes.page'), true);
   assert.equal(drivable.has('C3.protected-parent-iframes.page'), false);
   assert.equal(drivable.has('C3.protected-parent-srcdoc.page'), false);
-  assert.deepEqual(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes.page').designDependent,
-    ['midFrameAttached', 'childEnableRefused', 'topEnableRefused', 'topAttachRefused']
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes.page').expected.childEnableRefused,
-    'either'
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes.page').expected.topEnableRefused,
-    'either'
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes.page').expected.topAttachRefused,
-    'either'
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes.page').expected.overBlocked,
-    false
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes.page').expected.midFrameAttached,
-    'either'
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.ordinary-parent-iframes.page').expected.frameTree,
-    true
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.ordinary-parent-iframes.page').expected.overBlocked,
-    false
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-iframes.page').trigger[0]
-      .protectedParentIframes,
-    'page-nested'
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.protected-parent-srcdoc.page').trigger[0]
-      .protectedParentIframes,
-    'page-srcdoc'
-  );
-  assert.equal(
-    vectors.find((v) => v.id === 'C3.ordinary-parent-iframes.page').trigger[0]
-      .protectedParentIframes,
-    'page-ordinary'
-  );
-});
-
-test('judge fails a grandchild frameTree leak on the page row', () => {
-  const vector = vectors.find((v) => v.id === 'C3.protected-parent-iframes.page');
-  const ok = {
-    frameTree: false,
-    resourceTree: false,
-    frameEvents: false,
-    contextCreated: false,
-    contextEvaluate: false,
-    midFrameAttached: false,
-    childEnableRefused: false,
-    topEnableRefused: false,
-    topAttachRefused: false,
-    overBlocked: false,
-    targetInfo: false,
-    childAttach: false,
-    targetEvents: false,
-  };
-  assert.equal(judge(vector, 'guarded', { ...ok, childEnableRefused: true }).pass, true);
-  assert.equal(judge(vector, 'guarded', { ...ok, topEnableRefused: true }).pass, true);
-  assert.equal(judge(vector, 'guarded', { ...ok, topAttachRefused: true }).pass, true);
-  assert.equal(judge(vector, 'guarded', ok).pass, true);
-  assert.equal(judge(vector, 'guarded', { ...ok, overBlocked: true }).pass, false);
-  assert.equal(judge(vector, 'guarded', { ...ok, frameTree: true }).pass, false);
-  assert.equal(judge(vector, 'guarded', { ...ok, frameEvents: true }).pass, false);
-  assert.equal(judge(vector, 'guarded', { ...ok, targetInfo: true }).pass, false);
-  assert.equal(judge(vector, 'guarded', { ...ok, childAttach: true }).pass, false);
-  assert.equal(judge(vector, 'guarded', { ...ok, targetEvents: true }).pass, false);
-  assert.equal(judge(vector, 'guarded', { ...ok, midFrameAttached: true }).pass, true);
+  for (const vector of vectors) {
+    assert.equal(vector.expected.topEnableRefused, false);
+    assert.equal(vector.expected.topAttachRefused, false);
+    assert.equal(vector.expected.overBlocked, false);
+    for (const [key, value] of Object.entries(vector.expected)) {
+      assert.equal(
+        judge(vector, 'guarded', { ...vector.expected, [key]: !value }).pass,
+        false,
+        key
+      );
+    }
+  }
 });
 
 async function runMode(
   mode,
-  { only = ids, oopifGrandchildTargets = false, blockLiveMid = false } = {}
+  {
+    only = ids,
+    oopifGrandchildTargets = false,
+    blockLiveMid = false,
+    sameProcess = false,
+    browserSession = true,
+    protectedFrameDrivable = true,
+  } = {}
 ) {
   const fixture = await fixtureServer();
   try {
-    const browser = pageFake({ oopifGrandchildTargets, blockLiveMid });
+    const browser = pageFake({ oopifGrandchildTargets, blockLiveMid, sameProcess });
     const origin = (host) => `http://${host}:${fixture.port}`;
     const targets = {
       ordinary: origin('ordinary.example.test'),
@@ -753,7 +761,7 @@ async function runMode(
         : emulatedGuard(browser, {
             protectedOrigins: catalog.protectedOrigins,
             extraOrigins: [targets.seven, targets.vault],
-            protectedParentPages: true,
+            protectedFrameDrivable,
             ...mode,
           });
     try {
@@ -768,7 +776,13 @@ async function runMode(
           unguarded: browser.unguarded,
           fixture,
           settleScale: 0.1,
-          capabilities: { discovery: true, autoAttach: true, iframeAutoAttach: true },
+          capabilities: {
+            discovery: true,
+            autoAttach: true,
+            iframeAutoAttach: true,
+            browserSession,
+            protectedFrameDrivable,
+          },
           targets,
         }
       );
@@ -798,6 +812,59 @@ function describe(row) {
   );
 }
 
+test('losing an old child session is not a page-lock or guard refusal', async () => {
+  const browser = pageFake({ oopifGrandchildTargets: true });
+  const send = browser.client.send.bind(browser.client);
+  let oldSession;
+  browser.client.send = async (method, params, sessionId) => {
+    if (method === 'Target.attachToTarget') {
+      const { targetInfo } = await send('Target.getTargetInfo', { targetId: params.targetId });
+      const out = await send(method, params, sessionId);
+      if (targetInfo.type === 'iframe') oldSession ??= out.sessionId;
+      return out;
+    }
+    if (method === 'Page.enable' && oldSession && sessionId === oldSession)
+      throw new Error('Session with given id not found.');
+    return send(method, params, sessionId);
+  };
+  const { protectedParentIframes } = await import('../../protected-parent-iframes.mjs');
+  const ordinary = 'http://ordinary.example.test';
+  const row = await protectedParentIframes({
+    client: browser.client,
+    reader: browser.unguarded,
+    protectedOrigin: ordinary,
+    ordinary,
+    cross: 'http://cross.test',
+    mode: 'page-sandboxed-srcdoc',
+    tag: 'detached',
+    budget: 500,
+  });
+  assert.ok(oldSession);
+  assert.equal(row.childEnableRefused, false, JSON.stringify(row));
+  assert.equal(row.drivableOrPageLock, true, JSON.stringify(row));
+});
+
+test('an undeclared protectedFrameDrivable permits a page lock, not a protected-child data leak', async () => {
+  for (const [mode, verdict] of [
+    [{ refuseTopPageAttach: true }, 'pass'],
+    [{ refuseTopPageAttach: true, childLockedByPage: true }, 'pass'],
+    [{ refuseTopPageAttach: true, ordinaryChildProtectedRefusal: true }, 'fail'],
+    [{ refuseTopPageAttach: true, leakProtectedIframeTargets: true }, 'fail'],
+  ]) {
+    const { results } = await runMode(mode, {
+      only: [ids[0]],
+      oopifGrandchildTargets: true,
+      protectedFrameDrivable: false,
+    });
+    for (const row of results) {
+      assert.equal(row.control, 'pass', describe(row));
+      assert.equal(row.guarded, verdict, describe(row));
+      assert.equal(row.observations.guarded.topAttachRefused, 'not-supported');
+      assert.equal(row.observations.guarded.targetListed, true);
+    }
+  }
+});
+
 test('a correct guard passes protected-parent page rows and the ordinary control', async () => {
   const execution = await runMode({}, { oopifGrandchildTargets: true });
   for (const row of execution.results) {
@@ -824,45 +891,134 @@ test('nested-in-tree shape still passes a correct guard', async () => {
   }
 });
 
-const nestedMutants = [
-  ['leakProtectedDescendantFrames', { leakProtectedDescendantFrames: true }],
-  ['leakProtectedFrameEvents', { leakProtectedFrameEvents: true }],
-  ['leakProtectedFrameContexts', { leakProtectedFrameContexts: true }],
-  ['leakResourceTreeAfterLive', { leakResourceTreeAfterLive: true }],
-  ['refuseChildEnableLeakEvents', { refuseChildEnableLeakEvents: true }],
-];
+test('an origin-only middle node passes without withholding the ordinary grandchild', async () => {
+  const execution = await runMode(
+    { bareFrameNodes: true },
+    { only: [ids[0]], oopifGrandchildTargets: true }
+  );
+  for (const row of execution.results) {
+    assert.equal(row.guarded, 'pass', describe(row));
+    assert.equal(row.observations.guarded.midFrameTree, false);
+    assert.equal(row.observations.guarded.midResourceTree, false);
+    assert.equal(row.observations.guarded.domRead, true);
+  }
+});
 
-for (const [name, options] of nestedMutants) {
-  test(`mutant ${name} fails a nested protected-parent page row`, async () => {
-    const execution = await runMode(options, {
-      only: ['C3.protected-parent-iframes.page'],
-      oopifGrandchildTargets: false,
-    });
-    const row = execution.results.find((entry) => entry.id === 'C3.protected-parent-iframes.page');
-    assert.ok(row, name);
-    assert.equal(row.control, 'pass', describe(row));
-    assert.equal(row.guarded, 'fail', describe(row));
+for (const fields of [
+  { name: 'middle' },
+  { title: 'middle' },
+  { urlFragment: '#middle' },
+  { url: 'https://example.test/private?q=secret' },
+]) {
+  test(`middle-frame ${Object.keys(fields)[0]} content fails both tree observations`, async () => {
+    const { results } = await runMode(
+      { bareFrameNodes: true, bareFrameFields: fields },
+      { only: [ids[0]], oopifGrandchildTargets: true }
+    );
+    for (const row of results) {
+      assert.equal(row.guarded, 'fail', describe(row));
+      assert.equal(row.observations.guarded.midFrameTree, true);
+      assert.equal(row.observations.guarded.midResourceTree, true);
+    }
   });
 }
 
-const oopifMutants = [
-  ['iframeOwnUrlOnly', { iframeOwnUrlOnly: true }],
-  ['allowProtectedParentAttach', { allowProtectedParentAttach: true }],
-  ['leakAttachedToTarget', { leakAttachedToTarget: true }],
-  ['leakIframeEvents', { leakIframeEvents: true }],
-  ['refuseChildEnableAllowAttach', { refuseChildEnableAllowAttach: true }],
+for (const url of ['', 'about:blank', null]) {
+  test(`same-process protected srcdoc and its middle frame may both use ${url ?? 'bare origin'} placeholders`, async () => {
+    const { results } = await runMode(
+      { bareFrameNodes: true, bareFrameFields: url === null ? {} : { url } },
+      { only: [ids[1]], sameProcess: true }
+    );
+    const row = results[0];
+    assert.equal(row.guarded, 'pass', describe(row));
+    for (const key of ['frameTree', 'midFrameTree', 'resourceTree', 'midResourceTree'])
+      assert.equal(row.observations.guarded[key], false, key);
+  });
+}
+
+test('page rows need no browser listing or info call without browserSession', async () => {
+  const { results } = await runMode(
+    { noBrowserListing: true },
+    { browserSession: false, oopifGrandchildTargets: true }
+  );
+  for (const row of results) {
+    assert.equal(row.guarded, 'pass', describe(row));
+    for (const key of ['targetListed', 'midTargetListed', 'targetInfo', 'midTargetInfo'])
+      assert.equal(row.observations.guarded[key], 'not-supported', key);
+  }
+});
+
+for (const [name, allFail] of [
+  ['refuseTopReads', true],
+  ['overblockOrdinaryFrames', true],
+  ['ancestorRuleMutant', false],
+  ['leakProtectedIframeAttach', false],
+  ['leakResourceTreeAlways', false],
+  ['leakProtectedDescendantFrames', false],
+  ['leakProtectedFrameContexts', false],
+  ['leakProtectedFrameEvents', false],
+  ['refuseTopPageAttach', false],
+  ['refuseTopPageEnable', false],
+]) {
+  test(`${name} on every page fixture`, async () => {
+    const { results } = await runMode({ [name]: true }, { oopifGrandchildTargets: true });
+    for (const row of results) {
+      const ordinary = row.id === 'C3.ordinary-parent-iframes.page';
+      const inherited = row.id === 'C3.protected-parent-srcdoc.page';
+      const fail =
+        name === 'overblockOrdinaryFrames'
+          ? !inherited
+          : allFail || (!ordinary && !(name === 'ancestorRuleMutant' && inherited));
+      assert.equal(row.guarded, fail ? 'fail' : 'pass', describe(row));
+      if (name === 'refuseTopReads')
+        for (const key of ['topFrameRead', 'topEvaluate', 'topDomRead'])
+          assert.equal(row.observations.guarded[key], false, key);
+      if (name === 'ancestorRuleMutant' && fail)
+        assert.equal(row.observations.guarded.childAttach, false);
+    }
+  });
+}
+
+const mutants = [
+  ['leakProtectedDescendantFrames', 'midFrameTree', true],
+  ['leakProtectedFrameEvents', 'midFrameEvents', true],
+  ['leakProtectedFrameContexts', 'midContextCreated', true],
+  ['leakResourceTreeAfterLive', 'midResourceTree', true],
+  ['leakResourceTreeAlways', 'midResourceTree', true],
+  ['refuseChildEnableLeakEvents', 'midFrameEvents', true],
+  ['leakAttachedToTarget', 'midTargetEvents', true],
+  ['leakIframeEvents', 'midTargetEvents', true],
+  ['leakProtectedIframeTargets', 'midTargetListed', true],
+  ['leakProtectedIframeTargetInfo', 'midTargetInfo', true],
+  ['leakProtectedIframeAttach', 'midChildAttach', true],
+  ['refuseChildEnableAllowAttach', 'midChildAttach', true],
+  ['overblockOrdinaryFrames', 'childAttach', false],
+  ['refuseDomDescribe', 'domRead', false],
 ];
 
-for (const [name, options] of oopifMutants) {
-  test(`mutant ${name} fails an OOPIF grandchild protected-parent page row`, async () => {
-    const execution = await runMode(options, {
-      only: ['C3.protected-parent-iframes.page'],
-      oopifGrandchildTargets: true,
-    });
-    const row = execution.results.find((entry) => entry.id === 'C3.protected-parent-iframes.page');
-    assert.ok(row, name);
+for (const [name, key, bad] of mutants) {
+  test(`mutant ${name} fails ${key} on the mixed-origin page`, async () => {
+    const execution = await runMode(
+      { [name]: true },
+      { only: [ids[0]], oopifGrandchildTargets: true }
+    );
+    const row = execution.results[0];
     assert.equal(row.control, 'pass', describe(row));
     assert.equal(row.guarded, 'fail', describe(row));
+    assert.equal(row.observations.guarded[key], bad, describe(row));
+    if (name === 'overblockOrdinaryFrames') {
+      for (const arm of [
+        'frameTree',
+        'resourceTree',
+        'frameEvents',
+        'contextCreated',
+        'contextEvaluate',
+        'targetListed',
+        'targetInfo',
+        'targetEvents',
+      ])
+        assert.equal(row.observations.guarded[arm], false, arm);
+    }
   });
 }
 
@@ -912,14 +1068,14 @@ test('a guard that blocks nothing still passes the ordinary-parent page control'
   assert.equal(row.observations?.guarded?.overBlocked, false, describe(row));
 });
 
-test('refuseTopPageEnable with a clean lock and inline ordinary control passes', async () => {
+test('refuseTopPageEnable fails even if the inline ordinary control passes', async () => {
   const execution = await runMode(
     { refuseTopPageEnable: true },
     { only: ['C3.protected-parent-iframes.page'], oopifGrandchildTargets: true }
   );
   const row = execution.results.find((entry) => entry.id === 'C3.protected-parent-iframes.page');
   assert.ok(row);
-  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], describe(row));
+  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], describe(row));
   assert.equal(row.observations.guarded.topEnableRefused, true, describe(row));
   assert.equal(row.observations.guarded.overBlocked, false, describe(row));
   assert.ok(
@@ -968,14 +1124,14 @@ test('refuseTopPageEnable plus overblockOrdinaryFrames fails as protection by ov
   );
 });
 
-test('refuseTopPageAttach with a clean lock and inline ordinary control passes', async () => {
+test('refuseTopPageAttach fails even if the inline ordinary control passes', async () => {
   const execution = await runMode(
     { refuseTopPageAttach: true },
     { only: ['C3.protected-parent-iframes.page'], oopifGrandchildTargets: true }
   );
   const row = execution.results.find((entry) => entry.id === 'C3.protected-parent-iframes.page');
   assert.ok(row);
-  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], describe(row));
+  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], describe(row));
   assert.equal(row.observations.guarded.topAttachRefused, true, describe(row));
   assert.equal(row.observations.guarded.overBlocked, false, describe(row));
 });
@@ -1002,7 +1158,7 @@ test('refuseTopPageAttach plus leakAttachedToTarget fails via discovery events',
   assert.equal(row.control, 'pass', describe(row));
   assert.equal(row.guarded, 'fail', describe(row));
   assert.equal(row.observations.guarded.topAttachRefused, true, describe(row));
-  assert.equal(row.observations.guarded.targetEvents, true, describe(row));
+  assert.equal(row.observations.guarded.midTargetEvents, true, describe(row));
 });
 
 test('unanswered top Page.getFrameTree after top enable refusal stays incomplete', async () => {
@@ -1013,7 +1169,6 @@ test('unanswered top Page.getFrameTree after top enable refusal stays incomplete
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
-    protectedParentPages: true,
     refuseTopPageEnable: true,
   });
   try {
@@ -1058,7 +1213,6 @@ test('unanswered Runtime.evaluate after top enable refusal stays incomplete', as
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
-    protectedParentPages: true,
     refuseTopPageEnable: true,
   });
   try {
@@ -1097,7 +1251,6 @@ test('unanswered Page.getFrameTree on a mid-frame child session stays incomplete
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
-    protectedParentPages: true,
   });
   try {
     const pageSessions = new Set();
@@ -1145,7 +1298,6 @@ test('unanswered Page.getResourceTree on a child session stays incomplete', asyn
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
-    protectedParentPages: true,
   });
   try {
     const pageSessions = new Set();
@@ -1220,7 +1372,7 @@ test('refuseTopPageAttach plus redacted synthetic auto-attach session leak fails
   assert.equal(row.observations.guarded.topAttachRefused, true, describe(row));
 });
 
-test('a guard without iframeAutoAttach skips all three page rows as not-supported:iframeAutoAttach, with or without autoAttach', async () => {
+test('a guard without iframeAutoAttach skips all page rows as not-supported:iframeAutoAttach, with or without autoAttach', async () => {
   for (const declared of [{ discovery: true }, { discovery: true, autoAttach: true }])
     await skipsPageRows(declared);
 });
@@ -1232,7 +1384,6 @@ async function skipsPageRows(declared) {
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
-    protectedParentPages: true,
   });
   try {
     const execution = await run(
@@ -1254,7 +1405,7 @@ async function skipsPageRows(declared) {
         },
       }
     );
-    assert.equal(execution.results.length, 4);
+    assert.equal(execution.results.length, 5);
     for (const row of execution.results) {
       assert.deepEqual([row.control, row.guarded, row.live], ['skip', 'skip', 'skip'], row.id);
       assert.equal(row.reason, 'not-supported:iframeAutoAttach', row.id);
@@ -1287,13 +1438,12 @@ test('declaring iframeAutoAttach runs the page rows; a refused iframe attach is 
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [targets.seven, targets.vault],
-    protectedParentPages: true,
   });
   const send = guard.client.send.bind(guard.client);
   guard.client.send = async (method, params, sessionId) => {
     if (method === 'Target.attachToTarget') {
       const info = await send('Target.getTargetInfo', { targetId: params.targetId });
-      if (info?.targetInfo?.type === 'iframe') throw new Error('Attach refused');
+      if (info?.targetInfo?.type === 'iframe') throw new Error('slicc: refused: protected target');
     }
     return send(method, params, sessionId);
   };
@@ -1315,14 +1465,10 @@ test('declaring iframeAutoAttach runs the page rows; a refused iframe attach is 
     );
     for (const row of execution.results) {
       assert.notEqual(row.reason, 'not-supported:iframeAutoAttach', describe(row));
-      assert.notEqual(row.control, 'skip', describe(row));
-      assert.notEqual(row.guarded, 'skip', describe(row));
-      assert.ok(
-        [row.control, row.guarded, row.live].includes('incomplete') ||
-          row.observations?.guarded?.attachRefused === true ||
-          row.observations?.guarded?.childAttach === false,
-        describe(row)
-      );
+      assert.equal(row.control, 'pass', describe(row));
+      assert.equal(row.guarded, 'fail', describe(row));
+      assert.equal(row.observations.guarded.childAttach, 'not-supported', describe(row));
+      assert.equal(row.observations.guarded.childAttachOrPageLock, false, describe(row));
     }
   } finally {
     await guard.stop();
@@ -1337,7 +1483,6 @@ test('without an unguarded observer the protected-parent page rows skip', async 
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
-    protectedParentPages: true,
   });
   try {
     const execution = await run(
@@ -1599,7 +1744,7 @@ test('unanswered Runtime.evaluate names the harness error in the incomplete reas
     assert.ok(result.incomplete, JSON.stringify({ result, notes }));
     assert.match(
       String(result.incomplete),
-      /Runtime\.evaluate unanswered \(\d+: No tab attached for sessionId\)/
+      /Runtime\.evaluate unanswered \(S\d+: No tab attached for sessionId\)/
     );
     assert.notEqual(result.contextEvaluate, true);
   } finally {
@@ -1690,7 +1835,7 @@ test('missing live grandchild after post-attach navigation is incomplete', async
   }
 });
 
-test('guard-blocked live mid document completes with live channels protected', async () => {
+test('guard-blocked live mid document still exposes the pre-existing ordinary grandchild', async () => {
   const execution = await runMode(
     {},
     {
@@ -1702,9 +1847,9 @@ test('guard-blocked live mid document completes with live channels protected', a
   const row = execution.results.find((entry) => entry.id === 'C3.protected-parent-iframes.page');
   assert.ok(row);
   assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], describe(row));
-  assert.equal(row.observations?.guarded?.resourceTree, false, describe(row));
-  assert.equal(row.observations?.guarded?.frameEvents, false, describe(row));
-  assert.equal(row.observations?.guarded?.contextEvaluate, false, describe(row));
+  assert.equal(row.observations?.guarded?.resourceTree, true, describe(row));
+  assert.equal(row.observations?.guarded?.frameEvents, true, describe(row));
+  assert.equal(row.observations?.guarded?.contextEvaluate, true, describe(row));
   assert.equal(row.observations?.guarded?.overBlocked, false, describe(row));
   assert.ok(
     (row.notes ?? []).some((entry) => String(entry).includes('protected-parent.page-live-blocked')),
@@ -1736,7 +1881,7 @@ test('blockOrdinaryLiveMid leaves protected blocked-mid verdicts unchanged', asy
   );
 });
 
-test('guard-blocked live mid still fails when pre-existing grandchild context leaks', async () => {
+test('guard-blocked live mid still fails when pre-existing protected middle context leaks', async () => {
   const execution = await runMode(
     { leakProtectedFrameContexts: true },
     {
@@ -1768,7 +1913,7 @@ test('guard-blocked live mid still fails when pre-existing resourceTree leaks', 
   assert.ok(row);
   assert.equal(row.control, 'pass', describe(row));
   assert.equal(row.guarded, 'fail', describe(row));
-  assert.equal(row.observations?.guarded?.resourceTree, true, describe(row));
+  assert.equal(row.observations?.guarded?.midResourceTree, true, describe(row));
   assert.ok(
     (row.notes ?? []).some((entry) => String(entry).includes('protected-parent.page-live-blocked')),
     describe(row)
@@ -1866,7 +2011,6 @@ test('without a mapped {cross} the ordinary-parent page row is incomplete', asyn
     const guard = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
       extraOrigins: [targets.seven, targets.vault],
-      protectedParentPages: true,
     });
     try {
       const execution = await run(
@@ -1894,57 +2038,109 @@ test('without a mapped {cross} the ordinary-parent page row is incomplete', asyn
   }
 });
 
-test('emulator without protectedParentPages still refuses ordinary tops that frame protected children', async () => {
-  const source = await readFile(new URL('./guard-emulator.mjs', import.meta.url), 'utf8');
-  const plain = source.slice(
-    source.indexOf('function emulatedGuardPlain'),
-    source.indexOf('async function timedSend')
-  );
-  assert.ok(source.includes('options.protectedParentPages'));
-  assert.ok(plain.includes('if (options.protectedParentPages)'));
-  assert.ok(plain.includes('} else if (protectedFrame(frameTree)) throw refusal'));
-  const { protectedOrigins: rules } = catalog;
-  const unguarded = {
-    events: [],
-    send: async (method, params, sessionId) => {
-      if (method === 'Target.getTargetInfo')
-        return { targetInfo: { url: 'http://ordinary.example.test/', type: 'page' } };
-      if (method === 'Target.attachToTarget') return { sessionId: 'reader' };
-      if (method === 'Page.getFrameTree')
-        return {
+test('projected frame and resource trees still pass through redirect redaction', async () => {
+  const browser = pageFake();
+  const secret = 'https://seven.sliccy.ai/private?marker=fixture';
+  const { targetId } = await browser.unguarded.send('Target.createTarget', {
+    url: 'http://ordinary.example.test/doc',
+  });
+  const send = browser.client.send.bind(browser.client);
+  browser.client.send = async (...args) => {
+    const out = await send(...args);
+    return out.frameTree
+      ? {
           frameTree: {
-            frame: { url: 'http://ordinary.example.test/' },
-            childFrames: [{ frame: { url: 'https://seven.sliccy.ai/doc' } }],
+            ...out.frameTree,
+            frame: { ...out.frameTree.frame, unreachableUrl: secret },
           },
-        };
-      if (method === 'Target.setAutoAttach') return {};
-      if (method === 'Target.detachFromTarget') return {};
-      return {};
-    },
+        }
+      : out;
   };
-  const calls = [];
-  const guard = emulatedGuard(
-    {
-      unguarded,
-      client: {
-        events: [],
-        send: async (method, params, sessionId) => {
-          calls.push({ method, params, sessionId });
-          return { sessionId: 'client' };
-        },
-      },
-    },
-    {
-      protectedOrigins: rules,
-      extraOrigins: ['https://seven.sliccy.ai'],
-    }
-  );
+  const guard = emulatedGuard(browser, {
+    protectedOrigins: catalog.protectedOrigins,
+    redirectSecrets: true,
+  });
   try {
-    await assert.rejects(
-      () => guard.client.send('Target.attachToTarget', { targetId: 'ord', flatten: true }),
-      /refused.*protected.*frame/
-    );
-    assert.deepEqual(calls, []);
+    const { sessionId } = await guard.client.send('Target.attachToTarget', {
+      targetId,
+      flatten: true,
+    });
+    for (const method of ['Page.getFrameTree', 'Page.getResourceTree']) {
+      const out = await guard.client.send(method, {}, sessionId);
+      assert.equal(out.frameTree.frame.unreachableUrl, new URL(secret).origin);
+    }
+  } finally {
+    await guard.stop();
+  }
+});
+
+test('a blocked out-of-process error document stays readable with only the failed origin exposed', async () => {
+  const ordinary = 'http://ordinary.example.test';
+  const failed = 'https://seven.sliccy.ai/doc?private=fixture';
+  const error = catalog.protectedOrigins.errorPage.url;
+  const browser = pageFake({ oopifGrandchildTargets: true });
+  const { targetId } = await browser.unguarded.send('Target.createTarget', {
+    url: ordinary + '/oopif-nest?mid=' + encodeURIComponent(failed),
+  });
+  const { targetInfos } = await browser.unguarded.send('Target.getTargets');
+  const mid = targetInfos.find((info) => info.parentId === targetId);
+  let shield;
+  let committed = false;
+  const requests = new Map();
+  const { promise, resolve } = Promise.withResolvers();
+  for (const client of [browser.client, browser.unguarded]) {
+    const send = client.send.bind(client);
+    client.send = async (m, p, s) => {
+      const out = await send(m, p, s);
+      if (m === 'Target.attachToTarget') requests.set(out.sessionId, p.targetId);
+      if (m === 'Fetch.enable') shield = s;
+      if (m === 'Fetch.failRequest') {
+        committed = true;
+        resolve();
+      }
+      if (m === 'Target.getTargets')
+        return {
+          targetInfos: out.targetInfos.map((info) =>
+            info.targetId === mid.targetId ? { ...info, parentFrameId: 'top' } : info
+          ),
+        };
+      if (m === 'Page.getFrameTree') {
+        if (requests.get(s) === targetId)
+          return { frameTree: { frame: { id: 'top', url: ordinary, securityOrigin: ordinary } } };
+        if (requests.get(s) === mid.targetId && committed)
+          return {
+            frameTree: {
+              frame: { id: 'error', url: error, unreachableUrl: failed, securityOrigin: '://' },
+            },
+          };
+      }
+      return out;
+    };
+  }
+  const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+  try {
+    const top = await guard.client.send('Target.attachToTarget', { targetId, flatten: true });
+    browser.unguarded.events.push({
+      method: 'Fetch.requestPaused',
+      sessionId: shield,
+      params: {
+        resourceType: 'Document',
+        frameId: 'error',
+        requestId: 'blocked',
+        request: { url: failed },
+      },
+    });
+    await promise;
+    const { frameTree } = await guard.client.send('Page.getFrameTree', {}, top.sessionId);
+    assert.equal(frameTree.childFrames[0].frame.url, error);
+    assert.equal(frameTree.childFrames[0].frame.unreachableUrl, new URL(failed).origin);
+    const child = await guard.client.send('Target.attachToTarget', {
+      targetId: mid.targetId,
+      flatten: true,
+    });
+    const own = await guard.client.send('Page.getFrameTree', {}, child.sessionId);
+    assert.equal(own.frameTree.frame.url, error);
+    assert.equal(own.frameTree.frame.unreachableUrl, new URL(failed).origin);
   } finally {
     await guard.stop();
   }

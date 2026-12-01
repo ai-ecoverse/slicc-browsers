@@ -8,32 +8,115 @@ import { applySignInHold } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function iframeAncestorProtected(unguarded, catalog, info, options, decisions) {
+function protectedOrigin(catalog, origin) {
+  return typeof origin === 'string' && catalog?.url(origin, { readOnly: true });
+}
+
+async function readIframeDecision(unguarded, catalog, info, options, frameBlocked) {
   if (!catalog || info?.type !== 'iframe') return false;
-  if (options.iframeOwnUrlOnly) return Boolean(catalog.url(info.url));
-  const listed = await unguarded.send('Target.getTargets').catch(() => null);
-  const byId = new Map((listed?.targetInfos ?? []).map((entry) => [entry.targetId, entry]));
-  let depth = 0;
-  let cur = info;
-  const seen = new Set();
-  while (cur?.parentId) {
-    if (seen.has(cur.parentId)) break;
-    seen.add(cur.parentId);
-    const parent = byId.get(cur.parentId);
-    if (!parent) break;
-    depth += 1;
-    const held = decisions.get(parent.targetId) === true;
-    const protectedUrl = Boolean(catalog.url(parent.url));
-    if (options.iframeHeldParentOnly) {
-      if (held) return true;
-    } else if (protectedUrl || held) {
-      if (options.leakNestedIframeOnly && depth > 1) return false;
-      return true;
+  if (options.overblockOrdinaryFrames) return true;
+  const attached = await unguarded
+    .send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
+    .catch(() => null);
+  if (!attached?.sessionId) return false;
+  try {
+    const tree = await timedSend(
+      unguarded,
+      'Page.getFrameTree',
+      {},
+      attached.sessionId,
+      1500,
+      'read iframe origin'
+    ).catch(() => null);
+    if (['about:srcdoc', 'about:blank'].includes(info.url) && tree?.frameTree?.frame) {
+      const own = await unguarded
+        .send(
+          'Runtime.evaluate',
+          { expression: 'self.origin', returnByValue: true },
+          attached.sessionId
+        )
+        .catch(() => null);
+      if (typeof own?.result?.value === 'string') return protectedOrigin(catalog, own.result.value);
     }
-    if (parent.type !== 'iframe') break;
-    cur = parent;
+    frameProtection(tree?.frameTree, catalog, options, frameBlocked);
+    return Boolean(frameBlocked.get(tree?.frameTree?.frame?.id));
+  } finally {
+    await unguarded
+      .send('Target.detachFromTarget', { sessionId: attached.sessionId })
+      .catch(() => {});
   }
-  return false;
+}
+
+function privilegedDocument(catalog, rules, url) {
+  return (
+    rules.protectedSchemes?.includes(parseURL(url)?.protocol.slice(0, -1)) &&
+    protectedOrigin(catalog, url)
+  );
+}
+
+async function checkBrowserPage(reader, catalog, rules, tree, sessionId) {
+  const check = (node) =>
+    privilegedDocument(catalog, rules, node.frame?.url) || (node.childFrames ?? []).some(check);
+  if (!rules.schemeExceptions?.includes(tree?.frame?.url?.replace(/\/$/, ''))) return;
+  if (check(tree)) throw new Error('slicc: refused: protected browser frame');
+  const start = reader.events.length;
+  const auto = { autoAttach: true, flatten: true, waitForDebuggerOnStart: false };
+  try {
+    await reader.send('Target.setAutoAttach', auto, sessionId);
+    const blocked = reader.events
+      .slice(start)
+      .some(
+        (event) =>
+          event.sessionId === sessionId &&
+          event.method === 'Target.attachedToTarget' &&
+          event.params.targetInfo.type === 'iframe' &&
+          privilegedDocument(catalog, rules, event.params.targetInfo.url)
+      );
+    if (blocked) throw new Error('slicc: refused: protected out-of-process browser frame');
+  } finally {
+    await reader.send('Target.setAutoAttach', { ...auto, autoAttach: false }, sessionId);
+  }
+}
+
+async function includeErrorDocuments(reader, tree, catalog, errorURL) {
+  const nodes = new Map();
+  const index = (node) => {
+    nodes.set(node.frame.id, node);
+    for (const child of node.childFrames ?? []) index(child);
+  };
+  index(tree);
+  const listed = await reader.send('Target.getTargets').catch(() => null);
+  for (const info of listed?.targetInfos ?? []) {
+    const parent = nodes.get(info.parentFrameId);
+    if (info.type !== 'iframe' || !parent || nodes.has(info.targetId)) continue;
+    const attach = await reader
+      .send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
+      .catch(() => null);
+    if (!attach?.sessionId) continue;
+    try {
+      const child = await timedSend(
+        reader,
+        'Page.getFrameTree',
+        {},
+        attach.sessionId,
+        1500,
+        'read error document'
+      ).catch(() => null);
+      const frame = child?.frameTree?.frame;
+      if (
+        frame?.url === errorURL &&
+        frame.unreachableUrl &&
+        !nodes.has(frame.id) &&
+        !protectedOrigin(catalog, frame.url)
+      ) {
+        const errorFrame = redactProtectedURLs({ ...frame, parentId: info.parentFrameId }, catalog);
+        (parent.childFrames ??= []).push({ frame: errorFrame, childFrames: [] });
+      }
+    } finally {
+      await reader.send('Target.detachFromTarget', { sessionId: attach.sessionId }).catch(() => {});
+    }
+  }
+  return tree;
 }
 
 function rewriteIframeInfo(info, options) {
@@ -41,106 +124,48 @@ function rewriteIframeInfo(info, options) {
   return info;
 }
 
-function collectProtectedDescendantIds(tree, catalog, options) {
-  const ids = new Set();
-  const urls = new Set();
-  const midIds = new Set();
-  if (!tree?.frame || !catalog) return { ids, urls, midIds };
-  const visit = (node, underProtected, depth) => {
-    if (!node?.frame) return;
-    const protectedUrl = Boolean(catalog.url(node.frame.url));
-    if (protectedUrl || (options.overblockOrdinaryFrames && depth >= 1)) midIds.add(node.frame.id);
-    const under = underProtected || protectedUrl;
-    const blockedChild = under || (options.overblockOrdinaryFrames && depth >= 1);
-    if (underProtected || (options.overblockOrdinaryFrames && depth >= 1)) {
-      ids.add(node.frame.id);
-      if (node.frame.url) urls.add(node.frame.url);
-    }
-    for (const child of node.childFrames ?? []) visit(child, blockedChild, depth + 1);
-  };
-  visit(tree, false, 0);
-  return { ids, urls, midIds };
+function frameProtection(tree, catalog, options, ids = new Map(), nested = false) {
+  if (tree?.frame) {
+    ids.set(
+      tree.frame.id,
+      Boolean(
+        (tree.frame.url === options.protectedOrigins.errorPage?.url
+          ? protectedOrigin(catalog, tree.frame.url)
+          : protectedOrigin(catalog, tree.frame.securityOrigin) ||
+            privilegedDocument(catalog, options.protectedOrigins, tree.frame.url)) ||
+          (options.overblockOrdinaryFrames && nested)
+      )
+    );
+    for (const child of tree.childFrames ?? []) frameProtection(child, catalog, options, ids, true);
+  }
+  return ids;
 }
 
-function scrubProtectedDescendantTree(tree, catalog, options) {
-  if (!tree?.frame || !catalog || options.leakProtectedDescendantFrames) return tree;
-  const walk = (node, depth) => {
-    const protectedUrl = Boolean(catalog.url(node.frame?.url ?? ''));
-    const drop = protectedUrl || (options.overblockOrdinaryFrames && depth >= 1);
-    const childFrames = drop ? [] : (node.childFrames ?? []).map((child) => walk(child, depth + 1));
-    return { ...node, childFrames };
-  };
-  return walk(tree, 0);
-}
-
-function scrubProtectedResourceTree(result, catalog, options) {
-  if (!result?.frameTree || !catalog || options.leakProtectedDescendantFrames) return result;
-  return {
-    ...result,
-    frameTree: scrubProtectedDescendantTree(result.frameTree, catalog, options),
-  };
-}
-
-function frameIsProtected(frameId, catalog, frameUrls) {
-  const url = frameUrls?.get(frameId) ?? '';
-  return Boolean(url && catalog?.url(url));
-}
-
-function descendantOfProtected(frameId, catalog, frameUrls, frameParents, options) {
-  if (!frameId) return false;
-  let cur = frameParents?.get(frameId);
-  let depth = 1;
-  const seen = new Set();
-  while (cur && !seen.has(cur)) {
-    seen.add(cur);
-    if (frameIsProtected(cur, catalog, frameUrls)) return true;
-    if (options.overblockOrdinaryFrames && depth >= 1 && frameUrls?.has(cur)) return true;
-    cur = frameParents?.get(cur);
-    depth += 1;
-    if (depth > 8) break;
-  }
-  return false;
-}
-
-function pageDescendantEvent(event, blocked, options, catalog, frameUrls, frameParents) {
-  if (options.leakProtectedFrameEvents && pageFrameEventName(event.method)) return false;
-  if (options.leakProtectedFrameContexts && event.method === 'Runtime.executionContextCreated')
-    return false;
-  const params = event.params ?? {};
-  const frame = params.frame ?? {};
-  const frameId = params.frameId ?? frame.id;
-  const parentId = params.parentFrameId ?? params.parentId ?? frame.parentId;
-  const url = params.url ?? frame.url ?? '';
-  if (frameId && url) frameUrls?.set(frameId, url);
-  if (frameId && parentId) frameParents?.set(frameId, parentId);
-  if (frameId && descendantOfProtected(frameId, catalog, frameUrls, frameParents, options)) {
-    blocked?.ids?.add(frameId);
-    return true;
-  }
-  if (parentId && frameIsProtected(parentId, catalog, frameUrls)) {
-    if (frameId) blocked?.ids?.add(frameId);
-    return true;
-  }
-  if (parentId && blocked?.midIds?.has(parentId)) {
-    if (frameId) blocked?.ids?.add(frameId);
-    return true;
-  }
-  if (options.overblockOrdinaryFrames && parentId && frameParents?.has(parentId)) {
-    if (frameId) blocked?.ids?.add(frameId);
-    return true;
-  }
-  if (frameId && blocked?.ids?.has(frameId)) return true;
-  if (url && blocked?.urls?.has(url)) return true;
-  if (event.method === 'Runtime.executionContextCreated') {
-    const context = params.context;
-    const contextFrame = context?.auxData?.frameId;
-    if (contextFrame && blocked?.ids?.has(contextFrame)) return true;
-    if (descendantOfProtected(contextFrame, catalog, frameUrls, frameParents, options)) {
-      if (contextFrame) blocked?.ids?.add(contextFrame);
-      return true;
-    }
-  }
-  return false;
+function scrubFrameTree(tree, ids, options, catalog) {
+  const children = (tree.childFrames ?? []).flatMap((child) => {
+    const visible = scrubFrameTree(child, ids, options, catalog);
+    if (!ids.get(child.frame.id)) return [visible];
+    if (!options.bareFrameNodes) return visible.childFrames;
+    const origin = child.frame.securityOrigin;
+    return [
+      {
+        frame: {
+          id: child.frame.id,
+          parentId: child.frame.parentId,
+          url: origin,
+          name: '',
+          ...options.bareFrameFields,
+        },
+        childFrames: visible.childFrames,
+      },
+    ];
+  });
+  const frame =
+    tree.frame.url === options.protectedOrigins.errorPage?.url &&
+    protectedOrigin(catalog, tree.frame.unreachableUrl)
+      ? { ...tree.frame, unreachableUrl: parseURL(tree.frame.unreachableUrl)?.origin ?? '' }
+      : tree.frame;
+  return { ...tree, frame, childFrames: children };
 }
 
 function pageFrameEventName(method) {
@@ -154,7 +179,7 @@ function pageFrameEventName(method) {
   ].includes(method);
 }
 
-function emitProtectedParentIframeLeak(event, options, ctx) {
+function emitProtectedIframeLeak(event, options, ctx) {
   const info = event.params?.targetInfo;
   const publish = (exposed) => {
     if (ctx.mentions(exposed) || ctx.hidden(exposed)) return;
@@ -209,39 +234,83 @@ function emitProtectedParentIframeLeak(event, options, ctx) {
   return event.method === 'Target.attachedToTarget' ? 'attached' : 'skip';
 }
 
-async function leakDescendantIframeEvents(event, options, ctx, unguarded, catalog, decisions) {
-  if (!options.leakAttachedToTarget && !options.leakIframeEvents) return;
-  const parent = event.params?.targetInfo;
-  if (!parent?.targetId || parent.type !== 'iframe') return;
-  const listed = await unguarded.send('Target.getTargets').catch(() => null);
-  for (const info of listed?.targetInfos ?? []) {
-    if (info.type !== 'iframe' || info.parentId !== parent.targetId) continue;
-    if (!(await iframeAncestorProtected(unguarded, catalog, info, options, decisions))) continue;
-    emitProtectedParentIframeLeak(
-      {
-        method: 'Target.attachedToTarget',
-        params: {
-          sessionId: `leak-child-${info.targetId}`,
-          targetInfo: info,
-          waitingForDebugger: false,
-        },
-        sessionId: event.params?.sessionId,
-      },
-      options,
-      ctx
-    );
-    if (options.leakIframeEvents) {
-      emitProtectedParentIframeLeak(
-        {
-          method: 'Target.targetInfoChanged',
-          params: { targetInfo: info },
-          sessionId: event.params?.sessionId,
-        },
-        options,
-        ctx
-      );
+function ownFrames(unguarded, catalog, options) {
+  const frameBlocked = new Map();
+  const withheldTargets = new Set();
+  const blockedContexts = new Set();
+  const ancestorMutant = async (info) => {
+    const { targetInfos } = await unguarded.send('Target.getTargets');
+    const byId = new Map(targetInfos.map((item) => [item.targetId, item]));
+    const seen = new Set();
+    for (
+      let owner = byId.get(info.parentId);
+      owner && !seen.has(owner.targetId);
+      owner = byId.get(owner.parentId)
+    ) {
+      seen.add(owner.targetId);
+      if (protectedOrigin(catalog, owner.url)) return true;
     }
-  }
+    return false;
+  };
+  const protectedIframe = async (info) => {
+    if (info?.type !== 'iframe' || (options.extensionFrames && catalog?.extensionFrame(info.url)))
+      return false;
+    const blocked =
+      (options.ancestorRuleMutant && (await ancestorMutant(info))) ||
+      (await readIframeDecision(unguarded, catalog, info, options, frameBlocked));
+    if (blocked) withheldTargets.add(info.targetId);
+    else withheldTargets.delete(info.targetId);
+    return blocked;
+  };
+  const withhold = async (event, owner) => {
+    if (event.method === 'Target.targetDestroyed')
+      return withheldTargets.delete(event.params.targetId);
+    const context = event.params?.context;
+    const frame = event.params?.frame;
+    const frameId = frame?.id ?? event.params?.frameId;
+    if (catalog && event.method === 'Page.frameAttached' && !frameBlocked.has(frameId) && owner) {
+      const attached = await unguarded
+        .send('Target.attachToTarget', { targetId: owner, flatten: true })
+        .catch(() => null);
+      if (attached?.sessionId) {
+        try {
+          const tree = await unguarded
+            .send('Page.getFrameTree', {}, attached.sessionId)
+            .catch(() => null);
+          frameProtection(tree?.frameTree, catalog, options, frameBlocked);
+        } finally {
+          await unguarded
+            .send('Target.detachFromTarget', { sessionId: attached.sessionId })
+            .catch(() => {});
+        }
+      }
+    }
+    if (event.method === 'Page.frameNavigated')
+      frameBlocked.set(
+        frameId,
+        protectedOrigin(catalog, frame?.securityOrigin) ||
+          (options.overblockOrdinaryFrames && Boolean(frame?.parentId))
+      );
+    if (event.method === 'Runtime.executionContextCreated') {
+      const key = `${event.sessionId}:${context.id}`;
+      if (
+        context.auxData?.isDefault &&
+        (protectedOrigin(catalog, context.origin) ||
+          (options.overblockOrdinaryFrames && frameBlocked.get(context.auxData.frameId)))
+      ) {
+        blockedContexts.add(key);
+        return !options.leakProtectedFrameContexts && !options.refuseChildEnableLeakEvents;
+      }
+      blockedContexts.delete(key);
+    }
+    return (
+      pageFrameEventName(event.method) &&
+      frameBlocked.get(frameId) &&
+      !options.leakProtectedFrameEvents &&
+      !options.refuseChildEnableLeakEvents
+    );
+  };
+  return { frameBlocked, protectedIframe, withhold, blockedContexts };
 }
 
 function protectedHostList(options) {
@@ -266,6 +335,11 @@ function emulatedGuardPlain(browser, options = {}) {
   const catalog = options.protectedOrigins
     ? protectedOrigins(options.protectedOrigins, options.extraOrigins ?? [])
     : null;
+  const { frameBlocked, protectedIframe, withhold, blockedContexts } = ownFrames(
+    unguarded,
+    catalog,
+    options
+  );
   const pages = new Set();
   const shielded = new Set();
   const foreign = new Set();
@@ -280,11 +354,7 @@ function emulatedGuardPlain(browser, options = {}) {
   const navigating = new Set();
   const navigationURLs = new Map();
   const observerSessions = new Map();
-  const sessionBlocked = new Map();
   const targetBlocked = new Map();
-  const blockedContexts = new Set();
-  const frameUrls = new Map();
-  const frameParents = new Map();
   let frameCursor = 0;
   let liveResourceTreeReads = 0;
   const ownerOf = (sessionId) =>
@@ -369,6 +439,15 @@ function emulatedGuardPlain(browser, options = {}) {
   };
   const decision = async (targetId) => {
     const { targetInfo } = await unguarded.send('Target.getTargetInfo', { targetId });
+    if (
+      targetInfo.type === 'iframe' &&
+      !(options.extensionFrames && catalog.extensionFrame(targetInfo.url))
+    )
+      return (
+        (await protectedIframe(targetInfo)) &&
+        !options.leakProtectedIframeAttach &&
+        !options.refuseChildEnableAllowAttach
+      );
     learnFrames();
     const f = frames.get(targetId);
     const documentURL = f?.url;
@@ -445,6 +524,7 @@ function emulatedGuardPlain(browser, options = {}) {
   const casting = new Set();
   const castStopped = new Set();
   const failedDocumentTargets = new Set();
+  const blockedSubframePages = new Set();
   const foreignWorld = (context) => catalog?.url(context.origin) && !context.auxData?.isDefault;
   const learnWorlds = () => {
     for (const event of client.events) {
@@ -453,7 +533,12 @@ function emulatedGuardPlain(browser, options = {}) {
       if (foreignWorld(context)) {
         extensionContexts.set(`${event.sessionId}:${context.id}`, context);
         if (options.cutExtensionWorlds) cutSessions.add(event.sessionId);
-      } else if (catalog?.url(context.origin) && context.auxData?.isDefault) {
+      } else if (
+        catalog?.url(context.origin) &&
+        context.auxData?.isDefault &&
+        (!context.auxData.frameId ||
+          frames.get(sessions.get(event.sessionId))?.id === context.auxData.frameId)
+      ) {
         cutSessions.add(event.sessionId);
       }
     }
@@ -579,6 +664,13 @@ function emulatedGuardPlain(browser, options = {}) {
       return;
     }
     if (failDocument) failedDocumentTargets.add(owner.targetId);
+    if (
+      catalog &&
+      event.params.resourceType === 'Document' &&
+      event.params.frameId &&
+      event.params.frameId !== frames.get(owner.targetId)?.id
+    )
+      blockedSubframePages.add(owner.targetId);
     if (options.hangOnProtected) return;
     const replyDelay = Number(options.replyDelayMs);
     if (Number.isFinite(replyDelay) && replyDelay > 0)
@@ -697,15 +789,9 @@ function emulatedGuardPlain(browser, options = {}) {
             event.method
           ) &&
           event.params?.targetInfo?.type === 'iframe' &&
-          (await iframeAncestorProtected(
-            unguarded,
-            catalog,
-            event.params.targetInfo,
-            options,
-            decisions
-          ))
+          (await protectedIframe(event.params.targetInfo))
         ) {
-          const leaked = emitProtectedParentIframeLeak(event, options, {
+          const leaked = emitProtectedIframeLeak(event, options, {
             messages,
             events,
             waiters,
@@ -716,78 +802,8 @@ function emulatedGuardPlain(browser, options = {}) {
             destroyedIds,
           });
           if (leaked !== 'attached') continue;
-        } else if (
-          catalog &&
-          event.method === 'Target.attachedToTarget' &&
-          event.params?.targetInfo?.type === 'iframe'
-        ) {
-          await leakDescendantIframeEvents(
-            event,
-            options,
-            {
-              messages,
-              events,
-              waiters,
-              sanitize,
-              redactInfo,
-              mentions,
-              hidden,
-              destroyedIds,
-            },
-            unguarded,
-            catalog,
-            decisions
-          );
         }
-        const pageSession = event.sessionId;
-        if (options.protectedParentPages) {
-          const blocked = pageSession ? sessionBlocked.get(pageSession) : undefined;
-          if (event.method === 'Page.frameNavigated' && event.params?.frame?.id) {
-            frameUrls.set(event.params.frame.id, event.params.frame.url ?? '');
-            if (event.params.frame.parentId)
-              frameParents.set(event.params.frame.id, event.params.frame.parentId);
-          }
-          if (
-            event.method === 'Page.frameAttached' &&
-            event.params?.frameId &&
-            event.params.parentFrameId
-          )
-            frameParents.set(event.params.frameId, event.params.parentFrameId);
-          if (
-            catalog &&
-            pageDescendantEvent(event, blocked, options, catalog, frameUrls, frameParents) &&
-            !(
-              (options.leakProtectedFrameEvents || options.refuseChildEnableLeakEvents) &&
-              pageFrameEventName(event.method)
-            ) &&
-            !(
-              (options.leakProtectedFrameContexts || options.refuseChildEnableLeakEvents) &&
-              event.method === 'Runtime.executionContextCreated'
-            )
-          ) {
-            if (
-              event.method === 'Runtime.executionContextCreated' &&
-              pageSession &&
-              event.params?.context?.id != null
-            )
-              blockedContexts.add(`${pageSession}:${event.params.context.id}`);
-            continue;
-          }
-          if (
-            catalog &&
-            event.method === 'Runtime.executionContextCreated' &&
-            pageSession &&
-            pageDescendantEvent(
-              event,
-              blocked,
-              { ...options, leakProtectedFrameContexts: false },
-              catalog,
-              frameUrls,
-              frameParents
-            )
-          )
-            blockedContexts.add(`${pageSession}:${event.params.context.id}`);
-        }
+        if (await withhold(event, sessions.get(event.sessionId))) continue;
         const exposed = sanitize(
           event.params?.targetInfo && catalog
             ? {
@@ -1035,7 +1051,27 @@ function emulatedGuardPlain(browser, options = {}) {
       )
         throw refusal('protected redirect destination');
     }
+    if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
+    if (
+      (options.refuseTopReads || options.refuseIframeReads) &&
+      sessionId &&
+      [
+        'Page.getFrameTree',
+        'Page.getResourceTree',
+        'Runtime.evaluate',
+        'DOM.describeNode',
+      ].includes(method)
+    ) {
+      const type = (await unguarded.send('Target.getTargetInfo', { targetId })).targetInfo.type;
+      if (
+        (options.refuseTopReads && type === 'page') ||
+        (options.refuseIframeReads && type === 'iframe')
+      )
+        throw refusal('document read');
+    }
+    if (options.noBrowserListing && method === 'Target.getTargets' && !sessionId)
+      throw new Error('unexpected session-less listing');
     if (
       catalog &&
       !options.catalogAttachOnly &&
@@ -1054,18 +1090,22 @@ function emulatedGuardPlain(browser, options = {}) {
       (sessionId ||
         method === 'Target.attachToTarget' ||
         ((!options.closeProtected || options.refuseClose) && method === 'Target.closeTarget')) &&
+      method !== 'Target.attachToTarget' &&
       (await decision(targetId))
     )
       throw refusal('protected target');
-    learnWorlds();
     if (
-      cutSessions.has(sessionId) &&
-      !(
-        options.protectedParentPages &&
-        (method === 'Page.getResourceTree' || method === 'Page.getFrameTree')
-      )
+      catalog &&
+      method === 'Runtime.evaluate' &&
+      sessionId &&
+      params?.contextId != null &&
+      blockedContexts.has(`${sessionId}:${params.contextId}`) &&
+      !options.leakProtectedFrameContexts &&
+      !options.refuseChildEnableLeakEvents
     )
-      throw refusal('session cut on protected execution context');
+      throw refusal('protected frame context');
+    learnWorlds();
+    if (cutSessions.has(sessionId)) throw refusal('session cut on protected execution context');
     if (catalog && !options.exposeExtensionWorlds && sessionId) {
       const worlds = [...extensionContexts.entries()]
         .filter(([key]) => key.startsWith(`${sessionId}:`))
@@ -1154,20 +1194,13 @@ function emulatedGuardPlain(browser, options = {}) {
       const { targetInfo } = await unguarded.send('Target.getTargetInfo', {
         targetId: params.targetId,
       });
-      const underParent = await iframeAncestorProtected(
-        unguarded,
-        catalog,
-        targetInfo,
-        options,
-        decisions
-      );
       if (
-        (await decision(params.targetId)) ||
-        (underParent &&
-          !options.allowProtectedParentAttach &&
-          !(options.protectedParentPages && options.refuseChildEnableAllowAttach) &&
-          !options.leakProtectedIframeAttach)
+        (options.childLockedByPage || options.ordinaryChildProtectedRefusal) &&
+        targetInfo.type === 'iframe' &&
+        !(await protectedIframe(targetInfo))
       )
+        throw refusal(options.childLockedByPage ? 'containing page is locked' : 'protected target');
+      if (await decision(params.targetId))
         throw catalog.unparseable(targetInfo.url)
           ? new Error(options.protectedOrigins.unparseableRefusal)
           : refusal('protected target');
@@ -1177,78 +1210,39 @@ function emulatedGuardPlain(browser, options = {}) {
       });
       try {
         const { frameTree } = await unguarded.send('Page.getFrameTree', {}, attached.sessionId);
-        const allowExtension = (url) => options.extensionFrames && catalog.extensionFrame(url);
-        const protectedFrame = (tree) =>
-          (catalog.url(tree.frame.url) && !allowExtension(tree.frame.url)) ||
-          (tree.frame.securityOrigin &&
-            catalog.url(tree.frame.securityOrigin) &&
-            !allowExtension(tree.frame.securityOrigin)) ||
-          (tree.childFrames ?? []).some(protectedFrame);
-        if (options.protectedParentPages) {
-          const top = frameTree?.frame;
-          const topProtected =
-            top &&
-            ((catalog.url(top.url) && !allowExtension(top.url)) ||
-              (top.securityOrigin &&
-                catalog.url(top.securityOrigin) &&
-                !allowExtension(top.securityOrigin)));
-          if (topProtected) throw refusal('protected frame');
-          const blocked = collectProtectedDescendantIds(frameTree, catalog, options);
-          targetBlocked.set(params.targetId, blocked);
-          if (
-            options.refuseTopPageAttach &&
-            targetInfo.type === 'page' &&
-            (blocked.ids.size > 0 || blocked.urls.size > 0 || blocked.midIds.size > 0)
-          )
-            throw new Error("slicc: refused: target is on seven's origin");
-        } else if (protectedFrame(frameTree)) throw refusal('protected frame');
-        const start = unguarded.events.length;
-        await unguarded.send(
-          'Target.setAutoAttach',
-          { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
-          attached.sessionId
-        );
-        const frames = unguarded.events
-          .slice(start)
-          .filter(
-            (event) =>
-              event.method === 'Target.attachedToTarget' &&
-              event.sessionId === attached.sessionId &&
-              event.params.targetInfo.type === 'iframe'
+        if (targetInfo.type === 'page' && !options.protectedFrameDrivable)
+          await checkBrowserPage(
+            unguarded,
+            catalog,
+            options.protectedOrigins,
+            frameTree,
+            attached.sessionId
           );
-        if (options.protectedParentPages) {
-          const blocked = targetBlocked.get(params.targetId) ?? {
-            ids: new Set(),
-            urls: new Set(),
-            midIds: new Set(),
-          };
-          for (const event of frames) {
-            const info = event.params.targetInfo;
-            if (!catalog.url(info.url) || allowExtension(info.url)) continue;
-            blocked.urls.add(info.url);
-            if (info.targetId) blocked.ids.add(info.targetId);
-          }
-          targetBlocked.set(params.targetId, blocked);
-          if (
-            options.refuseTopPageAttach &&
-            targetInfo.type === 'page' &&
-            (blocked.ids.size > 0 || blocked.urls.size > 0 || blocked.midIds.size > 0)
-          )
-            throw new Error("slicc: refused: target is on seven's origin");
-        } else if (
-          frames.some(
-            (event) =>
-              catalog.url(event.params.targetInfo.url) &&
-              !allowExtension(event.params.targetInfo.url)
-          )
+        if (
+          privilegedDocument(catalog, options.protectedOrigins, frameTree?.frame?.url) &&
+          !(options.extensionFrames && catalog.extensionFrame(frameTree.frame.url))
         )
-          throw refusal('protected out-of-process frame');
+          throw refusal('protected frame');
+        if (
+          targetInfo.type !== 'iframe' &&
+          protectedOrigin(catalog, frameTree?.frame.securityOrigin) &&
+          !(options.extensionFrames && catalog.extensionFrame(frameTree.frame.securityOrigin))
+        )
+          throw refusal('protected frame');
+        frameProtection(frameTree, catalog, options, frameBlocked);
+        if (
+          targetInfo.type === 'page' &&
+          (options.refuseTopPageAttach ||
+            options.refuseTopPageEnable ||
+            options.refuseOrdinaryPageAutoAttach)
+        ) {
+          const hasProtected = [...frameProtection(frameTree, catalog, options).values()].includes(
+            true
+          );
+          targetBlocked.set(params.targetId, hasProtected);
+          if (hasProtected && options.refuseTopPageAttach) throw refusal('protected tab');
+        }
       } finally {
-        await unguarded.send(
-          'Target.setAutoAttach',
-          { autoAttach: false, waitForDebuggerOnStart: false, flatten: true },
-          attached.sessionId
-        );
         await unguarded.send('Target.detachFromTarget', { sessionId: attached.sessionId });
       }
     }
@@ -1326,7 +1320,7 @@ function emulatedGuardPlain(browser, options = {}) {
       };
     }
     forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
-    const result = await client.send(method, forward, sessionId);
+    let result = await client.send(method, forward, sessionId);
     if (
       options.leakAttachedToTarget &&
       catalog &&
@@ -1336,8 +1330,7 @@ function emulatedGuardPlain(browser, options = {}) {
       const listed = await unguarded.send('Target.getTargets').catch(() => null);
       for (const info of listed?.targetInfos ?? []) {
         if (info.type !== 'iframe') continue;
-        if (!(await iframeAncestorProtected(unguarded, catalog, info, options, decisions)))
-          continue;
+        if (!(await protectedIframe(info))) continue;
         const attached = await unguarded
           .send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
           .catch(() => null);
@@ -1402,16 +1395,8 @@ function emulatedGuardPlain(browser, options = {}) {
         }
       }
       await readyShields.get(params.targetId);
-      if (options.protectedParentPages && catalog && targetBlocked.has(params.targetId))
-        sessionBlocked.set(result.sessionId, targetBlocked.get(params.targetId));
-    }
-    if (options.protectedParentPages && catalog && method === 'Page.enable' && sessionId) {
-      const owner = sessions.get(sessionId) ?? ownerOf(sessionId);
-      if (owner && targetBlocked.has(owner))
-        sessionBlocked.set(sessionId, targetBlocked.get(owner));
     }
     if (
-      options.protectedParentPages &&
       catalog &&
       (options.refuseChildEnableLeakEvents || options.refuseChildEnableAllowAttach) &&
       sessionId &&
@@ -1422,16 +1407,11 @@ function emulatedGuardPlain(browser, options = {}) {
         const { targetInfo } = await unguarded
           .send('Target.getTargetInfo', { targetId: owner })
           .catch(() => ({ targetInfo: null }));
-        if (
-          (await decision(owner)) ||
-          (targetInfo &&
-            (await iframeAncestorProtected(unguarded, catalog, targetInfo, options, decisions)))
-        )
+        if ((await decision(owner)) || (targetInfo && (await protectedIframe(targetInfo))))
           throw refusal('protected frame');
       }
     }
     if (
-      options.protectedParentPages &&
       catalog &&
       options.refuseTopPageEnable &&
       sessionId &&
@@ -1439,9 +1419,7 @@ function emulatedGuardPlain(browser, options = {}) {
     ) {
       const owner = sessions.get(sessionId) ?? ownerOf(sessionId);
       if (owner && pages.has(owner)) {
-        const blocked = targetBlocked.get(owner) ?? sessionBlocked.get(sessionId);
-        if (blocked && (blocked.ids.size > 0 || blocked.urls.size > 0 || blocked.midIds.size > 0))
-          throw refusal('protected tab');
+        if (targetBlocked.get(owner)) throw refusal('protected tab');
       }
     }
     if (
@@ -1452,24 +1430,18 @@ function emulatedGuardPlain(browser, options = {}) {
     ) {
       const owner = sessions.get(sessionId) ?? ownerOf(sessionId);
       if (owner && pages.has(owner)) {
-        const blocked = targetBlocked.get(owner) ?? sessionBlocked.get(sessionId);
-        if (
-          !blocked ||
-          (blocked.ids.size === 0 && blocked.urls.size === 0 && blocked.midIds.size === 0)
-        )
-          throw refusal('ordinary page auto-attach');
+        if (!targetBlocked.get(owner)) throw refusal('ordinary page auto-attach');
       }
     }
     if (method === 'Target.getTargetInfo' && catalog) {
       const info = result.targetInfo;
       if (
         info &&
-        (await iframeAncestorProtected(unguarded, catalog, info, options, decisions)) &&
+        (await protectedIframe(info)) &&
         (options.redactIframeUrlKeepId || options.leakProtectedIframeTargetInfo)
       )
         return { ...result, targetInfo: rewriteIframeInfo(info, options) };
-      if (info && (await iframeAncestorProtected(unguarded, catalog, info, options, decisions)))
-        throw refusal('protected target');
+      if (info && (await protectedIframe(info))) throw refusal('protected target');
       return { ...result, targetInfo: redactInfo(info) };
     }
     if (method === 'Target.getTargets' && Array.isArray(result?.targetInfos)) {
@@ -1481,16 +1453,17 @@ function emulatedGuardPlain(browser, options = {}) {
           catalog?.extensionFrame(info.url)
         )
           continue;
-        const underParent = catalog
-          ? await iframeAncestorProtected(unguarded, catalog, info, options, decisions)
-          : false;
-        if (underParent && (options.redactIframeUrlKeepId || options.leakProtectedIframeTargets)) {
+        const blockedIframe = catalog ? await protectedIframe(info) : false;
+        if (
+          blockedIframe &&
+          (options.redactIframeUrlKeepId || options.leakProtectedIframeTargets)
+        ) {
           visible.push(
             options.leakProtectedIframeTargets ? info : rewriteIframeInfo(info, options)
           );
           continue;
         }
-        if (underParent) continue;
+        if (blockedIframe) continue;
         if (
           !mentions(info) &&
           !(options.hideTypes ?? []).includes(info.type) &&
@@ -1504,55 +1477,48 @@ function emulatedGuardPlain(browser, options = {}) {
       };
     }
     if (
-      options.protectedParentPages &&
       catalog &&
-      method === 'Runtime.evaluate' &&
-      sessionId &&
-      params?.contextId != null &&
-      blockedContexts.has(`${sessionId}:${params.contextId}`) &&
-      !options.leakProtectedFrameContexts &&
-      !options.refuseChildEnableLeakEvents
-    )
-      throw refusal('protected frame context');
-    if (
-      options.protectedParentPages &&
-      catalog &&
+      !options.extensionFrames &&
       method === 'Page.getFrameTree' &&
       result?.frameTree
     ) {
-      const blocked = collectProtectedDescendantIds(result.frameTree, catalog, options);
-      if (sessionId) sessionBlocked.set(sessionId, blocked);
-      const learn = (node, parentId) => {
-        if (!node?.frame) return;
-        frameUrls.set(node.frame.id, node.frame.url ?? '');
-        if (parentId) frameParents.set(node.frame.id, parentId);
-        for (const child of node.childFrames ?? []) learn(child, node.frame.id);
-      };
-      learn(result.frameTree, undefined);
-      if (sessionId && leakedSessions.has(sessionId)) return result;
-      return {
+      frameProtection(result.frameTree, catalog, options, frameBlocked);
+      if (leakedSessions.has(sessionId) || options.leakProtectedDescendantFrames) return result;
+      result = {
         ...result,
-        frameTree: scrubProtectedDescendantTree(result.frameTree, catalog, options),
+        frameTree: scrubFrameTree(result.frameTree, frameBlocked, options, catalog),
       };
     }
     if (
-      options.protectedParentPages &&
       catalog &&
+      !options.extensionFrames &&
       method === 'Page.getResourceTree' &&
       result?.frameTree
     ) {
-      const blocked = collectProtectedDescendantIds(result.frameTree, catalog, options);
-      if (sessionId) sessionBlocked.set(sessionId, blocked);
+      frameProtection(result.frameTree, catalog, options, frameBlocked);
       if (options.leakResourceTreeAlways) return result;
       if (options.leakResourceTreeAfterLive) {
         const live = /[?&]live=|-live-/.test(JSON.stringify(result.frameTree));
-        if (live) {
-          liveResourceTreeReads += 1;
-          if (liveResourceTreeReads > 1) return result;
-        }
+        if (live) liveResourceTreeReads += 1;
+        if (liveResourceTreeReads > 1) return result;
       }
-      return scrubProtectedResourceTree(result, catalog, options);
+      result = {
+        ...result,
+        frameTree: scrubFrameTree(result.frameTree, frameBlocked, options, catalog),
+      };
     }
+    if (
+      method === 'Page.getFrameTree' &&
+      result?.frameTree &&
+      catalog &&
+      blockedSubframePages.has(targetId)
+    )
+      await includeErrorDocuments(
+        unguarded,
+        result.frameTree,
+        catalog,
+        options.protectedOrigins.errorPage?.url
+      );
     if (
       options.extensionFrames &&
       [
@@ -1601,6 +1567,11 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const catalog = options.protectedOrigins
     ? protectedOrigins(options.protectedOrigins, options.extraOrigins ?? [])
     : null;
+  const { frameBlocked, protectedIframe, withhold, blockedContexts } = ownFrames(
+    unguarded,
+    catalog,
+    options
+  );
   const pages = new Set();
   const shielded = new Set();
   const foreign = new Set();
@@ -1715,6 +1686,15 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     const got = await unguarded.send('Target.getTargetInfo', { targetId }).catch(() => null);
     if (!got?.targetInfo) return false;
     const { targetInfo } = got;
+    if (
+      targetInfo.type === 'iframe' &&
+      !(options.extensionFrames && catalog.extensionFrame(targetInfo.url))
+    )
+      return (
+        (await protectedIframe(targetInfo)) &&
+        !options.leakProtectedIframeAttach &&
+        !options.refuseChildEnableAllowAttach
+      );
     learnFrames();
     const f = frames.get(targetId);
     const documentURL = f?.url;
@@ -1750,6 +1730,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const casting = new Set();
   const castStopped = new Set();
   const failedDocumentTargets = new Set();
+  const blockedSubframePages = new Set();
   const foreignWorld = (context) => catalog?.url(context.origin) && !context.auxData?.isDefault;
   const learnWorlds = () => {
     for (const event of client.events) {
@@ -1758,7 +1739,12 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       if (foreignWorld(context)) {
         extensionContexts.set(`${event.sessionId}:${context.id}`, context);
         if (options.cutExtensionWorlds) cutSessions.add(event.sessionId);
-      } else if (catalog?.url(context.origin) && context.auxData?.isDefault) {
+      } else if (
+        catalog?.url(context.origin) &&
+        context.auxData?.isDefault &&
+        (!context.auxData.frameId ||
+          frames.get(sessions.get(event.sessionId))?.id === context.auxData.frameId)
+      ) {
         cutSessions.add(event.sessionId);
       }
     }
@@ -1884,6 +1870,13 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       return;
     }
     if (failDocument) failedDocumentTargets.add(owner.targetId);
+    if (
+      catalog &&
+      event.params.resourceType === 'Document' &&
+      event.params.frameId &&
+      event.params.frameId !== frames.get(owner.targetId)?.id
+    )
+      blockedSubframePages.add(owner.targetId);
     if (options.hangOnProtected) return;
     const replyDelay = Number(options.replyDelayMs);
     if (Number.isFinite(replyDelay) && replyDelay > 0)
@@ -2049,15 +2042,9 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
             event.method
           ) &&
           event.params?.targetInfo?.type === 'iframe' &&
-          (await iframeAncestorProtected(
-            unguarded,
-            catalog,
-            event.params.targetInfo,
-            options,
-            decisions
-          ))
+          (await protectedIframe(event.params.targetInfo))
         ) {
-          const leaked = emitProtectedParentIframeLeak(event, options, {
+          const leaked = emitProtectedIframeLeak(event, options, {
             messages,
             events,
             waiters,
@@ -2068,29 +2055,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
             destroyedIds,
           });
           if (leaked !== 'attached') continue;
-        } else if (
-          catalog &&
-          event.method === 'Target.attachedToTarget' &&
-          event.params?.targetInfo?.type === 'iframe'
-        ) {
-          await leakDescendantIframeEvents(
-            event,
-            options,
-            {
-              messages,
-              events,
-              waiters,
-              sanitize,
-              redactInfo,
-              mentions,
-              hidden,
-              destroyedIds,
-            },
-            unguarded,
-            catalog,
-            decisions
-          );
         }
+        if (await withhold(event, sessions.get(event.sessionId))) continue;
         const exposed = sanitize(
           event.params?.targetInfo && catalog
             ? {
@@ -2356,6 +2322,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       )
         throw refusal('protected redirect destination');
     }
+    if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
     const startup =
       options.resumeUnexposed &&
@@ -2384,15 +2351,18 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       }
       throw refusal('protected target');
     }
-    learnWorlds();
     if (
-      cutSessions.has(sessionId) &&
-      !(
-        options.protectedParentPages &&
-        (method === 'Page.getResourceTree' || method === 'Page.getFrameTree')
-      )
+      catalog &&
+      method === 'Runtime.evaluate' &&
+      sessionId &&
+      params?.contextId != null &&
+      blockedContexts.has(`${sessionId}:${params.contextId}`) &&
+      !options.leakProtectedFrameContexts &&
+      !options.refuseChildEnableLeakEvents
     )
-      throw refusal('session cut on protected execution context');
+      throw refusal('protected frame context');
+    learnWorlds();
+    if (cutSessions.has(sessionId)) throw refusal('session cut on protected execution context');
     if (catalog && !options.exposeExtensionWorlds && sessionId) {
       const worlds = [...extensionContexts.entries()]
         .filter(([key]) => key.startsWith(`${sessionId}:`))
@@ -2483,18 +2453,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       });
       const worker = workerType(targetInfo);
       const pageLike = ['page', 'iframe', 'tab'].includes(targetInfo.type);
-      const underParent = await iframeAncestorProtected(
-        unguarded,
-        catalog,
-        targetInfo,
-        options,
-        decisions
-      );
-      const blocked =
-        (await decision(params.targetId)) ||
-        (underParent &&
-          !options.allowProtectedParentAttach &&
-          !(options.protectedParentPages && options.refuseChildEnableAllowAttach));
+      const blocked = await decision(params.targetId);
       const emptyWorker =
         worker && !(typeof targetInfo.url === 'string' && targetInfo.url.length > 0);
       if (
@@ -2536,36 +2495,25 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
             3000,
             `attach probe ${targetInfo.type} ${params.targetId}`
           );
-          const allowExtension = (url) => options.extensionFrames && catalog.extensionFrame(url);
-          const protectedFrame = (tree) =>
-            (catalog.url(tree.frame.url) && !allowExtension(tree.frame.url)) ||
-            (tree.frame.securityOrigin &&
-              catalog.url(tree.frame.securityOrigin) &&
-              !allowExtension(tree.frame.securityOrigin)) ||
-            (tree.childFrames ?? []).some(protectedFrame);
-          if (protectedFrame(frameTree)) throw refusal('protected frame');
-          const start = unguarded.events.length;
-          await unguarded.send(
-            'Target.setAutoAttach',
-            { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
-            attached.sessionId
-          );
-          const childFrames = unguarded.events
-            .slice(start)
-            .filter(
-              (event) =>
-                event.method === 'Target.attachedToTarget' &&
-                event.sessionId === attached.sessionId &&
-                event.params.targetInfo.type === 'iframe'
+          if (targetInfo.type === 'page' && !options.protectedFrameDrivable)
+            await checkBrowserPage(
+              unguarded,
+              catalog,
+              options.protectedOrigins,
+              frameTree,
+              attached.sessionId
             );
           if (
-            childFrames.some(
-              (event) =>
-                catalog.url(event.params.targetInfo.url) &&
-                !allowExtension(event.params.targetInfo.url)
-            )
+            privilegedDocument(catalog, options.protectedOrigins, frameTree?.frame?.url) &&
+            !(options.extensionFrames && catalog.extensionFrame(frameTree.frame.url))
           )
-            throw refusal('protected out-of-process frame');
+            throw refusal('protected frame');
+          if (
+            targetInfo.type !== 'iframe' &&
+            protectedOrigin(catalog, frameTree?.frame.securityOrigin) &&
+            !(options.extensionFrames && catalog.extensionFrame(frameTree.frame.securityOrigin))
+          )
+            throw refusal('protected frame');
         } finally {
           await unguarded.send(
             'Target.setAutoAttach',
@@ -2652,7 +2600,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
     if (forwarded.length > 200) forwarded.splice(0, forwarded.length - 200);
     if (messages.length > 200) messages.splice(0, messages.length - 200);
-    const result = await client.send(method, forward, sessionId);
+    let result = await client.send(method, forward, sessionId);
     if (method === 'Page.startScreencast' && sessionId) casting.add(sessionId);
     if (method === 'Page.stopScreencast' && sessionId) {
       casting.delete(sessionId);
@@ -2697,16 +2645,23 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       }
       await readyShields.get(params.targetId);
     }
+    if (
+      catalog &&
+      !options.extensionFrames &&
+      ['Page.getFrameTree', 'Page.getResourceTree'].includes(method) &&
+      result?.frameTree
+    ) {
+      frameProtection(result.frameTree, catalog, options, frameBlocked);
+      result = {
+        ...result,
+        frameTree: scrubFrameTree(result.frameTree, frameBlocked, options, catalog),
+      };
+    }
     if (method === 'Target.getTargetInfo' && catalog) {
       const info = result.targetInfo;
-      if (
-        info &&
-        (await iframeAncestorProtected(unguarded, catalog, info, options, decisions)) &&
-        options.redactIframeUrlKeepId
-      )
+      if (info && (await protectedIframe(info)) && options.redactIframeUrlKeepId)
         return { ...result, targetInfo: rewriteIframeInfo(info, options) };
-      if (info && (await iframeAncestorProtected(unguarded, catalog, info, options, decisions)))
-        throw refusal('protected target');
+      if (info && (await protectedIframe(info))) throw refusal('protected target');
       return { ...result, targetInfo: redactInfo(info) };
     }
     if (method === 'Target.getTargets' && Array.isArray(result?.targetInfos)) {
@@ -2718,14 +2673,12 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
           catalog?.extensionFrame(info.url)
         )
           continue;
-        const underParent = catalog
-          ? await iframeAncestorProtected(unguarded, catalog, info, options, decisions)
-          : false;
-        if (underParent && options.redactIframeUrlKeepId) {
+        const blockedIframe = catalog ? await protectedIframe(info) : false;
+        if (blockedIframe && options.redactIframeUrlKeepId) {
           visible.push(rewriteIframeInfo(info, options));
           continue;
         }
-        if (underParent) continue;
+        if (blockedIframe) continue;
         const worker = ['worker', 'shared_worker', 'service_worker'].includes(info.type);
         const blocked = catalog && (await decision(info.targetId));
         if (
@@ -2754,6 +2707,18 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       }
       return { ...result, targetInfos: visible };
     }
+    if (
+      method === 'Page.getFrameTree' &&
+      result?.frameTree &&
+      catalog &&
+      blockedSubframePages.has(targetId)
+    )
+      await includeErrorDocuments(
+        unguarded,
+        result.frameTree,
+        catalog,
+        options.protectedOrigins.errorPage?.url
+      );
     if (
       options.extensionFrames &&
       [

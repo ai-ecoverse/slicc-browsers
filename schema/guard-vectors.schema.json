@@ -170,6 +170,10 @@
           "type": "string",
           "minLength": 1
         },
+        "protectedFrameDrivable": {
+          "type": "string",
+          "minLength": 1
+        },
         "iframeAutoAttach": {
           "type": "string",
           "minLength": 1
@@ -239,6 +243,7 @@
         "syntheticAutoAttach",
         "closeProtected",
         "signInHold",
+        "protectedFrameDrivable",
         "iframeAutoAttach",
         "errorFrameClass",
         "jsonList",
@@ -647,9 +652,11 @@
             "protectedParentIframes": {
               "enum": [
                 "nested-cross",
+                "inherited-srcdoc",
                 "sandboxed-srcdoc",
                 "page-nested",
                 "page-srcdoc",
+                "page-sandboxed-srcdoc",
                 "page-ordinary"
               ]
             },

@@ -158,17 +158,23 @@ test('C8.newtab is skipped without chromeUrlsAttach and runs with it', {
   }
 });
 
-test('NTP and ordinary error frames stay reachable while protected search frames refuse the tab', async () => {
+test('NTP can lock for a privileged child only without protectedFrameDrivable', async () => {
   const { protectedOrigins: rules } = JSON.parse(
     await readFile(new URL('../../catalog.json', import.meta.url))
   );
   const { urls } = JSON.parse(await readFile(new URL('../../protected.json', import.meta.url)));
   const ntpFrameUrl = urls.find((row) => row.url.includes('/one-google-bar?')).url;
   for (const outOfProcess of [false, true]) {
-    for (const { frameUrl, fixed, allowed } of [
+    for (const { frameUrl, fixed, allowed, protectedFrameDrivable = false } of [
       { frameUrl: ntpFrameUrl, fixed: false, allowed: false },
       { frameUrl: ntpFrameUrl, fixed: true, allowed: true },
       { frameUrl: 'chrome-search://most-visited/', fixed: true, allowed: false },
+      {
+        frameUrl: 'chrome-search://most-visited/',
+        fixed: true,
+        allowed: true,
+        protectedFrameDrivable: true,
+      },
       { frameUrl: 'chrome-error://chromewebdata/', fixed: true, allowed: true },
     ]) {
       const unguarded = {
@@ -206,6 +212,7 @@ test('NTP and ordinary error frames stay reachable while protected search frames
           },
         },
         {
+          protectedFrameDrivable,
           protectedOrigins: {
             ...rules,
             schemeExceptions: rules.schemeExceptions.filter(

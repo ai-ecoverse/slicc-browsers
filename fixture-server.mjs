@@ -138,7 +138,7 @@ function route(req, url, send, html, redirects) {
       const marker = p.get('n') ?? '';
       return html(
         'oopif-srcdoc',
-        `<p>oopif-srcdoc ${escape(marker)}</p><iframe sandbox="allow-scripts allow-forms" srcdoc="${escape(`<!doctype html><title>srcdoc</title><p>ordinary srcdoc ${marker}</p>`)}"></iframe>`
+        `<p>oopif-srcdoc ${escape(marker)}</p><iframe${p.has('sandbox') ? ' sandbox="allow-scripts allow-forms"' : ''} srcdoc="${escape(`<!doctype html><title>srcdoc</title><p>ordinary srcdoc ${marker}</p>`)}"></iframe>`
       );
     },
     '/held': () =>

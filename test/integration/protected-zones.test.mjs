@@ -253,13 +253,17 @@ const urlRows = [
   ['https://main--seven.sliccy.ai:8443/', true],
   ['https://get.sliccy.ai:8443/', false],
   ['http://get.sliccy.ai/', false],
-  ['wss://main--seven.sliccy.ai/', false],
+  ['wss://main--seven.sliccy.ai/', true],
 ];
 
 test('each named zone url row is in protected.json once with its answer', () => {
   for (const [url, protectedAnswer] of urlRows) {
     const rows = vectors.urls.filter((v) => v.url === url);
-    assert.deepEqual(rows, [{ url, protected: protectedAnswer }], url);
+    assert.deepEqual(
+      rows.map((row) => row.protected),
+      [protectedAnswer],
+      url
+    );
   }
 });
 

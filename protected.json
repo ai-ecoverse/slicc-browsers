@@ -414,11 +414,13 @@
     },
     {
       "url": "wss://seven.sliccy.ai/",
-      "protected": false
+      "protected": true,
+      "readOnly": true
     },
     {
       "url": "ftp://seven.sliccy.ai/",
-      "protected": false
+      "protected": false,
+      "readOnly": false
     },
     {
       "url": "http://5173.kernel.localhost/",
@@ -584,7 +586,12 @@
     { "url": "https://get.notsliccy.ai/", "protected": false },
     { "url": "https://seven.notsliccy.ai/", "protected": false },
     { "url": "https://main--seven.sliccy.ai@example.com/", "protected": false },
-    { "url": "wss://main--seven.sliccy.ai/", "protected": false },
+    { "url": "wss://main--seven.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "ws://seven.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "wss://vault.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "ws://vault-preview.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "wss://echo.sliccy.ai/", "protected": false, "readOnly": false },
+    { "url": "wss://a.b.sliccy.ai/", "protected": false, "readOnly": false },
     { "url": "ftp://www.sliccy.ai/", "protected": false },
     {
       "url": "chrome://settings/",
@@ -1949,7 +1956,11 @@
     { "key": "https://lease-pilot.sliccy.ai/^31", "protected": false },
     { "key": "https://get.sliccy.ai/^0https://sliccy.ai", "protected": true },
     { "key": "https://widget.example/^0http://sliccy.ai", "protected": true },
-    { "key": "https://widget.example/^0wss://sliccy.ai", "protected": false },
+    { "key": "https://widget.example/^0wss://sliccy.ai", "protected": true },
+    { "key": "https://widget.example/^0wss://vault.sliccy.ai", "protected": true },
+    { "key": "https://widget.example/^0wss://echo.sliccy.ai", "protected": false },
+    { "key": "https://widget.example/^0wss://a.b.sliccy.ai", "protected": false },
+    { "key": "https://widget.example/^0ftp://sliccy.ai", "protected": false },
     { "key": "https://widget.example/^0https://main--seven.sliccy.ai", "protected": true },
     { "key": "https://widget.example/^0https://get.sliccy.ai", "protected": false },
     { "key": "https://widget.example/^0https://a.b.sliccy.ai", "protected": false },

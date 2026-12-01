@@ -82,6 +82,8 @@ test('embedded rules govern refusals, HAR, classes and extension frames', async 
     assert.deepEqual(class1, other.urlClass(url), url);
     assert.equal(e.extensionFrame(url), reference.extensionFrame(url), url);
   }
+  for (const scheme of ['ws', 'wss'])
+    assert.equal(e.urlClass(`${scheme}://seven.sliccy.ai/`).role, 'slicc');
   assert.ok(config.extraOrigins.every((url) => e.urlClass(url).role === 'extra'));
   assert.ok(config.extraOrigins.every((url) => !engine().url(url)));
 });

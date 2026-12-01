@@ -244,6 +244,8 @@ fn the_zone_protects_sliccy_ai_one_label_deep() {
     let e = Engine::embedded().unwrap();
     for (url, protected, role) in [
         ("https://seven.sliccy.ai/", true, Role::Seven),
+        ("wss://seven.sliccy.ai/", true, Role::Slicc),
+        ("ws://seven.sliccy.ai/", true, Role::Slicc),
         ("https://main--seven.sliccy.ai/", true, Role::Seven),
         ("https://www.sliccy.ai/7", true, Role::Seven),
         ("https://vault.sliccy.ai/", true, Role::Slicc),

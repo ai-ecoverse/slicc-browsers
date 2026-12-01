@@ -751,7 +751,7 @@
         "unprotectedLabels": ["get", "mcpcat", "echo", "lease-pilot"]
       }
     ],
-    "schemes": ["https", "http"],
+    "schemes": ["https", "http", "ws", "wss"],
     "innerSchemes": ["blob", "filesystem", "view-source"],
     "anySchemes": ["devtools"],
     "protectedSchemes": [

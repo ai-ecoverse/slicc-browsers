@@ -1,5 +1,7 @@
 import catalog from '../catalog.json' with { type: 'json' };
-import { engine } from '../engine.mjs';
+import { engine, loadEngine } from '../engine.mjs';
+
+export { engine, loadEngine };
 
 const cache = new WeakMap();
 const string = (value) => (typeof value === 'string' ? value : undefined);

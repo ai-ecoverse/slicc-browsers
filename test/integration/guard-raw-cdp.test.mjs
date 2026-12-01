@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { lacksRawCdp } from '../../guard-driver.mjs';
 import { run, summary } from '../../guard-runner.mjs';
 
 const check = { result: 'read', path: 'result.result.value', equals: 42, observer: 'client' };
@@ -44,6 +46,33 @@ test('undeclared raw CDP runs as before, with the same serialized report', async
     assert.equal(JSON.stringify((await execute(caps)).summary()), JSON.stringify(baseline));
 });
 
+test('a raw CDP opt-out with no executed rows is incomplete, not a pass', async () => {
+  const report = (await execute({ rawCdp: false })).summary();
+  assert.equal(report.pass, false);
+  assert.equal(report.rawCdpOptOut, true);
+  assert.equal(
+    report.line,
+    'GUARD-INCOMPLETE reference@unknown (vectors @ai-ecoverse/slicc-browsers@test) rawCdp:false (1 raw-CDP row not run) skips 1 (not-supported:rawCdp=1)'
+  );
+});
+
+test('every published step kind has a raw or non-raw classification', async () => {
+  const corpus = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
+  const nonRaw = new Set(['page', 'client', 'observer', 'text', 'wait', 'settle']);
+  function checkSteps(steps) {
+    for (const step of steps) {
+      const kinds = Object.keys(step).filter(
+        (key) =>
+          nonRaw.has(key) ||
+          lacksRawCdp({ kind: 'cdp', trigger: [{ [key]: step[key] }] }, { rawCdp: false })
+      );
+      assert.equal(kinds.length, 1, JSON.stringify(step));
+      if (step.children) checkSteps(step.children);
+    }
+  }
+  for (const row of corpus.vectors) checkSteps([...row.setup, ...row.trigger]);
+});
+
 test('only an explicit opt-out skips raw commands and CDP probes, not page operations', async () => {
   const capabilities = { rawCdp: false };
   const vectors = [
@@ -58,6 +87,10 @@ test('only an explicit opt-out skips raw commands and CDP probes, not page opera
   const execution = await execute(capabilities, vectors);
   const report = execution.summary();
   assert.equal(report.pass, true, JSON.stringify(report));
+  assert.equal(
+    report.line,
+    'GUARD-PASS reference@unknown (vectors @ai-ecoverse/slicc-browsers@test) rawCdp:false (2 raw-CDP rows not run) skips 2 (not-supported:rawCdp=2)'
+  );
   assert.deepEqual(
     report.results.map((r) => r.reason ?? r.guarded),
     ['not-supported:rawCdp', 'not-supported:rawCdp', 'pass']

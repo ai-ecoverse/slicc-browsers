@@ -531,8 +531,23 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     .flatMap((row) => uniq('transport').map((transport) => ({ ...row, transport })))
     .filter((r) => !has.has(q([r.id, r.target, r.variant, r.transport])));
   const forged = forgeries(set, results, guard, runCapabilities);
-  const pass =
+  const valid =
     results.length > 0 && missing.length === 0 && forged.length === 0 && results.every(passed);
+  const optedOut = runCapabilities?.rawCdp === false;
+  const nothingRan =
+    optedOut && results.every((row) => row.guarded === 'skip' || row.guarded === 'not-run');
+  const pass = valid && !nothingRan;
+  const verdict = !valid ? 'GUARD-FAIL' : nothingRan ? 'GUARD-INCOMPLETE' : 'GUARD-PASS';
+  let rawNote = '';
+  if (optedOut) {
+    const raw = new Set(
+      set.vectors
+        .filter((vector) => lacksRawCdp(vector, runCapabilities))
+        .map((vector) => vector.id)
+    );
+    const skipped = results.filter((row) => raw.has(row.id) && row.guarded === 'skip').length;
+    rawNote = ` rawCdp:false (${skipped} raw-CDP ${skipped === 1 ? 'row' : 'rows'} not run)`;
+  }
   const name = `@ai-ecoverse/slicc-browsers@${set.setVersion}`;
   return {
     set: name,
@@ -550,7 +565,8 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     missing,
     forged,
     pass,
-    line: `${pass ? 'GUARD-PASS' : 'GUARD-FAIL'} ${guard}@${sha} (vectors ${name})${forged.length ? ` forged ${forged.length}` : ''}`,
+    ...(optedOut ? { rawCdpOptOut: true } : {}),
+    line: `${verdict} ${guard}@${sha} (vectors ${name})${forged.length ? ` forged ${forged.length}` : ''}${rawNote}`,
   };
 }
 

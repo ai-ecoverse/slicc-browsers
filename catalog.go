@@ -29,6 +29,7 @@ type Catalog struct {
 	Seven             Seven             `json:"seven"`
 	ProtectedOrigins  ProtectedOrigins  `json:"protectedOrigins"`
 	CredentialOrigins CredentialOrigins `json:"credentialOrigins"`
+	Refusals          map[string]string `json:"refusals,omitempty"`
 	Profiles          Profiles          `json:"profiles"`
 	Launch            Launch            `json:"launch"`
 	Platforms         Platforms         `json:"platforms"`

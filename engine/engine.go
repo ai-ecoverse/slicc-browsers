@@ -41,7 +41,7 @@ func compile(config wazero.RuntimeConfig) (*compiled, error) {
 	return &compiled{r, m}, nil
 }
 
-var shared = sync.OnceValues(func() (*compiled, error) { return compile(wazero.NewRuntimeConfig()) })
+var shared = sync.OnceValues(func() (*compiled, error) { return compile(DefaultRuntimeConfig()) })
 var singleton Engine
 
 type Engine struct {
@@ -50,6 +50,7 @@ type Engine struct {
 	code   *compiled
 	module api.Module
 	closed bool
+	memo   decisionMemo
 }
 
 func Default() *Engine { return &singleton }
@@ -66,6 +67,7 @@ func (e *Engine) Close() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.closed = true
+	e.memo = decisionMemo{}
 	err := e.reset()
 	if e.config.RuntimeConfig != nil && e.code != nil {
 		err = errors.Join(err, e.code.runtime.Close(context.Background()))
@@ -112,7 +114,11 @@ func (e *Engine) initialize() error {
 	if len(abi) != 1 || abi[0] != ABI {
 		return errors.New("unsupported engine ABI")
 	}
-	data, err := exchange(e.module, "engine_init", e.config)
+	input, err := json.Marshal(e.config)
+	if err != nil {
+		return err
+	}
+	data, err := exchange(e.module, "engine_init", input)
 	if err != nil {
 		return err
 	}
@@ -130,11 +136,7 @@ func invoke(m api.Module, name string, args ...uint64) ([]uint64, error) {
 	return f.Call(context.Background(), args...)
 }
 
-func exchange(m api.Module, name string, request any) (json.RawMessage, error) {
-	input, err := json.Marshal(request)
-	if err != nil {
-		return nil, err
-	}
+func exchange(m api.Module, name string, input []byte) (json.RawMessage, error) {
 	length := uint64(len(input))
 	if length > math.MaxUint32 {
 		return nil, errors.New("engine request too large")
@@ -178,20 +180,42 @@ func exchange(m api.Module, name string, request any) (json.RawMessage, error) {
 	return nil, errors.New("invalid engine response")
 }
 
+func decode[T any](data json.RawMessage) (T, error) {
+	var value T
+	err := json.Unmarshal(data, &value)
+	return value, err
+}
+
 func call[T any](e *Engine, request any) (T, error) {
+	return callJSON(e, request, false, decode[T])
+}
+
+func callJSON[T any](e *Engine, request any, memoize bool, read func(json.RawMessage) (T, error)) (T, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	var value T
-	err := e.initialize()
-	if err == nil {
-		var data json.RawMessage
-		data, err = exchange(e.module, "engine_call", request)
-		if err == nil {
-			err = json.Unmarshal(data, &value)
+	var zero T
+	if err := e.initialize(); err != nil {
+		return zero, errors.Join(err, e.reset())
+	}
+	input, err := json.Marshal(request)
+	if err != nil {
+		return zero, err
+	}
+	if memoize && len(input) <= memoEntryBytes {
+		if data := e.memo.get(input); data != nil {
+			return read(data)
 		}
 	}
+	data, err := exchange(e.module, "engine_call", input)
 	if err != nil {
-		return value, errors.Join(err, e.reset())
+		return zero, errors.Join(err, e.reset())
+	}
+	value, err := read(data)
+	if err != nil {
+		return zero, errors.Join(err, e.reset())
+	}
+	if memoize {
+		e.memo.add(input, data)
 	}
 	return value, nil
 }

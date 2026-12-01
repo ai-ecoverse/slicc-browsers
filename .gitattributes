@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.wasm binary
+/protected.mjs linguist-generated=true
+/engine/engine-wasm.mjs linguist-generated=true

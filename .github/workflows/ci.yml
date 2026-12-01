@@ -214,7 +214,7 @@ jobs:
         env:
           RUSTUP_PERMIT_COPY_RENAME: 1
       - id: compare
-        run: git diff --quiet -- engine/engine.wasm engine/engine-wasm.mjs
+        run: git diff --quiet -- engine/engine.wasm engine/engine-wasm.mjs protected.mjs
       - if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -222,5 +222,6 @@ jobs:
           path: |
             engine/engine.wasm
             engine/engine-wasm.mjs
+            protected.mjs
           if-no-files-found: error
           retention-days: 7

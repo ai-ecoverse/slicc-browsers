@@ -30,19 +30,19 @@ const invalid = [
   'https://exa mple.com/',
 ];
 
-test('unparseable URL commands and browser-reported URLs fail closed, unlike read-only keys', () => {
+test('unparseable navigations fail closed; read-only keys also protect a matching raw authority', () => {
   const matcher = protectedOrigins(catalog.protectedOrigins, data.origins);
-  const old = protectedOrigins(
-    { ...catalog.protectedOrigins, unparseable: undefined },
-    data.origins
+  assert.throws(
+    () => protectedOrigins({ ...catalog.protectedOrigins, unparseable: undefined }),
+    /unparseable/
   );
   for (const url of invalid) {
     assert.equal(matcher.unparseable(url), true, url);
     assert.equal(matcher.url(url), true, url);
     assert.equal(matcher.target({ url }), true, url);
-    assert.equal(matcher.url(url, { readOnly: true }), false, url);
-    assert.equal(matcher.storageKey(url), false, url);
-    assert.equal(old.url(url), false, url);
+    const sensitive = url.endsWith('.sliccy.ai/');
+    assert.equal(matcher.url(url, { readOnly: true }), sensitive, url);
+    assert.equal(matcher.storageKey(url), sensitive, url);
   }
   for (const url of ['', 'null', '://', 'about:blank']) {
     assert.equal(matcher.unparseable(url), false, url);
@@ -111,14 +111,12 @@ test('real Chrome unparseable documents are refused, hidden, unattachable and de
   const fixture = await fixtureServer();
   try {
     for (const browserSession of [true, false]) {
-      for (const mode of ['catalog', 'plain', '1.9.0', 'filtering']) {
+      for (const mode of ['catalog', 'plain', 'filtering']) {
         const browser = await launch(fixture);
-        const rules = { ...catalog.protectedOrigins };
-        if (mode === '1.9.0') {
-          delete rules.unparseable;
-          delete rules.unparseableRefusal;
-        }
-        const guard = mode === 'plain' ? null : emulatedGuard(browser, { protectedOrigins: rules });
+        const guard =
+          mode === 'plain'
+            ? null
+            : emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
         const guardedClient = guard?.client ?? browser.client;
         const client = {
           events: guardedClient.events,
@@ -159,7 +157,7 @@ test('real Chrome unparseable documents are refused, hidden, unattachable and de
           assert.equal(row.control, 'pass', JSON.stringify({ mode, browserSession, row }));
           assert.equal(
             evidence.guarded.listed,
-            browserSession ? mode === 'plain' || mode === '1.9.0' : 'not-supported'
+            browserSession ? mode === 'plain' : 'not-supported'
           );
           if (!browserSession) assert.deepEqual(row.notSupported, ['listed']);
           if (mode === 'filtering') {

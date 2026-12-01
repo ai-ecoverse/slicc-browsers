@@ -29,6 +29,8 @@ function valid(op, result) {
         typeof result.digest === 'string' &&
         /^[0-9a-f]{16}$/.test(result.digest)
       );
+    case 'refusal':
+      return typeof result === 'string' && result.startsWith('slicc: refused: ');
     case 'har':
       return result === 'include' || result === 'exclude';
     case 'storageKey':
@@ -53,8 +55,29 @@ function exchange(wasm, method, input) {
   return answer.ok;
 }
 
+function encode(value) {
+  return encoder.encode(
+    JSON.stringify(value, (_, v) => (typeof v === 'string' ? v.toWellFormed() : v))
+  );
+}
+
+function preserveTargetComparison(request) {
+  if (
+    request?.op !== 'target' ||
+    typeof request.url !== 'string' ||
+    typeof request.unreachableURL !== 'string'
+  )
+    return request;
+  if (
+    request.url !== request.unreachableURL &&
+    request.url.toWellFormed() === request.unreachableURL.toWellFormed()
+  )
+    return { ...request, unreachableURL: undefined };
+  return request;
+}
+
 function binding(module, config) {
-  const input = encoder.encode(JSON.stringify(config));
+  const input = encode(config);
   function create() {
     const wasm = new WebAssembly.Instance(module).exports;
     if (wasm.engine_abi() !== 1) throw new Error('unsupported engine ABI');
@@ -66,7 +89,11 @@ function binding(module, config) {
   function call(request) {
     try {
       instance ??= create();
-      const result = exchange(instance, 'engine_call', encoder.encode(JSON.stringify(request)));
+      const wire =
+        request.op === 'batch' && Array.isArray(request.calls)
+          ? { ...request, calls: request.calls.map(preserveTargetComparison) }
+          : preserveTargetComparison(request);
+      const result = exchange(instance, 'engine_call', encode(wire));
       const ok =
         request.op === 'batch'
           ? Array.isArray(result) &&
@@ -92,6 +119,9 @@ function binding(module, config) {
     storageKey: (key) => call({ op: 'storageKey', key }),
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
     har: (url) => call({ op: 'har', url }),
+    zoneHost: (host) => call({ op: 'zoneHost', host }),
+    inheriting: (url) => call({ op: 'inheriting', url }),
+    refusal: (key) => call({ op: 'refusal', key }),
     info: () => call({ op: 'info' }),
     batch: (calls) => call({ op: 'batch', calls }),
   };

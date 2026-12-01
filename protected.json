@@ -5,6 +5,18 @@
   "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
   "origins": ["http://127.0.0.1:5710", "https://seven.example.test"],
   "urls": [
+    {
+      "url": "https://xn--a.%73liccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "A rejected A-label still protects an authority with an encoded zone suffix."
+    },
+    {
+      "url": "https://xn--a.sliccy%2eai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "A rejected A-label still protects an authority with an encoded zone suffix."
+    },
     { "url": "http://sliccy.ai/cdp-premise", "protected": false },
     { "url": "https://sliccy.ai/cdp-premise", "protected": false },
     { "url": "http://www.sliccy.ai/cdp-premise", "protected": true },
@@ -19,23 +31,68 @@
     { "url": "https://main--seven.sliccy.ai/cdp-premise", "protected": true },
     {
       "url": "http://exa mple.sliccy.ai/",
+      "readOnly": true,
       "protected": true
     },
     {
       "url": "http://exa%20mple.sliccy.ai/",
+      "readOnly": true,
       "protected": true
     },
     {
       "url": "http://‍.sliccy.ai/",
+      "readOnly": true,
       "protected": true
     },
     {
       "url": "http://xn--1ug.sliccy.ai/",
-      "protected": true
+      "readOnly": true,
+      "protected": true,
+      "note": "Invalid A-label; the engine treats this URL as unparseable."
     },
     {
       "url": "http://xn--a.sliccy.ai/",
-      "protected": true
+      "readOnly": true,
+      "protected": true,
+      "note": "Invalid A-label; the engine treats this URL as unparseable."
+    },
+    {
+      "url": "https://aࡳ.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+    },
+    {
+      "url": "https://xn--a-lld.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+    },
+    {
+      "url": "https://xn--a-7w4i.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+    },
+    {
+      "url": "https://xn--a.example.com/",
+      "protected": true,
+      "note": "Node accepts this host; the engine treats this URL as unparseable."
+    },
+    {
+      "url": "https://xn--1ug.example/",
+      "protected": true,
+      "note": "Node accepts this host; the engine treats this URL as unparseable."
+    },
+    {
+      "url": "view-source:ftp://xn--.example/",
+      "protected": true,
+      "note": "The wrapped URL has an empty A-label payload."
+    },
+    {
+      "url": "filesystem:https://xn--sliccy-9ra.example/temporary/x",
+      "protected": true,
+      "note": "The wrapped URL has an invalid A-label."
     },
     {
       "url": "http://[::1",
@@ -1408,6 +1465,26 @@
       "protected": false
     }
   ],
+  "zoneHosts": [
+    { "host": "www.sliccy.ai", "protected": true },
+    { "host": "PREVIEW.SLICCY.AI.", "protected": true },
+    { "host": "vault-x.sliccy.ai", "protected": true },
+    { "host": "get.sliccy.ai", "protected": false },
+    { "host": "sliccy.ai", "protected": false },
+    { "host": "a.b.sliccy.ai", "protected": false },
+    { "host": "x.sliccy.ai..", "protected": false },
+    { "host": ".sliccy.ai", "protected": true }
+  ],
+  "inheritingUrls": [
+    { "url": "", "inheriting": true },
+    { "url": "ABOUT:blank#doc", "inheriting": true },
+    { "url": "about:srcdoc?x", "inheriting": true },
+    { "url": "about://", "inheriting": false },
+    { "url": "null", "inheriting": false },
+    { "url": "broken", "inheriting": false },
+    { "url": "https://example.test/", "inheriting": false },
+    { "url": "blob:about:blank", "inheriting": false }
+  ],
   "cookieDomains": [
     {
       "domain": "sliccy.ai",
@@ -1512,6 +1589,48 @@
   ],
   "storageKeys": [
     {
+      "key": "https://xn--a.%73liccy.ai/",
+      "protected": true
+    },
+    {
+      "key": "https://xn--a.sliccy%2eai/",
+      "protected": true
+    },
+    {
+      "key": "http://xn--a.sliccy.ai/",
+      "protected": true
+    },
+    {
+      "key": "https://ordinary.example/^0https://xn--a-lld.sliccy.ai",
+      "protected": true
+    },
+    {
+      "key": "blob:https://aࡳ.sliccy.ai/x",
+      "protected": true
+    },
+    {
+      "key": "view-source:filesystem:https://first@user@bad host.SLICCY.AI.:99999/path",
+      "protected": true
+    },
+    {
+      "key": "https://sliccy.ai@unrelated.invalid:99999/",
+      "protected": false
+    },
+    {
+      "key": "https://bad host.sliccy.ai.example:99999/",
+      "protected": false
+    },
+    {
+      "key": "https://seven.example.test:99999\\path",
+      "protected": true
+    },
+
+    {
+      "key": "https://ordinary.example/^0file://xn--a.example.com/x",
+      "protected": false,
+      "note": "Read-only matching ignores an unparseable top-level site."
+    },
+    {
       "key": "http://[::1",
       "protected": false
     },
@@ -1525,7 +1644,8 @@
     },
     {
       "key": "view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:https://seven.sliccy.ai/",
-      "protected": false
+      "protected": true,
+      "note": "The wrapped authority matches a protected host even beyond the parser unwrap limit."
     },
     {
       "key": "https://example.com/^0http://[::1",

@@ -118,6 +118,9 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
             }
         }
         "urlClass" => return Ok(json!(e.url_class(field("url")?))),
+        "zoneHost" => e.zone_host(field("host")?),
+        "inheriting" => e.inheriting(field("url")?),
+        "refusal" => return Ok(json!(e.refusal(field("key")?)?)),
         "kept" => e.kept(field("url")?),
         "unparseable" => e.unparseable(field("url")?),
         "cookieDomain" => e.cookie_domain(field("domain")?),

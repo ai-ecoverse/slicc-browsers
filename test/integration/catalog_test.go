@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	sliccbrowsers "github.com/ai-ecoverse/slicc-browsers"
+	"github.com/ai-ecoverse/slicc-browsers/engine"
 )
 
 func decode(t *testing.T, b []byte) any {
@@ -341,6 +342,13 @@ func TestTheZonesParseAndMatch(t *testing.T) {
 	for _, u := range v.URLs {
 		m := plainURL.FindStringSubmatch(u.URL)
 		if m == nil || slices.Contains(extra, strings.TrimSuffix(strings.ToLower(m[1]), ".")) {
+			continue
+		}
+		unparseable, err := engine.Default().Unparseable(u.URL)
+		if err != nil {
+			t.Fatalf("Unparseable(%q): %v", u.URL, err)
+		}
+		if unparseable {
 			continue
 		}
 		n++

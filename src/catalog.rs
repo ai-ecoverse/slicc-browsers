@@ -13,6 +13,8 @@ pub struct Catalog {
     pub seven: Seven,
     pub protected_origins: ProtectedOrigins,
     pub credential_origins: CredentialOrigins,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub refusals: BTreeMap<String, String>,
     pub profiles: Profiles,
     pub launch: Launch,
     pub platforms: Platforms,
@@ -229,7 +231,24 @@ pub struct ProtectedOrigins {
     pub unparseable_refusal: String,
     #[serde(default)]
     pub extension_frames: ExtensionFrameRule,
+    #[serde(default = "default_protected_refusal")]
     pub refusal: String,
+}
+
+fn default_protected_refusal() -> String {
+    #[derive(Deserialize)]
+    struct Refusal {
+        refusal: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Embedded {
+        protected_origins: Refusal,
+    }
+    serde_json::from_str::<Embedded>(crate::CATALOG)
+        .expect("embedded protectedOrigins.refusal")
+        .protected_origins
+        .refusal
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

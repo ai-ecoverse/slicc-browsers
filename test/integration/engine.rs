@@ -2,20 +2,24 @@ use serde_json::json;
 use slicc_browsers::engine::{Engine, Har, Role, TargetFacts, ABI};
 use slicc_browsers::{protected, CATALOG};
 
-#[test]
 #[allow(deprecated)]
-fn every_protected_vector_runs_through_native_decisions() {
-    let vectors = protected::vectors();
-    let e = Engine::embedded()
-        .unwrap()
-        .with_extra_origins(&vectors.origins);
+fn decisions(e: &Engine, vectors: protected::Vectors) {
     for row in vectors.urls {
         assert_eq!(e.url(&row.url), row.protected, "{row:?}");
+        if let Some(expected) = row.read_only {
+            assert_eq!(e.url_read_only(&row.url), expected, "{row:?}");
+        }
         assert_eq!(e.har(&row.url) == Har::Exclude, row.protected, "{row:?}");
     }
     for row in vectors.targets {
         let facts = serde_json::from_value(json!(row)).unwrap();
         assert_eq!(e.target(&facts), row.protected, "{row:?}");
+    }
+    for row in vectors.zone_hosts {
+        assert_eq!(e.zone_host(&row.host), row.protected, "{row:?}");
+    }
+    for row in vectors.inheriting_urls {
+        assert_eq!(e.inheriting(&row.url), row.inheriting, "{row:?}");
     }
     for row in vectors.cookie_domains {
         assert_eq!(e.cookie_domain(&row.domain), row.protected, "{row:?}");
@@ -29,6 +33,41 @@ fn every_protected_vector_runs_through_native_decisions() {
     for row in vectors.kept_targets {
         let facts: TargetFacts = serde_json::from_value(json!(row)).unwrap();
         assert_eq!(e.kept_target(&facts), row.kept, "{row:?}");
+    }
+}
+
+#[test]
+fn every_protected_vector_runs_through_native_decisions() {
+    let rows = protected::vectors();
+    let engine = Engine::embedded()
+        .unwrap()
+        .with_extra_origins(&rows.origins);
+    decisions(&engine, rows);
+    for (key, text) in slicc_browsers::catalog().refusals {
+        assert_eq!(engine.refusal(&key).unwrap(), text);
+    }
+    assert!(engine.refusal("missing").is_err());
+}
+
+#[test]
+fn invalid_custom_rules_name_the_field() {
+    #[derive(serde::Deserialize)]
+    struct Invalid {
+        field: String,
+        value: serde_json::Value,
+        error: String,
+    }
+    let cases: Vec<Invalid> =
+        serde_json::from_str(include_str!("fixtures/invalid-engine-rules.json")).unwrap();
+    for case in cases {
+        let mut catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+        let mut leaf = &mut catalog["protectedOrigins"];
+        for key in case.field.split('.') {
+            leaf = &mut leaf[key];
+        }
+        *leaf = case.value;
+        let error = Engine::from_catalog(&catalog.to_string()).err().unwrap();
+        assert!(error.contains(&case.error), "{}: {}", case.field, error);
     }
 }
 
@@ -114,6 +153,16 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
     c["seven"]["originHostPattern"] = json!(r"^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.example$");
     c["protectedOrigins"]["domains"] = json!(["example"]);
     c["credentialOrigins"] = json!(false);
+    c["protectedOrigins"]
+        .as_object_mut()
+        .unwrap()
+        .remove("refusal");
+    let parsed: slicc_browsers::ProtectedOrigins =
+        serde_json::from_value(c["protectedOrigins"].clone()).unwrap();
+    assert_eq!(
+        parsed.refusal,
+        slicc_browsers::catalog().protected_origins.refusal
+    );
     let custom = Engine::from_catalog(&c.to_string()).unwrap();
     assert_eq!(custom.url_class("https://tenant.example").role, Role::Seven);
     assert!(!custom.url_read_only("not parseable"));

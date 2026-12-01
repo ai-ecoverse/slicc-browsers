@@ -172,6 +172,52 @@
         "cleanExit": { "type": "array", "items": { "$ref": "#/$defs/pref" } }
       }
     },
+    "refusals": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "surface.protected",
+          "url.invalid",
+          "url.navigation",
+          "url.history",
+          "request.redirect",
+          "cookie.protectedWrite",
+          "cookie.unscopedClear",
+          "storage.unscoped",
+          "extension.shown",
+          "extension.present",
+          "extension.transport",
+          "world.foreign",
+          "world.unavailable",
+          "world.profile",
+          "session.browserWide",
+          "session.flatten",
+          "session.pageOnly",
+          "session.unsupported",
+          "session.invalid",
+          "capability.persistence",
+          "capability.debugger",
+          "request.legacy",
+          "request.unseen",
+          "request.pause",
+          "request.bodyMode",
+          "stream.unissued",
+          "stream.unsupported",
+          "resource.protected",
+          "reply.unprojectable",
+          "session.changed",
+          "dialog.unavailable",
+          "window.scope",
+          "session.unguarded",
+          "signin.held",
+          "signin.unavailable",
+          "input.protected",
+          "command.invalid",
+          "engine.failure"
+        ]
+      },
+      "additionalProperties": { "type": "string", "pattern": "^slicc: refused: " }
+    },
     "protectedOrigins": {
       "type": "object",
       "additionalProperties": false,

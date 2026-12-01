@@ -16,6 +16,10 @@ pub struct Vectors {
     pub origins: Vec<String>,
     pub urls: Vec<UrlVector>,
     pub targets: Vec<TargetVector>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zone_hosts: Vec<ZoneHostVector>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inheriting_urls: Vec<InheritingUrlVector>,
     pub cookie_domains: Vec<CookieVector>,
     pub storage_keys: Vec<KeyVector>,
     #[deprecated]
@@ -29,7 +33,23 @@ pub struct Vectors {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UrlVector {
     pub url: String,
+    #[serde(default, rename = "readOnly", skip_serializing_if = "Option::is_none")]
+    pub read_only: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub protected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ZoneHostVector {
+    pub host: String,
+    pub protected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InheritingUrlVector {
+    pub url: String,
+    pub inheriting: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -97,6 +117,8 @@ pub struct CookieVector {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeyVector {
     pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub protected: bool,
 }
 

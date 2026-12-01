@@ -129,22 +129,36 @@ func (p *ProtectedOrigins) ProtectsCookieDomain(domain string, extraHosts ...str
 }
 
 type ProtectedVectors struct {
-	ErrorPage          ErrorPageRule      `json:"errorPage"`
-	Unparseable        string             `json:"unparseable"`
-	UnparseableRefusal string             `json:"unparseableRefusal"`
-	Schema             int                `json:"schema"`
-	Origins            []string           `json:"origins"`
-	URLs               []URLVector        `json:"urls"`
-	Targets            []TargetVector     `json:"targets"`
-	CookieDomains      []CookieVector     `json:"cookieDomains"`
-	StorageKeys        []KeyVector        `json:"storageKeys"`
-	Kept               []KeptVector       `json:"kept,omitempty"`
-	KeptTargets        []KeptTargetVector `json:"keptTargets,omitempty"`
+	ErrorPage          ErrorPageRule         `json:"errorPage"`
+	Unparseable        string                `json:"unparseable"`
+	UnparseableRefusal string                `json:"unparseableRefusal"`
+	Schema             int                   `json:"schema"`
+	Origins            []string              `json:"origins"`
+	URLs               []URLVector           `json:"urls"`
+	Targets            []TargetVector        `json:"targets"`
+	ZoneHosts          []ZoneHostVector      `json:"zoneHosts,omitempty"`
+	InheritingURLs     []InheritingURLVector `json:"inheritingUrls,omitempty"`
+	CookieDomains      []CookieVector        `json:"cookieDomains"`
+	StorageKeys        []KeyVector           `json:"storageKeys"`
+	Kept               []KeptVector          `json:"kept,omitempty"`
+	KeptTargets        []KeptTargetVector    `json:"keptTargets,omitempty"`
 }
 
 type URLVector struct {
+	ReadOnly  *bool  `json:"readOnly,omitempty"`
+	Note      string `json:"note,omitempty"`
 	URL       string `json:"url"`
 	Protected bool   `json:"protected"`
+}
+
+type ZoneHostVector struct {
+	Host      string `json:"host"`
+	Protected bool   `json:"protected"`
+}
+
+type InheritingURLVector struct {
+	URL        string `json:"url"`
+	Inheriting bool   `json:"inheriting"`
 }
 
 type TargetVector struct {
@@ -178,6 +192,7 @@ type CookieVector struct {
 }
 
 type KeyVector struct {
+	Note      string `json:"note,omitempty"`
 	Key       string `json:"key"`
 	Protected bool   `json:"protected"`
 }

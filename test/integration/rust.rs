@@ -344,6 +344,15 @@ fn the_zones_parse_and_match() {
         let Some(host) = plain_host(&u.url) else {
             continue;
         };
+        #[cfg(feature = "engine")]
+        let unparseable = slicc_browsers::engine::Engine::embedded()
+            .unwrap()
+            .unparseable(&u.url);
+        #[cfg(not(feature = "engine"))]
+        let unparseable = u.note.as_deref().is_some_and(|n| n.contains("unparseable"));
+        if unparseable {
+            continue;
+        }
         let lower = host.to_lowercase();
         if extra.contains(&lower.strip_suffix('.').unwrap_or(&lower)) {
             continue;

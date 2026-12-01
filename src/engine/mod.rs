@@ -202,7 +202,7 @@ impl Engine {
             )
     }
 
-    fn inheriting(&self, text: &str) -> bool {
+    pub fn inheriting(&self, text: &str) -> bool {
         text.is_empty() || Url::parse(text).is_ok_and(|u| self.inheriting_about(&u))
     }
 
@@ -282,9 +282,56 @@ impl Engine {
         self.url_class(text).protected
     }
 
+    fn protected_authority(&self, text: &str) -> bool {
+        let mut text = text.trim();
+        while let Some((scheme, rest)) = text.split_once(':') {
+            if !self
+                .rules()
+                .inner_schemes
+                .iter()
+                .any(|s| scheme.eq_ignore_ascii_case(s))
+            {
+                break;
+            }
+            text = rest;
+        }
+        let Some(authority) = text
+            .strip_prefix("//")
+            .or_else(|| text.split_once(':')?.1.strip_prefix("//"))
+        else {
+            return false;
+        };
+        let authority = authority
+            .split(['/', '?', '#', '\\'])
+            .next()
+            .unwrap_or_default();
+        let host_port = authority.rsplit('@').next().unwrap_or_default();
+        let host = if host_port.starts_with('[') {
+            host_port.split_inclusive(']').next().unwrap_or_default()
+        } else {
+            host_port.split(':').next().unwrap_or_default()
+        };
+        let decoded = percent_encoding::percent_decode_str(host).decode_utf8_lossy();
+        let host = decoded
+            .strip_suffix('.')
+            .unwrap_or(&decoded)
+            .to_ascii_lowercase();
+        let r = self.rules();
+        r.hosts
+            .iter()
+            .chain(&r.domains)
+            .chain(r.zones.iter().map(|z| &z.domain))
+            .any(|h| under(&host, h))
+            || has(&self.extra_hosts, &host)
+    }
+
     pub fn url_read_only(&self, text: &str) -> bool {
         let class = self.url_class(text);
-        class.protected && class.role != Role::Unparseable
+        if class.role == Role::Unparseable {
+            self.protected_authority(text)
+        } else {
+            class.protected
+        }
     }
 
     pub fn target(&self, facts: &TargetFacts) -> bool {
@@ -331,6 +378,18 @@ impl Engine {
         } else {
             self.kept(&facts.url)
         }
+    }
+
+    pub fn zone_host(&self, host: &str) -> bool {
+        self.rules().zones.iter().any(|zone| zone.protects(host))
+    }
+
+    pub fn refusal(&self, key: &str) -> Result<&str, String> {
+        self.catalog
+            .refusals
+            .get(key)
+            .map(String::as_str)
+            .ok_or_else(|| format!("unknown refusal key: {key}"))
     }
 
     pub fn cookie_domain(&self, text: &str) -> bool {

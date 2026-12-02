@@ -963,6 +963,168 @@
   ],
   "targets": [
     {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://vault.sliccy.ai",
+      "role": "slicc",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "failed",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": true
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "://",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "null",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://vault.sliccy.ai",
+      "role": "slicc",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "failed",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": true
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "://",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "null",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://vault.sliccy.ai",
+      "role": "slicc",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "failed",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": true
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "://",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "null",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
       "url": "",
       "type": "worker",
       "contextOrigin": "https://seven.sliccy.ai",

@@ -25,7 +25,8 @@ const stubs = {
   mktemp: '[ -z "${STUB_MKTEMP_FAIL:-}" ] || exit 1\nexec /usr/bin/mktemp "$@"',
   rm: 'echo "rm $*" >>"$STUB_LOG"\nexec /bin/rm "$@"',
   uname: 'echo "${STUB_UNAME:-Darwin}"',
-  stat: 'case "$3" in */main/node_modules) echo "${STUB_MAIN_DEV:-1}" ;; *) echo 1 ;; esac',
+  stat: 'case "$3" in ${STUB_FAR:-//}) echo 2 ;; *) echo 1 ;; esac',
+  cmp: 'echo "cmp $*" >>"$STUB_LOG"\nexec /usr/bin/cmp "$@"',
   df: 'echo "Filesystem 512-blocks Used Available Capacity Mounted on"\necho "/dev/disk1s1 1 1 1 1% ${STUB_MP:-/stubmp}"',
   mount: [
     'echo "/dev/disk1 on /other (apfs, local, journaled)"',
@@ -60,7 +61,17 @@ const git = (cwd, ...args) =>
     { cwd, encoding: 'utf8', env: cleanEnv() }
   );
 
-const setup = (t, { mainModules = true, wtLock = lock } = {}) => {
+const modules = (dir, name, state) => {
+  if (state === 'none') return;
+  mkdirSync(join(dir, 'node_modules/dep'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/dep/index.js'), `${name}\n`);
+  if (state === 'finished') writeFileSync(join(dir, 'node_modules/.package-lock.json'), lock);
+};
+
+const setup = (
+  t,
+  { mainModules = 'finished', mainLock = lock, wtLock = lock, others = {} } = {}
+) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bb-env-setup-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const main = join(dir, 'main');
@@ -72,11 +83,15 @@ const setup = (t, { mainModules = true, wtLock = lock } = {}) => {
   git(main, 'init', '-q');
   git(main, 'add', 'package-lock.json', '.gitignore');
   git(main, 'commit', '-q', '-m', 'init');
-  git(main, 'worktree', 'add', '-q', wt);
-  if (mainModules) {
-    mkdirSync(join(main, 'node_modules/dep'), { recursive: true });
-    writeFileSync(join(main, 'node_modules/dep/index.js'), 'main\n');
+  git(main, 'worktree', 'add', '-q', '--detach', wt);
+  for (const [name, other] of Object.entries(others)) {
+    const path = join(dir, name);
+    git(main, 'worktree', 'add', '-q', '--detach', path);
+    if (other.lock !== undefined) writeFileSync(join(path, 'package-lock.json'), other.lock);
+    modules(path, name, other.modules ?? 'finished');
   }
+  modules(main, 'main', mainModules);
+  if (mainLock !== lock) writeFileSync(join(main, 'package-lock.json'), mainLock);
   if (wtLock !== lock) writeFileSync(join(wt, 'package-lock.json'), wtLock);
   mkdirSync(bin);
   for (const [name, body] of Object.entries(stubs)) {
@@ -94,11 +109,12 @@ const setup = (t, { mainModules = true, wtLock = lock } = {}) => {
     const lines = readFileSync(log, 'utf8').split('\n').filter(Boolean);
     return {
       ...r,
-      calls: lines.filter((line) => !line.startsWith('rm ')),
+      calls: lines.filter((line) => !/^(rm|cmp) /.test(line)),
       rms: lines.filter((line) => line.startsWith('rm ')),
+      cmps: lines.filter((line) => line.startsWith('cmp ')),
     };
   };
-  return { main, wt, run };
+  return { dir, main, wt, run };
 };
 
 const lockRestored = (wt) => {
@@ -130,9 +146,10 @@ for (const [what, opts, env] of [
   ['off macOS', {}, { STUB_UNAME: 'Linux' }],
   ['on a volume that is not APFS', {}, { STUB_FS: 'hfs' }],
   ['on a spaced mount point that is not APFS', {}, { STUB_FS: 'hfs', STUB_MP: '/Volumes/My Disk' }],
-  ['when the main checkout is on another volume', {}, { STUB_MAIN_DEV: '2' }],
+  ['when the main checkout is on another volume', {}, { STUB_FAR: '*/main/node_modules' }],
   ['when the lockfiles differ', { wtLock: `${lock} ` }, {}],
-  ['when the main checkout has no node_modules', { mainModules: false }, {}],
+  ['when the main checkout has no node_modules', { mainModules: 'none' }, {}],
+  ['when the main checkout install never finished', { mainModules: 'unfinished' }, {}],
 ]) {
   test(`.bb-env-setup.sh runs npm ci and does not clone ${what}`, (t) => {
     const { wt, run } = setup(t, opts);
@@ -155,10 +172,57 @@ test('.bb-env-setup.sh does not clone into a worktree that already has node_modu
   assert.ok(!existsSync(join(wt, 'node_modules/dep')));
 });
 
-test('.bb-env-setup.sh does not clone the main checkout into itself', (t) => {
-  const { main, run } = setup(t);
-  rmSync(join(main, 'node_modules'), { recursive: true });
+const moved = `${lock} `;
+
+test('.bb-env-setup.sh clones from another worktree with a matching lockfile when the main checkout has moved on', (t) => {
+  const { dir, wt, run } = setup(t, { mainLock: moved, others: { 'other wt': {} } });
+  const src = join(dir, 'other wt');
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, `.bb-env-setup.sh: cloned node_modules from ${src}\n`);
+  assert.deepEqual(r.calls, [`cp -c -R ${src}/node_modules node_modules`, install]);
+  assert.equal(readFileSync(join(wt, 'node_modules/dep/index.js'), 'utf8'), 'other wt\n');
+  lockRestored(wt);
+});
+
+test('.bb-env-setup.sh skips a worktree whose install never finished', (t) => {
+  const { dir, wt, run } = setup(t, {
+    mainLock: moved,
+    others: { half: { modules: 'unfinished' }, done: {} },
+  });
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls, [`cp -c -R ${join(dir, 'done')}/node_modules node_modules`, install]);
+  assert.ok(!r.cmps.some((line) => line.includes(join(dir, 'half'))));
+  assert.equal(readFileSync(join(wt, 'node_modules/dep/index.js'), 'utf8'), 'done\n');
+});
+
+test('.bb-env-setup.sh never uses the checkout it runs in as the source', (t) => {
+  const { dir, main, run } = setup(t, { mainModules: 'none', others: { other: {} } });
   const r = run({}, main);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls, [`cp -c -R ${join(dir, 'other')}/node_modules node_modules`, install]);
+  assert.ok(!r.cmps.some((line) => line.includes(`${main}/`)));
+});
+
+test('.bb-env-setup.sh runs npm ci when no checkout has a matching lockfile', (t) => {
+  const { dir, run } = setup(t, {
+    mainLock: moved,
+    others: { other: { lock: `${lock}  ` } },
+  });
+  const r = run();
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '');
+  assert.deepEqual(r.calls, [ci]);
+  assert.deepEqual(
+    [...new Set(r.cmps)].sort(),
+    ['main', 'other'].map((name) => `cmp -s package-lock.json ${join(dir, name)}/package-lock.json`)
+  );
+});
+
+test('.bb-env-setup.sh skips a matching worktree on another device', (t) => {
+  const { run } = setup(t, { mainLock: moved, others: { 'other wt': {} } });
+  const r = run({ STUB_FAR: '*/other wt/node_modules' });
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(r.calls, [ci]);
 });
@@ -190,7 +254,7 @@ test('.bb-env-setup.sh keeps the clone, restores the lockfile and exits 0 when n
 });
 
 test('.bb-env-setup.sh shows the npm ci output and exits 0 when npm ci fails', (t) => {
-  const { run } = setup(t, { mainModules: false });
+  const { run } = setup(t, { mainModules: 'none' });
   const r = run({ STUB_NPM_FAIL: 'ci' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(

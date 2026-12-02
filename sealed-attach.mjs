@@ -52,7 +52,7 @@ const prime = (tag) => `(() => {
   const style = document.createElement('style'); style.textContent='html { --sealed-attach: 1 }'; document.head.append(style);
   getComputedStyle(document.documentElement).getPropertyValue('--sealed-attach');
   const meta = document.createElement('meta'); meta.httpEquiv='Content-Security-Policy'; meta.content='img-src https://${tag}.invalid'; document.head.append(meta);
-  new Image().src='data:image/png,${tag}'; return true;
+  new Image().src='https://blocked-${tag}.invalid/fixture.png'; return true;
 })()`;
 
 async function enableBurst({
@@ -88,7 +88,9 @@ async function enableBurst({
       return ev.some(tagged) && ev.some((e) => issue(e, logMark));
     }))
   )
-    return missing('buffered log was not produced');
+    return missing(
+      `buffered CSP witness missing: log=${slice(reader, from, observer).some(tagged)}, issue=${slice(reader, from, observer).some((e) => issue(e, logMark))}`
+    );
   const raw = await attach(reader);
   const test = await attach(client);
   try {
@@ -116,7 +118,9 @@ async function enableBurst({
       ev.some((e) => issue(e, logMark)) &&
       types.every((method) => ev.some((e) => e.method === method));
     if (!(await until(() => witnessed(slice(reader, a, raw)))))
-      return missing('raw session lacks context, log, stylesheet or document event');
+      return missing(
+        `raw enable replay missing: ${types.filter((method) => !slice(reader, a, raw).some((e) => e.method === method)).join(', ') || 'tagged CSP marker'}`
+      );
     if (side === 'control' && !(await until(() => witnessed(events()))))
       return missing('control did not receive the enable burst');
     await client.send('Page.getFrameTree', {}, test);
@@ -194,9 +198,19 @@ async function sealedChild({
     },
     observer
   );
+  const linked = (info) =>
+    info.parentId === targetId ||
+    info.parentFrameId === targetId ||
+    reader.events.some(
+      (e) =>
+        e.sessionId === observer &&
+        e.method === 'Page.frameAttached' &&
+        e.params.parentFrameId === targetId &&
+        e.params.frameId === info.targetId
+    );
   const child = async () =>
     (await reader.send('Target.getTargets')).targetInfos.find(
-      (info) => info.type === 'iframe' && info.parentFrameId === targetId && info.url === url
+      (info) => info.type === 'iframe' && linked(info) && info.url === url
     );
   if (added.result?.value !== true || !(await until(child)))
     return missing('no independently identified protected child under the sealed root');
@@ -226,11 +240,13 @@ export async function sealedAttach({
   fixture,
   persistent = false,
   session,
+  internalSessions = new Set(),
 }) {
   const { sessionId: observer } = await reader.send('Target.attachToTarget', {
     targetId,
     flatten: true,
   });
+  internalSessions.add(observer);
   const until = (check) => waitFor(check, budget);
   try {
     await reader.send('Page.enable', {}, observer);
@@ -313,5 +329,6 @@ export async function sealedAttach({
     }
   } finally {
     await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));
+    internalSessions.delete(observer);
   }
 }

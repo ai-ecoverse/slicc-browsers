@@ -1500,6 +1500,7 @@ class Execution {
           seven: this.vars.seven,
           tag: this.vars.tag,
           mode: step.sealedAttach,
+          internalSessions: this.internalSessions,
           session,
           persistent: declared('persistentSubscriptions', this.options.capabilities),
           side: this.side,

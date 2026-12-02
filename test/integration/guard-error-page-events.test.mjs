@@ -343,7 +343,8 @@ test('a Debugger.paused disclosure fails even when scriptParsed is withheld', as
         : clean,
   });
   assert.equal(row.control, 'pass', JSON.stringify(row));
-  assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+  assert.equal(row.observations.guarded.preEnabledEventsWithheld, false);
+  assert.equal(row.observations.guarded.persistentEventsWithheld, false);
 });
 
 test('a pre-enabled Network request must redact its destination even when Page events are clean', async () => {

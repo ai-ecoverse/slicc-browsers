@@ -632,6 +632,10 @@ function pageFake({
     if (method === 'DOM.describeNode')
       return { node: { nodeType: 9, documentURL: params.objectId.slice('doc:'.length) } };
     if (method === 'Runtime.evaluate') {
+      if (params.expression === 'self.origin') {
+        const origin = tabs.get(sessions.get(sessionId))?.frame?.securityOrigin;
+        return { result: { type: 'string', value: origin && origin !== '://' ? origin : 'null' } };
+      }
       if (params.expression === 'document.readyState')
         return { result: { type: 'string', value: 'complete' } };
       if (params.expression === 'document.querySelector("iframe")?.src || ""') {

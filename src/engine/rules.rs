@@ -81,11 +81,7 @@ fn field(name: &str, valid: bool) -> Result<(), String> {
 fn validate(r: &ProtectedOrigins) -> Result<(), String> {
     field("unparseable", r.unparseable == "protected")?;
     if let Some(list) = &r.sealed_allowed {
-        field(
-            "sealedAllowed",
-            list.iter()
-                .all(|s| method(s) || matches!(s.as_str(), "*.enable" | "*.disable")),
-        )?;
+        field("sealedAllowed", list.iter().all(|s| method(s)))?;
     }
     if let Some(list) = &r.sealed_content {
         field(

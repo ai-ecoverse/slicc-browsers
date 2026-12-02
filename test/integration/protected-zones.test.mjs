@@ -89,24 +89,22 @@ const judge = (o = {}, rules = po) => {
       .map((p) => p.slice(1))
       .some((text) => read(text) || site(text));
   };
-  const target = (v) => {
-    const error =
-      v.url === po.errorPage.url ||
-      (v.documentURL === po.errorPage.url && (v.url === '' || v.url === v.unreachableURL));
-    return (
-      base.target(v) ||
-      zonedURL(v.securityOrigin) ||
-      zonedURL(v.contextOrigin) ||
-      (!error && (zonedURL(v.url) || zonedURL(v.unreachableURL)))
-    );
-  };
-  return { url, target, cookieDomain, storageKey };
+  const isError = (v) => v.documentURL === po.errorPage.url || v.url === po.errorPage.url;
+  const target = (v) =>
+    base.target(v) ||
+    zonedURL(v.securityOrigin) ||
+    zonedURL(v.contextOrigin) ||
+    (!isError(v) && (zonedURL(v.url) || zonedURL(v.unreachableURL)));
+  const sealed = (v) =>
+    !target(v) &&
+    (base.sealed(v) || (isError(v) && (zonedURL(v.unreachableURL) || zonedURL(v.url))));
+  return { url, target, sealed, cookieDomain, storageKey };
 };
 
 const disagreements = (j) => [
   ...vectors.urls.filter((v) => j.url(v.url) !== v.protected).map((v) => `url ${v.url}`),
   ...[...vectors.targets, ...vectors.frames]
-    .filter((v) => j.target(v) !== v.protected)
+    .filter((v) => j.target(v) !== v.protected || j.sealed(v) !== (v.sealed ?? false))
     .map((v) => `target ${JSON.stringify(v)}`),
   ...vectors.cookieDomains
     .filter((v) => j.cookieDomain(v.domain) !== v.protected)

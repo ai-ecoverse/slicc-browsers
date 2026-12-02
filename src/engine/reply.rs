@@ -71,18 +71,6 @@ fn refuse(reason: &str) -> Reply {
     }
 }
 
-fn allowed_method(rules: &[String], method: &str) -> bool {
-    rules.iter().any(|rule| {
-        rule == method
-            || matches!(rule.as_str(), "*.enable" | "*.disable")
-                && method.split_once('.').is_some_and(|(domain, name)| {
-                    !domain.is_empty()
-                        && domain.bytes().all(|b| b.is_ascii_alphanumeric())
-                        && &rule[2..] == name
-                })
-    })
-}
-
 fn nonempty(value: Option<&str>) -> Option<&str> {
     value.filter(|s| !s.is_empty())
 }
@@ -311,7 +299,7 @@ impl Engine {
         if page.protected_root()
             || (!tree
                 && (root_sealed || addressed.is_some_and(|p| p.class.sealed))
-                && !allowed_method(
+                && !super::has(
                     self.rules().sealed_allowed.as_deref().unwrap_or_default(),
                     &facts.method,
                 ))

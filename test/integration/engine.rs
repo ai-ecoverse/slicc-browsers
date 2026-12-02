@@ -14,12 +14,12 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
     for row in vectors.targets.into_iter().chain(vectors.frames) {
         let facts: slicc_browsers::engine::ReadFrameFacts =
             serde_json::from_value(json!(row)).unwrap();
-        let frame = e.frame_class(&facts);
+        let frame = e.frame_document_class(&facts);
         assert_eq!(frame.protected, e.frame(&facts), "{row:?}");
         assert_eq!(frame.protected, row.protected, "{row:?}");
         assert_eq!(frame.sealed, row.sealed.unwrap_or(false), "{row:?}");
         assert_eq!(e.sealed(&facts), frame.sealed, "{row:?}");
-        let target = e.target_class(&facts.frame.target);
+        let target = e.target_document_class(&facts.frame.target);
         assert_eq!(target.protected, e.target(&facts.frame.target), "{row:?}");
         if facts.frame.security_origin.is_none()
             && facts.origin_read == slicc_browsers::engine::OriginRead::None
@@ -140,6 +140,10 @@ fn released_struct_literals_and_origin_read_wrappers_compile() {
         security_origin: None,
     };
     let e = Engine::embedded().unwrap();
+    let target_class: UrlClass = e.target_class(&frame.target);
+    let frame_class: UrlClass = e.frame_class(&frame);
+    assert_eq!(target_class, old);
+    assert_eq!(frame_class, old);
     assert!(!e.sealed(&frame));
     assert!(e.sealed(&frame.with_origin_read(OriginRead::Failed)));
     let f = PageFrame {

@@ -99,15 +99,29 @@ check('catalog', catalog, 'catalog.json');
     'Target.getTargetInfo',
     'Target.activateTarget',
     'Target.setDiscoverTargets',
-    '*.enable',
-    '*.disable',
+    'Page.enable',
+    'Fetch.enable',
+    'Page.disable',
+    'Fetch.disable',
+    'Runtime.disable',
+    'DOM.disable',
+    'CSS.disable',
+    'Log.disable',
+    'Console.disable',
+    'Debugger.disable',
+    'DOMDebugger.disable',
+    'Accessibility.disable',
+    'LayerTree.disable',
+    'Network.disable',
+    'DOMSnapshot.disable',
+    'Overlay.disable',
   ]);
   for (const key of permitted)
     if (!allowed.has(key)) fail(`catalog.json: missing sealedAllowed ${key}`);
   for (const key of allowed)
     if (!permitted.has(key)) fail(`catalog.json: unknown sealedAllowed ${key}`);
   for (const key of allowed)
-    if (content.has(key) || content.has(key.split('.')[0] + '.*'))
+    if (content.has(key) || (!key.endsWith('.disable') && content.has(key.split('.')[0] + '.*')))
       fail(`catalog.json: sealedAllowed includes content method ${key}`);
   if (
     !['chrome-extension', 'moz-extension', 'safari-web-extension', 'ms-browser-extension'].every(

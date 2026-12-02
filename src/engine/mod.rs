@@ -473,7 +473,7 @@ impl Engine {
         }
     }
 
-    pub fn target_class(&self, document: &impl DocumentFacts) -> DocumentClass {
+    pub fn target_document_class(&self, document: &impl DocumentFacts) -> DocumentClass {
         let facts = document.target_facts();
         let error = &self.rules().error_page.url;
         let error_document = !error.is_empty() && facts.document_url.as_ref() == Some(error);
@@ -498,14 +498,20 @@ impl Engine {
         )
     }
 
-    pub fn frame_class(&self, facts: &impl DocumentFacts) -> DocumentClass {
-        self.target_class(facts)
+    pub fn frame_document_class(&self, facts: &impl DocumentFacts) -> DocumentClass {
+        self.target_document_class(facts)
+    }
+    pub fn target_class(&self, facts: &TargetFacts) -> UrlClass {
+        self.target_document_class(facts).class
+    }
+    pub fn frame_class(&self, facts: &FrameFacts) -> UrlClass {
+        self.frame_document_class(facts).class
     }
     pub fn sealed(&self, facts: &impl DocumentFacts) -> bool {
-        self.target_class(facts).sealed
+        self.target_document_class(facts).sealed
     }
     pub fn frame(&self, facts: &impl DocumentFacts) -> bool {
-        self.frame_class(facts).protected
+        self.frame_document_class(facts).protected
     }
     pub fn target(&self, facts: &TargetFacts) -> bool {
         self.target_class(facts).protected

@@ -121,7 +121,7 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         "targetClass" | "frameClass" => {
             let facts: ReadFrameFacts =
                 serde_json::from_value(request).map_err(|e| e.to_string())?;
-            return Ok(json!(e.frame_class(&facts)));
+            return Ok(json!(e.frame_document_class(&facts)));
         }
         "keptTarget" => {
             let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;

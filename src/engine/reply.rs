@@ -248,6 +248,45 @@ impl Engine {
         Some(result)
     }
 
+    fn target_metadata(
+        &self,
+        mut result: Value,
+        list: bool,
+        page: &Partition<'_>,
+    ) -> Option<Value> {
+        if result.as_object()?.is_empty() {
+            return Some(result);
+        }
+        let project = |info: &mut Value| -> Option<()> {
+            let fields = info.as_object_mut()?;
+            let id = nonempty(fields.get("targetId")?.as_str())?;
+            let class = self.url_class(fields.get("url")?.as_str()?);
+            let origin = page
+                .frames
+                .get(id)
+                .filter(|placed| placed.class.sealed)
+                .map(|placed| placed.origin())
+                .or_else(|| {
+                    class
+                        .protected
+                        .then_some(class.origin.as_deref().unwrap_or_default())
+                });
+            if let Some(origin) = origin {
+                fields.insert("url".into(), json!(origin));
+                fields.insert("title".into(), json!(origin));
+            }
+            Some(())
+        };
+        if list {
+            for info in result.get_mut("targetInfos")?.as_array_mut()? {
+                project(info)?;
+            }
+        } else {
+            project(result.get_mut("targetInfo")?)?;
+        }
+        Some(result)
+    }
+
     fn tree_needs_projection(&self, result: &Value) -> bool {
         let mut nodes: Vec<_> = result.get("frameTree").into_iter().collect();
         while let Some(n) = nodes.pop() {
@@ -317,6 +356,20 @@ impl Engine {
         }
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
+        }
+        if !mixed
+            && root_sealed
+            && matches!(
+                facts.method.as_str(),
+                "Target.getTargetInfo" | "Target.getTargets"
+            )
+        {
+            return Ok(self
+                .target_metadata(facts.result, facts.method == "Target.getTargets", &page)
+                .map_or_else(
+                    || refuse("reply.unprojectable"),
+                    |result| Reply::Result { result },
+                ));
         }
         if !mixed && facts.method == "Page.getNavigationHistory" {
             let origin = page

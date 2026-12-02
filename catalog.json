@@ -826,6 +826,24 @@
       "DOMSnapshot.disable",
       "Overlay.disable"
     ],
+    "sealedEvents": [
+      "Page.screencastFrame",
+      "Runtime.*",
+      "Debugger.*",
+      "DOM.*",
+      "CSS.*",
+      "Log.*",
+      "Console.*",
+      "Accessibility.*",
+      "Overlay.*",
+      "LayerTree.*",
+      "DOMStorage.*",
+      "IndexedDB.*",
+      "Animation.*",
+      "Audits.*",
+      "Media.*",
+      "DOMSnapshot.*"
+    ],
     "sealedContent": [
       "Runtime.evaluate",
       "Runtime.callFunctionOn",

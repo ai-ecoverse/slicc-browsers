@@ -1,3 +1,14 @@
+import { sealedContentEvent } from '../../sealed-events.mjs';
+
+export function projectTargetInfo(info, engine, frame) {
+  if (!engine) return info;
+  const sealed = frame && engine.sealed(frame);
+  if (!sealed && !engine.url(info.url, { readOnly: true })) return info;
+  const facts = sealed ? engine.frameClass(frame) : engine.targetClass({ url: info.url });
+  const bare = facts.origin ?? '';
+  return { ...info, url: bare, title: bare };
+}
+
 export function sealedEventFilter(engine) {
   const sessions = new Map();
   return (event, currentFrame) => {
@@ -12,12 +23,7 @@ export function sealedEventFilter(engine) {
       sessions.set(sessionId, sealed);
     }
     if (method === 'Page.frameDetached') sealed.delete(params.frameId);
-    if (
-      !/^(?:DOM\.|CSS\.|Debugger\.|Runtime\.(?:executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
-        method
-      )
-    )
-      return false;
+    if (!sealedContentEvent(method)) return false;
     const root = currentFrame();
     const frameId = params.context?.auxData?.frameId ?? params.frameId ?? params.header?.frameId;
     return Boolean(

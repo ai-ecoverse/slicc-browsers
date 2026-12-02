@@ -1,0 +1,18 @@
+export default Object.freeze([
+  'Page.screencastFrame',
+  'Runtime.*',
+  'Debugger.*',
+  'DOM.*',
+  'CSS.*',
+  'Log.*',
+  'Console.*',
+  'Accessibility.*',
+  'Overlay.*',
+  'LayerTree.*',
+  'DOMStorage.*',
+  'IndexedDB.*',
+  'Animation.*',
+  'Audits.*',
+  'Media.*',
+  'DOMSnapshot.*',
+]);

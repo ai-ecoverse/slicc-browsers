@@ -4,7 +4,7 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
-import { redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
+import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { applySignInHold } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -582,14 +582,8 @@ function emulatedGuardPlain(browser, options = {}) {
       catalog?.extensionFrame(info.url)
     )
       return { ...info, url: '', title: '' };
-    if (!catalog?.url(info.url, { readOnly: true })) return info;
-    let origin;
-    try {
-      origin = new URL(info.url).origin;
-    } catch {
-      return info;
-    }
-    return { ...info, url: origin, title: origin };
+    learnFrames();
+    return projectTargetInfo(info, catalog, frames.get(info.targetId));
   };
   const decision = async (targetId) => {
     const { targetInfo } = await unguarded.send('Target.getTargetInfo', { targetId });
@@ -1770,14 +1764,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       catalog?.extensionFrame(info.url)
     )
       return { ...info, url: '', title: '' };
-    if (!catalog?.url(info.url, { readOnly: true })) return info;
-    let origin;
-    try {
-      origin = new URL(info.url).origin;
-    } catch {
-      return info;
-    }
-    return { ...info, url: origin, title: origin };
+    learnFrames();
+    return projectTargetInfo(info, catalog, frames.get(info.targetId));
   };
   const rewriteWorkerInfo = (info) => {
     if (options.emptyWorkerTargetInfo) return {};

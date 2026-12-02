@@ -60,6 +60,7 @@ type ProtectedOrigins struct {
 	Refusal            string              `json:"refusal"`
 	SealedAllowed      []string            `json:"sealedAllowed,omitempty"`
 	SealedContent      []string            `json:"sealedContent,omitempty"`
+	SealedEvents       []string            `json:"sealedEvents,omitempty"`
 }
 
 type ProtectedZone struct {

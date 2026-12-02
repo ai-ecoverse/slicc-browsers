@@ -5,7 +5,7 @@ import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { chrome, quarantining } from './error-page-fake.mjs';
-import { redactPageEvent } from './page-event-redaction.mjs';
+import { projectTargetInfo, redactPageEvent } from './page-event-redaction.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const vectors = set.vectors.filter((v) => v.trigger.some((s) => s.errorPage));
@@ -151,6 +151,9 @@ for (const method of [
   'Runtime.executionContextCreated',
   'Runtime.consoleAPICalled',
   'Runtime.exceptionThrown',
+  'Runtime.bindingCalled',
+  'Accessibility.nodesUpdated',
+  'Accessibility.loadComplete',
   'DOM.documentUpdated',
   'CSS.styleSheetAdded',
   'Debugger.scriptParsed',
@@ -169,6 +172,51 @@ for (const method of [
     assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
   });
 
+test('sealed discovery and attached metadata use document evidence, not the reported target URL', () => {
+  const judge = engine();
+  const info = { targetId: 'root', url: errorPage, title: 'document content' };
+  for (const [frame, origin] of [
+    [
+      { url: errorPage, unreachableUrl: 'https://seven.sliccy.ai/private' },
+      'https://seven.sliccy.ai',
+    ],
+    [{ url: errorPage, unreachableUrl: 'http://[' }, ''],
+    [{ url: 'about:srcdoc', originRead: 'failed' }, ''],
+  ])
+    assert.deepEqual(projectTargetInfo(info, judge, frame), {
+      ...info,
+      url: origin,
+      title: origin,
+    });
+});
+
+test('a post-commit targetInfoChanged with a document title fails even without a failed path', async () => {
+  const frames = new Map();
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    pageEvent: (clean, raw) => {
+      if (raw.method === 'Page.frameNavigated' && raw.params.frame.unreachableUrl)
+        frames.set(raw.sessionId, raw.params.frame);
+      const f = frames.get(raw.sessionId);
+      return raw.method === 'Debugger.scriptParsed' && f
+        ? {
+            method: 'Target.targetInfoChanged',
+            params: {
+              targetInfo: {
+                targetId: f.id,
+                url: new URL(f.unreachableUrl).origin,
+                title: 'sealed document title',
+              },
+            },
+          }
+        : clean;
+    },
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'metadataOriginOnly: got false, want true');
+});
+
 test('a console leak only on the second seal fails the sticky row', async () => {
   let restored = false;
   const {
@@ -184,7 +232,12 @@ test('a console leak only on the second seal fails the sticky row', async () => 
   assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
 });
 
-for (const method of ['Runtime.exceptionThrown', 'Debugger.scriptParsed'])
+for (const method of [
+  'Runtime.exceptionThrown',
+  'Debugger.scriptParsed',
+  'Runtime.bindingCalled',
+  'Accessibility.nodesUpdated',
+])
   test(`missing raw ${method} evidence cannot pass on the strength of console output alone`, async () => {
     const {
       results: [row],

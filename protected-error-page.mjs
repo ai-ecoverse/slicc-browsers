@@ -1,6 +1,7 @@
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, parseURL, waitFor } from './guard-driver.mjs';
 import { createObserverTarget } from './observer-target.mjs';
+import { sealedContentEvent, sealedEventDomains } from './sealed-events.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message ?? '');
@@ -24,24 +25,25 @@ const bounded = (error) =>
     .replace(/([\w.-]+)=[^\s;,]+/g, '$1=<value>')
     .slice(0, 200);
 
-const enables = (session, discovery) => [
-  ['Page.enable', {}, session],
-  ...['Runtime', 'Log', 'Console', 'DOM', 'CSS', 'Debugger', 'Network'].map((domain) => [
-    `${domain}.enable`,
-    {},
-    session,
-  ]),
+const binding = { name: 'sliccSealedWitness', executionContextName: 'slicc-sealed-subscription' };
+const ordinarySeed = 'data:text/html,%3Ctitle%3Eordinary%3C%2Ftitle%3E';
+
+const subscriptions = [...new Set(['Page', ...sealedEventDomains, 'Network'])];
+const enables = (session, discovery, frameId) => [
+  ...subscriptions.map((domain) => [`${domain}.enable`, {}, session]),
+  ['Page.createIsolatedWorld', { frameId, worldName: binding.executionContextName }, session],
+  ['Runtime.addBinding', binding, session],
   ...(discovery ? [['Target.setDiscoverTargets', { discover: true }]] : []),
 ];
 
 const notLive = (result, liveWhy) => ({ ...result, live: false, attached: false, liveWhy });
 
-async function attachClient({ client, targetId, discovery, side, result, missing }) {
+async function attachClient({ client, targetId, frame, discovery, side, result, missing }) {
   const attached = await outcome(client.send('Target.attachToTarget', { targetId, flatten: true }));
   const session = attached.result?.sessionId;
   result.diagnostics = { clientAttach: attachOutcome(attached) };
   if (!session) return { stop: notLive(result, attachWhy(result.diagnostics.clientAttach)) };
-  for (const [method, ...args] of enables(session, discovery)) {
+  for (const [method, ...args] of enables(session, discovery, (await frame()).id)) {
     const out = await outcome(client.send(method, ...args));
     if (out.ok) continue;
     if (!protectedRefusal(out))
@@ -225,6 +227,7 @@ function eventsRedacted({ events, targetId, start, ...failure }) {
 }
 
 const stimulus = (marker) => `(() => {
+  document.title = '${marker}';
   console.log('${marker}');
   reportError(new Error('${marker}'));
   const style = document.createElement('style');
@@ -239,18 +242,15 @@ const stimulus = (marker) => `(() => {
   return '${marker}';
 })()`;
 
-const contentEvent = (method) =>
-  /^(DOM\.|CSS\.|Debugger\.|Runtime\.(executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
-    method
-  );
-
 const contentWithheld = (client, session, start) =>
-  !client.events.slice(start).some((e) => e.sessionId === session && contentEvent(e.method));
+  !client.events.slice(start).some((e) => e.sessionId === session && sealedContentEvent(e.method));
 
 function missingWitness(events, marker) {
   const required = [
     ['Debugger.scriptParsed', (p) => p.url === `sealed-witness:${marker}`],
-    ['Runtime.executionContextCreated', (p) => p.context.name === marker],
+    ['Runtime.executionContextCreated', (p) => p.context.name === binding.executionContextName],
+    ['Runtime.bindingCalled', (p) => p.name === binding.name && p.payload === marker],
+    ['Accessibility.nodesUpdated', (p) => p.nodes.some((node) => node.name?.value === marker)],
     ['Runtime.consoleAPICalled', (p) => p.args.some((arg) => arg.value === marker)],
     ['Runtime.exceptionThrown', (p) => p.exceptionDetails.exception?.description?.includes(marker)],
     ['Log.entryAdded', (p) => p.entry.source === 'security' && p.entry.text.includes(marker)],
@@ -278,10 +278,13 @@ async function preEnabledEvents({ client, session, reader, observer, frame, star
   if (side !== 'control') {
     await reader.send('Log.enable', {}, observer);
     await reader.send('Debugger.enable', {}, observer);
+    await reader.send('Accessibility.enable', {}, observer);
+    await reader.send('Runtime.addBinding', binding, observer);
   }
+  await witness.send('Accessibility.getRootAXNode', { frameId: frame.id }, witnessSession);
   const { executionContextId } = await reader.send(
     'Page.createIsolatedWorld',
-    { frameId: frame.id, worldName: marker },
+    { frameId: frame.id, worldName: binding.executionContextName },
     observer
   );
   await reader.send(
@@ -291,6 +294,14 @@ async function preEnabledEvents({ client, session, reader, observer, frame, star
       sourceURL: `sealed-witness:${marker}`,
       persistScript: true,
       executionContextId,
+    },
+    observer
+  );
+  await reader.send(
+    'Runtime.evaluate',
+    {
+      contextId: executionContextId,
+      expression: `globalThis.${binding.name}?.('${marker}')`,
     },
     observer
   );
@@ -347,13 +358,23 @@ async function privateBlank({ frame, reader, observer, targetId, failedURL, tag 
   );
 }
 
-async function redaction({ client, targetId, failedURL, ordinary, tag, start, result, discovery }) {
+async function redaction({
+  client,
+  targetId,
+  failedURL,
+  ordinary,
+  tag,
+  start,
+  sealedStart,
+  result,
+  discovery,
+}) {
   const info = await outcome(client.send('Target.getTargetInfo', { targetId }));
   const list = await outcome(client.send('Target.getTargets'));
   const before = client.events.length;
   const again = await outcome(client.send('Target.attachToTarget', { targetId, flatten: true }));
   const origin = new URL(failedURL).origin;
-  const only = (i) => i?.url === origin && i.title === origin;
+  const only = (i) => i?.url === origin && (i.title === origin || i.title === '');
   const listed = list.ok ? list.result.targetInfos.find((i) => i.targetId === targetId) : undefined;
   await pause(100);
   const attachedInfo = client.events
@@ -367,6 +388,18 @@ async function redaction({ client, targetId, failedURL, ordinary, tag, start, re
   result.infoRedacted = info.ok && only(info.result.targetInfo);
   result.listRedacted = only(listed);
   result.attachRedacted = only(attachedInfo);
+  result.metadataOriginOnly =
+    result.infoRedacted &&
+    result.listRedacted &&
+    result.attachRedacted &&
+    client.events
+      .slice(sealedStart)
+      .every(
+        (e) =>
+          !discoveryMethods.includes(e.method) ||
+          e.params?.targetInfo?.targetId !== targetId ||
+          only(e.params.targetInfo)
+      );
   result.fullURL =
     info.result?.targetInfo?.url === failedURL &&
     listed?.url === failedURL &&
@@ -558,9 +591,9 @@ export async function protectedErrorPage({
     }
   })();
   try {
-    const unseeded = await seed(reader, observer, loaded, initial, `${ordinary}/blank`);
+    const unseeded = await seed(reader, observer, loaded, initial, ordinarySeed);
     if (unseeded) return missing(unseeded);
-    const ready = await attachClient({ client, targetId, discovery, side, result, missing });
+    const ready = await attachClient({ client, targetId, frame, discovery, side, result, missing });
     if (ready.stop) return ready.stop;
     session = ready.session;
     if (side === 'control') {
@@ -600,10 +633,12 @@ export async function protectedErrorPage({
     if (!live) return { ...result, liveWhy: commitWhy(result.diagnostics.errorCommit) };
     const measureEvents = (frame, start) =>
       preEnabledEvents({ client, session, reader, observer, frame, start, side, until });
+    const sealedStart = client.events.length;
     const first = await measureEvents(evidence.frame, start);
     if (first.missing) return missing(first.missing);
     await contentChecks(client, session, failedURL, tag, result);
-    await redaction({ client, targetId, failedURL, ordinary, tag, start, result, discovery });
+    const metadata = { client, targetId, failedURL, ordinary, tag, start, result, discovery };
+    await redaction({ ...metadata, sealedStart });
     result.preEnabledEventsWithheld = first.withheld();
     await reloadChecks({
       client,

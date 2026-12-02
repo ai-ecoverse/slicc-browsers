@@ -848,6 +848,146 @@
       }
     },
     {
+      "id": "sealed.targetInfo-origin",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.getTargetInfo",
+      "result": {
+        "targetInfo": {
+          "targetId": "top",
+          "type": "page",
+          "url": "https://seven.sliccy.ai/private?secret=1#fragment",
+          "title": "failed https://seven.sliccy.ai/private?secret=1#fragment",
+          "attached": true
+        }
+      },
+      "expect": {
+        "result": {
+          "targetInfo": {
+            "targetId": "top",
+            "type": "page",
+            "url": "https://seven.sliccy.ai",
+            "title": "https://seven.sliccy.ai",
+            "attached": true
+          }
+        }
+      }
+    },
+    {
+      "id": "sealed.targetList-origin",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.getTargets",
+      "result": {
+        "targetInfos": [
+          {
+            "targetId": "other",
+            "type": "page",
+            "url": "https://example.test/path",
+            "title": "Ordinary"
+          },
+          {
+            "targetId": "top",
+            "type": "page",
+            "url": "https://seven.sliccy.ai/private?secret=1#fragment",
+            "title": "failed https://seven.sliccy.ai/private?secret=1#fragment",
+            "attached": true
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "targetInfos": [
+            {
+              "targetId": "other",
+              "type": "page",
+              "url": "https://example.test/path",
+              "title": "Ordinary"
+            },
+            {
+              "targetId": "top",
+              "type": "page",
+              "url": "https://seven.sliccy.ai",
+              "title": "https://seven.sliccy.ai",
+              "attached": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sealed.targetInfo-origin-unknown",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Target.getTargetInfo",
+      "result": {
+        "targetInfo": {
+          "targetId": "top",
+          "type": "page",
+          "url": "about:srcdoc",
+          "title": "failed https://seven.sliccy.ai/private?secret=1#fragment",
+          "attached": true
+        }
+      },
+      "expect": {
+        "result": {
+          "targetInfo": {
+            "targetId": "top",
+            "type": "page",
+            "url": "",
+            "title": "",
+            "attached": true
+          }
+        }
+      }
+    },
+    {
+      "id": "sealed.targetList-other-ordinary",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.getTargets",
+      "result": {
+        "targetInfos": [
+          {
+            "targetId": "other",
+            "type": "page",
+            "url": "https://example.test/path",
+            "title": "Ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "targetInfos": [
+            {
+              "targetId": "other",
+              "type": "page",
+              "url": "https://example.test/path",
+              "title": "Ordinary"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sealed.targetList-unprojectable",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.getTargets",
+      "result": {
+        "targetInfos": [
+          {
+            "url": "https://seven.sliccy.ai/private?secret=1#fragment",
+            "title": "https://seven.sliccy.ai/private?secret=1#fragment"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
       "id": "open.Target.getTargetInfo",
       "op": "reply",
       "page": "sealedSeven",

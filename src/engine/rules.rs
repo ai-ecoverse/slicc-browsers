@@ -83,9 +83,13 @@ fn validate(r: &ProtectedOrigins) -> Result<(), String> {
     if let Some(list) = &r.sealed_allowed {
         field("sealedAllowed", list.iter().all(|s| method(s)))?;
     }
-    if let Some(list) = &r.sealed_content {
+    for (name, list) in [
+        ("sealedContent", &r.sealed_content),
+        ("sealedEvents", &r.sealed_events),
+    ] {
+        let Some(list) = list else { continue };
         field(
-            "sealedContent",
+            name,
             list.iter().all(|s| {
                 method(s)
                     || s.strip_suffix(".*")

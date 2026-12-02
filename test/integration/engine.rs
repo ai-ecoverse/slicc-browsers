@@ -12,15 +12,16 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         assert_eq!(e.har(&row.url) == Har::Exclude, row.protected, "{row:?}");
     }
     for row in vectors.targets.into_iter().chain(vectors.frames) {
-        let facts: FrameFacts = serde_json::from_value(json!(row)).unwrap();
+        let facts: slicc_browsers::engine::ReadFrameFacts =
+            serde_json::from_value(json!(row)).unwrap();
         let frame = e.frame_class(&facts);
         assert_eq!(frame.protected, e.frame(&facts), "{row:?}");
         assert_eq!(frame.protected, row.protected, "{row:?}");
         assert_eq!(frame.sealed, row.sealed.unwrap_or(false), "{row:?}");
         assert_eq!(e.sealed(&facts), frame.sealed, "{row:?}");
-        let target = e.target_class(&facts.target);
-        assert_eq!(target.protected, e.target(&facts.target), "{row:?}");
-        if facts.security_origin.is_none()
+        let target = e.target_class(&facts.frame.target);
+        assert_eq!(target.protected, e.target(&facts.frame.target), "{row:?}");
+        if facts.frame.security_origin.is_none()
             && facts.origin_read == slicc_browsers::engine::OriginRead::None
         {
             assert_eq!(frame, target, "{row:?}");
@@ -77,14 +78,18 @@ fn mixed_page_vectors_run_through_native_decisions() {
     for row in v["rows"].as_array().unwrap() {
         let page = row["page"].as_str().map(|name| v["pages"][name].clone());
         let got = match row["op"].as_str().unwrap() {
-            "capture" => json!(e.capture(&serde_json::from_value(row["frame"].clone()).unwrap())),
+            "capture" => {
+                json!(e.capture_read(&serde_json::from_value(row["frame"].clone()).unwrap()))
+            }
             "page" => json!(e
-                .page(&serde_json::from_value(page.unwrap()).unwrap())
+                .page_read(&serde_json::from_value(page.unwrap()).unwrap())
                 .unwrap()),
             "reply" => {
                 let mut facts = row.clone();
                 facts["page"] = page.unwrap();
-                json!(e.reply(serde_json::from_value(facts).unwrap()).unwrap())
+                json!(e
+                    .reply_read(serde_json::from_value(facts).unwrap())
+                    .unwrap())
             }
             op => panic!("unknown op {op}"),
         };
@@ -118,6 +123,52 @@ fn cdp_client_can_construct_both_target_fact_literals() {
     };
     assert!(!engine.target(&facts));
     assert!(engine.frame(&facts.with_security_origin(Some("file://".into()))));
+}
+
+#[test]
+fn released_struct_literals_and_origin_read_wrappers_compile() {
+    use slicc_browsers::engine::{OriginRead, PageFacts, PageFrame, ReplyFacts, UrlClass};
+    let old = UrlClass {
+        protected: false,
+        role: Role::Ordinary,
+        origin: None,
+    };
+    assert_eq!(old, UrlClass::default());
+    assert_eq!(old, UrlClass::new(false, Role::Ordinary, None));
+    let frame = FrameFacts {
+        target: TargetFacts::new("about:blank"),
+        security_origin: None,
+    };
+    let e = Engine::embedded().unwrap();
+    assert!(!e.sealed(&frame));
+    assert!(e.sealed(&frame.with_origin_read(OriginRead::Failed)));
+    let f = PageFrame {
+        id: "top".into(),
+        parent_id: None,
+        loader_id: None,
+        url: "about:blank".into(),
+        security_origin: None,
+        default_context: None,
+        unreachable_url: None,
+        kind: None,
+        shown: None,
+        bounds: None,
+    };
+    let page = PageFacts {
+        frames: vec![f],
+        revision: None,
+    };
+    let _reply = ReplyFacts {
+        method: "Page.reload".into(),
+        params: json!({}),
+        result: json!({}),
+        page,
+        observed: None,
+    };
+    let page = PageFacts::new(vec![PageFrame::new("top", "about:blank")]);
+    assert!(e
+        .reply(ReplyFacts::new("Page.reload", json!({}), page))
+        .is_ok());
 }
 
 #[test]

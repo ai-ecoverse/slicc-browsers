@@ -165,9 +165,10 @@
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["protected", "role", "capture"],
+            "required": ["protected", "sealed", "role", "capture"],
             "properties": {
               "protected": { "type": "boolean" },
+              "sealed": { "type": "boolean" },
               "role": {
                 "enum": [
                   "seven",

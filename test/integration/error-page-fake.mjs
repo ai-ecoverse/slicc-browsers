@@ -174,7 +174,7 @@ export function chrome({ denyShapes = false } = {}) {
     return created;
   };
   const evaluate = (tab, expression) => {
-    if (expression === "loadTimeData.getString('failedUrl')")
+    if (expression.startsWith('globalThis.loadTimeDataRaw?.reloadButton?.reloadUrl'))
       return { result: { type: 'string', value: tab.frame?.unreachableUrl ?? '' } };
     if (expression === 'document.readyState')
       return { result: { type: 'string', value: 'complete' } };

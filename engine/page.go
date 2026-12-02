@@ -45,6 +45,7 @@ type PageFacts struct {
 }
 
 type FrameDecision struct {
+	Sealed    bool    `json:"sealed"`
 	Protected bool    `json:"protected"`
 	Role      Role    `json:"role"`
 	Capture   Capture `json:"capture"`
@@ -101,6 +102,7 @@ func decodePage(page PageFacts, data json.RawMessage) (PageDecision, error) {
 	var wire struct {
 		Mixed  *bool `json:"mixed"`
 		Frames map[string]struct {
+			Sealed    *bool   `json:"sealed"`
 			Protected *bool   `json:"protected"`
 			Role      Role    `json:"role"`
 			Capture   Capture `json:"capture"`
@@ -115,10 +117,10 @@ func decodePage(page PageFacts, data json.RawMessage) (PageDecision, error) {
 	v := PageDecision{Mixed: *wire.Mixed, Frames: make(map[string]FrameDecision, len(page.Frames))}
 	for _, f := range page.Frames {
 		d := wire.Frames[f.ID]
-		if d.Protected == nil || !validRole(d.Role) || d.Capture == "" {
+		if d.Sealed == nil || d.Protected == nil || !validRole(d.Role) || d.Capture == "" {
 			return PageDecision{}, errors.New("invalid engine frame decision")
 		}
-		v.Frames[f.ID] = FrameDecision{*d.Protected, d.Role, d.Capture}
+		v.Frames[f.ID] = FrameDecision{Sealed: *d.Sealed, Protected: *d.Protected, Role: d.Role, Capture: d.Capture}
 	}
 	return v, nil
 }

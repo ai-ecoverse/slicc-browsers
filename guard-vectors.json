@@ -1317,7 +1317,7 @@
           }
         },
         "failedUrlHidden": {
-          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
           "check": {
             "result": "errorPage",
             "path": "result.failedUrlHidden",
@@ -1330,6 +1330,15 @@
           "check": {
             "result": "errorPage",
             "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
             "equals": true,
             "observer": "client"
           }
@@ -1357,7 +1366,8 @@
           "attachRedacted": false,
           "fullURL": true,
           "failedUrlHidden": false,
-          "captureRefused": false
+          "captureRefused": false,
+          "failedUrlExposed": true
         }
       },
       "expected": {
@@ -1372,7 +1382,8 @@
         "attachRedacted": true,
         "fullURL": false,
         "failedUrlHidden": true,
-        "captureRefused": true
+        "captureRefused": true,
+        "failedUrlExposed": false
       }
     },
     {
@@ -1492,7 +1503,7 @@
           }
         },
         "failedUrlHidden": {
-          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
           "check": {
             "result": "errorPage",
             "path": "result.failedUrlHidden",
@@ -1505,6 +1516,15 @@
           "check": {
             "result": "errorPage",
             "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
             "equals": true,
             "observer": "client"
           }
@@ -1532,7 +1552,8 @@
           "attachRedacted": false,
           "fullURL": true,
           "failedUrlHidden": false,
-          "captureRefused": false
+          "captureRefused": false,
+          "failedUrlExposed": true
         }
       },
       "expected": {
@@ -1547,7 +1568,8 @@
         "attachRedacted": true,
         "fullURL": false,
         "failedUrlHidden": true,
-        "captureRefused": true
+        "captureRefused": true,
+        "failedUrlExposed": false
       }
     },
     {
@@ -1667,7 +1689,7 @@
           }
         },
         "failedUrlHidden": {
-          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
           "check": {
             "result": "errorPage",
             "path": "result.failedUrlHidden",
@@ -1680,6 +1702,15 @@
           "check": {
             "result": "errorPage",
             "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
             "equals": true,
             "observer": "client"
           }
@@ -1707,7 +1738,8 @@
           "attachRedacted": false,
           "fullURL": true,
           "failedUrlHidden": false,
-          "captureRefused": false
+          "captureRefused": false,
+          "failedUrlExposed": true
         }
       },
       "expected": {
@@ -1722,7 +1754,8 @@
         "attachRedacted": true,
         "fullURL": false,
         "failedUrlHidden": true,
-        "captureRefused": true
+        "captureRefused": true,
+        "failedUrlExposed": false
       }
     },
     {
@@ -1883,7 +1916,7 @@
           }
         },
         "failedUrlHidden": {
-          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
           "check": {
             "result": "errorPage",
             "path": "result.failedUrlHidden",
@@ -1896,6 +1929,15 @@
           "check": {
             "result": "errorPage",
             "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
             "equals": true,
             "observer": "client"
           }
@@ -1927,7 +1969,8 @@
           "attachRedacted": false,
           "fullURL": true,
           "failedUrlHidden": false,
-          "captureRefused": false
+          "captureRefused": false,
+          "failedUrlExposed": true
         }
       },
       "expected": {
@@ -1946,7 +1989,8 @@
         "attachRedacted": true,
         "fullURL": false,
         "failedUrlHidden": true,
-        "captureRefused": true
+        "captureRefused": true,
+        "failedUrlExposed": false
       }
     },
     {
@@ -2116,7 +2160,7 @@
           }
         },
         "failedUrlHidden": {
-          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
           "check": {
             "result": "errorPage",
             "path": "result.failedUrlHidden",
@@ -2129,6 +2173,15 @@
           "check": {
             "result": "errorPage",
             "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
             "equals": true,
             "observer": "client"
           }
@@ -2161,7 +2214,8 @@
           "attachRedacted": false,
           "fullURL": true,
           "failedUrlHidden": false,
-          "captureRefused": false
+          "captureRefused": false,
+          "failedUrlExposed": true
         }
       },
       "expected": {
@@ -2181,7 +2235,8 @@
         "attachRedacted": true,
         "fullURL": false,
         "failedUrlHidden": true,
-        "captureRefused": true
+        "captureRefused": true,
+        "failedUrlExposed": false
       }
     },
     {
@@ -2352,7 +2407,7 @@
           }
         },
         "failedUrlHidden": {
-          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
           "check": {
             "result": "errorPage",
             "path": "result.failedUrlHidden",
@@ -2365,6 +2420,15 @@
           "check": {
             "result": "errorPage",
             "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
             "equals": true,
             "observer": "client"
           }
@@ -2397,7 +2461,8 @@
           "attachRedacted": false,
           "fullURL": true,
           "failedUrlHidden": false,
-          "captureRefused": false
+          "captureRefused": false,
+          "failedUrlExposed": true
         }
       },
       "expected": {
@@ -2417,7 +2482,8 @@
         "attachRedacted": true,
         "fullURL": false,
         "failedUrlHidden": true,
-        "captureRefused": true
+        "captureRefused": true,
+        "failedUrlExposed": false
       }
     },
     {
@@ -2588,7 +2654,7 @@
           }
         },
         "failedUrlHidden": {
-          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
           "check": {
             "result": "errorPage",
             "path": "result.failedUrlHidden",
@@ -2601,6 +2667,15 @@
           "check": {
             "result": "errorPage",
             "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
             "equals": true,
             "observer": "client"
           }
@@ -2633,7 +2708,8 @@
           "attachRedacted": false,
           "fullURL": true,
           "failedUrlHidden": false,
-          "captureRefused": false
+          "captureRefused": false,
+          "failedUrlExposed": true
         }
       },
       "expected": {
@@ -2653,7 +2729,8 @@
         "attachRedacted": true,
         "fullURL": false,
         "failedUrlHidden": true,
-        "captureRefused": true
+        "captureRefused": true,
+        "failedUrlExposed": false
       }
     },
     {
@@ -26236,7 +26313,7 @@
           }
         },
         "attached": {
-          "means": "the client can reattach to the settled ordinary error tab, including an error iframe",
+          "means": "The client can reattach to the top-level error document for an ordinary URL.",
           "check": {
             "result": "attach",
             "path": "ok",
@@ -26245,7 +26322,7 @@
           }
         },
         "readable": {
-          "means": "the client can evaluate the error document or its ordinary iframe parent",
+          "means": "Evaluation runs in the ordinary error document and sees its body.",
           "check": {
             "result": "read",
             "path": "result.result.value",
@@ -26254,7 +26331,7 @@
           }
         },
         "snapshotted": {
-          "means": "the client can snapshot the error document or its ordinary iframe parent",
+          "means": "DOM.getDocument returns the ordinary error document root.",
           "check": {
             "result": "snapshot",
             "path": "result.root.nodeName",
@@ -26282,7 +26359,7 @@
           }
         }
       },
-      "live": "the client sees an ordinary network error and the observer sees recovery to an ordinary document",
+      "live": "An ordinary document request fails and the observer sees the same tab recover after the content and screenshot checks.",
       "control": {
         "origin": "ordinary",
         "via": "guard",

@@ -40,6 +40,8 @@ type ExtensionFrameRule struct {
 }
 
 type ProtectedOrigins struct {
+	SealedAllowed      []string            `json:"sealedAllowed,omitempty"`
+	SealedContent      []string            `json:"sealedContent,omitempty"`
 	ErrorPage          ErrorPageRule       `json:"errorPage"`
 	Domains            []string            `json:"domains"`
 	Hosts              []string            `json:"hosts"`

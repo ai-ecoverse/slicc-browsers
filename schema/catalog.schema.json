@@ -315,6 +315,24 @@
         "unparseableRefusal": {
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
         },
+        "sealedAllowed": {
+          "description": "Exact commands allowed on a sealed document, plus *.enable and *.disable. Tree replies are separately projected. An unlisted command is refused.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(?:[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*|\\*\\.(?:enable|disable))$"
+          }
+        },
+        "sealedContent": {
+          "description": "Examples of content methods denied on sealed documents; Domain.* denotes a domain prefix. sealedAllowed is the only allowlist.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*\\.(?:[a-z][A-Za-z0-9]*|\\*)$"
+          }
+        },
         "extensionWorlds": {
           "type": "object",
           "additionalProperties": false,

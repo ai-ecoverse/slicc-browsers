@@ -80,6 +80,23 @@ fn field(name: &str, valid: bool) -> Result<(), String> {
 
 fn validate(r: &ProtectedOrigins) -> Result<(), String> {
     field("unparseable", r.unparseable == "protected")?;
+    if let Some(list) = &r.sealed_allowed {
+        field(
+            "sealedAllowed",
+            list.iter()
+                .all(|s| method(s) || matches!(s.as_str(), "*.enable" | "*.disable")),
+        )?;
+    }
+    if let Some(list) = &r.sealed_content {
+        field(
+            "sealedContent",
+            list.iter().all(|s| {
+                method(s)
+                    || s.strip_suffix(".*")
+                        .is_some_and(|d| method(&format!("{d}.method")))
+            }),
+        )?;
+    }
     for (name, values) in [("hosts", &r.hosts), ("domains", &r.domains)] {
         field(name, values.iter().all(|s| hostname(s)))?;
     }

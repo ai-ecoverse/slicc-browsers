@@ -1,4 +1,4 @@
-use super::{has, Engine, OriginRead, Role, UrlClass};
+use super::{has, DocumentClass, Engine, OriginRead, Role, UrlClass};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,8 +33,6 @@ pub struct FrameContext {
 #[serde(rename_all = "camelCase")]
 pub struct PageFrame {
     #[serde(default)]
-    pub origin_read: OriginRead,
-    #[serde(default)]
     pub id: String,
     pub parent_id: Option<String>,
     pub loader_id: Option<String>,
@@ -50,10 +48,60 @@ pub struct PageFrame {
     pub bounds: Option<Rect>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+impl PageFrame {
+    pub fn new(id: impl Into<String>, url: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            url: url.into(),
+            ..Self::default()
+        }
+    }
+    pub fn with_origin_read(self, origin_read: OriginRead) -> ReadPageFrame {
+        ReadPageFrame {
+            frame: self,
+            origin_read,
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadPageFrame {
+    #[serde(flatten)]
+    pub frame: PageFrame,
+    #[serde(default)]
+    pub origin_read: OriginRead,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct PageFacts {
     pub frames: Vec<PageFrame>,
     pub revision: Option<String>,
+}
+
+impl PageFacts {
+    pub fn new(frames: Vec<PageFrame>) -> Self {
+        Self {
+            frames,
+            revision: None,
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct ReadPageFacts {
+    pub frames: Vec<ReadPageFrame>,
+    pub revision: Option<String>,
+}
+impl From<PageFacts> for ReadPageFacts {
+    fn from(p: PageFacts) -> Self {
+        Self {
+            frames: p
+                .frames
+                .into_iter()
+                .map(|f| f.with_origin_read(OriginRead::None))
+                .collect(),
+            revision: p.revision,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -65,6 +113,7 @@ pub enum Capture {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct FrameDecision {
+    pub sealed: bool,
     pub protected: bool,
     pub role: Role,
     pub capture: Capture,
@@ -78,7 +127,7 @@ pub struct PageDecision {
 
 pub(super) struct Placed<'a> {
     pub facts: &'a PageFrame,
-    pub class: UrlClass,
+    pub class: DocumentClass,
     pub foreign_extension: bool,
 }
 
@@ -136,17 +185,17 @@ impl Engine {
         failed: Option<&str>,
         origins: impl IntoIterator<Item = &'a str>,
         origin_read: OriginRead,
-    ) -> UrlClass {
+    ) -> DocumentClass {
         let error = !self.rules().error_page.url.is_empty() && url == self.rules().error_page.url;
         let inheriting = self.inheriting(url);
         let mut class = self.url_class(url);
         if kind.is_some_and(|t| has(&self.rules().target_types, t)) {
             return UrlClass {
                 role: Role::Browser,
-                sealed: false,
                 protected: true,
                 origin: class.origin,
-            };
+            }
+            .into();
         }
         let rank = |c: &UrlClass| {
             if !c.protected {
@@ -194,18 +243,25 @@ impl Engine {
         }
         if !class.protected {
             if let Some(failure) = failed_class.filter(|_| error) {
-                return UrlClass {
-                    protected: false,
+                return DocumentClass {
+                    class: UrlClass {
+                        protected: false,
+                        ..failure
+                    },
                     sealed: true,
-                    ..failure
                 };
             }
-            class.sealed = inheriting && origin_read == OriginRead::Failed;
+            if inheriting && origin_read == OriginRead::Failed {
+                return DocumentClass {
+                    class,
+                    sealed: true,
+                };
+            }
         }
-        class
+        class.into()
     }
 
-    pub(super) fn document_class(&self, f: &PageFrame) -> UrlClass {
+    pub(super) fn document_class(&self, f: &PageFrame, origin_read: OriginRead) -> DocumentClass {
         let observed = f.default_context.as_ref().filter(|c| {
             !f.id.is_empty()
                 && c.frame_id == f.id
@@ -221,12 +277,12 @@ impl Engine {
                 .as_deref()
                 .into_iter()
                 .chain(observed.map(|c| c.origin.as_str())),
-            f.origin_read,
+            origin_read,
         )
     }
 
-    fn place<'a>(&self, f: &'a PageFrame) -> Placed<'a> {
-        let class = self.document_class(f);
+    fn place<'a>(&self, f: &'a PageFrame, origin_read: OriginRead) -> Placed<'a> {
+        let class = self.document_class(f, origin_read);
         let foreign_extension = !class.sealed
             && class
                 .origin
@@ -240,16 +296,28 @@ impl Engine {
     }
 
     pub fn capture(&self, facts: &PageFrame) -> Capture {
-        self.place(facts).capture()
+        self.place(facts, OriginRead::None).capture()
     }
 
-    pub(super) fn partition<'a>(&self, page: &'a PageFacts) -> Result<Partition<'a>, String> {
+    pub fn capture_read(&self, f: &ReadPageFrame) -> Capture {
+        self.place(&f.frame, f.origin_read).capture()
+    }
+
+    pub(super) fn partition<'a>(
+        &self,
+        frames: impl Iterator<Item = (&'a PageFrame, OriginRead)>,
+    ) -> Result<Partition<'a>, String> {
         let mut view = Partition {
             frames: BTreeMap::new(),
             root: None,
         };
-        for frame in &page.frames {
-            if frame.id.is_empty() || view.frames.insert(&frame.id, self.place(frame)).is_some() {
+        for (frame, origin_read) in frames {
+            if frame.id.is_empty()
+                || view
+                    .frames
+                    .insert(&frame.id, self.place(frame, origin_read))
+                    .is_some()
+            {
                 return Err("missing or duplicate frame id".into());
             }
             if frame.parent_id.is_none()
@@ -281,7 +349,14 @@ impl Engine {
     }
 
     pub fn page(&self, facts: &PageFacts) -> Result<PageDecision, String> {
-        let view = self.partition(facts)?;
+        self.page_decision(self.partition(facts.frames.iter().map(|f| (f, OriginRead::None)))?)
+    }
+
+    pub fn page_read(&self, p: &ReadPageFacts) -> Result<PageDecision, String> {
+        self.page_decision(self.partition(p.frames.iter().map(|f| (&f.frame, f.origin_read)))?)
+    }
+
+    fn page_decision(&self, view: Partition<'_>) -> Result<PageDecision, String> {
         Ok(PageDecision {
             mixed: view.mixed(),
             frames: view
@@ -291,6 +366,7 @@ impl Engine {
                     (
                         id.to_owned(),
                         FrameDecision {
+                            sealed: p.class.sealed,
                             protected: p.class.protected,
                             role: p.class.role,
                             capture: p.capture(),

@@ -1,5 +1,6 @@
-use super::page::{Capture, PageFacts, PageFrame, Partition};
+use super::page::{Capture, PageFacts, PageFrame, Partition, ReadPageFacts};
 use super::Engine;
+use super::OriginRead;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,7 +11,7 @@ pub struct Observation {
     pub mixed: bool,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct ReplyFacts {
     pub method: String,
     #[serde(default)]
@@ -20,6 +21,36 @@ pub struct ReplyFacts {
     pub observed: Option<Observation>,
 }
 
+impl ReplyFacts {
+    pub fn new(method: impl Into<String>, result: Value, page: PageFacts) -> Self {
+        Self {
+            method: method.into(),
+            result,
+            page,
+            ..Self::default()
+        }
+    }
+}
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct ReadReplyFacts {
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+    pub result: Value,
+    pub page: ReadPageFacts,
+    pub observed: Option<Observation>,
+}
+impl From<ReplyFacts> for ReadReplyFacts {
+    fn from(f: ReplyFacts) -> Self {
+        Self {
+            method: f.method,
+            params: f.params,
+            result: f.result,
+            page: f.page.into(),
+            observed: f.observed,
+        }
+    }
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Reply {
@@ -40,26 +71,16 @@ fn refuse(reason: &str) -> Reply {
     }
 }
 
-fn sealed_content(method: &str) -> bool {
-    if ["DOM.", "CSS.", "DOMSnapshot.", "Accessibility."]
-        .iter()
-        .any(|p| method.starts_with(p))
-    {
-        return !method.ends_with(".enable") && !method.ends_with(".disable");
-    }
-    matches!(
-        method,
-        "Runtime.evaluate"
-            | "Runtime.callFunctionOn"
-            | "Runtime.getProperties"
-            | "Page.getResourceContent"
-            | "Page.searchInResource"
-            | "Page.captureSnapshot"
-            | "Page.printToPDF"
-            | "Page.captureScreenshot"
-            | "Page.startScreencast"
-            | "Page.screencastFrame"
-    )
+fn allowed_method(rules: &[String], method: &str) -> bool {
+    rules.iter().any(|rule| {
+        rule == method
+            || matches!(rule.as_str(), "*.enable" | "*.disable")
+                && method.split_once('.').is_some_and(|(domain, name)| {
+                    !domain.is_empty()
+                        && domain.bytes().all(|b| b.is_ascii_alphanumeric())
+                        && &rule[2..] == name
+                })
+    })
 }
 
 fn nonempty(value: Option<&str>) -> Option<&str> {
@@ -136,7 +157,7 @@ impl Tree<'_, '_> {
                 .iter()
                 .any(|k| frame.get(k).is_some_and(|v| !v.is_string()))
                 || {
-                    let c = self.engine.document_class(&carrier);
+                    let c = self.engine.document_class(&carrier, OriginRead::None);
                     c.protected || c.sealed
                 }
             {
@@ -207,7 +228,9 @@ impl Engine {
         let mut nodes: Vec<_> = result.get("frameTree").into_iter().collect();
         while let Some(n) = nodes.pop() {
             if let Some(frame) = n.get("frame") {
-                if self.document_class(&carrier(frame)).protected
+                if self
+                    .document_class(&carrier(frame), OriginRead::None)
+                    .protected
                     || frame
                         .get("unreachableUrl")
                         .and_then(Value::as_str)
@@ -224,13 +247,16 @@ impl Engine {
     }
 
     pub fn reply(&self, facts: ReplyFacts) -> Result<Reply, String> {
+        self.reply_read(facts.into())
+    }
+    pub fn reply_read(&self, facts: ReadReplyFacts) -> Result<Reply, String> {
         if facts.method.is_empty()
             || !facts.result.is_object()
             || !(facts.params.is_object() || facts.params.is_null())
         {
             return Err("invalid reply facts".into());
         }
-        let page = self.partition(&facts.page)?;
+        let page = self.partition(facts.page.frames.iter().map(|f| (&f.frame, f.origin_read)))?;
         let mixed = page.mixed();
         let addressed = facts
             .params
@@ -242,9 +268,17 @@ impl Engine {
             .root
             .and_then(|id| page.frames.get(id))
             .is_some_and(|p| p.class.sealed);
+        let tree = matches!(
+            facts.method.as_str(),
+            "Page.getFrameTree" | "Page.getResourceTree"
+        );
         if page.protected_root()
-            || (sealed_content(&facts.method)
-                && (root_sealed || addressed.is_some_and(|p| p.class.sealed)))
+            || (!tree
+                && (root_sealed || addressed.is_some_and(|p| p.class.sealed))
+                && !allowed_method(
+                    self.rules().sealed_allowed.as_deref().unwrap_or_default(),
+                    &facts.method,
+                ))
         {
             return Ok(refuse("surface.protected"));
         }
@@ -259,15 +293,6 @@ impl Engine {
         }
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
-        }
-        let tree = matches!(
-            facts.method.as_str(),
-            "Page.getFrameTree" | "Page.getResourceTree"
-        );
-        if root_sealed && !tree {
-            return Ok(Reply::Result {
-                result: facts.result,
-            });
         }
         if !mixed
             && !(tree

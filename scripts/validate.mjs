@@ -49,6 +49,66 @@ check('catalog', catalog, 'catalog.json');
 {
   const frames = catalog.protectedOrigins?.extensionFrames ?? {};
   const worlds = catalog.protectedOrigins?.extensionWorlds?.schemes ?? [];
+  const { sealedContent = [], sealedAllowed = [] } = catalog.protectedOrigins;
+  const content = new Set(sealedContent),
+    allowed = new Set(sealedAllowed);
+  for (const key of [
+    'Runtime.evaluate',
+    'Runtime.callFunctionOn',
+    'Runtime.compileScript',
+    'Runtime.runScript',
+    'Runtime.awaitPromise',
+    'Runtime.getProperties',
+    'Runtime.queryObjects',
+    'Runtime.globalLexicalScopeNames',
+    'Debugger.*',
+    'DOMDebugger.*',
+    'DOM.*',
+    'CSS.*',
+    'DOMSnapshot.*',
+    'Accessibility.*',
+    'LayerTree.*',
+    'Overlay.*',
+    'IO.read',
+    'Network.getResponseBody',
+    'Audits.getEncodedResponse',
+    'Page.captureScreenshot',
+    'Page.getResourceContent',
+    'Page.searchInResource',
+    'Page.captureSnapshot',
+    'Page.printToPDF',
+    'Page.startScreencast',
+    'Page.screencastFrame',
+  ])
+    if (!content.has(key)) fail(`catalog.json: missing sealedContent ${key}`);
+  const permitted = new Set([
+    'Page.navigate',
+    'Page.reload',
+    'Page.navigateToHistoryEntry',
+    'Page.stopLoading',
+    'Page.getNavigationHistory',
+    'Page.close',
+    'Page.bringToFront',
+    'Page.setLifecycleEventsEnabled',
+    'Page.setWebLifecycleState',
+    'Page.handleJavaScriptDialog',
+    'Target.attachToTarget',
+    'Target.detachFromTarget',
+    'Target.closeTarget',
+    'Target.getTargets',
+    'Target.getTargetInfo',
+    'Target.activateTarget',
+    'Target.setDiscoverTargets',
+    '*.enable',
+    '*.disable',
+  ]);
+  for (const key of permitted)
+    if (!allowed.has(key)) fail(`catalog.json: missing sealedAllowed ${key}`);
+  for (const key of allowed)
+    if (!permitted.has(key)) fail(`catalog.json: unknown sealedAllowed ${key}`);
+  for (const key of allowed)
+    if (content.has(key) || content.has(key.split('.')[0] + '.*'))
+      fail(`catalog.json: sealedAllowed includes content method ${key}`);
   if (
     !['chrome-extension', 'moz-extension', 'safari-web-extension', 'ms-browser-extension'].every(
       (s) => worlds.includes(s)

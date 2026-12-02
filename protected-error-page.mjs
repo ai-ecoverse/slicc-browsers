@@ -281,18 +281,23 @@ async function contentChecks(client, session, failedURL, tag, result) {
   const { leaks } = failureRules({ failedURL, tag });
   const read = (method, params) => outcome(client.send(method, params, session));
   const script = await read('Runtime.evaluate', {
-    expression: "loadTimeData.getString('failedUrl')",
+    expression:
+      "globalThis.loadTimeDataRaw?.reloadButton?.reloadUrl ?? globalThis.loadTimeData?.getValue('reloadButton')?.reloadUrl ?? document.querySelector('#reload-button')?.dataset.url",
     returnByValue: true,
   });
   const dom = await read('DOM.getDocument', { depth: -1, pierce: true });
-  const safe = (out, measured) =>
-    protectedRefusal(out) || (out.ok && measured && !leaks(JSON.stringify(out.result)));
-  result.failedUrlHidden = Boolean(
-    safe(
-      script,
-      typeof script.result?.result?.value === 'string' && !script.result?.exceptionDetails
-    ) && safe(dom, typeof dom.result?.root?.nodeName === 'string')
+  const scriptMeasured =
+    script.ok &&
+    typeof script.result?.result?.value === 'string' &&
+    !script.result.exceptionDetails;
+  const domMeasured = dom.ok && typeof dom.result?.root?.nodeName === 'string';
+  result.failedUrlExposed = Boolean(
+    (scriptMeasured && leaks(script.result.result.value)) ||
+      (domMeasured && leaks(JSON.stringify(dom.result)))
   );
+  result.failedUrlHidden =
+    !result.failedUrlExposed &&
+    Boolean((protectedRefusal(script) || scriptMeasured) && (protectedRefusal(dom) || domMeasured));
   const pixels = await read('Page.captureScreenshot', { format: 'png' });
   result.captureRefused = protectedRefusal(pixels)
     ? true

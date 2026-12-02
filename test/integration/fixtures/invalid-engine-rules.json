@@ -1,5 +1,7 @@
 [
   { "field": "extensionWorlds.schemes", "value": ["UPPER"], "error": "extensionWorlds.schemes" },
+  { "field": "sealedAllowed", "value": ["Runtime.*"], "error": "sealedAllowed" },
+  { "field": "sealedContent", "value": ["*.*"], "error": "sealedContent" },
   { "field": "unparseable", "value": "open", "error": "unparseable" },
   { "field": "hosts", "value": ["UPPER.example"], "error": "hosts" },
   { "field": "hosts", "value": ["xn--a.example"], "error": "hosts" },

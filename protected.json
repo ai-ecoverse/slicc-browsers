@@ -1570,6 +1570,15 @@
     }
   ],
   "frames": [
+    {
+      "url": "https://vault.sliccy.ai/navigating",
+      "documentURL": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://ordinary.example/failed",
+      "navigating": true,
+      "sealed": true,
+      "protected": false,
+      "role": "slicc"
+    },
     { "url": "wss://seven.example.test/", "type": "worker", "protected": true, "role": "extra" },
     {
       "url": "wss://seven.example.test:443/socket",

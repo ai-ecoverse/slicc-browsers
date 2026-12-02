@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
-use slicc_browsers::engine::{Engine, FrameFacts, TargetFacts, ABI};
+use slicc_browsers::engine::{Engine, ReadFrameFacts, TargetFacts, ABI};
 use std::cell::RefCell;
 
 thread_local! {
@@ -113,21 +113,23 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
             }
         }
         "target" | "frame" => {
-            let facts: FrameFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            let facts: ReadFrameFacts =
+                serde_json::from_value(request).map_err(|e| e.to_string())?;
             e.frame(&facts)
         }
-        "sealed" => e.sealed(&facts::<FrameFacts>(request)?),
+        "sealed" => e.sealed(&facts::<ReadFrameFacts>(request)?),
         "targetClass" | "frameClass" => {
-            let facts: FrameFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            let facts: ReadFrameFacts =
+                serde_json::from_value(request).map_err(|e| e.to_string())?;
             return Ok(json!(e.frame_class(&facts)));
         }
         "keptTarget" => {
             let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
             e.kept_target(&facts)
         }
-        "page" => return Ok(json!(e.page(&facts(request)?)?)),
-        "capture" => return Ok(json!(e.capture(&facts(request)?))),
-        "reply" => return Ok(json!(e.reply(facts(request)?)?)),
+        "page" => return Ok(json!(e.page_read(&facts(request)?)?)),
+        "capture" => return Ok(json!(e.capture_read(&facts(request)?))),
+        "reply" => return Ok(json!(e.reply_read(facts(request)?)?)),
         "urlClass" => return Ok(json!(e.url_class(field("url")?))),
         "zoneHost" => e.zone_host(field("host")?),
         "inheriting" => e.inheriting(field("url")?),

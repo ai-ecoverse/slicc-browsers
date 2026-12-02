@@ -1,6 +1,23 @@
 {
   "schema": 1,
   "pages": {
+    "sealedMixed": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "about:blank",
+          "originRead": "failed"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://vault.sliccy.ai/private"
+        }
+      ],
+      "revision": "v1"
+    },
     "sealedSeven": {
       "frames": [
         {
@@ -408,6 +425,401 @@
   },
   "rows": [
     {
+      "id": "sealed.Runtime.compileScript",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Runtime.compileScript",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Runtime.runScript",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Runtime.runScript",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Runtime.awaitPromise",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Runtime.awaitPromise",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Runtime.queryObjects",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Runtime.queryObjects",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Runtime.globalLexicalScopeNames",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Runtime.globalLexicalScopeNames",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Debugger.getScriptSource",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Debugger.getScriptSource",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.DOMDebugger.getEventListeners",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "DOMDebugger.getEventListeners",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.DOM.getOuterHTML",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "DOM.getOuterHTML",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.LayerTree.makeSnapshot",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "LayerTree.makeSnapshot",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Overlay.getHighlightObjectForTest",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Overlay.getHighlightObjectForTest",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.IO.read",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "IO.read",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Network.getResponseBody",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Network.getResponseBody",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Audits.getEncodedResponse",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Audits.getEncodedResponse",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Debugger.evaluateOnCallFrame",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Debugger.evaluateOnCallFrame",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.Page.unknownMethod",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.unknownMethod",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "open.Page.stopLoading",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.stopLoading",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Page.getNavigationHistory",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.getNavigationHistory",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Page.close",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.close",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Page.bringToFront",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.bringToFront",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Page.setLifecycleEventsEnabled",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.setLifecycleEventsEnabled",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Page.setWebLifecycleState",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.setWebLifecycleState",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Page.handleJavaScriptDialog",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.handleJavaScriptDialog",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Target.detachFromTarget",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.detachFromTarget",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Target.getTargetInfo",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.getTargetInfo",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Target.activateTarget",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.activateTarget",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Target.setDiscoverTargets",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.setDiscoverTargets",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.DOM.enable",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "DOM.enable",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.DOM.disable",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "DOM.disable",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealedMixed.history",
+      "op": "reply",
+      "page": "sealedMixed",
+      "method": "Page.getNavigationHistory",
+      "result": {
+        "entries": [
+          {
+            "url": "https://vault.sliccy.ai/private"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "sealedMixed.content",
+      "op": "reply",
+      "page": "sealedMixed",
+      "method": "Runtime.runScript",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealedMixed.page",
+      "op": "page",
+      "page": "sealedMixed",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": {
+            "protected": false,
+            "sealed": true,
+            "role": "ordinary",
+            "capture": "blank"
+          },
+          "child": {
+            "protected": true,
+            "sealed": false,
+            "role": "slicc",
+            "capture": "blank"
+          }
+        }
+      }
+    },
+    {
+      "id": "sealedMixed.tree",
+      "op": "reply",
+      "page": "sealedMixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "about:blank",
+            "name": "sealed-name"
+          },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "loaderId": "L2",
+                "parentId": "top",
+                "url": "https://vault.sliccy.ai/private",
+                "name": "withheld"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": {
+              "id": "top",
+              "loaderId": "L1",
+              "url": "about:blank",
+              "securityOrigin": ""
+            },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "https://vault.sliccy.ai",
+                  "securityOrigin": "https://vault.sliccy.ai"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "sealed.Runtime.evaluate",
       "op": "reply",
       "page": "sealedSeven",
@@ -676,10 +1088,30 @@
       "expect": {
         "mixed": true,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "role": "slicc", "protected": true, "capture": "blank" },
-          "seven": { "role": "seven", "protected": true, "capture": "allow" },
-          "leaf": { "role": "ordinary", "protected": false, "capture": "allow" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "role": "slicc",
+            "protected": true,
+            "capture": "blank",
+            "sealed": false
+          },
+          "seven": {
+            "role": "seven",
+            "protected": true,
+            "capture": "allow",
+            "sealed": false
+          },
+          "leaf": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          }
         }
       }
     },
@@ -689,7 +1121,14 @@
       "page": "plain",
       "expect": {
         "mixed": false,
-        "frames": { "top": { "role": "ordinary", "protected": false, "capture": "allow" } }
+        "frames": {
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          }
+        }
       }
     },
     {
@@ -698,7 +1137,14 @@
       "page": "partial",
       "expect": {
         "mixed": false,
-        "frames": { "unplaced": { "role": "ordinary", "protected": false, "capture": "allow" } }
+        "frames": {
+          "unplaced": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          }
+        }
       }
     },
     {
@@ -708,9 +1154,24 @@
       "expect": {
         "mixed": false,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "orphan": { "role": "ordinary", "protected": false, "capture": "allow" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "orphan": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          }
         }
       }
     },
@@ -724,12 +1185,14 @@
           "top": {
             "role": "ordinary",
             "protected": false,
-            "capture": "allow"
+            "capture": "allow",
+            "sealed": false
           },
           "child": {
             "role": "slicc",
             "protected": false,
-            "capture": "blank"
+            "capture": "blank",
+            "sealed": true
           }
         }
       }
@@ -741,8 +1204,18 @@
       "expect": {
         "mixed": false,
         "frames": {
-          "top": { "role": "slicc", "protected": true, "capture": "blank" },
-          "child": { "role": "ordinary", "protected": false, "capture": "allow" }
+          "top": {
+            "role": "slicc",
+            "protected": true,
+            "capture": "blank",
+            "sealed": false
+          },
+          "child": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          }
         }
       }
     },
@@ -750,7 +1223,10 @@
       "id": "page.unobserved",
       "op": "page",
       "page": "unobserved",
-      "expect": { "mixed": false, "frames": {} }
+      "expect": {
+        "mixed": false,
+        "frames": {}
+      }
     },
     {
       "id": "capture.seven",
@@ -1862,8 +2338,18 @@
       "expect": {
         "mixed": false,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "protected": true, "role": "extension", "capture": "allow" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "protected": true,
+            "role": "extension",
+            "capture": "allow",
+            "sealed": false
+          }
         }
       }
     },
@@ -1898,8 +2384,18 @@
       "expect": {
         "mixed": false,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "protected": true, "role": "extension", "capture": "blank" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "protected": true,
+            "role": "extension",
+            "capture": "blank",
+            "sealed": false
+          }
         }
       }
     },
@@ -1967,8 +2463,18 @@
       "expect": {
         "mixed": false,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "role": "ordinary", "protected": false, "capture": "allow" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          }
         }
       }
     },
@@ -2025,8 +2531,18 @@
       "expect": {
         "mixed": true,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "role": "unparseable", "protected": true, "capture": "blank" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "role": "unparseable",
+            "protected": true,
+            "capture": "blank",
+            "sealed": false
+          }
         }
       }
     },
@@ -2078,8 +2594,18 @@
       "expect": {
         "mixed": true,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "role": "slicc", "protected": true, "capture": "blank" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "role": "slicc",
+            "protected": true,
+            "capture": "blank",
+            "sealed": false
+          }
         }
       }
     },
@@ -2131,8 +2657,18 @@
       "expect": {
         "mixed": true,
         "frames": {
-          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "role": "slicc", "protected": true, "capture": "blank" }
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "capture": "allow",
+            "sealed": false
+          },
+          "child": {
+            "role": "slicc",
+            "protected": true,
+            "capture": "blank",
+            "sealed": false
+          }
         }
       }
     },

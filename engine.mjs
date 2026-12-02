@@ -34,7 +34,7 @@ function valid(request, result) {
     case 'frameClass':
     case 'urlClass':
       return (
-        typeof result?.sealed === 'boolean' &&
+        (request.op === 'urlClass' || typeof result?.sealed === 'boolean') &&
         typeof result?.protected === 'boolean' &&
         includes(roles, result.role) &&
         (result.origin === null || typeof result.origin === 'string')
@@ -56,6 +56,7 @@ function valid(request, result) {
           Object.values(result.frames),
           (v) =>
             typeof v?.protected === 'boolean' &&
+            typeof v.sealed === 'boolean' &&
             includes(roles, v.role) &&
             captureDecision(v.capture)
         )

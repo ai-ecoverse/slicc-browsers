@@ -133,7 +133,7 @@ impl Engine {
         failed: Option<&str>,
         origins: impl IntoIterator<Item = &'a str>,
     ) -> UrlClass {
-        let error = url == self.rules().error_page.url;
+        let error = !self.rules().error_page.url.is_empty() && url == self.rules().error_page.url;
         let inheriting = self.inheriting(url);
         let mut class = self.url_class(url);
         if kind.is_some_and(|t| has(&self.rules().target_types, t)) {
@@ -142,11 +142,6 @@ impl Engine {
                 protected: true,
                 origin: class.origin,
             };
-        }
-        if error {
-            if let Some(unparseable) = failed.filter(|u| self.unparseable(u)) {
-                return self.url_class(unparseable);
-            }
         }
         let rank = |c: &UrlClass| {
             if !c.protected {
@@ -159,21 +154,21 @@ impl Engine {
                 3
             }
         };
+        if let Some(failed) = failed {
+            let failure = self.url_class(failed);
+            if (!error || failure.role == Role::Unparseable) && rank(&failure) > rank(&class) {
+                class = failure;
+            }
+        }
         for origin in origins {
-            let candidate = if origin == "about://" {
-                continue;
-            } else if origin
-                .get(..6)
-                .is_some_and(|s| s.eq_ignore_ascii_case("about:"))
+            if super::exempt(origin)
+                || origin
+                    .get(..6)
+                    .is_some_and(|s| s.eq_ignore_ascii_case("about:"))
             {
-                UrlClass {
-                    protected: true,
-                    role: Role::Unparseable,
-                    origin: None,
-                }
-            } else {
-                self.url_class(origin)
-            };
+                continue;
+            }
+            let candidate = self.url_class(origin);
             let same_wrapped_origin = candidate.role == Role::Seven
                 && class.role == Role::Slicc
                 && class.origin == candidate.origin

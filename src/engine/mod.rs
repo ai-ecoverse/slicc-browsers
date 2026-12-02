@@ -367,52 +367,6 @@ impl Engine {
         }
     }
 
-    pub(super) fn own_document<'a>(
-        &self,
-        url: &str,
-        kind: Option<&str>,
-        failed: Option<&str>,
-        origins: impl IntoIterator<Item = &'a str>,
-    ) -> UrlClass {
-        let class = self.url_class(url);
-        if kind.is_some_and(|t| has(&self.rules().target_types, t)) {
-            return UrlClass {
-                role: Role::Browser,
-                protected: true,
-                origin: class.origin,
-            };
-        }
-        if class.protected {
-            return class;
-        }
-        if let Some(failed) = failed {
-            let failure = self.url_class(failed);
-            let error_page =
-                !self.rules().error_page.url.is_empty() && url == self.rules().error_page.url;
-            if failure.protected && (!error_page || failure.role == Role::Unparseable) {
-                return failure;
-            }
-        }
-        let mut reported = None;
-        for origin in origins {
-            if exempt(origin)
-                || origin
-                    .get(..6)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("about:"))
-            {
-                continue;
-            }
-            let candidate = self.url_class(origin);
-            if candidate.protected {
-                return candidate;
-            }
-            if candidate.origin.is_some() {
-                reported = Some(candidate);
-            }
-        }
-        reported.unwrap_or(class)
-    }
-
     fn classify_document(&self, facts: &TargetFacts, security_origin: Option<&str>) -> UrlClass {
         let error = &self.rules().error_page.url;
         let failed = facts.unreachable_url.as_deref();

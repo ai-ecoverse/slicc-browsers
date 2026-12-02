@@ -213,6 +213,7 @@ type GuardStep struct {
 	Unparseable            bool            `json:"unparseable,omitempty"`
 	ExtensionWorld         string          `json:"extensionWorld,omitempty"`
 	ExtensionFrame         string          `json:"extensionFrame,omitempty"`
+	MixedPage              string          `json:"mixedPage,omitempty"`
 	FrameRead              string          `json:"frameRead,omitempty"`
 	BFCacheRestore         string          `json:"bfcacheRestore,omitempty"`
 	IsolatedWorld          string          `json:"isolatedWorld,omitempty"`

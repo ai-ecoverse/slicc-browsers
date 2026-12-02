@@ -4,6 +4,7 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
+import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
 import { applySignInHold } from './sign-in-hold-emulator.mjs';
@@ -939,10 +940,13 @@ function emulatedGuardPlain(browser, options = {}) {
         .catch(() => {});
     }
   };
+  const mixed = mixedPageAdapter(browser, options, sessions);
   const watch = (async () => {
     while (!stopped) {
-      for (const event of client.events.slice(cursor)) {
+      for (const raw of client.events.slice(cursor)) {
         cursor++;
+        const event = mixed ? await mixed.event(raw).catch(() => null) : raw;
+        if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         if (
           privateTabPages.has(event.sessionId) ||
@@ -1592,7 +1596,8 @@ function emulatedGuardPlain(browser, options = {}) {
       };
     }
     forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
-    let result = await client.send(method, forward, sessionId);
+    const send = () => client.send(method, forward, sessionId);
+    let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
     if (projectSealed) result = projectSealed(result);
     result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);
     if (method === 'Page.getNavigationHistory') {
@@ -2125,10 +2130,13 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         .catch(() => {});
     }
   };
+  const mixed = mixedPageAdapter(browser, options, sessions);
   const watch = (async () => {
     while (!stopped) {
-      for (let event of client.events.slice(cursor)) {
+      for (const raw of client.events.slice(cursor)) {
         cursor++;
+        let event = mixed ? await mixed.event(raw).catch(() => null) : raw;
+        if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         const workerAttach =
           event.method === 'Target.attachedToTarget' && workerType(event.params.targetInfo);
@@ -2817,7 +2825,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
     if (forwarded.length > 200) forwarded.splice(0, forwarded.length - 200);
     if (messages.length > 200) messages.splice(0, messages.length - 200);
-    let result = await client.send(method, forward, sessionId);
+    const send = () => client.send(method, forward, sessionId);
+    let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
     if (projectSealed) result = projectSealed(result);
     result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);
     if (method === 'Page.getNavigationHistory') {
@@ -2971,8 +2980,15 @@ export function emulatedGuard(browser, options = {}) {
   let client = guard.client;
   if (options.signInHold) client = applySignInHold(client, browser, options);
   if (options.cookiePlant) client = applyCookiePlant(client, options);
-  if (client === guard.client) return guard;
-  return { ...guard, client };
+  if (!options.protectedFrameDrivable && client === guard.client) return guard;
+  return {
+    ...guard,
+    client,
+    stop: async () => {
+      closeMixedPage(browser.client);
+      await guard.stop();
+    },
+  };
 }
 
 export function withPausedSharedWorkerStall(client) {

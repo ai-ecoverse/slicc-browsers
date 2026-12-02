@@ -810,6 +810,17 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["mixedPage", "from", "as", "requires"],
+          "properties": {
+            "mixedPage": { "enum": ["screenshot", "pdf", "screencast", "input", "fetch", "auth"] },
+            "from": { "const": "{ordinary-same-site}" },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "$ref": "#/$defs/requires" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["frameRead", "from", "as"],
           "properties": {
             "frameRead": {

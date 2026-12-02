@@ -284,6 +284,8 @@ pub struct Step {
         skip_serializing_if = "Option::is_none"
     )]
     pub extension_frame: Option<String>,
+    #[serde(rename = "mixedPage", skip_serializing_if = "Option::is_none")]
+    pub mixed_page: Option<String>,
     #[serde(rename = "frameRead", skip_serializing_if = "Option::is_none")]
     pub frame_read: Option<String>,
     #[serde(rename = "bfcacheRestore", skip_serializing_if = "Option::is_none")]

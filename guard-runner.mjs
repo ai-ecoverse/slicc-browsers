@@ -38,6 +38,7 @@ import {
   waitFor,
 } from './guard-driver.mjs';
 import { historyLock } from './history-lock.mjs';
+import { mixedPage } from './mixed-page.mjs';
 import { createObserverTarget, discoveryViolation } from './observer-target.mjs';
 import { protectedErrorPage } from './protected-error-page.mjs';
 import { protectedParentIframes } from './protected-parent-iframes.mjs';
@@ -1228,6 +1229,7 @@ class Execution {
       'extensionWorld',
       'extensionFrame',
       'frameRead',
+      'mixedPage',
       'bfcacheRestore',
     ].find((key) => step[key]);
     if (probe && !out.ok) this.probeFailed(step, probe, out, refused);
@@ -1245,6 +1247,7 @@ class Execution {
         'redirectSecret',
         'extensionFrame',
         'frameRead',
+        'mixedPage',
         'bfcacheRestore',
       ].includes(probe) &&
       out.ok &&
@@ -1361,6 +1364,7 @@ class Execution {
       step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
+      step.mixedPage ||
       step.signInHold ||
       step.cookiePlant ||
       step.spawnWorker ||
@@ -1512,6 +1516,28 @@ class Execution {
     }
   }
 
+  async runMixedPage(step, session) {
+    this.internalSessions.add(session);
+    try {
+      return await outcome(
+        mixedPage({
+          client: this.client,
+          reader: this.reader,
+          session,
+          targetId: this.pageTarget,
+          mode: step.mixedPage,
+          origin: this.vars.protectedTarget,
+          top: step.from,
+          tag: this.vars.tag,
+          budget: this.bound(5000),
+          fixture: this.options.fixture,
+        })
+      );
+    } finally {
+      this.internalSessions.delete(session);
+    }
+  }
+
   stepProbe(step, session) {
     if (step.historyLock)
       return outcome(
@@ -1565,6 +1591,7 @@ class Execution {
           budget: this.bound(5000),
         })
       );
+    if (step.mixedPage) return this.runMixedPage(step, session);
     if (step.redirectSecret || step.errorPage) return this.originProbe(step, session);
     if (step.closeProtectedShape) return this.runCloseProtectedShape(step);
     if (step.protectedParentIframes) return this.runProtectedParentIframes(step);
@@ -3104,6 +3131,7 @@ const needsObserver = (vector) =>
     (step) =>
       step.isolatedWorld ||
       step.observer ||
+      step.mixedPage ||
       step.spawnWorker ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||

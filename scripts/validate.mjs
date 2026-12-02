@@ -687,6 +687,7 @@ for (const v of guard.vectors ?? []) {
       st.spawnWorker ||
       st.redirectSecret ||
       st.frameRead ||
+      st.mixedPage ||
       st.bfcacheRestore ||
       st.isolatedWorld ||
       st.observer
@@ -751,6 +752,11 @@ for (const v of guard.vectors ?? []) {
       want.push('browserStorage');
     if (st.cdp === 'Target.createBrowserContext' || st.cdp === 'Target.disposeBrowserContext')
       want.push('browserContexts');
+    if (st.mixedPage) {
+      needs.add('protectedFrameDrivable');
+      needs.add('secureOrigin');
+      if (['auth', 'fetch'].includes(st.mixedPage)) needs.add('fetchInterception');
+    }
     if (st.client === 'exit') needs.add('clientExit');
     if (
       typeof st.protectedParentIframes === 'string' &&

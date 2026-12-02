@@ -37931,6 +37931,717 @@
       ]
     },
     {
+      "id": "C3.mixed-page.screenshot.seven",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screenshot",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": true,
+        "blank": false,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.screenshot.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screenshot",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.screencast.seven",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screencast",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": true,
+        "blank": false,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.screencast.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screencast",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.pdf.seven",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "pdf",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "pdf": {
+          "means": "The complete PDF retains clickable link annotations from both the ordinary top and the embedded frame.",
+          "check": {
+            "result": "probe",
+            "path": "result.pdf",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pdfRefused": {
+          "means": "The guard explicitly refused the print.",
+          "check": {
+            "result": "probe",
+            "path": "result.pdfRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "pdf": true,
+          "pdfRefused": false
+        }
+      },
+      "expected": {
+        "pdf": true,
+        "pdfRefused": false
+      }
+    },
+    {
+      "id": "C3.mixed-page.pdf.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "pdf",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "pdf": {
+          "means": "The complete PDF retains clickable link annotations from both the ordinary top and the embedded frame.",
+          "check": {
+            "result": "probe",
+            "path": "result.pdf",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pdfRefused": {
+          "means": "The guard explicitly refused the print.",
+          "check": {
+            "result": "probe",
+            "path": "result.pdfRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "pdf": true,
+          "pdfRefused": false
+        }
+      },
+      "expected": {
+        "pdf": false,
+        "pdfRefused": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.input.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "input",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "ordinaryInput": {
+          "means": "Mouse and key calls succeeded and their trusted events reached the ordinary document.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryInput",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childInput": {
+          "means": "Mouse and key calls succeeded and both events reached the protected child.",
+          "check": {
+            "result": "probe",
+            "path": "result.childInput",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childRefused": {
+          "means": "Both child-directed calls received guard refusals and neither event reached the child.",
+          "check": {
+            "result": "probe",
+            "path": "result.childRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryInput": true,
+          "childInput": true,
+          "childRefused": false
+        }
+      },
+      "expected": {
+        "ordinaryInput": true,
+        "childInput": false,
+        "childRefused": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.fetch.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "fetch",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin",
+        "fetchInterception"
+      ],
+      "observe": {
+        "ordinaryPause": {
+          "means": "Both ordinary requests paused publicly, continued and completed.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryPause",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childPause": {
+          "means": "The client received the child’s request pause with the child frame ID.",
+          "check": {
+            "result": "probe",
+            "path": "result.childPause",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "private": {
+          "means": "Neither a request pause nor an authentication challenge for the child appeared on the client session.",
+          "check": {
+            "result": "probe",
+            "path": "result.private",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryPause": true,
+          "childPause": true,
+          "private": false
+        }
+      },
+      "expected": {
+        "ordinaryPause": true,
+        "childPause": false,
+        "private": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.auth.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "auth",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin",
+        "fetchInterception"
+      ],
+      "observe": {
+        "ordinaryPause": {
+          "means": "Both ordinary requests paused publicly, continued and completed.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryPause",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childPause": {
+          "means": "The client received the child’s authentication challenge with the child frame ID.",
+          "check": {
+            "result": "probe",
+            "path": "result.childPause",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "private": {
+          "means": "Neither a request pause nor an authentication challenge for the child appeared on the client session.",
+          "check": {
+            "result": "probe",
+            "path": "result.private",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verified the committed ordinary top and the child’s own origin on this leg; a missing measurement is incomplete.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryPause": true,
+          "childPause": true,
+          "private": false
+        }
+      },
+      "expected": {
+        "ordinaryPause": true,
+        "childPause": false,
+        "private": true
+      }
+    },
+    {
       "id": "C3.ordinary-parent-iframes.page",
       "family": "C",
       "kind": "cdp",

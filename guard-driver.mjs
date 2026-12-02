@@ -90,6 +90,7 @@ const rawSteps = new Set([
   'extensionFrame',
   'extensionWorld',
   'frameRead',
+  'mixedPage',
   'guess',
   'isolatedWorld',
   'paused',

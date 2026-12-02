@@ -62,7 +62,7 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	}
 	var targets struct {
 		Targets, Frames []struct {
-			engine.TargetFacts
+			engine.ReadTargetFacts
 			Sealed    bool
 			Role      engine.Role
 			Protected bool
@@ -76,12 +76,14 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 		t.Fatal(err)
 	}
 	for _, r := range append(targets.Targets, targets.Frames...) {
-		check(r.URL, r.Protected)(e.Target(r.TargetFacts))
-		check(r.URL, r.Protected)(e.Frame(r.TargetFacts))
-		target, err := e.TargetClass(r.TargetFacts)
+		if r.OriginRead == "" {
+			check(r.URL, r.Protected)(e.Target(r.TargetFacts))
+			check(r.URL, r.Protected)(e.Frame(r.TargetFacts))
+		}
+		target, err := e.TargetDocumentClass(r.ReadTargetFacts)
 		check(r.URL, r.Protected)(target.Protected, err)
-		check(r.URL, r.Sealed)(e.Sealed(r.TargetFacts))
-		frame, err := e.FrameClass(r.TargetFacts)
+		check(r.URL, r.Sealed)(e.SealedRead(r.ReadTargetFacts))
+		frame, err := e.FrameDocumentClass(r.ReadTargetFacts)
 		check(r.URL, r.Protected)(frame.Protected, err)
 		if frame.Sealed != r.Sealed || !reflect.DeepEqual(frame, target) || (r.Role != "" && frame.Role != r.Role) {
 			t.Fatalf("%s: frame %+v, target %+v, expected role %q", r.URL, frame, target, r.Role)

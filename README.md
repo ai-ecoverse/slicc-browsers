@@ -75,11 +75,11 @@ npm install @ai-ecoverse/slicc-browsers
 | `./guard-runner`, `./guard-driver.mjs` | the guard vector runner and its helpers |
 | `./fixture`, `./fixture-client` | the test server (Node only) and a client for a remote one |
 
-Everything except `./fixture` runs in browsers and Node. `protected.mjs` exports `engine()` and async `loadEngine()` without Web APIs or imports; `seven.mjs` is standalone. MV3 extensions using the engine need `'wasm-unsafe-eval'` in their extension pages CSP.
+Only `./fixture` requires Node. MV3 extension pages using wasm need `'wasm-unsafe-eval'`. Use `./protected-js.mjs` or `./engine-js` for page contexts whose CSP forbids WebAssembly. Inject the JS bundle before page scripts run so it can capture the original built-ins.
 
 ## Engine
 
-One rules engine classifies protected origins, targets, cookie domains, storage keys and HAR request URLs. Use Rust's `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go's `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go run the same import-free wasm (under 512 KiB); on macOS, Go defaults to wazero’s interpreter for hardened-runtime compatibility (wazero issue 2393). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals. `refusal(key)` returns the shared text from `catalog.json`’s `refusals` or errors on an unknown key.
+One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Use Rust's `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go's `github.com/ai-ecoverse/slicc-browsers/engine`. The default JS and Go bindings run the same import-free wasm (under 512 KiB); on macOS, Go defaults to wazero’s interpreter for hardened-runtime compatibility (wazero issue 2393). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals. `refusal(key)` returns the shared text from `catalog.json`’s `refusals` or errors on an unknown key.
 
 An inheriting document takes its own origin from its default execution context (`contextOrigin`).
 

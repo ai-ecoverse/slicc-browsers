@@ -26,7 +26,6 @@ type FrameContext struct {
 }
 
 type PageFrame struct {
-	OriginRead     string        `json:"originRead,omitempty"`
 	DefaultContext *FrameContext `json:"defaultContext,omitempty"`
 	ID             string        `json:"id,omitempty"`
 	ParentID       string        `json:"parentId,omitempty"`
@@ -45,7 +44,6 @@ type PageFacts struct {
 }
 
 type FrameDecision struct {
-	Sealed    bool    `json:"sealed"`
 	Protected bool    `json:"protected"`
 	Role      Role    `json:"role"`
 	Capture   Capture `json:"capture"`
@@ -87,10 +85,42 @@ func (v *Capture) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type ReadPageFrame struct {
+	PageFrame
+	OriginRead string `json:"originRead,omitempty"`
+}
+
+func (f PageFrame) WithOriginRead(read string) ReadPageFrame { return ReadPageFrame{f, read} }
+
+type ReadPageFacts struct {
+	Frames   []ReadPageFrame `json:"frames"`
+	Revision string          `json:"revision,omitempty"`
+}
+
+func (p PageFacts) withReads() ReadPageFacts {
+	f := make([]ReadPageFrame, len(p.Frames))
+	for i, v := range p.Frames {
+		f[i] = v.WithOriginRead("")
+	}
+	return ReadPageFacts{f, p.Revision}
+}
+
+type DocumentFrameDecision struct {
+	FrameDecision
+	Sealed bool `json:"sealed"`
+}
+type DocumentPageDecision struct {
+	Mixed  bool                             `json:"mixed"`
+	Frames map[string]DocumentFrameDecision `json:"frames"`
+}
+
 func (e *Engine) Capture(frame PageFrame) (Capture, error) {
+	return e.CaptureRead(frame.WithOriginRead(""))
+}
+func (e *Engine) CaptureRead(frame ReadPageFrame) (Capture, error) {
 	v, err := call[Capture](e, struct {
 		Op string `json:"op"`
-		PageFrame
+		ReadPageFrame
 	}{"capture", frame})
 	if err != nil {
 		return Blank, err
@@ -98,7 +128,7 @@ func (e *Engine) Capture(frame PageFrame) (Capture, error) {
 	return v, nil
 }
 
-func decodePage(page PageFacts, data json.RawMessage) (PageDecision, error) {
+func decodePage(page ReadPageFacts, data json.RawMessage) (DocumentPageDecision, error) {
 	var wire struct {
 		Mixed  *bool `json:"mixed"`
 		Frames map[string]struct {
@@ -109,29 +139,40 @@ func decodePage(page PageFacts, data json.RawMessage) (PageDecision, error) {
 		} `json:"frames"`
 	}
 	if err := json.Unmarshal(data, &wire); err != nil {
-		return PageDecision{}, err
+		return DocumentPageDecision{}, err
 	}
 	if wire.Mixed == nil || wire.Frames == nil || len(wire.Frames) != len(page.Frames) {
-		return PageDecision{}, errors.New("invalid engine page decision")
+		return DocumentPageDecision{}, errors.New("invalid engine page decision")
 	}
-	v := PageDecision{Mixed: *wire.Mixed, Frames: make(map[string]FrameDecision, len(page.Frames))}
+	v := DocumentPageDecision{Mixed: *wire.Mixed, Frames: make(map[string]DocumentFrameDecision, len(page.Frames))}
 	for _, f := range page.Frames {
 		d := wire.Frames[f.ID]
 		if d.Sealed == nil || d.Protected == nil || !validRole(d.Role) || d.Capture == "" {
-			return PageDecision{}, errors.New("invalid engine frame decision")
+			return DocumentPageDecision{}, errors.New("invalid engine frame decision")
 		}
-		v.Frames[f.ID] = FrameDecision{Sealed: *d.Sealed, Protected: *d.Protected, Role: d.Role, Capture: d.Capture}
+		v.Frames[f.ID] = DocumentFrameDecision{FrameDecision{Protected: *d.Protected, Role: d.Role, Capture: d.Capture}, *d.Sealed}
 	}
 	return v, nil
 }
 
 func (e *Engine) Page(page PageFacts) (PageDecision, error) {
-	v, err := callJSON(e, struct {
-		Op string `json:"op"`
-		PageFacts
-	}{"page", page}, false, func(data json.RawMessage) (PageDecision, error) { return decodePage(page, data) })
+	v, err := e.PageRead(page.withReads())
 	if err != nil {
 		return PageDecision{Mixed: true}, err
+	}
+	out := PageDecision{v.Mixed, make(map[string]FrameDecision, len(v.Frames))}
+	for id, f := range v.Frames {
+		out.Frames[id] = f.FrameDecision
+	}
+	return out, nil
+}
+func (e *Engine) PageRead(page ReadPageFacts) (DocumentPageDecision, error) {
+	v, err := callJSON(e, struct {
+		Op string `json:"op"`
+		ReadPageFacts
+	}{"page", page}, false, func(data json.RawMessage) (DocumentPageDecision, error) { return decodePage(page, data) })
+	if err != nil {
+		return DocumentPageDecision{Mixed: true}, err
 	}
 	return v, nil
 }
@@ -151,10 +192,21 @@ func decodeReply(data json.RawMessage) (ReplyDecision, error) {
 	}
 }
 
-func (e *Engine) Reply(facts ReplyFacts) (ReplyDecision, error) {
+type ReadReplyFacts struct {
+	Method   string          `json:"method"`
+	Params   json.RawMessage `json:"params,omitempty"`
+	Result   json.RawMessage `json:"result"`
+	Page     ReadPageFacts   `json:"page"`
+	Observed *Observation    `json:"observed,omitempty"`
+}
+
+func (e *Engine) Reply(f ReplyFacts) (ReplyDecision, error) {
+	return e.ReplyRead(ReadReplyFacts{f.Method, f.Params, f.Result, f.Page.withReads(), f.Observed})
+}
+func (e *Engine) ReplyRead(facts ReadReplyFacts) (ReplyDecision, error) {
 	v, err := callJSON(e, struct {
 		Op string `json:"op"`
-		ReplyFacts
+		ReadReplyFacts
 	}{"reply", facts}, false, decodeReply)
 	if err != nil {
 		return ReplyDecision{Action: "refuse", Reason: "engine.failure"}, err

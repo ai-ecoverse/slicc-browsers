@@ -48,7 +48,12 @@ export function protectedOrigins(rules, extraOrigins = []) {
       if (!deref(ref)) mapDelete(entries.byOrigins, k);
     });
     matcher = engine({
-      catalog: { schema: catalog.schema, seven: catalog.seven, protectedOrigins: rules, refusals: catalog.refusals },
+      catalog: {
+        schema: catalog.schema,
+        seven: catalog.seven,
+        protectedOrigins: rules,
+        refusals: catalog.refusals,
+      },
       extraOrigins: origins,
     });
     mapSet(entries.byOrigins, key, new WeakRef(matcher));

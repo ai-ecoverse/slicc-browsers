@@ -127,9 +127,11 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
             let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
             e.kept_target(&facts)
         }
+        "command" => return Ok(json!(e.command(&facts(request)?)?)),
+        "event" => return Ok(json!(e.event(&facts(request)?)?)),
         "page" => return Ok(json!(e.page_read(&facts(request)?)?)),
         "capture" => return Ok(json!(e.capture_read(&facts(request)?))),
-        "reply" => return Ok(json!(e.reply_read(facts(request)?)?)),
+        "reply" => return Ok(json!(e.measured_reply(facts(request)?)?)),
         "urlClass" => return Ok(json!(e.url_class(field("url")?))),
         "zoneHost" => e.zone_host(field("host")?),
         "inheriting" => e.inheriting(field("url")?),
@@ -140,7 +142,15 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         "storageKey" => return Ok(json!(e.storage_key(field("key")?))),
         "foreignWorld" => e.foreign_world(field("origin")?),
         "extensionFrame" => e.extension_frame(field("url")?),
-        "har" => return Ok(json!(e.har(field("url")?))),
+        "har" => {
+            let url = field("url")?;
+            let h = match request.get("ownerProtected") {
+                None => e.har(url),
+                Some(v) if v.is_null() || v.is_boolean() => e.har_for_frame(url, v.as_bool()),
+                _ => return Err("invalid owner verdict".into()),
+            };
+            return Ok(json!(h));
+        }
         "info" => return Ok(json!(e.info())),
         _ => return Err("unknown engine op".into()),
     };

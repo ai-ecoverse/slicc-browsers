@@ -322,6 +322,9 @@ if (check('engine-vectors', engineVectors, 'engine-vectors.json')) {
     if (engineIds.has(row.id)) fail(`engine-vectors.json: duplicate row ${row.id}`);
     if (row.page && !Object.hasOwn(engineVectors.pages, row.page))
       fail(`engine-vectors.json: unknown page ${row.page}`);
+    for (const key of [row.addressed, row.context])
+      if (key && !Object.hasOwn(engineVectors.proofs ?? {}, key))
+        fail(`engine-vectors.json: unknown proof ${key}`);
     engineIds.add(row.id);
   }
 }

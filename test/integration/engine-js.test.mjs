@@ -53,7 +53,14 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
       .map((row) => {
         if (op === 'capture') return [row.frame];
         if (op === 'page') return [pages.pages[row.page]];
-        return [{ ...row, page: pages.pages[row.page] }];
+        return [
+          {
+            ...row,
+            page: pages.pages[row.page],
+            addressed: pages.proofs[row.addressed],
+            context: pages.proofs[row.context],
+          },
+        ];
       });
   const operations = {
     url,
@@ -79,6 +86,8 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     page: mixed('page'),
     capture: mixed('capture'),
     reply: mixed('reply'),
+    command: mixed('command'),
+    event: mixed('event'),
     batch: [[vectors.urls.map(({ url }) => ({ op: 'urlClass', url }))]],
   };
   const custom = structuredClone(catalog);

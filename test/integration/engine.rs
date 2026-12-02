@@ -63,6 +63,55 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
 }
 
 #[test]
+fn released_page_and_reply_literals_remain_source_compatible() {
+    use slicc_browsers::engine::{MeasuredPage, MeasuredReply, PageFacts, PageFrame, ReplyFacts};
+    let frame = PageFrame {
+        id: "top".into(),
+        parent_id: None,
+        loader_id: None,
+        url: "about:blank".into(),
+        security_origin: None,
+        default_context: None,
+        unreachable_url: None,
+        kind: None,
+        shown: None,
+        bounds: None,
+    };
+    let page = PageFacts {
+        frames: vec![frame],
+        revision: None,
+    };
+    let reply = ReplyFacts {
+        method: "Example.method".into(),
+        params: json!({}),
+        result: json!({"ordinary":true}),
+        page: page.clone(),
+        observed: None,
+    };
+    let e = Engine::embedded().unwrap();
+    assert!(!e.page(&page).unwrap().mixed);
+    assert_eq!(
+        json!(e.reply(reply).unwrap())["result"],
+        json!({"ordinary":true})
+    );
+    let _ = ReplyFacts::new(
+        "Example.method",
+        json!({}),
+        PageFacts::new(vec![PageFrame::new("root", "about:blank")]),
+    );
+    let _: MeasuredReply = ReplyFacts {
+        result: json!({}),
+        ..Default::default()
+    }
+    .into();
+    let _: MeasuredPage = PageFacts {
+        revision: None,
+        ..Default::default()
+    }
+    .into();
+}
+
+#[test]
 fn mixed_page_vectors_run_through_native_decisions() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
@@ -81,26 +130,41 @@ fn mixed_page_vectors_run_through_native_decisions() {
     for row in v["rows"].as_array().unwrap() {
         let page = row["page"].as_str().map(|name| v["pages"][name].clone());
         let got = match row["op"].as_str().unwrap() {
+            "har" => json!(e.har_for_frame(
+                row["url"].as_str().unwrap(),
+                row["ownerProtected"].as_bool()
+            )),
             "capture" => {
                 json!(e.capture_read(&serde_json::from_value(row["frame"].clone()).unwrap()))
             }
             "page" => json!(e
                 .page_read(&serde_json::from_value(page.unwrap()).unwrap())
                 .unwrap()),
-            "reply" => {
+            op @ ("reply" | "event" | "command") => {
                 let mut facts = row.clone();
                 facts["page"] = page.unwrap();
-                json!(e
-                    .reply_read(serde_json::from_value(facts).unwrap())
-                    .unwrap())
+                for k in ["addressed", "context"] {
+                    if let Some(name) = row[k].as_str() {
+                        facts[k] = v["proofs"][name].clone();
+                    }
+                }
+                match op {
+                    "reply" => json!(e
+                        .measured_reply(serde_json::from_value(facts).unwrap())
+                        .unwrap()),
+                    "command" => json!(e.command(&serde_json::from_value(facts).unwrap()).unwrap()),
+                    _ => json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap()),
+                }
             }
             op => panic!("unknown op {op}"),
         };
         let mut want = row["expect"].clone();
-        if let Some(rects) = want.pointer_mut("/result/rects") {
-            let typed: Vec<slicc_browsers::engine::Rect> =
-                serde_json::from_value(rects.take()).unwrap();
-            *rects = json!(typed);
+        for path in ["/result/rects", "/params/rects"] {
+            if let Some(rects) = want.pointer_mut(path) {
+                let typed: Vec<slicc_browsers::engine::Rect> =
+                    serde_json::from_value(rects.take()).unwrap();
+                *rects = json!(typed);
+            }
         }
         assert_eq!(got, want, "{}", row["id"]);
     }

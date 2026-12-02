@@ -385,8 +385,9 @@ test('protectedWorker records the worker target id from getTargets', async () =>
   assert.ok(calls.some((call) => call.method === 'Target.setAutoAttach'));
 });
 
-test('protectedWorker matches a new empty-url dedicated worker after the before snapshot', async () => {
+test('protectedWorker confirms an empty-url dedicated worker on its attaching document session', async () => {
   let spawned = false;
+  let ownerSession = 'other-session';
   const page = 'https://seven.sliccy.ai:443/doc?n=host-t';
   const reader = {
     events: [],
@@ -416,6 +417,14 @@ test('protectedWorker matches a new empty-url dedicated worker after the before 
         if (params.expression === 'document.readyState') return { result: { value: 'complete' } };
         if (String(params.expression).includes('new Worker')) {
           spawned = true;
+          reader.events.push({
+            method: 'Target.attachedToTarget',
+            sessionId: ownerSession,
+            params: {
+              sessionId: 'worker-session',
+              targetInfo: { targetId: 'worker-1', type: 'worker', url: '' },
+            },
+          });
           return { result: { value: 'spawned' } };
         }
         if (String(params.expression).includes('__sliccW')) return { result: { value: true } };
@@ -441,14 +450,12 @@ test('protectedWorker matches a new empty-url dedicated worker after the before 
     )?.targetId,
     'worker-1'
   );
-  const out = await protectedWorker({
-    reader,
-    kind: 'dedicated',
-    pageUrl: page,
-    tag: 't',
-    notes: [],
-    budget: 500,
-  });
+  const spawn = () =>
+    protectedWorker({ reader, kind: 'dedicated', pageUrl: page, tag: 't', budget: 50 });
+  await assert.rejects(spawn(), /no observed owner attachment/);
+  spawned = false;
+  ownerSession = 'page-session';
+  const out = await spawn();
   assert.equal(out.workerTargetId, 'worker-1');
   assert.equal(out.workerUrl, '');
 });

@@ -1,14 +1,23 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod delivery;
+mod dispatch;
+mod documents;
+mod event;
 mod page;
+mod pixels;
+mod snapshot;
+pub use dispatch::{Command, DispatchFacts};
+pub use event::Event;
 mod reply;
 mod rules;
 use crate::ProtectedOrigins;
 pub use page::{
     Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision,
-    PageDecision, PageFacts, PageFrame, ReadPageFacts, ReadPageFrame, Rect,
+    MeasuredFrame, MeasuredPage, PageDecision, PageFacts, PageFrame, ReadPageFacts, ReadPageFrame,
+    Rect, Viewport,
 };
-pub use reply::{Observation, ReadReplyFacts, Refuse, Reply, ReplyFacts};
+pub use reply::{MeasuredReply, Observation, ReadReplyFacts, Refuse, Reply, ReplyFacts};
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
@@ -594,7 +603,11 @@ impl Engine {
     }
 
     pub fn har(&self, request_url: &str) -> Har {
-        if self.url(request_url) {
+        self.har_for_frame(request_url, Some(false))
+    }
+
+    pub fn har_for_frame(&self, request_url: &str, owner_protected: Option<bool>) -> Har {
+        if owner_protected != Some(false) || self.url(request_url) {
             Har::Exclude
         } else {
             Har::Include

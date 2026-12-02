@@ -79,7 +79,7 @@ Only `./fixture` requires Node. MV3 extension pages using wasm need `'wasm-unsaf
 
 ## Engine
 
-One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Use `slicc_browsers::engine::Engine::embedded()?` in Rust (feature `engine`), `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine` in Go. Default JS and Go share import-free wasm (under 512 KiB); Go uses wazero’s interpreter by default on macOS for hardened runtimes (wazero issue 2393). Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. `refusal(key)` returns catalog text or errors on unknown keys.
+One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Use `slicc_browsers::engine::Engine::embedded()?` in Rust (feature `engine`), `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine` in Go. Default JS and Go share import-free wasm (up to 1 MiB); Go uses wazero’s interpreter by default on macOS for hardened runtimes (wazero issue 2393). Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. `refusal(key)` returns catalog text or errors on unknown keys.
 
 An inheriting document’s origin is its default execution context’s `contextOrigin`.
 

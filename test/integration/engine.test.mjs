@@ -33,7 +33,7 @@ function digest(text) {
 
 test('the shipped wasm is import-free, within budget, and byte-identical in both bindings', async () => {
   assert.deepEqual(embedded, new Uint8Array(disk));
-  assert.ok(disk.length <= 512 * 1024);
+  assert.ok(disk.length <= 1_048_576, `engine.wasm exceeds 1 MiB: ${disk.length} bytes`);
   const module = new WebAssembly.Module(disk);
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   assert.equal(new WebAssembly.Instance(module).exports.engine_abi(), 1);

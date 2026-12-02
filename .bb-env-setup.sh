@@ -26,8 +26,8 @@ can_clone() {
   [ -d "$main/node_modules" ] || return 1
   cmp -s package-lock.json "$main/package-lock.json" || return 1
   [ "$(stat -f %d .)" = "$(stat -f %d "$main/node_modules")" ] || return 1
-  mp="$(df -P . | awk 'NR==2 {print $NF}')"
-  mount | grep -qF " on $mp (apfs"
+  dev="$(df -P . | awk 'NR==2 {print $1}')"
+  mount | awk -v d="$dev on " 'index($0, d) == 1 && / \(apfs[,)]/ {f = 1} END {exit !f}'
 }
 
 if can_clone; then

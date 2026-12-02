@@ -26,8 +26,11 @@ const stubs = {
   rm: 'echo "rm $*" >>"$STUB_LOG"\nexec /bin/rm "$@"',
   uname: 'echo "${STUB_UNAME:-Darwin}"',
   stat: 'case "$3" in */main/node_modules) echo "${STUB_MAIN_DEV:-1}" ;; *) echo 1 ;; esac',
-  df: 'echo "Filesystem 512-blocks Used Available Capacity Mounted on"\necho "/dev/disk1 1 1 1 1% /stubmp"',
-  mount: 'echo "/dev/disk1 on /stubmp (${STUB_FS:-apfs}, local, journaled)"',
+  df: 'echo "Filesystem 512-blocks Used Available Capacity Mounted on"\necho "/dev/disk1s1 1 1 1 1% ${STUB_MP:-/stubmp}"',
+  mount: [
+    'echo "/dev/disk1 on /other (apfs, local, journaled)"',
+    'echo "/dev/disk1s1 on ${STUB_MP:-/stubmp} (${STUB_FS:-apfs}, local, journaled)"',
+  ].join('\n'),
   cp: [
     'echo "cp $*" >>"$STUB_LOG"',
     'if [ -n "${STUB_CP_FAIL:-}" ]; then mkdir -p "$4"; touch "$4/partial"; echo "cp: clonefile failed" >&2; exit 1; fi',
@@ -115,9 +118,18 @@ test('.bb-env-setup.sh clones the main checkout node_modules on APFS, reconciles
   lockRestored(wt);
 });
 
+test('.bb-env-setup.sh clones on an APFS volume whose mount point contains spaces', (t) => {
+  const { main, wt, run } = setup(t);
+  const r = run({ STUB_MP: '/Volumes/My Disk' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.calls, [`cp -c -R ${main}/node_modules node_modules`, install]);
+  assert.equal(readFileSync(join(wt, 'node_modules/dep/index.js'), 'utf8'), 'main\n');
+});
+
 for (const [what, opts, env] of [
   ['off macOS', {}, { STUB_UNAME: 'Linux' }],
   ['on a volume that is not APFS', {}, { STUB_FS: 'hfs' }],
+  ['on a spaced mount point that is not APFS', {}, { STUB_FS: 'hfs', STUB_MP: '/Volumes/My Disk' }],
   ['when the main checkout is on another volume', {}, { STUB_MAIN_DEV: '2' }],
   ['when the lockfiles differ', { wtLock: `${lock} ` }, {}],
   ['when the main checkout has no node_modules', { mainModules: false }, {}],

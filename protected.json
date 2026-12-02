@@ -2300,7 +2300,7 @@
       "role": "unparseable",
       "protected": true
     },
-    { "key": "https://widget.example/^0file://", "role": "unparseable", "protected": true },
+    { "key": "https://widget.example/^0file://", "role": "file", "protected": true },
     {
       "key": "https://widget.example/^412^534^6https://seven.sliccy.ai",
       "protected": false,
@@ -2465,6 +2465,7 @@
     },
     {
       "key": "https://widget.example/^0https://get.sliccy.ai",
+      "note": "not a key Chromium produces (get is not registrable); pinned to show a non-protected label under the zone stays ordinary",
       "protected": false,
       "role": "ordinary"
     },
@@ -2700,7 +2701,40 @@
       "role": "ordinary",
       "protected": false
     },
-    { "key": "https://widget.example/^0http://127.0.0.1", "role": "ordinary", "protected": false },
+    {
+      "key": "https://widget.example/^0http://127.0.0.1",
+      "role": "extra",
+      "protected": true,
+      "note": "The HTTP site matches the extra origin host even though the extra origin has a nondefault port."
+    },
+    {
+      "key": "https://widget.example/^0https://example.test",
+      "role": "extra",
+      "protected": true,
+      "note": "The HTTPS site contains the configured extra origin seven.example.test."
+    },
+    { "key": "https://widget.example/^0https://127.0.0.1", "role": "ordinary", "protected": false },
+    {
+      "key": "https://widget.example/^0http://example.test",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^0https://unrelated.test",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^0https://ample.test",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^0https://sub.seven.example.test",
+      "role": "ordinary",
+      "protected": false
+    },
+    { "key": "https://widget.example/^0http://127.0.0.2", "role": "ordinary", "protected": false },
     {
       "key": "https://vault.sliccy.ai/^41^52^6https://example.org",
       "role": "slicc",

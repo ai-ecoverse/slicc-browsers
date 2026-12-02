@@ -1,4 +1,4 @@
-use super::{has, Engine, Role, UrlClass};
+use super::{has, host, under, Engine, Role, UrlClass};
 use url::{Origin, Url};
 
 fn nonce_half(text: &str, tag: char) -> Option<u64> {
@@ -93,16 +93,27 @@ impl Engine {
             (Some(tag), None, None, None) => {
                 let site_text = tag.strip_prefix('0')?;
                 let site = self.storage_tuple(site_text, false)?;
-                if site.host().is_none() || site.port().is_some() {
+                if (site.host().is_none() && site_text != "file://") || site.port().is_some() {
                     return None;
                 }
                 if class.protected {
                     return Some(class);
                 }
                 let mut scope = self.url_class(site_text);
-                if self.zone_site(site_text) && !scope.protected {
-                    scope.protected = true;
-                    scope.role = Role::Slicc;
+                if !scope.protected {
+                    let h = host(&site);
+                    let rules = self.rules();
+                    if has(&rules.schemes, site.scheme()) && rules.zone_ancestor(&h) {
+                        scope.protected = true;
+                        scope.role = Role::Slicc;
+                    } else if !h.is_empty()
+                        && self.extra_sites.iter().any(|(scheme, extra_host)| {
+                            scheme == site.scheme() && under(extra_host, &h)
+                        })
+                    {
+                        scope.protected = true;
+                        scope.role = Role::Extra;
+                    }
                 }
                 Some(if scope.protected { scope } else { class })
             }

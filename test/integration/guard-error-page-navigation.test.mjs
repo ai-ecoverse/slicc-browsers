@@ -34,6 +34,19 @@ test('a guarded session seals content but keeps protected failure metadata avail
         if (method === 'Target.attachToTarget') return { sessionId: 's' };
         if (method === 'Target.getTargetInfo') return { targetInfo: { ...info } };
         if (method === 'Runtime.evaluate') return { result: { value: 'error document' } };
+        if (method === 'Page.getNavigationHistory')
+          return {
+            currentIndex: 0,
+            entries: [
+              {
+                id: 8,
+                url: failed,
+                userTypedURL: failed,
+                title: 'Failed ' + failed,
+                transitionType: 'link',
+              },
+            ],
+          };
         return {};
       },
     };
@@ -86,6 +99,19 @@ test('a guarded session seals content but keeps protected failure metadata avail
       await assert.rejects(run(), /slicc: refused:/);
       const report = await guard.client.send('Target.getTargetInfo', { targetId: 'page' });
       assert.equal(report.targetInfo.url, 'https://seven.sliccy.ai');
+      const history = await guard.client.send('Page.getNavigationHistory', {}, 's');
+      assert.deepEqual(history, {
+        currentIndex: 0,
+        entries: [
+          {
+            id: 8,
+            url: 'https://seven.sliccy.ai',
+            userTypedURL: 'https://seven.sliccy.ai',
+            title: '',
+            transitionType: 'link',
+          },
+        ],
+      });
     } finally {
       await guard.stop();
     }

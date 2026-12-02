@@ -308,7 +308,7 @@ function ownFrames(unguarded, catalog, options) {
 }
 
 function checkSealed(catalog, frame, method, params) {
-  if (!frame || !catalog?.sealed(frame)) return;
+  if (!frame || !catalog?.sealed(frame) || method === 'Page.getNavigationHistory') return;
   const reply = catalog.reply({
     method,
     params,
@@ -316,6 +316,17 @@ function checkSealed(catalog, frame, method, params) {
     page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
   });
   if (reply.action === 'refuse') throw new Error(catalog.refusal(reply.reason));
+}
+
+function historyReply(catalog, frame, result) {
+  if (!catalog) return result;
+  const reply = catalog.reply({
+    method: 'Page.getNavigationHistory',
+    result,
+    page: { frames: frame ? [{ ...frame, id: 'root', parentId: undefined }] : [] },
+  });
+  if (reply.action === 'refuse') throw new Error(catalog.refusal(reply.reason));
+  return reply.result;
 }
 
 function currentWorlds(client, catalog, options) {
@@ -1412,6 +1423,10 @@ function emulatedGuardPlain(browser, options = {}) {
     }
     forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
     let result = await client.send(method, forward, sessionId);
+    if (method === 'Page.getNavigationHistory') {
+      learnFrames();
+      result = historyReply(catalog, frames.get(targetId), result);
+    }
     if (
       options.leakAttachedToTarget &&
       catalog &&
@@ -2622,6 +2637,10 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     if (forwarded.length > 200) forwarded.splice(0, forwarded.length - 200);
     if (messages.length > 200) messages.splice(0, messages.length - 200);
     let result = await client.send(method, forward, sessionId);
+    if (method === 'Page.getNavigationHistory') {
+      learnFrames();
+      result = historyReply(catalog, frames.get(targetId), result);
+    }
     if (method === 'Page.startScreencast' && sessionId) casting.add(sessionId);
     if (method === 'Page.stopScreencast' && sessionId) {
       casting.delete(sessionId);

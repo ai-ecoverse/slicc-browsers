@@ -604,9 +604,187 @@
       "op": "reply",
       "page": "sealedSeven",
       "method": "Page.getNavigationHistory",
-      "result": {},
+      "result": {
+        "currentIndex": 1,
+        "entries": [
+          {
+            "id": 6,
+            "url": "https://ordinary.example/notes?tab=1",
+            "userTypedURL": "https://ordinary.example/notes?tab=1",
+            "title": "Notes",
+            "transitionType": "typed"
+          },
+          {
+            "id": 7,
+            "url": "https://seven.sliccy.ai/secret?q=private#fragment",
+            "userTypedURL": "https://user@seven.sliccy.ai:443/typed?token=private",
+            "title": "Could not load /secret?q=private#fragment",
+            "transitionType": "link"
+          }
+        ]
+      },
       "expect": {
-        "result": {}
+        "result": {
+          "currentIndex": 1,
+          "entries": [
+            {
+              "id": 6,
+              "url": "https://ordinary.example/notes?tab=1",
+              "userTypedURL": "https://ordinary.example/notes?tab=1",
+              "title": "Notes",
+              "transitionType": "typed"
+            },
+            {
+              "id": 7,
+              "url": "https://seven.sliccy.ai",
+              "userTypedURL": "https://seven.sliccy.ai",
+              "title": "",
+              "transitionType": "link"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "history.error-document-url",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.getNavigationHistory",
+      "result": {
+        "currentIndex": 0,
+        "entries": [
+          {
+            "id": 7,
+            "url": "chrome-error://chromewebdata/",
+            "userTypedURL": "",
+            "title": "Could not load /secret?q=private#fragment",
+            "transitionType": "link"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "currentIndex": 0,
+          "entries": [
+            {
+              "id": 7,
+              "url": "https://seven.sliccy.ai",
+              "userTypedURL": "https://seven.sliccy.ai",
+              "title": "",
+              "transitionType": "link"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "history.prior-protected-entry",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.getNavigationHistory",
+      "result": {
+        "currentIndex": 1,
+        "entries": [
+          {
+            "id": 7,
+            "url": "https://seven.sliccy.ai/secret?q=private#fragment",
+            "userTypedURL": "https://user@seven.sliccy.ai:443/typed?token=private",
+            "title": "Could not load /secret?q=private#fragment",
+            "transitionType": "link"
+          },
+          {
+            "id": 6,
+            "url": "https://ordinary.example/notes?tab=1",
+            "userTypedURL": "https://ordinary.example/notes?tab=1",
+            "title": "Notes",
+            "transitionType": "typed"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "currentIndex": 1,
+          "entries": [
+            {
+              "id": 7,
+              "url": "https://seven.sliccy.ai",
+              "userTypedURL": "https://seven.sliccy.ai",
+              "title": "",
+              "transitionType": "link"
+            },
+            {
+              "id": 6,
+              "url": "https://ordinary.example/notes?tab=1",
+              "userTypedURL": "https://ordinary.example/notes?tab=1",
+              "title": "Notes",
+              "transitionType": "typed"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "history.protected-typed-url",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.getNavigationHistory",
+      "result": {
+        "currentIndex": 0,
+        "entries": [
+          {
+            "id": 7,
+            "url": "chrome-error://chromewebdata/",
+            "userTypedURL": "https://user@seven.sliccy.ai:443/typed?token=private",
+            "title": "Could not load /secret?q=private#fragment",
+            "transitionType": "link"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "currentIndex": 0,
+          "entries": [
+            {
+              "id": 7,
+              "url": "https://seven.sliccy.ai",
+              "userTypedURL": "https://seven.sliccy.ai",
+              "title": "",
+              "transitionType": "link"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "history.sealed-without-origin",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Page.getNavigationHistory",
+      "result": {
+        "currentIndex": 0,
+        "entries": [
+          {
+            "id": 4,
+            "url": "about:blank",
+            "userTypedURL": "",
+            "title": "old document data",
+            "transitionType": "link"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "currentIndex": 0,
+          "entries": [
+            {
+              "id": 4,
+              "url": "",
+              "userTypedURL": "",
+              "title": "",
+              "transitionType": "link"
+            }
+          ]
+        }
       }
     },
     {

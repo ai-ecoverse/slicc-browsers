@@ -224,6 +224,42 @@ impl Engine {
         }
     }
 
+    fn history(&self, mut result: Value, sealed_origin: Option<&str>) -> Option<Value> {
+        let current = usize::try_from(result.get("currentIndex")?.as_u64()?).ok()?;
+        let entries = result.get_mut("entries")?.as_array_mut()?;
+        if current >= entries.len() {
+            return None;
+        }
+        for (index, entry) in entries.iter_mut().enumerate() {
+            let fields = entry.as_object_mut()?;
+            let url = self.url_class(fields.get("url")?.as_str()?);
+            let typed = match fields.get("userTypedURL") {
+                Some(v) => Some(self.url_class(v.as_str()?)),
+                None => None,
+            };
+            let origin = sealed_origin
+                .filter(|_| index == current)
+                .or_else(|| {
+                    url.protected
+                        .then_some(url.origin.as_deref().unwrap_or_default())
+                })
+                .or_else(|| {
+                    typed
+                        .as_ref()
+                        .filter(|c| c.protected)
+                        .map(|c| c.origin.as_deref().unwrap_or_default())
+                });
+            if let Some(origin) = origin {
+                fields.insert("url".into(), json!(origin));
+                if fields.contains_key("userTypedURL") {
+                    fields.insert("userTypedURL".into(), json!(origin));
+                }
+                fields.insert("title".into(), json!(""));
+            }
+        }
+        Some(result)
+    }
+
     fn tree_needs_projection(&self, result: &Value) -> bool {
         let mut nodes: Vec<_> = result.get("frameTree").into_iter().collect();
         while let Some(n) = nodes.pop() {
@@ -293,6 +329,17 @@ impl Engine {
         }
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
+        }
+        if !mixed && facts.method == "Page.getNavigationHistory" {
+            let origin = page
+                .root
+                .and_then(|id| page.frames.get(id))
+                .filter(|p| p.class.sealed)
+                .map(|p| p.origin());
+            return Ok(self.history(facts.result, origin).map_or_else(
+                || refuse("reply.unprojectable"),
+                |result| Reply::Result { result },
+            ));
         }
         if !mixed
             && !(tree

@@ -75,7 +75,7 @@ npm install @ai-ecoverse/slicc-browsers
 | `./guard-runner`, `./guard-driver.mjs` | the guard vector runner and its helpers |
 | `./fixture`, `./fixture-client` | the test server (Node only) and a client for a remote one |
 
-Everything except `./fixture` runs in browsers and Node. `protected.mjs` and `seven.mjs` are standalone. MV3 extension pages using the wasm engine need `'wasm-unsafe-eval'`. Use `./protected-js.mjs` or `./engine-js` for page contexts whose CSP forbids WebAssembly.
+Only `./fixture` requires Node. MV3 extension pages using wasm need `'wasm-unsafe-eval'`. Use `./protected-js.mjs` or `./engine-js` for page contexts whose CSP forbids WebAssembly. Inject the JS bundle before page scripts run so it can capture the original built-ins.
 
 ## Engine
 

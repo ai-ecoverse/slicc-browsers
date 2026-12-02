@@ -1,7 +1,20 @@
+import {
+  every,
+  exec,
+  includes,
+  list,
+  method,
+  startsWith,
+  typedLength,
+  typedSet,
+  wellFormed,
+} from './engine/builtins.mjs';
 import { createInstance, prepare } from './engine/runtime.mjs';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
+const encodeText = method(encoder.encode);
+const decodeText = method(decoder.decode);
 const roles = [
   'seven',
   'slicc',
@@ -23,7 +36,7 @@ function valid(request, result) {
     case 'urlClass':
       return (
         typeof result?.protected === 'boolean' &&
-        roles.includes(result.role) &&
+        includes(roles, result.role) &&
         (result.origin === null || typeof result.origin === 'string')
       );
     case 'info':
@@ -31,18 +44,19 @@ function valid(request, result) {
         result?.abi === 1 &&
         Number.isInteger(result.catalogSchema) &&
         typeof result.digest === 'string' &&
-        /^[0-9a-f]{16}$/.test(result.digest)
+        exec(/^[0-9a-f]{16}$/, result.digest) !== null
       );
     case 'page':
       return (
         typeof result?.mixed === 'boolean' &&
         record(result.frames) &&
         Object.keys(result.frames).length === request.frames.length &&
-        request.frames.every((f) => Object.hasOwn(result.frames, f.id)) &&
-        Object.values(result.frames).every(
+        every(request.frames, (f) => Object.hasOwn(result.frames, f.id)) &&
+        every(
+          Object.values(result.frames),
           (v) =>
             typeof v?.protected === 'boolean' &&
-            roles.includes(v.role) &&
+            includes(roles, v.role) &&
             captureDecision(v.capture)
         )
       );
@@ -59,7 +73,7 @@ function valid(request, result) {
             typeof result.reason === 'string'))
       );
     case 'refusal':
-      return typeof result === 'string' && result.startsWith('slicc: refused: ');
+      return typeof result === 'string' && startsWith(result, 'slicc: refused: ');
     case 'har':
       return result === 'include' || result === 'exclude';
     case 'storageKey':
@@ -70,14 +84,15 @@ function valid(request, result) {
 }
 
 function exchange(wasm, method, input) {
-  const ptr = wasm.engine_alloc(input.length) >>> 0;
-  new Uint8Array(wasm.memory.buffer, ptr, input.length).set(input);
-  const packed = wasm[method](ptr, input.length);
+  const size = typedLength(input);
+  const ptr = wasm.engine_alloc(size) >>> 0;
+  typedSet(new Uint8Array(wasm.memory.buffer, ptr, size), input);
+  const packed = wasm[method](ptr, size);
   const start = Number(BigInt.asUintN(64, packed) >> 32n);
   const length = Number(packed & 0xffffffffn);
-  const answer = JSON.parse(decoder.decode(new Uint8Array(wasm.memory.buffer, start, length)));
+  const answer = JSON.parse(decodeText(decoder, new Uint8Array(wasm.memory.buffer, start, length)));
   wasm.engine_free(start, length);
-  wasm.engine_free(ptr, input.length);
+  wasm.engine_free(ptr, size);
   if (typeof answer?.error === 'string') throw new Error(answer.error);
   if (!answer || Object.keys(answer).length !== 1 || !Object.hasOwn(answer, 'ok'))
     throw new Error('invalid engine response');
@@ -85,14 +100,15 @@ function exchange(wasm, method, input) {
 }
 
 function encode(value) {
-  return encoder.encode(
-    JSON.stringify(value, (_, v) => (typeof v === 'string' ? v.toWellFormed() : v))
+  return encodeText(
+    encoder,
+    JSON.stringify(value, (_, v) => (typeof v === 'string' ? wellFormed(v) : v))
   );
 }
 
 function preserveFailedURL(request) {
   if (
-    !['target', 'frame', 'targetClass', 'frameClass'].includes(request?.op) ||
+    !includes(['target', 'frame', 'targetClass', 'frameClass'], request?.op) ||
     typeof request.url !== 'string'
   )
     return request;
@@ -100,7 +116,7 @@ function preserveFailedURL(request) {
   if (
     typeof failed !== 'string' ||
     failed === request.url ||
-    failed.toWellFormed() !== request.url.toWellFormed()
+    wellFormed(failed) !== wellFormed(request.url)
   )
     return request;
   return { ...request, documentURL: undefined };
@@ -121,14 +137,14 @@ export function engine(config = {}) {
       instance ??= create();
       const wire =
         request.op === 'batch' && Array.isArray(request.calls)
-          ? { ...request, calls: request.calls.map(preserveFailedURL) }
+          ? { ...request, calls: list(request.calls, preserveFailedURL) }
           : preserveFailedURL(request);
       const result = exchange(instance, 'engine_call', encode(wire));
       const ok =
         request.op === 'batch'
           ? Array.isArray(result) &&
             result.length === request.calls.length &&
-            result.every((v, i) => valid(request.calls[i], v))
+            every(result, (v, i) => valid(request.calls[i], v))
           : valid(request, result);
       if (!ok) throw new Error(`invalid engine result for ${request.op}`);
       return result;

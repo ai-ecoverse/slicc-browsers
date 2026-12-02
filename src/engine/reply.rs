@@ -54,14 +54,29 @@ impl From<ReplyFacts> for ReadReplyFacts {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct MeasuredReply {
+    #[serde(rename = "observedGeneration")]
+    pub observed_generation: Option<u64>,
+    #[serde(rename = "backendError")]
+    pub backend_error: Option<Value>,
     pub method: String,
     #[serde(default)]
     pub params: Value,
+    #[serde(default)]
     pub result: Value,
     pub page: MeasuredPage,
     pub observed: Option<Observation>,
     #[serde(default)]
     pub addressed: Value,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum Projection {
+    Reply(Reply),
+    BackendError {
+        #[serde(rename = "backendError")]
+        backend_error: Value,
+    },
 }
 
 impl From<ReplyFacts> for MeasuredReply {
@@ -72,7 +87,7 @@ impl From<ReplyFacts> for MeasuredReply {
             result: f.result,
             page: f.page.into(),
             observed: f.observed,
-            addressed: Value::Null,
+            ..Default::default()
         }
     }
 }
@@ -85,7 +100,7 @@ impl From<ReadReplyFacts> for MeasuredReply {
             result: f.result,
             page: f.page.into(),
             observed: f.observed,
-            addressed: Value::Null,
+            ..Default::default()
         }
     }
 }
@@ -400,15 +415,60 @@ impl Engine {
     pub fn reply_read(&self, facts: ReadReplyFacts) -> Result<Reply, String> {
         self.measured_reply(facts.into())
     }
+
+    pub fn project_reply(&self, mut facts: MeasuredReply) -> Result<Projection, String> {
+        let Some(error) = facts.backend_error.take() else {
+            return self.measured_reply(facts).map(Projection::Reply);
+        };
+        if !error.is_object()
+            || !facts.result.is_null()
+            || facts.method.is_empty()
+            || !(facts.params.is_object() || facts.params.is_null())
+        {
+            return Err("invalid backend error envelope".into());
+        }
+        let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
+        if page.protected_root()
+            || page.root_sealed()
+            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
+            || page.mixed()
+            || page.stale_positive(facts.observed_generation)
+            || page.missing_placement()
+            || facts.observed.as_ref().is_none_or(|o| {
+                o.mixed
+                    || o.revision.is_empty()
+                    || Some(&o.revision) != facts.page.revision.as_ref()
+            })
+            || facts
+                .addressed
+                .get("visibility")
+                .is_some_and(|v| v != "public")
+        {
+            return Ok(Projection::Reply(refuse("reply.unprojectable")));
+        }
+        Ok(Projection::BackendError {
+            backend_error: error,
+        })
+    }
     pub fn measured_reply(&self, facts: MeasuredReply) -> Result<Reply, String> {
         if facts.method.is_empty()
             || !facts.result.is_object()
+            || facts.backend_error.is_some()
             || !(facts.params.is_object() || facts.params.is_null())
         {
             return Err("invalid reply facts".into());
         }
         let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
         let mixed = page.mixed();
+        if page.stale_positive(facts.observed_generation)
+            || (page.missing_placement()
+                && matches!(
+                    facts.method.as_str(),
+                    "DOM.getDocument" | "DOM.getFlattenedDocument" | "DOMSnapshot.captureSnapshot"
+                ))
+        {
+            return Ok(refuse("reply.unprojectable"));
+        }
         let root_sealed = page.root_sealed();
         let tree = matches!(
             facts.method.as_str(),

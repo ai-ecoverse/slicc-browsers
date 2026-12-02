@@ -554,6 +554,16 @@ impl Engine {
         if let Some(reason) = self.extension_refusal(&page, &f.method) {
             return Ok(Command::Refuse { reason });
         }
+        if page.missing_placement()
+            && matches!(
+                f.method.as_str(),
+                "DOM.getDocument" | "DOM.getFlattenedDocument" | "DOMSnapshot.captureSnapshot"
+            )
+        {
+            return Ok(Command::Refuse {
+                reason: "reply.unprojectable",
+            });
+        }
         if self.protected_storage_carrier(&f.method, &f.params) {
             return Ok(Command::Refuse {
                 reason: "storage.unscoped",

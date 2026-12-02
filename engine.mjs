@@ -88,8 +88,12 @@ function valid(request, result) {
       return (
         record(result) &&
         ((Object.keys(result).length === 1 &&
-          Object.hasOwn(result, 'result') &&
-          record(result.result)) ||
+          ((Object.hasOwn(result, 'result') &&
+            record(result.result) &&
+            request.backendError == null) ||
+            (record(request.backendError) &&
+              Object.hasOwn(result, 'backendError') &&
+              record(result.backendError)))) ||
           (Object.keys(result).length === 2 &&
             result.action === 'refuse' &&
             typeof result.reason === 'string'))

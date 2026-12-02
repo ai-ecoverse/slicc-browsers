@@ -145,7 +145,7 @@ fn mixed_page_vectors_run_through_native_decisions() {
                 json!(e.capture_read(&serde_json::from_value(row["frame"].clone()).unwrap()))
             }
             "page" => json!(e
-                .page_read(&serde_json::from_value(page.unwrap()).unwrap())
+                .measured_page(&serde_json::from_value(page.unwrap()).unwrap())
                 .unwrap()),
             op @ ("reply" | "event" | "command") => {
                 let mut facts = row.clone();
@@ -157,7 +157,7 @@ fn mixed_page_vectors_run_through_native_decisions() {
                 }
                 match op {
                     "reply" => json!(e
-                        .measured_reply(serde_json::from_value(facts).unwrap())
+                        .project_reply(serde_json::from_value(facts).unwrap())
                         .unwrap()),
                     "command" => json!(e.command(&serde_json::from_value(facts).unwrap()).unwrap()),
                     _ => json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap()),

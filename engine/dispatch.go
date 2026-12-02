@@ -17,24 +17,55 @@ type Viewport struct {
 	ScrollOffsetY     *float64 `json:"scrollOffsetY,omitempty"`
 }
 
+type DocumentEvidence struct {
+	FrameID    string  `json:"frameId"`
+	LoaderID   string  `json:"loaderId"`
+	Protected  bool    `json:"protected"`
+	Source     string  `json:"source"`
+	Generation *uint64 `json:"generation,omitempty"`
+	Origin     string  `json:"origin,omitempty"`
+}
+
 type MeasuredFrame struct {
 	ReadPageFrame
-	DocumentBox *Rect `json:"documentBox,omitempty"`
+	InitialDocument bool  `json:"initialDocument,omitempty"`
+	DocumentBox     *Rect `json:"documentBox,omitempty"`
 }
 
 type MeasuredPage struct {
-	Frames   []MeasuredFrame `json:"frames"`
-	Revision string          `json:"revision,omitempty"`
-	Viewport *Viewport       `json:"viewport,omitempty"`
+	Evidence            []DocumentEvidence `json:"evidence,omitempty"`
+	ProtectedGeneration *uint64            `json:"protectedGeneration,omitempty"`
+	Frames              []MeasuredFrame    `json:"frames"`
+	Revision            string             `json:"revision,omitempty"`
+	Viewport            *Viewport          `json:"viewport,omitempty"`
+}
+
+func (e *Engine) PageMeasured(page MeasuredPage) (DocumentPageDecision, error) {
+	v, err := callJSON(e, struct {
+		Op string `json:"op"`
+		MeasuredPage
+	}{"page", page}, false, func(data json.RawMessage) (DocumentPageDecision, error) {
+		read := ReadPageFacts{Frames: make([]ReadPageFrame, len(page.Frames))}
+		for i, f := range page.Frames {
+			read.Frames[i] = f.ReadPageFrame
+		}
+		return decodePage(read, data)
+	})
+	if err != nil {
+		return DocumentPageDecision{Mixed: true}, err
+	}
+	return v, nil
 }
 
 type MeasuredReply struct {
-	Method    string          `json:"method"`
-	Params    json.RawMessage `json:"params,omitempty"`
-	Result    json.RawMessage `json:"result"`
-	Page      MeasuredPage    `json:"page"`
-	Observed  *Observation    `json:"observed,omitempty"`
-	Addressed json.RawMessage `json:"addressed,omitempty"`
+	BackendError       json.RawMessage `json:"backendError,omitempty"`
+	ObservedGeneration *uint64         `json:"observedGeneration,omitempty"`
+	Method             string          `json:"method"`
+	Params             json.RawMessage `json:"params,omitempty"`
+	Result             json.RawMessage `json:"result"`
+	Page               MeasuredPage    `json:"page"`
+	Observed           *Observation    `json:"observed,omitempty"`
+	Addressed          json.RawMessage `json:"addressed,omitempty"`
 }
 
 func (e *Engine) ReplyMeasured(facts MeasuredReply) (ReplyDecision, error) {

@@ -156,6 +156,9 @@ impl Engine {
             return Ok(Event::Drop);
         }
         let mixed = page.mixed();
+        if page.stale_positive(c["observed"]["protectedGeneration"].as_u64()) {
+            return Ok(withhold());
+        }
         if bool_at(c, "queued") && c.get("observed").is_none() {
             return Ok(withhold());
         }
@@ -381,6 +384,8 @@ impl Engine {
             }
             "pixels" => {
                 let projected = self.measured_reply(MeasuredReply {
+                    observed_generation: c["observed"]["protectedGeneration"].as_u64(),
+                    backend_error: None,
                     method: f.method.clone(),
                     params: c["screencastParams"].clone(),
                     result: p.clone(),

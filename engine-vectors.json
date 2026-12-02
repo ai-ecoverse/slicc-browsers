@@ -1,6 +1,25 @@
 {
   "schema": 1,
   "pages": {
+    "sealed-error-envelope": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "about:blank", "originRead": "failed" }],
+      "revision": "r1"
+    },
+    "positive-sealed-read": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "about:blank", "originRead": "failed" }],
+      "evidence": [
+        {
+          "frameId": "top",
+          "loaderId": "L1",
+          "protected": true,
+          "source": "runtimeContext",
+          "origin": "https://vault.sliccy.ai",
+          "generation": 1
+        }
+      ],
+      "protectedGeneration": 1,
+      "revision": "r1"
+    },
     "sealedMixed": {
       "frames": [
         {
@@ -847,6 +866,376 @@
         "scrollOffsetX": 100,
         "scrollOffsetY": 200
       }
+    },
+    "opaque-blank": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:blank",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": []
+    },
+    "opaque-srcdoc": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "null"
+        }
+      ],
+      "revision": "r1",
+      "evidence": []
+    },
+    "opaque-about-spelling": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:blank",
+          "securityOrigin": "about://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": []
+    },
+    "positive-frameTree": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "frameTree",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "positive-resourceTree": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "resourceTree",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "positive-runtimeContext": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "positive-backendError": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "backendError",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "positive-objectReceiver": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "objectReceiver",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "bare-evidence": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        { "frameId": "child", "loaderId": "L2", "source": "resourceTree", "protected": true }
+      ]
+    },
+    "replay-empty": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "",
+          "defaultContext": { "frameId": "child", "loaderId": "L2", "origin": "" }
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "replay-conflict": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://example.test/ordinary",
+          "securityOrigin": "https://example.test"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        },
+        {
+          "frameId": "child",
+          "loaderId": "unaccepted",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 3
+        }
+      ],
+      "protectedGeneration": 3
+    },
+    "new-document": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L3",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "initial-replaced": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "first",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "initial-positive": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "",
+          "initialDocument": true,
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "loader-missing": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "url": "about:srcdoc", "securityOrigin": "://" }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "unrelated-unplaced": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "url": "about:srcdoc", "securityOrigin": "://" }
+      ],
+      "revision": "r1",
+      "evidence": []
+    },
+    "retained-middle": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        },
+        {
+          "id": "leaf",
+          "parentId": "child",
+          "loaderId": "L4",
+          "url": "https://example.test/independent"
+        }
+      ],
+      "revision": "r1",
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2
+    },
+    "positive-interval-ended": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "https://example.test/page" }],
+      "revision": "r1",
+      "evidence": [],
+      "protectedGeneration": 2
     }
   },
   "rows": [
@@ -4810,11 +5199,7 @@
       "expect": {
         "result": {
           "frameTree": {
-            "frame": {
-              "id": "top",
-              "loaderId": "L1",
-              "url": "https://example.test/page"
-            },
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
             "childFrames": [
               {
                 "frame": {
@@ -11762,6 +12147,542 @@
       "page": "mixed",
       "context": "protectedHop",
       "expect": { "action": "drop" }
+    },
+    {
+      "id": "evidence.blank.ordinary",
+      "op": "page",
+      "page": "opaque-blank",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.srcdoc.ordinary",
+      "op": "page",
+      "page": "opaque-srcdoc",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.about-spelling.ordinary",
+      "op": "page",
+      "page": "opaque-about-spelling",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.retained.frameTree",
+      "op": "page",
+      "page": "positive-frameTree",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.retained.resourceTree",
+      "op": "page",
+      "page": "positive-resourceTree",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.retained.runtimeContext",
+      "op": "page",
+      "page": "positive-runtimeContext",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.retained.backendError",
+      "op": "page",
+      "page": "positive-backendError",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.retained.objectReceiver",
+      "op": "page",
+      "page": "positive-objectReceiver",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.bool-only-positive",
+      "op": "page",
+      "page": "bare-evidence",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "unparseable", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.failed-context-replay-keeps-positive",
+      "op": "page",
+      "page": "replay-empty",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.ordinary-looking-private-read-does-not-retire",
+      "op": "page",
+      "page": "replay-conflict",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.committed-successor-ordinary",
+      "op": "page",
+      "page": "new-document",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.initial-empty-loader-does-not-transfer",
+      "op": "page",
+      "page": "initial-replaced",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.initial-empty-loader-positive",
+      "op": "page",
+      "page": "initial-positive",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.lost-loader-is-not-initial",
+      "op": "page",
+      "page": "loader-missing",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.root-only-ignores-unrelated-unplaced",
+      "op": "command",
+      "page": "unrelated-unplaced",
+      "method": "Runtime.evaluate",
+      "params": { "expression": "document.title" },
+      "addressed": "public",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "evidence.retained-middle-does-not-taint-grandchild",
+      "op": "page",
+      "page": "retained-middle",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "child": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false },
+          "leaf": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false }
+        }
+      }
+    },
+    {
+      "id": "evidence.resource-positive-used-on-next-resource-tree",
+      "op": "reply",
+      "page": "positive-resourceTree",
+      "method": "Page.getResourceTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "resources": [],
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "hidden title"
+              },
+              "resources": [{ "url": "https://vault.sliccy.ai/private" }]
+            }
+          ]
+        }
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "observedGeneration": 2,
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "resources": [],
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "https://vault.sliccy.ai",
+                  "securityOrigin": "https://vault.sliccy.ai"
+                },
+                "resources": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.resource-positive-used-on-next-frame-tree",
+      "op": "reply",
+      "page": "positive-resourceTree",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://"
+              }
+            }
+          ]
+        }
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "observedGeneration": 2,
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "https://vault.sliccy.ai",
+                  "securityOrigin": "https://vault.sliccy.ai"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.prepositive-tree-never-raw",
+      "op": "reply",
+      "page": "positive-runtimeContext",
+      "method": "Page.getResourceTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "resources": [],
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "hidden title"
+              },
+              "resources": [{ "url": "https://vault.sliccy.ai/private" }]
+            }
+          ]
+        }
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "observedGeneration": 1,
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "evidence.retired-interval.runtime",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "Runtime.evaluate",
+      "params": { "uniqueContextId": "u", "expression": "document.title" },
+      "result": { "result": { "type": "string", "value": "older-result" } },
+      "observed": { "revision": "r1", "mixed": false },
+      "observedGeneration": 1,
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "evidence.retired-interval.object",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "Runtime.callFunctionOn",
+      "params": { "objectId": "n", "functionDeclaration": "function(){return this.nodeName}" },
+      "result": { "result": { "type": "string", "value": "older-result" } },
+      "observed": { "revision": "r1", "mixed": false },
+      "observedGeneration": 1,
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "evidence.retired-interval.pixels",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "Page.captureScreenshot",
+      "params": {},
+      "result": { "data": "raw" },
+      "observed": { "revision": "r1", "mixed": false },
+      "observedGeneration": 1,
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "evidence.retired-event.new-positive",
+      "op": "event",
+      "page": "positive-interval-ended",
+      "method": "Log.entryAdded",
+      "params": { "entry": { "text": "ordinary" } },
+      "context": "ev-new-positive",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "evidence.retired-event.current-positive",
+      "op": "event",
+      "page": "positive-interval-ended",
+      "method": "Log.entryAdded",
+      "params": { "entry": { "text": "ordinary" } },
+      "context": "ev-current-positive",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "evidence.retired-event.no-stamp",
+      "op": "event",
+      "page": "positive-interval-ended",
+      "method": "Log.entryAdded",
+      "params": { "entry": { "text": "ordinary" } },
+      "context": "ev-no-stamp",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "evidence.backend-error.mixed",
+      "op": "reply",
+      "page": "positive-backendError",
+      "method": "DOM.getDocument",
+      "backendError": { "code": -32000, "message": "backend error containing a private value" },
+      "observed": { "revision": "r1", "mixed": true },
+      "observedGeneration": 2,
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "evidence.backend-error.stale",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "DOM.getDocument",
+      "backendError": { "code": -32000, "message": "backend error containing a private value" },
+      "observed": { "revision": "r1", "mixed": false },
+      "observedGeneration": 1,
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "evidence.sealed-origin-read-retains-seal",
+      "op": "page",
+      "page": "positive-sealed-read",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": {
+            "role": "slicc",
+            "protected": true,
+            "capture": "blank",
+            "sealed": true
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.backend-error.sealed",
+      "op": "reply",
+      "page": "sealed-error-envelope",
+      "method": "Page.enable",
+      "backendError": {
+        "code": -32000,
+        "message": "private backend detail"
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.backend-error.retained-sealed-request",
+      "op": "reply",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "sealed-hop"
+      },
+      "addressed": "sealed-error-receipt",
+      "backendError": {
+        "code": -32000,
+        "message": "private backend detail"
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.backend-error.ordinary",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "DOM.getDocument",
+      "backendError": { "code": -32000, "message": "backend error containing a private value" },
+      "observed": { "revision": "r1", "mixed": false },
+      "observedGeneration": 2,
+      "expect": {
+        "backendError": { "code": -32000, "message": "backend error containing a private value" }
+      }
+    },
+    {
+      "id": "evidence.whole-page-with-lost-identity",
+      "op": "command",
+      "page": "loader-missing",
+      "method": "DOM.getDocument",
+      "params": {},
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "evidence.ordinary-realm-beside-lost-identity",
+      "op": "command",
+      "page": "loader-missing",
+      "method": "Runtime.evaluate",
+      "params": { "uniqueContextId": "u", "expression": "document.title" },
+      "addressed": "public",
+      "expect": { "action": "allow", "replyFilter": "remote" }
+    },
+    {
+      "id": "evidence.ordinary-realm-release",
+      "op": "reply",
+      "page": "loader-missing",
+      "method": "Runtime.evaluate",
+      "params": { "uniqueContextId": "u", "expression": "document.title" },
+      "addressed": "public",
+      "expect": { "result": { "result": { "type": "string", "value": "ordinary" } } },
+      "observed": { "revision": "r1", "mixed": true },
+      "observedGeneration": 2,
+      "result": { "result": { "type": "string", "value": "ordinary" } }
+    },
+    {
+      "id": "evidence.receiver.exposed-only",
+      "op": "command",
+      "page": "positive-objectReceiver",
+      "method": "Runtime.callFunctionOn",
+      "params": { "objectId": "n", "functionDeclaration": "function(){return this.nodeName}" },
+      "addressed": "ev-object-exposed-only",
+      "expect": { "action": "refuse", "reason": "world.unavailable" }
+    },
+    {
+      "id": "evidence.receiver.protected-owner",
+      "op": "command",
+      "page": "positive-objectReceiver",
+      "method": "Runtime.callFunctionOn",
+      "params": { "objectId": "n", "functionDeclaration": "function(){return this.nodeName}" },
+      "addressed": "ev-object-protected-owner",
+      "expect": { "action": "refuse", "reason": "world.unavailable" }
+    },
+    {
+      "id": "evidence.receiver.independent-owner",
+      "op": "command",
+      "page": "positive-objectReceiver",
+      "method": "Runtime.callFunctionOn",
+      "params": { "objectId": "n", "functionDeclaration": "function(){return this.nodeName}" },
+      "addressed": "ev-object-independent-owner",
+      "expect": { "action": "allow", "replyFilter": "remote" }
+    },
+    {
+      "id": "evidence.receiver.incomplete-realm",
+      "op": "command",
+      "page": "positive-objectReceiver",
+      "method": "Runtime.callFunctionOn",
+      "params": { "objectId": "n", "functionDeclaration": "function(){return this.nodeName}" },
+      "addressed": "ev-object-incomplete-realm",
+      "expect": { "action": "refuse", "reason": "world.unavailable" }
     }
   ],
   "invalidPages": [
@@ -11810,6 +12731,7 @@
       "observed": { "mixed": false, "sessionId": "seed", "revision": "r1", "documentLocked": false }
     },
     "released-lock": { "documentLocked": false },
+    "sealed-error-receipt": { "request": { "requestId": "sealed-hop", "sealed": true } },
     "retainedSeal": { "request": { "sealed": true, "requestId": "q", "interceptionId": "i" } },
     "sealed-root": {
       "sessionId": "S",
@@ -13386,6 +14308,821 @@
         "generation": "hop"
       },
       "requestGeneration": "hop"
+    },
+    "ev-new-positive": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node"
+        },
+        "arr": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "arr",
+          "subtype": "array"
+        }
+      },
+      "focus": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "hit": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "x": 10,
+        "y": 20
+      },
+      "hits": [
+        {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "x": 10,
+          "y": 20,
+          "id": 1
+        }
+      ],
+      "windowId": 3,
+      "targetId": "target",
+      "dialog": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "published": true
+      },
+      "historyEntry": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 2,
+        "url": "https://example.test/next"
+      },
+      "stream": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "handle": "h",
+        "kind": "ordinaryResource"
+      },
+      "cast": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1", "id": 93 },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "generation": "hop",
+        "url": "https://example.test/a",
+        "published": true,
+        "bodyMode": "whole",
+        "kind": "network",
+        "stage": "request"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "childSessionId": "C",
+        "mixed": false,
+        "generation": "hop",
+        "protectedGeneration": 1
+      },
+      "screencastParams": {}
+    },
+    "ev-current-positive": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node"
+        },
+        "arr": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "arr",
+          "subtype": "array"
+        }
+      },
+      "focus": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "hit": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "x": 10,
+        "y": 20
+      },
+      "hits": [
+        {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "x": 10,
+          "y": 20,
+          "id": 1
+        }
+      ],
+      "windowId": 3,
+      "targetId": "target",
+      "dialog": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "published": true
+      },
+      "historyEntry": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 2,
+        "url": "https://example.test/next"
+      },
+      "stream": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "handle": "h",
+        "kind": "ordinaryResource"
+      },
+      "cast": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1", "id": 93 },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "generation": "hop",
+        "url": "https://example.test/a",
+        "published": true,
+        "bodyMode": "whole",
+        "kind": "network",
+        "stage": "request"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "childSessionId": "C",
+        "mixed": false,
+        "generation": "hop",
+        "protectedGeneration": 2
+      },
+      "screencastParams": {}
+    },
+    "ev-no-stamp": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node"
+        },
+        "arr": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "arr",
+          "subtype": "array"
+        }
+      },
+      "focus": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "hit": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "x": 10,
+        "y": 20
+      },
+      "hits": [
+        {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "x": 10,
+          "y": 20,
+          "id": 1
+        }
+      ],
+      "windowId": 3,
+      "targetId": "target",
+      "dialog": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "published": true
+      },
+      "historyEntry": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 2,
+        "url": "https://example.test/next"
+      },
+      "stream": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "handle": "h",
+        "kind": "ordinaryResource"
+      },
+      "cast": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1", "id": 93 },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "generation": "hop",
+        "url": "https://example.test/a",
+        "published": true,
+        "bodyMode": "whole",
+        "kind": "network",
+        "stage": "request"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "childSessionId": "C",
+        "mixed": false,
+        "generation": "hop"
+      },
+      "screencastParams": {}
+    },
+    "ev-object-exposed-only": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": { "objectId": "n" },
+        "arr": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "arr",
+          "subtype": "array"
+        }
+      },
+      "focus": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "hit": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "x": 10,
+        "y": 20
+      },
+      "hits": [
+        {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "x": 10,
+          "y": 20,
+          "id": 1
+        }
+      ],
+      "windowId": 3,
+      "targetId": "target",
+      "dialog": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "published": true
+      },
+      "historyEntry": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 2,
+        "url": "https://example.test/next"
+      },
+      "stream": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "handle": "h",
+        "kind": "ordinaryResource"
+      },
+      "cast": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1", "id": 93 },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "generation": "hop",
+        "url": "https://example.test/a",
+        "published": true,
+        "bodyMode": "whole",
+        "kind": "network",
+        "stage": "request"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "childSessionId": "C",
+        "mixed": true,
+        "generation": "hop"
+      },
+      "screencastParams": {}
+    },
+    "ev-object-protected-owner": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "L2",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node"
+        },
+        "arr": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "arr",
+          "subtype": "array"
+        }
+      },
+      "focus": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "hit": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "x": 10,
+        "y": 20
+      },
+      "hits": [
+        {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "x": 10,
+          "y": 20,
+          "id": 1
+        }
+      ],
+      "windowId": 3,
+      "targetId": "target",
+      "dialog": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "published": true
+      },
+      "historyEntry": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 2,
+        "url": "https://example.test/next"
+      },
+      "stream": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "handle": "h",
+        "kind": "ordinaryResource"
+      },
+      "cast": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1", "id": 93 },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "generation": "hop",
+        "url": "https://example.test/a",
+        "published": true,
+        "bodyMode": "whole",
+        "kind": "network",
+        "stage": "request"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "childSessionId": "C",
+        "mixed": true,
+        "generation": "hop"
+      },
+      "screencastParams": {}
+    },
+    "ev-object-independent-owner": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node"
+        },
+        "arr": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "arr",
+          "subtype": "array"
+        }
+      },
+      "focus": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "hit": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "x": 10,
+        "y": 20
+      },
+      "hits": [
+        {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "x": 10,
+          "y": 20,
+          "id": 1
+        }
+      ],
+      "windowId": 3,
+      "targetId": "target",
+      "dialog": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "published": true
+      },
+      "historyEntry": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 2,
+        "url": "https://example.test/next"
+      },
+      "stream": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "handle": "h",
+        "kind": "ordinaryResource"
+      },
+      "cast": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1", "id": 93 },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "generation": "hop",
+        "url": "https://example.test/a",
+        "published": true,
+        "bodyMode": "whole",
+        "kind": "network",
+        "stage": "request"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "childSessionId": "C",
+        "mixed": true,
+        "generation": "hop"
+      },
+      "screencastParams": {}
+    },
+    "ev-object-incomplete-realm": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node"
+        },
+        "arr": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "arr",
+          "subtype": "array"
+        }
+      },
+      "focus": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "hit": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "x": 10,
+        "y": 20
+      },
+      "hits": [
+        {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "x": 10,
+          "y": 20,
+          "id": 1
+        }
+      ],
+      "windowId": 3,
+      "targetId": "target",
+      "dialog": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "published": true
+      },
+      "historyEntry": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 2,
+        "url": "https://example.test/next"
+      },
+      "stream": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "handle": "h",
+        "kind": "ordinaryResource"
+      },
+      "cast": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1", "id": 93 },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "generation": "hop",
+        "url": "https://example.test/a",
+        "published": true,
+        "bodyMode": "whole",
+        "kind": "network",
+        "stage": "request"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "childSessionId": "C",
+        "mixed": true,
+        "generation": "hop"
+      },
+      "screencastParams": {}
     }
   }
 }

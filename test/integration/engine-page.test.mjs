@@ -19,6 +19,8 @@ function facts({
   context,
   url,
   ownerProtected,
+  backendError,
+  observedGeneration,
 }) {
   if (op === 'har') return { url, ownerProtected };
   if (op === 'capture') return frame;
@@ -28,6 +30,8 @@ function facts({
     params,
     observed,
     result,
+    backendError,
+    observedGeneration,
     page: vectors.pages[page],
     addressed: vectors.proofs[addressed],
     context: vectors.proofs[context],

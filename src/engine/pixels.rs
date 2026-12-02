@@ -107,6 +107,9 @@ impl Partition<'_> {
         params: &Value,
         metadata: Option<&Value>,
     ) -> Result<Vec<Rect>, &'static str> {
+        if self.missing_placement() {
+            return Err(INVALID);
+        }
         let blank = || {
             self.frames
                 .values()

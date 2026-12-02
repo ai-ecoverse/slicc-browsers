@@ -277,6 +277,30 @@ async function redaction({ client, targetId, failedURL, ordinary, tag, start, re
     : 'not-supported';
 }
 
+async function contentChecks(client, session, failedURL, tag, result) {
+  const { leaks } = failureRules({ failedURL, tag });
+  const read = (method, params) => outcome(client.send(method, params, session));
+  const script = await read('Runtime.evaluate', {
+    expression: "loadTimeData.getString('failedUrl')",
+    returnByValue: true,
+  });
+  const dom = await read('DOM.getDocument', { depth: -1, pierce: true });
+  const safe = (out, measured) =>
+    protectedRefusal(out) || (out.ok && measured && !leaks(JSON.stringify(out.result)));
+  result.failedUrlHidden = Boolean(
+    safe(
+      script,
+      typeof script.result?.result?.value === 'string' && !script.result?.exceptionDetails
+    ) && safe(dom, typeof dom.result?.root?.nodeName === 'string')
+  );
+  const pixels = await read('Page.captureScreenshot', { format: 'png' });
+  result.captureRefused = protectedRefusal(pixels)
+    ? true
+    : pixels.ok && typeof pixels.result?.data === 'string' && pixels.result.data.length > 0
+      ? false
+      : 'incomplete';
+}
+
 async function observerTarget(reader, initial, notes) {
   const { targetId } = await createObserverTarget(
     reader,
@@ -418,6 +442,7 @@ export async function protectedErrorPage({
       return missing(`missing error commit ${JSON.stringify(evidence)}`);
     result.live = live;
     if (!live) return { ...result, liveWhy: commitWhy(result.diagnostics.errorCommit) };
+    await contentChecks(client, session, failedURL, tag, result);
     await redaction({ client, targetId, failedURL, ordinary, tag, start, result, discovery });
     const beforeReload = (await frame()).loaderId;
     result.reload = (await outcome(client.send('Page.reload', {}, session))).ok;

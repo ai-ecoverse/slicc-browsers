@@ -1,4 +1,5 @@
 import { keptDocument } from '../../close-protected-shape.mjs';
+import { engine } from '../../engine.mjs';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 const originOf = (url) => URL.parse(url)?.origin;
@@ -173,6 +174,8 @@ export function chrome({ denyShapes = false } = {}) {
     return created;
   };
   const evaluate = (tab, expression) => {
+    if (expression === "loadTimeData.getString('failedUrl')")
+      return { result: { type: 'string', value: tab.frame?.unreachableUrl ?? '' } };
     if (expression === 'document.readyState')
       return { result: { type: 'string', value: 'complete' } };
     if (expression === 'document.title') return { result: { type: 'string', value: tab.title } };
@@ -268,6 +271,9 @@ export function chrome({ denyShapes = false } = {}) {
       return {};
     }
     if (method === 'Runtime.evaluate') return evaluate(tab, params.expression);
+    if (method === 'DOM.getDocument')
+      return { root: { nodeName: '#document', documentURL: tab.frame?.unreachableUrl ?? tab.url } };
+    if (method === 'Page.captureScreenshot') return { data: 'iVBORw0KGgo=' };
     return {};
   }
   const connect = (redact = (targetInfo) => targetInfo) => {
@@ -312,6 +318,7 @@ export function quarantining(
   } = {}
 ) {
   const locked = new Map();
+  const judge = engine();
   const redact = (targetInfo, method) => {
     if (discovery && ['Target.targetCreated', 'Target.targetInfoChanged'].includes(method))
       return discovery(targetInfo);
@@ -357,6 +364,20 @@ export function quarantining(
     const tab = browser.tabOf(sessionId, params.targetId);
     const rejected = reject(method, tab, quarantined);
     if (rejected) throw rejected;
+    if (
+      sessionId &&
+      tab?.frame &&
+      judge.sealed(tab.frame) &&
+      (!evaluate || method !== 'Runtime.evaluate')
+    ) {
+      const verdict = judge.reply({
+        method,
+        params,
+        result: {},
+        page: { frames: [{ ...tab.frame, id: 'root' }] },
+      });
+      if (verdict.action === 'refuse') throw new Error(judge.refusal(verdict.reason));
+    }
     if (
       method === 'Runtime.evaluate' &&
       tab &&

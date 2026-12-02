@@ -91,7 +91,7 @@ One rules engine classifies protected origins, targets, cookie domains, storage 
 - **Profiles and platforms**: where SLICC keeps its browser profiles, and the config dirs and registry keys per OS.
 - **Protected origins**: see [below](#protected-origins).
 
-The catalog uses schema 1. Minor releases only add fields; removing or changing fields requires schema 2 and a major release. slicc-cli has no browser tables: change `catalog.json`, release and bump the dependency.
+Schema 1 grows additively in minors; removing or changing fields requires schema 2 and a major. slicc-cli has no browser tables: change `catalog.json`, release and bump the dependency.
 
 ## Discovery
 
@@ -151,9 +151,9 @@ Browser control must never navigate to, open, attach to, or read cookies or stor
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Targets and frames use only their own URL and reported security origin (including inherited origins), never their parent, opener or history; unknown origins alone do not protect a target, but an unparseable URL does. Error documents are ordinary unless the failed URL is unparseable, and a protected failed URL is redacted to its origin. A refused call fails with `slicc: refused: target is on seven's origin`.
+Targets and frames use only their own URL and reported security origin (including inherited origins), never their parent, opener or history; unknown origins alone do not protect a target, but an unparseable URL does. Error pages for protected or unparseable URLs and inheriting documents with failed origin reads stay attachable and navigable but seal content and captures; failed URLs expose only their origin. A refused call fails with `slicc: refused: target is on seven's origin`.
 
-The engine withholds protected frames, not their ordinary page. Adapters report any mixed state from capture dispatch to release: screenshots and screencasts show Seven but blank other protected boxes; PDFs needing blanking are refused.
+Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 
 Foreign extension frames cannot be attached or read. Their URLs are hidden in discovery, snapshots, accessibility trees and evaluate results; the tab remains readable and can be snapshotted. Screenshots and input require every extension frame to be hidden (no layout box or `visibility: hidden`) and unfocused, including through nested documents or shadow roots. Opacity and position don’t count. Drop screenshots if a frame becomes visible; a race between the check and CDP reply is accepted. While a frame is present, refuse whole-page captures and new screencasts; stop active screencasts or drop their frames. Refusals name the extension frame, not seven. `protectedOrigins.extensionFrames` lists the schemes, methods and refusals; `protected.mjs` offers `extensionFrame(url)`.
 

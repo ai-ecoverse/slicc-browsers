@@ -176,6 +176,8 @@ type InheritingURLVector struct {
 }
 
 type TargetVector struct {
+	OriginRead     string `json:"originRead,omitempty"`
+	Sealed         *bool  `json:"sealed,omitempty"`
 	Role           string `json:"role,omitempty"`
 	SecurityOrigin string `json:"securityOrigin,omitempty"`
 	DocumentURL    string `json:"documentURL,omitempty"`

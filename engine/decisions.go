@@ -28,6 +28,7 @@ func validRole(role Role) bool {
 }
 
 type URLClass struct {
+	Sealed    bool    `json:"sealed"`
 	Protected bool    `json:"protected"`
 	Role      Role    `json:"role"`
 	Origin    *string `json:"origin"`
@@ -35,6 +36,7 @@ type URLClass struct {
 
 func (v *URLClass) UnmarshalJSON(data []byte) error {
 	var wire struct {
+		Sealed    bool            `json:"sealed"`
 		Protected *bool           `json:"protected"`
 		Role      Role            `json:"role"`
 		Origin    json.RawMessage `json:"origin"`
@@ -48,7 +50,7 @@ func (v *URLClass) UnmarshalJSON(data []byte) error {
 	if !validRole(wire.Role) {
 		return errors.New("invalid engine role")
 	}
-	v.Protected, v.Role = *wire.Protected, wire.Role
+	v.Protected, v.Role, v.Sealed = *wire.Protected, wire.Role, wire.Sealed
 	return json.Unmarshal(wire.Origin, &v.Origin)
 }
 
@@ -59,6 +61,7 @@ type Info struct {
 }
 
 type TargetFacts struct {
+	OriginRead     string  `json:"originRead,omitempty"`
 	URL            string  `json:"url"`
 	Type           string  `json:"type,omitempty"`
 	DocumentURL    string  `json:"documentURL,omitempty"`
@@ -158,6 +161,10 @@ func (e *Engine) Frame(facts TargetFacts) (bool, error) {
 
 func (e *Engine) TargetClass(facts TargetFacts) (URLClass, error) {
 	return classify(e, targetRequest{"targetClass", facts})
+}
+
+func (e *Engine) Sealed(facts TargetFacts) (bool, error) {
+	return guard(e, targetRequest{"sealed", facts})
 }
 
 func (e *Engine) FrameClass(facts TargetFacts) (URLClass, error) {

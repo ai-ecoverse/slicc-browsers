@@ -27,6 +27,7 @@ function facts(input) {
     documentURL: string(documentURL),
     unreachableURL: string(unreachableURL ?? unreachableUrl),
     securityOrigin: string(securityOrigin),
+    originRead: string(input?.originRead),
     contextOrigin: string(contextOrigin),
   };
 }
@@ -47,7 +48,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
       if (!deref(ref)) mapDelete(entries.byOrigins, k);
     });
     matcher = engine({
-      catalog: { schema: catalog.schema, seven: catalog.seven, protectedOrigins: rules },
+      catalog: { schema: catalog.schema, seven: catalog.seven, protectedOrigins: rules, refusals: catalog.refusals },
       extraOrigins: origins,
     });
     mapSet(entries.byOrigins, key, new WeakRef(matcher));
@@ -65,6 +66,8 @@ export function protectedOrigins(rules, extraOrigins = []) {
     frame: (input) => matcher.frame(facts(input)),
     targetClass: (input) => matcher.targetClass(facts(input)),
     frameClass: (input) => matcher.frameClass(facts(input)),
+    sealed: (input) => matcher.sealed(facts(input)),
+    refusal: matcher.refusal,
     zoneHost: matcher.zoneHost,
     inheriting: matcher.inheriting,
     kept: (value) => kept(string(value) ?? invalidURL),

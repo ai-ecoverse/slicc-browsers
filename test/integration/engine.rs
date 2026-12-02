@@ -16,9 +16,13 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         let frame = e.frame_class(&facts);
         assert_eq!(frame.protected, e.frame(&facts), "{row:?}");
         assert_eq!(frame.protected, row.protected, "{row:?}");
+        assert_eq!(frame.sealed, row.sealed.unwrap_or(false), "{row:?}");
+        assert_eq!(e.sealed(&facts), frame.sealed, "{row:?}");
         let target = e.target_class(&facts.target);
         assert_eq!(target.protected, e.target(&facts.target), "{row:?}");
-        if facts.security_origin.is_none() {
+        if facts.security_origin.is_none()
+            && facts.origin_read == slicc_browsers::engine::OriginRead::None
+        {
             assert_eq!(frame, target, "{row:?}");
         }
         if let Some(role) = &row.role {

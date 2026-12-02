@@ -26,6 +26,7 @@ type FrameContext struct {
 }
 
 type PageFrame struct {
+	OriginRead     string        `json:"originRead,omitempty"`
 	DefaultContext *FrameContext `json:"defaultContext,omitempty"`
 	ID             string        `json:"id,omitempty"`
 	ParentID       string        `json:"parentId,omitempty"`

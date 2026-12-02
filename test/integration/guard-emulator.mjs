@@ -307,6 +307,17 @@ function ownFrames(unguarded, catalog, options) {
   return { frameBlocked, protectedIframe, withhold, blockedContexts };
 }
 
+function checkSealed(catalog, frame, method, params) {
+  if (!frame || !catalog?.sealed(frame)) return;
+  const reply = catalog.reply({
+    method,
+    params,
+    result: {},
+    page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
+  });
+  if (reply.action === 'refuse') throw new Error(catalog.refusal(reply.reason));
+}
+
 function currentWorlds(client, catalog, options) {
   const extensionContexts = new Map();
   const cutSessions = new Set();
@@ -1129,6 +1140,10 @@ function emulatedGuardPlain(browser, options = {}) {
     }
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
+    if (sessionId) {
+      learnFrames();
+      checkSealed(catalog, frames.get(targetId), method, params);
+    }
     if (
       (options.refuseTopReads || options.refuseIframeReads) &&
       sessionId &&
@@ -2332,6 +2347,10 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     }
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
+    if (sessionId) {
+      learnFrames();
+      checkSealed(catalog, frames.get(targetId), method, params);
+    }
     const startup =
       options.resumeUnexposed &&
       (method === 'Runtime.runIfWaitingForDebugger' ||

@@ -2,7 +2,6 @@ import {
   every,
   exec,
   includes,
-  list,
   method,
   startsWith,
   typedLength,
@@ -35,6 +34,7 @@ function valid(request, result) {
     case 'frameClass':
     case 'urlClass':
       return (
+        typeof result?.sealed === 'boolean' &&
         typeof result?.protected === 'boolean' &&
         includes(roles, result.role) &&
         (result.origin === null || typeof result.origin === 'string')
@@ -106,22 +106,6 @@ function encode(value) {
   );
 }
 
-function preserveFailedURL(request) {
-  if (
-    !includes(['target', 'frame', 'targetClass', 'frameClass'], request?.op) ||
-    typeof request.url !== 'string'
-  )
-    return request;
-  const failed = request.unreachableURL ?? request.unreachableUrl;
-  if (
-    typeof failed !== 'string' ||
-    failed === request.url ||
-    wellFormed(failed) !== wellFormed(request.url)
-  )
-    return request;
-  return { ...request, documentURL: undefined };
-}
-
 export function engine(config = {}) {
   const input = encode(config);
   function create() {
@@ -135,11 +119,7 @@ export function engine(config = {}) {
   function call(request) {
     try {
       instance ??= create();
-      const wire =
-        request.op === 'batch' && Array.isArray(request.calls)
-          ? { ...request, calls: list(request.calls, preserveFailedURL) }
-          : preserveFailedURL(request);
-      const result = exchange(instance, 'engine_call', encode(wire));
+      const result = exchange(instance, 'engine_call', encode(request));
       const ok =
         request.op === 'batch'
           ? Array.isArray(result) &&
@@ -164,6 +144,7 @@ export function engine(config = {}) {
     frame: (facts) => call({ ...facts, op: 'frame' }),
     targetClass: (facts) => call({ ...facts, op: 'targetClass' }),
     frameClass: (facts) => call({ ...facts, op: 'frameClass' }),
+    sealed: (facts) => call({ ...facts, op: 'sealed' }),
     kept: (url) => call({ op: 'kept', url }),
     keptTarget: (facts) => call({ ...facts, op: 'keptTarget' }),
     unparseable: (url) => call({ op: 'unparseable', url }),

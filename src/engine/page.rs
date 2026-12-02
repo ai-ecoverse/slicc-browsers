@@ -1,4 +1,4 @@
-use super::{has, Engine, Role, UrlClass};
+use super::{has, Engine, OriginRead, Role, UrlClass};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,6 +32,8 @@ pub struct FrameContext {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PageFrame {
+    #[serde(default)]
+    pub origin_read: OriginRead,
     #[serde(default)]
     pub id: String,
     pub parent_id: Option<String>,
@@ -82,7 +84,7 @@ pub(super) struct Placed<'a> {
 
 impl Placed<'_> {
     pub(super) fn capture(&self) -> Capture {
-        if !self.class.protected
+        if !(self.class.protected || self.class.sealed)
             || self.class.role == Role::Seven
             || (self.foreign_extension && self.facts.shown == Some(false))
         {
@@ -118,10 +120,11 @@ impl Partition<'_> {
 
     pub(super) fn mixed(&self) -> bool {
         !self.protected_root()
-            && self
-                .frames
-                .values()
-                .any(|p| p.class.protected && !p.foreign_extension)
+            && self.frames.values().any(|p| {
+                (p.class.protected || p.class.sealed)
+                    && !p.foreign_extension
+                    && Some(p.facts.id.as_str()) != self.root
+            })
     }
 }
 
@@ -132,6 +135,7 @@ impl Engine {
         kind: Option<&str>,
         failed: Option<&str>,
         origins: impl IntoIterator<Item = &'a str>,
+        origin_read: OriginRead,
     ) -> UrlClass {
         let error = !self.rules().error_page.url.is_empty() && url == self.rules().error_page.url;
         let inheriting = self.inheriting(url);
@@ -139,6 +143,7 @@ impl Engine {
         if kind.is_some_and(|t| has(&self.rules().target_types, t)) {
             return UrlClass {
                 role: Role::Browser,
+                sealed: false,
                 protected: true,
                 origin: class.origin,
             };
@@ -154,10 +159,12 @@ impl Engine {
                 3
             }
         };
-        if let Some(failed) = failed {
-            let failure = self.url_class(failed);
-            if (!error || failure.role == Role::Unparseable) && rank(&failure) > rank(&class) {
-                class = failure;
+        let failed_class = failed.map(|u| self.url_class(u)).filter(|c| c.protected);
+        if !error {
+            if let Some(failure) = &failed_class {
+                if rank(failure) > rank(&class) {
+                    class = failure.clone();
+                }
             }
         }
         for origin in origins {
@@ -185,6 +192,16 @@ impl Engine {
                 class = candidate
             }
         }
+        if !class.protected {
+            if let Some(failure) = failed_class.filter(|_| error) {
+                return UrlClass {
+                    protected: false,
+                    sealed: true,
+                    ..failure
+                };
+            }
+            class.sealed = inheriting && origin_read == OriginRead::Failed;
+        }
         class
     }
 
@@ -204,15 +221,17 @@ impl Engine {
                 .as_deref()
                 .into_iter()
                 .chain(observed.map(|c| c.origin.as_str())),
+            f.origin_read,
         )
     }
 
     fn place<'a>(&self, f: &'a PageFrame) -> Placed<'a> {
         let class = self.document_class(f);
-        let foreign_extension = class
-            .origin
-            .as_deref()
-            .is_some_and(|o| self.extension_frame(o));
+        let foreign_extension = !class.sealed
+            && class
+                .origin
+                .as_deref()
+                .is_some_and(|o| self.extension_frame(o));
         Placed {
             facts: f,
             class,

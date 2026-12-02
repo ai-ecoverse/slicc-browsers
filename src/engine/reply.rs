@@ -40,6 +40,28 @@ fn refuse(reason: &str) -> Reply {
     }
 }
 
+fn sealed_content(method: &str) -> bool {
+    if ["DOM.", "CSS.", "DOMSnapshot.", "Accessibility."]
+        .iter()
+        .any(|p| method.starts_with(p))
+    {
+        return !method.ends_with(".enable") && !method.ends_with(".disable");
+    }
+    matches!(
+        method,
+        "Runtime.evaluate"
+            | "Runtime.callFunctionOn"
+            | "Runtime.getProperties"
+            | "Page.getResourceContent"
+            | "Page.searchInResource"
+            | "Page.captureSnapshot"
+            | "Page.printToPDF"
+            | "Page.captureScreenshot"
+            | "Page.startScreencast"
+            | "Page.screencastFrame"
+    )
+}
+
 fn nonempty(value: Option<&str>) -> Option<&str> {
     value.filter(|s| !s.is_empty())
 }
@@ -97,14 +119,26 @@ impl Tree<'_, '_> {
             }
             return Some(children);
         }
-        let mut out = if placed.class.protected {
+        let mut out = if placed.class.sealed {
+            let mut safe = json!({"id":id,"loaderId":loader,"url":f.url,"securityOrigin":""});
+            if let Some(parent) = parent {
+                safe["parentId"] = json!(parent);
+            }
+            if f.unreachable_url.is_some() {
+                safe["unreachableUrl"] = json!(placed.origin());
+            }
+            json!({"frame":safe})
+        } else if placed.class.protected {
             json!({"frame": {"id": id, "parentId": parent?, "loaderId": loader, "url": placed.origin(), "securityOrigin": placed.origin()}})
         } else {
             let carrier = carrier(frame);
             if ["url", "securityOrigin", "unreachableUrl"]
                 .iter()
                 .any(|k| frame.get(k).is_some_and(|v| !v.is_string()))
-                || self.engine.document_class(&carrier).protected
+                || {
+                    let c = self.engine.document_class(&carrier);
+                    c.protected || c.sealed
+                }
             {
                 return None;
             }
@@ -118,7 +152,7 @@ impl Tree<'_, '_> {
             json!({"frame": frame})
         };
         if self.resources {
-            out["resources"] = if placed.class.protected {
+            out["resources"] = if placed.class.protected || placed.class.sealed {
                 json!([])
             } else {
                 let mut kept = Vec::new();
@@ -198,7 +232,20 @@ impl Engine {
         }
         let page = self.partition(&facts.page)?;
         let mixed = page.mixed();
-        if page.protected_root() {
+        let addressed = facts
+            .params
+            .get("frameId")
+            .and_then(Value::as_str)
+            .or(page.root)
+            .and_then(|id| page.frames.get(id));
+        let root_sealed = page
+            .root
+            .and_then(|id| page.frames.get(id))
+            .is_some_and(|p| p.class.sealed);
+        if page.protected_root()
+            || (sealed_content(&facts.method)
+                && (root_sealed || addressed.is_some_and(|p| p.class.sealed)))
+        {
             return Ok(refuse("surface.protected"));
         }
         if let Some(o) = &facts.observed {
@@ -217,9 +264,17 @@ impl Engine {
             facts.method.as_str(),
             "Page.getFrameTree" | "Page.getResourceTree"
         );
+        if root_sealed && !tree {
+            return Ok(Reply::Result {
+                result: facts.result,
+            });
+        }
         if !mixed
             && !(tree
-                && (page.frames.values().any(|f| f.foreign_extension)
+                && (page
+                    .frames
+                    .values()
+                    .any(|f| f.foreign_extension || f.class.sealed)
                     || self.tree_needs_projection(&facts.result)))
         {
             return Ok(Reply::Result {
@@ -235,7 +290,7 @@ impl Engine {
                         if let Some(id) = placed.facts.parent_id.as_deref() {
                             *documents
                                 .entry((id, placed.facts.url.as_str()))
-                                .or_default() |= placed.class.protected;
+                                .or_default() |= placed.class.protected || placed.class.sealed;
                         }
                     }
                 }

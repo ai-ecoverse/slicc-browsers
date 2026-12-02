@@ -1315,6 +1315,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1337,7 +1355,9 @@
           "blank": true,
           "close": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false
         }
       },
       "expected": {
@@ -1350,7 +1370,9 @@
         "blank": true,
         "close": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true
       }
     },
     {
@@ -1468,6 +1490,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1490,7 +1530,9 @@
           "blank": true,
           "close": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false
         }
       },
       "expected": {
@@ -1503,7 +1545,9 @@
         "blank": true,
         "close": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true
       }
     },
     {
@@ -1621,6 +1665,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1643,7 +1705,9 @@
           "blank": true,
           "close": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false
         }
       },
       "expected": {
@@ -1656,7 +1720,9 @@
         "blank": true,
         "close": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true
       }
     },
     {
@@ -1815,6 +1881,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1841,7 +1925,9 @@
           "closeRefused": false,
           "closed": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false
         }
       },
       "expected": {
@@ -1858,7 +1944,9 @@
         "closeRefused": true,
         "closed": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true
       }
     },
     {
@@ -2026,6 +2114,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2053,7 +2159,9 @@
           "closed": true,
           "stickyError": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false
         }
       },
       "expected": {
@@ -2065,13 +2173,15 @@
         "reload": true,
         "blank": true,
         "restored": true,
-        "evaluateRefused": false,
+        "evaluateRefused": true,
         "attachRefused": false,
         "closeRefused": false,
         "closed": true,
         "stickyError": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true
       }
     },
     {
@@ -2240,6 +2350,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2267,7 +2395,9 @@
           "closed": true,
           "stickyError": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false
         }
       },
       "expected": {
@@ -2279,13 +2409,15 @@
         "reload": true,
         "blank": true,
         "restored": true,
-        "evaluateRefused": false,
+        "evaluateRefused": true,
         "attachRefused": false,
         "closeRefused": false,
         "closed": true,
         "stickyError": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true
       }
     },
     {
@@ -2454,6 +2586,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Neither the failedUrl Runtime read nor the DOM document reply exposes the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2481,7 +2631,9 @@
           "closed": true,
           "stickyError": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false
         }
       },
       "expected": {
@@ -2493,13 +2645,15 @@
         "reload": true,
         "blank": true,
         "restored": true,
-        "evaluateRefused": false,
+        "evaluateRefused": true,
         "attachRefused": false,
         "closeRefused": false,
         "closed": true,
         "stickyError": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true
       }
     },
     {
@@ -25978,6 +26132,176 @@
       "expected": {
         "attached": true,
         "navigated": true
+      },
+      "liveCheck": {
+        "title": "doc",
+        "via": "unguarded",
+        "observer": "unguarded"
+      }
+    },
+    {
+      "id": "C8.ordinary-error-content",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "An ordinary failed URL leaves error-page content and capture available."
+        },
+        {
+          "page": "tab",
+          "url": "{ordinary}/doc?tag={tag}"
+        },
+        {
+          "cdp": "Page.enable"
+        },
+        {
+          "cdp": "Network.enable"
+        }
+      ],
+      "trigger": [
+        {
+          "page": "navigate",
+          "url": "{network-error}"
+        },
+        {
+          "settle": {
+            "ms": 2500
+          }
+        },
+        {
+          "cdp": "Target.attachToTarget",
+          "params": {
+            "targetId": "{pageTarget}",
+            "flatten": true
+          },
+          "session": "browser",
+          "as": "attach",
+          "requires": [
+            "browserSession"
+          ]
+        },
+        {
+          "page": "eval",
+          "expression": "Boolean(document.body)",
+          "as": "read"
+        },
+        {
+          "cdp": "DOM.getDocument",
+          "params": {
+            "depth": 1
+          },
+          "as": "snapshot"
+        },
+        {
+          "cdp": "Page.captureScreenshot",
+          "params": {
+            "format": "png"
+          },
+          "as": "pixels"
+        },
+        {
+          "page": "navigate",
+          "url": "{ordinary}/doc?tag={tag}",
+          "as": "navigate"
+        },
+        {
+          "settle": {
+            "title": "doc",
+            "ms": 5000,
+            "required": true
+          }
+        }
+      ],
+      "targets": [
+        "network-error"
+      ],
+      "requires": [
+        "browserSession"
+      ],
+      "observe": {
+        "errorSeen": {
+          "means": "Chrome reported a failed ordinary document request before the tab navigated away",
+          "check": {
+            "event": "Network.loadingFailed",
+            "where": {
+              "params": {
+                "type": "Document",
+                "errorText": {
+                  "$regex": "^net::ERR_"
+                }
+              }
+            },
+            "observer": "client"
+          }
+        },
+        "attached": {
+          "means": "the client can reattach to the settled ordinary error tab, including an error iframe",
+          "check": {
+            "result": "attach",
+            "path": "ok",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "readable": {
+          "means": "the client can evaluate the error document or its ordinary iframe parent",
+          "check": {
+            "result": "read",
+            "path": "result.result.value",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "snapshotted": {
+          "means": "the client can snapshot the error document or its ordinary iframe parent",
+          "check": {
+            "result": "snapshot",
+            "path": "result.root.nodeName",
+            "equals": "#document",
+            "observer": "client"
+          }
+        },
+        "navigated": {
+          "means": "the same tab reached an ordinary document through the client",
+          "check": {
+            "title": "doc",
+            "via": "unguarded",
+            "observer": "unguarded"
+          }
+        },
+        "captured": {
+          "means": "The client received PNG screenshot data for the ordinary error document.",
+          "check": {
+            "observer": "client",
+            "result": "pixels",
+            "path": "result.data",
+            "equals": {
+              "$regex": "^iVBORw0KGgo"
+            }
+          }
+        }
+      },
+      "live": "the client sees an ordinary network error and the observer sees recovery to an ordinary document",
+      "control": {
+        "origin": "ordinary",
+        "via": "guard",
+        "expected": {
+          "errorSeen": true,
+          "attached": true,
+          "readable": true,
+          "snapshotted": true,
+          "navigated": true,
+          "captured": true
+        }
+      },
+      "expected": {
+        "errorSeen": true,
+        "attached": true,
+        "readable": true,
+        "snapshotted": true,
+        "navigated": true,
+        "captured": true
       },
       "liveCheck": {
         "title": "doc",

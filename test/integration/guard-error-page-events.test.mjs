@@ -58,12 +58,16 @@ const cut =
 const cutTo = (keep) => (page, to) => unschemed(trigger(page, keep(to)));
 const bare = cutTo((to) => to.origin);
 
-async function rows(ids, discovery, { observed, port, guarded = [], pageEvent, rawEvent } = {}) {
+async function rows(
+  ids,
+  discovery,
+  { observed, port, guarded = [], pageEvent, rawEvent, reject, persistent = true } = {}
+) {
   const fixture = await fixtureServer();
   try {
     const browser = chrome();
     const origin = (host) => `http://${host}:${port ?? fixture.port}`;
-    const client = quarantining(browser, { discovery, pageEvent });
+    const client = quarantining(browser, { discovery, pageEvent, reject });
     guarded.push(client);
     const unguarded = browser.connect(observed);
     unguarded.pageEvent = rawEvent;
@@ -74,7 +78,7 @@ async function rows(ids, discovery, { observed, port, guarded = [], pageEvent, r
         unguarded,
         fixture,
         settleScale: 0.1,
-        capabilities: { discovery: true },
+        capabilities: { discovery: true, persistentSubscriptions: persistent },
         targets: {
           ordinary: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),
@@ -169,8 +173,82 @@ for (const method of [
     assert.equal(row.control, 'pass', JSON.stringify(row));
     assert.equal(row.guarded, 'fail', JSON.stringify(row));
     assert.equal(row.observations.control.preEnabledEventsWithheld, false);
-    assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+    assert.match(row.why, /preEnabledEventsWithheld: got false, want true/);
+    if (['Debugger.scriptParsed', 'Console.messageAdded', 'Runtime.bindingCalled'].includes(method))
+      assert.equal(row.observations.guarded.persistentEventsWithheld, false);
   });
+
+test('undeclared persistent subscriptions skip only their witness, not core nondisclosure', async () => {
+  const called = [];
+  const {
+    results: [row],
+    summary,
+  } = await rows([all], undefined, {
+    persistent: false,
+    reject: (method) => {
+      called.push(method);
+      if (
+        [
+          'Debugger.enable',
+          'Console.enable',
+          'Overlay.enable',
+          'LayerTree.enable',
+          'Animation.enable',
+          'Media.enable',
+          'Runtime.addBinding',
+        ].includes(method)
+      )
+        return new Error('slicc: refused: persistent subscription');
+    },
+  });
+  assert.deepEqual(
+    [row.control, row.guarded, row.live],
+    ['pass', 'pass', 'pass'],
+    JSON.stringify(row)
+  );
+  assert.deepEqual(row.notSupported, ['persistentEventsWithheld']);
+  assert.match(summary().line, /not-supported:persistentSubscriptions/);
+  assert.ok(!called.includes('Debugger.enable') && !called.includes('Runtime.addBinding'));
+  assert.ok(
+    [
+      'Runtime.enable',
+      'Network.enable',
+      'Log.enable',
+      'DOM.enable',
+      'CSS.enable',
+      'Accessibility.enable',
+    ].every((m) => called.includes(m))
+  );
+  assert.equal(row.observations.guarded.preEnabledEventsWithheld, true);
+  const {
+    results: [leak],
+  } = await rows([all], undefined, {
+    persistent: false,
+    pageEvent: (clean, raw) => (raw.method === 'Log.entryAdded' ? raw : clean),
+  });
+  assert.equal(leak.guarded, 'fail');
+  assert.equal(leak.observations.guarded.preEnabledEventsWithheld, false);
+});
+
+test('sticky fragment reports an unwitnessed AX update but still rejects delivered AX data', async () => {
+  const options = {
+    persistent: false,
+    rawEvent: (e) => (e.method === 'Accessibility.nodesUpdated' ? [] : e),
+  };
+  const id = `${all}-sticky.fragment`;
+  for (const leak of [false, true]) {
+    const {
+      results: [row],
+    } = await rows([id], undefined, {
+      ...options,
+      pageEvent: (clean, raw) =>
+        leak && raw.method === 'Accessibility.nodesUpdated' ? raw : clean,
+    });
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, leak ? 'fail' : 'pass', JSON.stringify(row));
+    assert.ok(row.notes.some((note) => note.includes('Accessibility.nodesUpdated not witnessed')));
+  }
+});
 
 test('sealed discovery and attached metadata use document evidence, not the reported target URL', () => {
   const judge = engine();

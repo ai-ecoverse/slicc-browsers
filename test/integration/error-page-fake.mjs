@@ -64,7 +64,13 @@ export function chrome({ denyShapes = false } = {}) {
     for (const hook of commits) hook(tab);
     onTab(tab, 'Page.frameNavigated', { frame: entry.frame, type });
     publish(tab, 'Runtime.executionContextCreated', {
-      context: { id: next, name: '', auxData: { isDefault: true, frameId: tab.targetId } },
+      context: {
+        id: next,
+        uniqueId: `context-${next}`,
+        origin: entry.frame.securityOrigin,
+        name: '',
+        auxData: { isDefault: true, frameId: tab.targetId },
+      },
     });
     publish(tab, 'DOM.documentUpdated', {});
     publish(tab, 'Accessibility.loadComplete', { root: { name: { value: tab.title } } });
@@ -196,6 +202,19 @@ export function chrome({ denyShapes = false } = {}) {
     return created;
   };
   const evaluate = (tab, expression) => {
+    if (/^document\.getElementById\('[^']+'\)$/.test(expression))
+      return { result: { type: 'object', objectId: 'ax-button' } };
+    const ax = /\.setAttribute\('aria-label','([^']+)'\)/.exec(expression)?.[1];
+    if (ax) {
+      publish(tab, 'Accessibility.nodesUpdated', { nodes: [{ name: { value: ax } }] });
+      return { result: { type: 'undefined' } };
+    }
+    const only = /^console\.log\('([^']+)'\)$/.exec(expression)?.[1];
+    if (only) {
+      publish(tab, 'Runtime.consoleAPICalled', { args: [{ value: only }] });
+      publish(tab, 'Console.messageAdded', { message: { text: only } });
+      return { result: { type: 'undefined' } };
+    }
     const marker = /console\.log\('(slicc-sealed-event-witness-[a-z0-9-]+)'\)/.exec(
       expression
     )?.[1];
@@ -206,7 +225,6 @@ export function chrome({ denyShapes = false } = {}) {
         exceptionDetails: { exception: { description: marker } },
       });
       publish(tab, 'CSS.styleSheetAdded', { header: { frameId: tab.targetId } });
-      publish(tab, 'Accessibility.nodesUpdated', { nodes: [{ name: { value: marker } }] });
       publish(tab, 'Log.entryAdded', {
         entry: { source: 'security', text: `img-src https://${marker}.invalid` },
       });
@@ -326,6 +344,8 @@ export function chrome({ denyShapes = false } = {}) {
       publish(tab, 'Runtime.executionContextCreated', {
         context: {
           id: executionContextId,
+          uniqueId: `context-${executionContextId}`,
+          origin: tab.frame.securityOrigin,
           name: params.worldName,
           auxData: { frameId: tab.targetId },
         },

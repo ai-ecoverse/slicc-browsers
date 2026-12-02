@@ -14,7 +14,10 @@ export function failedReadFixture({ tabs, publish, show, next }) {
       tab.index = tab.entries.length - 1;
       show(tab, entry, 'Navigation');
       const requestId = `R${next()}`;
-      bodies.set(requestId, { targetId, body });
+      const interceptionId = `I${next()}`;
+      const record = { targetId, body };
+      bodies.set(requestId, record);
+      bodies.set(interceptionId, record);
       publish(tab, 'Network.requestWillBeSent', {
         frameId: targetId,
         loaderId,
@@ -24,9 +27,42 @@ export function failedReadFixture({ tabs, publish, show, next }) {
           method: 'POST',
           url: destination,
           postData: body,
+          postDataEntries: [{ bytes: btoa(body) }],
           headers: { 'X-Fixture': body },
         },
         initiator: { type: 'script', stack: { description: body } },
+      });
+      const cookie = {
+        name: 'fixture',
+        value: body,
+        domain: new URL(destination).hostname,
+        path: '/',
+        expires: -1,
+        size: body.length,
+        httpOnly: false,
+        secure: false,
+        session: true,
+        priority: 'Medium',
+        sourceScheme: 'Secure',
+        sourcePort: 443,
+      };
+      publish(tab, 'Network.requestWillBeSentExtraInfo', {
+        requestId,
+        headers: { 'X-Fixture': body },
+        associatedCookies: [{ cookie, blockedReasons: [] }],
+        connectTiming: { requestTime: 0 },
+      });
+      publish(tab, 'Network.requestIntercepted', {
+        requestId,
+        interceptionId,
+        frameId: targetId,
+        resourceType: 'XHR',
+        request: {
+          url: destination,
+          method: 'POST',
+          headers: { 'X-Fixture': body },
+          postData: body,
+        },
       });
       publish(tab, 'Network.responseReceived', {
         frameId: targetId,
@@ -38,6 +74,12 @@ export function failedReadFixture({ tabs, publish, show, next }) {
           headers: { 'X-Fixture': body },
           securityDetails: { subjectName: body },
         },
+      });
+      publish(tab, 'Network.responseReceivedExtraInfo', {
+        requestId,
+        headers: { 'Set-Cookie': 'fixture=' + body },
+        blockedCookies: [{ blockedReasons: ['SecureOnly'], cookieLine: 'fixture=' + body, cookie }],
+        statusCode: 200,
       });
       publish(tab, 'Network.loadingFinished', { requestId, encodedDataLength: body.length });
       pending.add(targetId);
@@ -59,10 +101,17 @@ export function failedReadFixture({ tabs, publish, show, next }) {
         });
         return {};
       }
-      const saved = bodies.get(params.requestId);
+      const saved = bodies.get(params.requestId ?? params.interceptionId);
       if (!saved || saved.targetId !== tab?.targetId) return undefined;
       if (method === 'Network.getRequestPostData') return { postData: saved.body };
-      if (method === 'Network.getResponseBody') return { body: saved.body, base64Encoded: false };
+      if (['Network.getResponseBody', 'Network.getResponseBodyForInterception'].includes(method))
+        return { body: saved.body, base64Encoded: false };
+      if (method === 'Network.searchInResponseBody')
+        return { result: [{ lineNumber: 0, lineContent: saved.body }] };
+      if (method === 'Network.streamResourceContent') return { bufferedData: btoa(saved.body) };
+      if (method === 'Network.takeResponseBodyForInterceptionAsStream')
+        return { stream: 'fixture-stream' };
+      if (method === 'Network.replayXHR') return {};
       return undefined;
     },
   };

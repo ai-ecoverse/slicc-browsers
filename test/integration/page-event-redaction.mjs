@@ -10,7 +10,9 @@ export function projectTargetInfo(info, engine, frame) {
   return { ...info, url: bare, title: bare };
 }
 
-export function sealedEventFilter(engine) {
+export function sealedEventFilter(engine, originRead) {
+  const isSealed = (frame) =>
+    engine.sealed({ ...frame, originRead: originRead?.(frame) ?? frame.originRead });
   const sessions = new Map();
   return (event, currentFrame) => {
     if (!engine) return false;
@@ -19,7 +21,7 @@ export function sealedEventFilter(engine) {
     const sealed = sessions.get(sessionId) ?? new Set();
     if (method === 'Page.frameNavigated') {
       if (!params.frame.parentId) sealed.clear();
-      if (engine.sealed(params.frame)) sealed.add(params.frame.id);
+      if (isSealed(params.frame)) sealed.add(params.frame.id);
       else sealed.delete(params.frame.id);
       sessions.set(sessionId, sealed);
     }
@@ -28,7 +30,7 @@ export function sealedEventFilter(engine) {
     const root = currentFrame();
     const frameId = params.context?.auxData?.frameId ?? params.frameId ?? params.header?.frameId;
     return Boolean(
-      (root && (engine.sealed(root) || sealed.has(root.id))) ||
+      (root && (isSealed(root) || sealed.has(root.id))) ||
         (frameId ? sealed.has(frameId) : sealed.size)
     );
   };

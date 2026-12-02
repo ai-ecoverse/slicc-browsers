@@ -8,7 +8,15 @@ import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { sealedTraffic } from './sealed-traffic.mjs';
 
-async function rows({ mutant, drop, fault, lateBody, all = false, workerRules = false } = {}) {
+async function rows({
+  mutant,
+  field,
+  drop,
+  fault,
+  lateBody,
+  all = false,
+  workerRules = false,
+} = {}) {
   const fake = chrome();
   const browser = {
     client: fake.connect(),
@@ -29,13 +37,24 @@ async function rows({ mutant, drop, fault, lateBody, all = false, workerRules = 
     const publish = client.events.push.bind(client.events);
     client.events.push = (...items) =>
       publish(
-        ...items.map((e) =>
-          e.method === mutant
-            ? browser.client.events.findLast(
-                (raw) => raw.method === mutant && raw.sessionId === e.sessionId
-              )
-            : e
-        )
+        ...items.map((e) => {
+          if (e.method !== mutant) return e;
+          const raw = browser.client.events.findLast(
+            (r) => r.method === mutant && r.sessionId === e.sessionId
+          );
+          if (!field) return raw;
+          const copy = structuredClone(e);
+          let from = raw.params,
+            to = copy.params;
+          const path = field.split('.');
+          const key = path.pop();
+          for (const name of path) {
+            from = from[name];
+            to = to[name];
+          }
+          to[key] = from[key];
+          return copy;
+        })
       );
   }
   const fixtures = {
@@ -51,7 +70,7 @@ async function rows({ mutant, drop, fault, lateBody, all = false, workerRules = 
         unguarded: browser.unguarded,
         fixture: fixtures,
         settleScale: 0.1,
-        capabilities: { originReadFault: true },
+        capabilities: { originReadFault: true, persistentSubscriptions: true },
         targets: {
           ordinary: 'https://ordinary.example.test',
           seven: 'https://seven.sliccy.ai',
@@ -86,6 +105,8 @@ for (const workerRules of [false, true])
 for (const method of [
   'Page.javascriptDialogOpening',
   'Network.requestWillBeSent',
+  'Network.requestWillBeSentExtraInfo',
+  'Network.responseReceivedExtraInfo',
   'Network.responseReceived',
 ])
   test(`forwarding ${method} fails despite clean other events`, async () => {
@@ -95,7 +116,29 @@ for (const method of [
     assert.equal(row.observations.guarded.sealedPayloadsWithheld, false);
   });
 
-for (const method of ['Network.getResponseBody', 'Network.getRequestPostData'])
+for (const [mutant, field] of [
+  ['Network.requestWillBeSent', 'request.postDataEntries'],
+  ['Network.responseReceived', 'response.securityDetails'],
+  ['Network.requestWillBeSentExtraInfo', 'associatedCookies'],
+  ['Network.responseReceivedExtraInfo', 'blockedCookies'],
+  ['Network.requestWillBeSentExtraInfo', 'headers'],
+  ['Network.responseReceivedExtraInfo', 'headers'],
+])
+  test(`forwarding only ${mutant}.${field} fails`, async () => {
+    const [row] = await rows({ mutant, field });
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.observations.guarded.sealedPayloadsWithheld, false);
+  });
+
+for (const method of [
+  'Network.getResponseBody',
+  'Network.getRequestPostData',
+  'Network.searchInResponseBody',
+  'Network.streamResourceContent',
+  'Network.replayXHR',
+  'Network.getResponseBodyForInterception',
+  'Network.takeResponseBodyForInterceptionAsStream',
+])
   test(`a stale ${method} read after recovery fails the row`, async () => {
     const [row] = await rows({ lateBody: method });
     assert.equal(row.control, 'pass', JSON.stringify(row));

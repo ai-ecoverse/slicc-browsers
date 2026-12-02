@@ -265,7 +265,7 @@ function emitProtectedIframeLeak(event, options, ctx) {
 }
 
 function ownFrames(unguarded, catalog, options, currentFrame) {
-  const sealedEvent = sealedEventFilter(catalog);
+  const sealedEvent = sealedEventFilter(catalog, options.originReads.read);
   const frameBlocked = new Map();
   const withheldTargets = new Set();
   const blockedContexts = new Set();
@@ -349,14 +349,44 @@ function checkSealed(catalog, frame, method, params, traffic, sessionId) {
   if (traffic.refuses(method, params, sessionId))
     throw new Error(catalog.refusal('surface.protected'));
   frame = traffic.facts(frame);
-  if (!frame || !catalog?.sealed(frame) || method === 'Page.getNavigationHistory') return;
-  const reply = catalog.reply({
-    method,
-    params,
-    result: {},
-    page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
-  });
+  if (
+    !frame ||
+    !catalog?.sealed(frame) ||
+    ['Page.getNavigationHistory', 'Page.getFrameTree', 'Page.getResourceTree'].includes(method)
+  )
+    return;
+  const accept = (result) => {
+    const verdict = catalog.reply({
+      method,
+      params,
+      result,
+      page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
+    });
+    if (verdict.action === 'refuse') throw new Error(catalog.refusal(verdict.reason));
+    return verdict.result;
+  };
+  accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
+  return accept;
+}
+
+function sealedTreeReply(catalog, root, method, result, traffic) {
+  if (
+    !root ||
+    !catalog?.sealed(traffic.facts(root)) ||
+    !['Page.getFrameTree', 'Page.getResourceTree'].includes(method)
+  )
+    return result;
+  const frames = [{ ...traffic.facts(root), parentId: undefined }];
+  const collect = (tree) => {
+    for (const child of tree?.childFrames ?? []) {
+      frames.push({ ...traffic.facts(child.frame), type: 'iframe' });
+      collect(child);
+    }
+  };
+  collect(result?.frameTree);
+  const reply = catalog.reply({ method, result, page: { frames } });
   if (reply.action === 'refuse') throw new Error(catalog.refusal(reply.reason));
+  return reply.result;
 }
 
 function historyReply(catalog, frame, result) {
@@ -1191,9 +1221,17 @@ function emulatedGuardPlain(browser, options = {}) {
     }
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
+    let projectSealed;
     if (sessionId) {
       learnFrames();
-      checkSealed(catalog, frames.get(targetId), method, params, traffic, sessionId);
+      projectSealed = checkSealed(
+        catalog,
+        frames.get(targetId),
+        method,
+        params,
+        traffic,
+        sessionId
+      );
     }
     if (
       (options.refuseTopReads || options.refuseIframeReads) &&
@@ -1463,6 +1501,8 @@ function emulatedGuardPlain(browser, options = {}) {
     }
     forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
     let result = await client.send(method, forward, sessionId);
+    if (projectSealed) result = projectSealed(result);
+    result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
       result = historyReply(catalog, frames.get(targetId), result);
@@ -2401,9 +2441,17 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     }
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
+    let projectSealed;
     if (sessionId) {
       learnFrames();
-      checkSealed(catalog, frames.get(targetId), method, params, traffic, sessionId);
+      projectSealed = checkSealed(
+        catalog,
+        frames.get(targetId),
+        method,
+        params,
+        traffic,
+        sessionId
+      );
     }
     const startup =
       options.resumeUnexposed &&
@@ -2676,6 +2724,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     if (forwarded.length > 200) forwarded.splice(0, forwarded.length - 200);
     if (messages.length > 200) messages.splice(0, messages.length - 200);
     let result = await client.send(method, forward, sessionId);
+    if (projectSealed) result = projectSealed(result);
+    result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
       result = historyReply(catalog, frames.get(targetId), result);

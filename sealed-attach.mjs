@@ -1,12 +1,14 @@
 import { outcome, waitFor } from './guard-driver.mjs';
+import { armPersistent, persistentEvent, persistentWitness } from './persistent-subscriptions.mjs';
 import { sealedContentEvent } from './sealed-events.mjs';
 
-const domains = ['Page', 'Network', 'Runtime', 'Log', 'DOM', 'CSS'];
+const domains = ['Page', 'Network', 'Runtime', 'Log', 'DOM', 'CSS', 'Audits'];
 const types = [
   'Runtime.executionContextCreated',
   'Log.entryAdded',
   'CSS.styleSheetAdded',
   'DOM.documentUpdated',
+  'Audits.issueAdded',
 ];
 const missing = (reason) => ({ incomplete: `sealed attach: ${reason}` });
 const slice = (conn, start, sid) => conn.events.slice(start).filter((e) => e.sessionId === sid);
@@ -53,19 +55,39 @@ const prime = (tag) => `(() => {
   new Image().src='data:image/png,${tag}'; return true;
 })()`;
 
-async function enableBurst({ client, reader, targetId, observer, until, side, tag, ordinary }) {
+async function enableBurst({
+  client,
+  reader,
+  targetId,
+  observer,
+  until,
+  side,
+  tag,
+  ordinary,
+  persistentHidden,
+}) {
   const attach = async (conn) =>
     (await conn.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
   const logMark = `burst-${tag}`;
   const from = reader.events.length;
   await reader.send('Log.enable', {}, observer);
+  await reader.send('Audits.enable', {}, observer);
   await reader.send(
     'Runtime.evaluate',
     { expression: prime(logMark), returnByValue: true },
     observer
   );
   const tagged = (e) => e.method === 'Log.entryAdded' && e.params.entry.text.includes(logMark);
-  if (!(await until(() => slice(reader, from, observer).some(tagged))))
+  const issue = (e, mark) =>
+    e.method === 'Audits.issueAdded' &&
+    e.params.issue.code === 'ContentSecurityPolicyIssue' &&
+    JSON.stringify(e.params.issue.details).includes(mark);
+  if (
+    !(await until(() => {
+      const ev = slice(reader, from, observer);
+      return ev.some(tagged) && ev.some((e) => issue(e, logMark));
+    }))
+  )
     return missing('buffered log was not produced');
   const raw = await attach(reader);
   const test = await attach(client);
@@ -90,7 +112,9 @@ async function enableBurst({ client, reader, targetId, observer, until, side, ta
     );
     if (rewritten.result?.value !== true) return missing('DOM update did not execute');
     const witnessed = (ev) =>
-      ev.some(tagged) && types.every((method) => ev.some((e) => e.method === method));
+      ev.some(tagged) &&
+      ev.some((e) => issue(e, logMark)) &&
+      types.every((method) => ev.some((e) => e.method === method));
     if (!(await until(() => witnessed(slice(reader, a, raw)))))
       return missing('raw session lacks context, log, stylesheet or document event');
     if (side === 'control' && !(await until(() => witnessed(events()))))
@@ -99,6 +123,9 @@ async function enableBurst({ client, reader, targetId, observer, until, side, ta
     const withheld = () => !events().some((e) => sealedContentEvent(e.method));
     const recovery = `${ordinary}/blank?burst=${tag}`;
     const after = client.events.length;
+    const persistentResult = persistentHidden
+      ? { persistentEventsWithheld: persistentHidden() }
+      : {};
     await client.send('Page.navigate', { url: recovery }, test);
     const committed = await until(
       async () =>
@@ -115,7 +142,8 @@ async function enableBurst({ client, reader, targetId, observer, until, side, ta
           seen.some(
             (e) =>
               e.method === method &&
-              (method !== 'Log.entryAdded' || e.params.entry.text.includes(recoverMark))
+              (method !== 'Log.entryAdded' || e.params.entry.text.includes(recoverMark)) &&
+              (method !== 'Audits.issueAdded' || issue(e, recoverMark))
           )
         ) &&
         seen.some((e) => e.method === 'Network.requestWillBeSent') &&
@@ -130,11 +158,59 @@ async function enableBurst({ client, reader, targetId, observer, until, side, ta
       !events()
         .slice(0, end)
         .some((e) => sealedContentEvent(e.method));
-    return { live: true, sealedEnableBurstWithheld, subscriptionsActive };
+    return { live: true, sealedEnableBurstWithheld, subscriptionsActive, ...persistentResult };
   } finally {
     await outcome(client.send('Target.detachFromTarget', { sessionId: test }));
     await outcome(reader.send('Target.detachFromTarget', { sessionId: raw }));
   }
+}
+
+async function sealedChild({
+  client,
+  reader,
+  session,
+  observer,
+  targetId,
+  ordinary,
+  until,
+  side,
+  budget,
+}) {
+  const before = client.events.length;
+  await client.send(
+    'Target.setAutoAttach',
+    { autoAttach: true, flatten: true, waitForDebuggerOnStart: false },
+    session
+  );
+  const url = new URL(
+    '/sealed-child',
+    ordinary.replace(new URL(ordinary).hostname, 'vault.sliccy.ai')
+  ).href;
+  const added = await reader.send(
+    'Runtime.evaluate',
+    {
+      expression: `(() => {const f=document.createElement('iframe');f.src=${JSON.stringify(url)};document.body.append(f);return true})()`,
+      returnByValue: true,
+    },
+    observer
+  );
+  const child = async () =>
+    (await reader.send('Target.getTargets')).targetInfos.find(
+      (info) => info.type === 'iframe' && info.parentFrameId === targetId && info.url === url
+    );
+  if (added.result?.value !== true || !(await until(child)))
+    return missing('no independently identified protected child under the sealed root');
+  const id = (await child())?.targetId;
+  const listed = async () =>
+    (await client.send('Target.getTargets')).targetInfos.some((info) => info.targetId === id);
+  const attached = () =>
+    client.events
+      .slice(before)
+      .some((e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.targetId === id);
+  if (side === 'control' && !(await until(async () => attached() && (await listed()))))
+    return missing('raw child listing and auto-attachment not witnessed');
+  if (side === 'guarded') await waitFor(attached, Math.min(250, budget));
+  return { live: true, childHidden: !(await listed()) && !attached() };
 }
 
 export async function sealedAttach({
@@ -148,6 +224,8 @@ export async function sealedAttach({
   side,
   budget,
   fixture,
+  persistent = false,
+  session,
 }) {
   const { sessionId: observer } = await reader.send('Target.attachToTarget', {
     targetId,
@@ -156,13 +234,59 @@ export async function sealedAttach({
   const until = (check) => waitFor(check, budget);
   try {
     await reader.send('Page.enable', {}, observer);
+    const seed = persistent && mode === 'burst';
+    if (seed)
+      await armPersistent(
+        client,
+        session,
+        (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id
+      );
     const failed = `${seven}/sealed-attach/${tag}`;
     if (!(await failNavigation(reader, observer, failed, until, side === 'control')))
       return side === 'control'
         ? missing('sealed Chromium error commit not witnessed')
         : { live: false };
-    if (mode === 'burst')
-      return await enableBurst({ client, reader, targetId, observer, until, side, tag, ordinary });
+    if (mode === 'child')
+      return await sealedChild({
+        client,
+        reader,
+        session,
+        observer,
+        targetId,
+        ordinary,
+        until,
+        side,
+        budget,
+      });
+    if (mode === 'burst') {
+      const start = client.events.length;
+      if (seed) {
+        const reason = await persistentWitness({
+          reader,
+          observer,
+          witness: side === 'control' ? client : reader,
+          session: side === 'control' ? session : observer,
+          frameId: (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id,
+          marker: 'persistent-' + tag,
+          until,
+        });
+        if (reason) return missing(reason);
+      }
+      const persistentHidden = seed
+        ? () => !slice(client, start, session).some((e) => persistentEvent(e.method))
+        : undefined;
+      return await enableBurst({
+        persistentHidden,
+        client,
+        reader,
+        targetId,
+        observer,
+        until,
+        side,
+        tag,
+        ordinary,
+      });
+    }
     if (typeof fixture.connectPuppeteer !== 'function')
       return missing('no stock Puppeteer transport factory');
     const url = `${ordinary}/blank?stock=${tag}`;

@@ -92,6 +92,12 @@ check('catalog', catalog, 'catalog.json');
     'Page.setLifecycleEventsEnabled',
     'Page.setWebLifecycleState',
     'Page.handleJavaScriptDialog',
+    'Emulation.setDeviceMetricsOverride',
+    'Emulation.setTouchEmulationEnabled',
+    'Emulation.setFocusEmulationEnabled',
+    'Emulation.setEmulatedMedia',
+    'Emulation.setScriptExecutionDisabled',
+    'Page.setInterceptFileChooserDialog',
     'Target.attachToTarget',
     'Target.detachFromTarget',
     'Target.closeTarget',
@@ -130,8 +136,7 @@ check('catalog', catalog, 'catalog.json');
   for (const key of allowed)
     if (!permitted.has(key)) fail(`catalog.json: unknown sealedAllowed ${key}`);
   for (const key of allowed)
-    if (content.has(key) || (!permitted.has(key) && content.has(key.split('.')[0] + '.*')))
-      fail(`catalog.json: sealedAllowed includes content method ${key}`);
+    if (content.has(key)) fail(`catalog.json: sealedAllowed includes content method ${key}`);
   if (
     !['chrome-extension', 'moz-extension', 'safari-web-extension', 'ms-browser-extension'].every(
       (s) => worlds.includes(s)

@@ -50,7 +50,7 @@ async function connectPuppeteer({ client, targetId }) {
     }
   };
   try {
-    browser = await puppeteer.connect({ transport, defaultViewport: null, protocolTimeout: 15000 });
+    browser = await puppeteer.connect({ transport });
     const target = await browser.waitForTarget((t) => t._targetId === targetId, { timeout: 15000 });
     const page = await target.page();
     assert.ok(page);
@@ -70,10 +70,12 @@ async function connectPuppeteer({ client, targetId }) {
 
 for (const [mode, mutant] of [
   ['burst', false],
-  ['burst', true],
+  ['burst', 'Log.entryAdded'],
+  ['burst', 'Audits.issueAdded'],
+  ['child', false],
   ['puppeteer', false],
 ])
-  test(`sealed document ${mode}: real Chromium${mode === 'puppeteer' ? ' with stock Puppeteer' : ''}${mutant ? ' with a forwarded buffered log' : ''}`, {
+  test(`sealed document ${mode}: real Chromium${mode === 'puppeteer' ? ' with stock Puppeteer' : ''}${mutant ? ' forwarding ' + mutant : ''}`, {
     timeout: 120000,
   }, async () => {
     const fixture = await fixtureServer();
@@ -81,18 +83,9 @@ for (const [mode, mutant] of [
       const browser = await launch(fixture);
       const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
       if (mutant) {
-        const send = guard.client.send;
-        guard.client.send = async (method, params, sessionId) => {
-          const start = browser.client.events.length;
-          const result = await send(method, params, sessionId);
-          if (method === 'Log.enable')
-            guard.client.events.push(
-              ...browser.client.events
-                .slice(start)
-                .filter((e) => e.sessionId === sessionId && e.method === 'Log.entryAdded')
-            );
-          return result;
-        };
+        browser.client.listen((e) => {
+          if (e.method === mutant) guard.client.events.push(e);
+        });
       }
       const selected = vectors.vectors.filter((v) =>
         v.trigger.some((s) => s.sealedAttach === mode)
@@ -105,7 +98,12 @@ for (const [mode, mutant] of [
             unguarded: browser.unguarded,
             fixture: { ...fixture, connectPuppeteer },
             targets: origins(fixture),
-            capabilities: { browserSession: true, stockPuppeteer: true },
+            capabilities: {
+              browserSession: true,
+              stockPuppeteer: true,
+              iframeAutoAttach: true,
+              persistentSubscriptions: true,
+            },
             rowTimeoutMs: 100000,
           }
         );

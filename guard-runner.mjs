@@ -1500,6 +1500,8 @@ class Execution {
           seven: this.vars.seven,
           tag: this.vars.tag,
           mode: step.sealedAttach,
+          session,
+          persistent: declared('persistentSubscriptions', this.options.capabilities),
           side: this.side,
           budget: this.bound(5000),
           fixture: this.options.fixture,
@@ -1516,6 +1518,7 @@ class Execution {
           ordinary: this.vars.ordinary,
           tag: this.vars.tag,
           kind: step.failedReadDocument,
+          persistent: declared('persistentSubscriptions', this.options.capabilities),
           side: this.side,
           budget: this.bound(5000),
         })
@@ -1564,6 +1567,7 @@ class Execution {
         tag: this.vars.tag,
         internalSessions: this.internalSessions,
         mode: step.errorPage,
+        persistent: declared('persistentSubscriptions', this.options.capabilities),
         side: this.side,
         secret: step.secret,
         discovery: supported(['discovery'], this.options.capabilities),
@@ -3760,7 +3764,13 @@ export function summary({ set, results, guard = 'reference', sha = 'unknown', ca
     : line;
   const caps = capabilities ?? {};
   const storageUndeclared = declared('browserSession', caps) && !declared('browserStorage', caps);
-  const counted = incomplete ? `${skipLine} incomplete ${incomplete}` : skipLine;
+  const partial = results.filter((row) =>
+    row.notSupported?.includes('persistentEventsWithheld')
+  ).length;
+  const measured = partial
+    ? `${skipLine} not-supported:persistentSubscriptions (${partial} witnesses)`
+    : skipLine;
+  const counted = incomplete ? `${measured} incomplete ${incomplete}` : measured;
   return {
     ...value,
     pass: value.pass && observerSkipped === 0,

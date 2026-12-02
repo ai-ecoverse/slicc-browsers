@@ -153,7 +153,7 @@ Browser control must never navigate to, open, attach to, or read cookies or stor
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Stock subscriptions stay open; guards drop sealed content events, including replay on enable. Failed URLs show only origins in metadata and Page/Network events. After failed origin reads, dialogs stay dismissible but textless; Network keeps bare origins, not headers or payloads. Request and response bodies remain unreadable. Refusal: `slicc: refused: target is on seven's origin`.
+Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Stock subscriptions stay open; drop sealed content events, including replay. Failed URLs show only origins in metadata and Page/Network events. After failed origin reads, dialogs stay dismissible but textless; Network keeps bare origins, no headers or payloads. Request and response bodies stay unreadable. Refusal: `slicc: refused: target is on seven's origin`.
 
 Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 
@@ -216,14 +216,15 @@ await fixture.close();
 
 You supply:
 - **a guarded client** per row: your guard's CDP connection, with `send(method, params, sessionId)`, `waitEvent(predicate, ms)` and an `events` array;
-- **an unguarded observer**: a direct CDP connection to the same browser, which runs the controls and checks liveness;
+- **unguarded observer**: direct CDP on the same browser for controls and liveness;
 - **origins**: the fixture server reachable as seven, the vault, an ordinary site, and for some rows a cross-site ordinary `{cross}` (e.g. `cross.test`). Point those hostnames at it with Chrome's `--host-resolver-rules`, so tests never touch the real seven;
-- **capabilities**: what your transport can do. A row that needs something you don't declare is skipped as `not-supported:<capability>`.
+- **capabilities**: undeclared prerequisites skip the row or witness as `not-supported:<capability>`.
 
 | capability | means the transport can |
 | --- | --- |
 | `rawCdp` | expose raw CDP commands and sessions (default true; false marks the report and skips raw rows; an all-skipped page API run is incomplete) |
 | `autoAttach` | auto-attach to child targets |
+| `persistentSubscriptions` | admit persistent domains and scoped bindings on ordinary pages |
 | `protectedFrameDrivable` | keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld |
 | `iframeAutoAttach` | auto-attach non-tab child targets (out-of-process iframes) under a page session |
 | `errorFrameClass` | tell whether a failed (error) iframe was loading a protected URL, without being given the URL |

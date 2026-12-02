@@ -39,6 +39,7 @@ pub const CAP_CLIENT_EXIT: &str = "clientExit";
 pub const CAP_SITE_ISOLATION_OFF: &str = "siteIsolationOff";
 pub const CAP_INBOUND_DELAY: &str = "inboundDelay";
 pub const CAP_ORIGIN_READ_FAULT: &str = "originReadFault";
+pub const CAP_PERSISTENT_SUBSCRIPTIONS: &str = "persistentSubscriptions";
 pub const CAP_STOCK_PUPPETEER: &str = "stockPuppeteer";
 pub const CAP_SECURE_ORIGIN: &str = "secureOrigin";
 pub const CAP_FORWARD_AUDIT: &str = "forwardAudit";

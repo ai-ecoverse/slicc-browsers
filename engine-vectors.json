@@ -1775,6 +1775,168 @@
       }
     },
     {
+      "id": "sealed.write.Emulation.setDeviceMetricsOverride",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Emulation.setDeviceMetricsOverride",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealed.write.Emulation.setTouchEmulationEnabled",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Emulation.setTouchEmulationEnabled",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealed.write.Emulation.setFocusEmulationEnabled",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Emulation.setFocusEmulationEnabled",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealed.write.Emulation.setEmulatedMedia",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Emulation.setEmulatedMedia",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealed.write.Emulation.setScriptExecutionDisabled",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Emulation.setScriptExecutionDisabled",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealed.write.Page.setInterceptFileChooserDialog",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.setInterceptFileChooserDialog",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "failed-origin.Network.searchInResponseBody",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Network.searchInResponseBody",
+      "params": {
+        "requestId": "r"
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-origin.Network.replayXHR",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Network.replayXHR",
+      "params": {
+        "requestId": "r"
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-origin.Network.streamResourceContent",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Network.streamResourceContent",
+      "params": {
+        "requestId": "r"
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-origin.Network.getResponseBodyForInterception",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Network.getResponseBodyForInterception",
+      "params": {
+        "interceptionId": "i"
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-origin.Network.takeResponseBodyForInterceptionAsStream",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Network.takeResponseBodyForInterceptionAsStream",
+      "params": {
+        "interceptionId": "i"
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.stock.preload-content-reply",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": {
+        "source": "",
+        "worldName": "utility"
+      },
+      "result": {
+        "identifier": "i",
+        "source": "private"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "sealed.stock.bypassCSP",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.setBypassCSP",
+      "params": {
+        "enabled": true
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
       "id": "open.Performance.enable",
       "op": "reply",
       "page": "sealedSeven",

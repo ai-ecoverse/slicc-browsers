@@ -1,4 +1,4 @@
-const bodyReads = new Set(['Network.getResponseBody', 'Network.getRequestPostData']);
+const trackedIds = ['requestId', 'interceptionId'];
 const methods = new Set([
   'GET',
   'POST',
@@ -19,7 +19,10 @@ function metadata(input) {
   const out = {};
   for (const [key, value] of Object.entries(input)) {
     if (typeof value === 'string' && /url$/i.test(key)) out[key] = origin(value);
-    else if (['requestId', 'frameId', 'loaderId'].includes(key) && typeof value === 'string')
+    else if (
+      ['requestId', 'interceptionId', 'frameId', 'loaderId'].includes(key) &&
+      typeof value === 'string'
+    )
       out[key] = value;
     else if (
       ['timestamp', 'wallTime', 'status', 'encodedDataLength', 'dataLength', 'opcode'].includes(
@@ -102,12 +105,20 @@ export function sealedTraffic(engine, raw, readOrigin) {
   const remember = (event, s) => {
     sealedEvents.add(event);
     if (event.method === 'Page.javascriptDialogOpening') s.dialog = true;
-    if (event.method.startsWith('Network.') && event.params.requestId) {
+    if (event.method.startsWith('Network.')) {
       const owner = ownerKey(event.sessionId);
-      if (!targetRequests.has(owner)) targetRequests.set(owner, new Set());
-      targetRequests.get(owner).add(event.params.requestId);
+      for (const key of trackedIds)
+        if (event.params[key]) {
+          if (!targetRequests.has(owner)) targetRequests.set(owner, new Set());
+          targetRequests.get(owner).add(`${key}:${event.params[key]}`);
+        }
     }
   };
+  const tracked = (sessionId, params) =>
+    trackedIds.some(
+      (key) =>
+        params?.[key] && targetRequests.get(ownerKey(sessionId))?.has(`${key}:${params[key]}`)
+    );
   const classify = (e) => {
     if (e.method === 'Target.attachedToTarget') {
       if (e.params.sessionId && e.params.targetInfo?.targetId)
@@ -150,7 +161,7 @@ export function sealedTraffic(engine, raw, readOrigin) {
         s.loaders.get(source) ??
         (root?.sealed || (known?.sealed ?? [...s.frames.values()].some((frame) => frame.sealed)));
       if (
-        targetRequests.get(ownerKey(e.sessionId))?.has(p.requestId) ||
+        tracked(e.sessionId, p) ||
         sealed ||
         (e.method === 'Page.javascriptDialogClosed' && s.dialog)
       )
@@ -181,15 +192,15 @@ export function sealedTraffic(engine, raw, readOrigin) {
         engine.sealed(facts(current))
       )
         remember(e, session(e.sessionId));
-      return sealedEvents.has(e) ||
-        targetRequests.get(ownerKey(e.sessionId))?.has(e.params.requestId)
+      return sealedEvents.has(e) || tracked(e.sessionId, e.params)
         ? projectSealedTraffic(e)
         : undefined;
     },
     refuses(method, params, sessionId) {
-      if (!bodyReads.has(method)) return false;
+      if (!method.startsWith('Network.') || !(params?.requestId || params?.interceptionId))
+        return false;
       sync();
-      return targetRequests.get(ownerKey(sessionId))?.has(params?.requestId) ?? false;
+      return tracked(sessionId, params);
     },
   };
 }

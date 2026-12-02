@@ -109,7 +109,7 @@ fn refuse(reason: &str) -> Reply {
     }
 }
 
-fn empty_world_setup(facts: &MeasuredReply) -> bool {
+fn empty_world_setup(facts: &MeasuredReply, sources: &[String]) -> bool {
     if facts.method != "Page.addScriptToEvaluateOnNewDocument" {
         return false;
     }
@@ -120,10 +120,9 @@ fn empty_world_setup(facts: &MeasuredReply) -> bool {
         && p.get("worldName")
             .and_then(Value::as_str)
             .is_some_and(|name| !name.is_empty())
-        && matches!(
-            p.get("source").and_then(Value::as_str),
-            Some("" | "//# sourceURL=pptr:internal")
-        )
+        && p.get("source")
+            .and_then(Value::as_str)
+            .is_some_and(|s| sources.iter().any(|v| v == s))
 }
 
 fn nonempty(value: Option<&str>) -> Option<&str> {
@@ -431,12 +430,19 @@ impl Engine {
             facts.method.as_str(),
             "Page.getFrameTree" | "Page.getResourceTree"
         );
+        let preload = empty_world_setup(
+            &facts,
+            self.rules()
+                .sealed_preload_sources
+                .as_deref()
+                .unwrap_or_default(),
+        );
         if page.protected_root()
             || facts
                 .addressed
                 .get("visibility")
                 .is_some_and(|v| v != "public")
-            || (!tree && !empty_world_setup(&facts) && self.sealed_refusal(&page, &facts.method, &facts.params))
+            || (!tree && !preload && self.sealed_refusal(&page, &facts.method, &facts.params))
         {
             return Ok(refuse("surface.protected"));
         }
@@ -452,8 +458,22 @@ impl Engine {
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
         }
+        if root_sealed && preload {
+            let valid = facts.result.as_object().is_some_and(|r| {
+                r.len() == 1 && nonempty(r.get("identifier").and_then(Value::as_str)).is_some()
+            });
+            return Ok(if valid {
+                Reply::Result {
+                    result: facts.result,
+                }
+            } else {
+                refuse("reply.unprojectable")
+            });
+        }
         if root_sealed
             && (facts.method.ends_with(".enable")
+                || facts.method.starts_with("Emulation.set")
+                || facts.method == "Page.setInterceptFileChooserDialog"
                 || matches!(
                     facts.method.as_str(),
                     "Page.setLifecycleEventsEnabled"

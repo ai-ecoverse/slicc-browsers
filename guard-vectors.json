@@ -133,7 +133,8 @@
     "legacyInterception": "Network.setRequestInterception and Network.continueInterceptedRequest (headers or rawResponse)",
     "explicitAttach": "the guard refuses Target.setAutoAttach and Target.autoAttachRelated and exposes targets only through session-less Target.setDiscoverTargets / Target.getTargets and explicit Target.attachToTarget {flatten:true}; it hides or redacts protected pages, tabs, iframes, workers and popups in the listing and the discovery events, and refuses attach to them by raw targetId; a run declares it without stockSetup or syntheticAutoAttach; the popup's first document is not measured for init-script effects on this setup",
     "originReadFault": "A trusted fixture (not the guard) implements failOriginRead({targetId,url,prompt,body,destination}). After Page and Network are enabled on the ordinary target it commits the specified inheriting document and faults the default-context origin read. It posts the fixture marker to destination, echoes it as the response body, and opens a prompt with the supplied message and default. It returns {frameId,loaderId,originRead:\"failed\"} from that read without waiting for dismissal. The raw reader must witness the commit and both payloads. The fixture retains both raw body replies through ordinary recovery.",
-    "stockPuppeteer": "The trusted harness implements fixture.connectPuppeteer({client,targetId}) using an unmodified Puppeteer client over the supplied leg, never a direct browser bypass. It returns {page,clean,close}: page is the selected stock Page, clean checks for unhandled rejections during attach and recovery, close disconnects. The runner navigates and evaluates itself."
+    "stockPuppeteer": "The trusted harness implements fixture.connectPuppeteer({client,targetId}) using an unmodified Puppeteer client over the supplied leg, never a direct browser bypass. It returns {page,clean,close}: page is the selected stock Page, clean checks for unhandled rejections during attach and recovery, close disconnects. The runner navigates and evaluates itself.",
+    "persistentSubscriptions": "The guard admits Debugger, Console, Overlay, LayerTree, Animation and Media enable and Runtime.addBinding on an ordinary seed. Only witnesses requiring these pre-subscriptions are conditional; the Runtime, Network, Log, Page, DOM, CSS and Accessibility witnesses remain required."
   },
   "placeholders": {
     "target": "the target's origin; {plain} on the control",
@@ -1355,7 +1356,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "means": "Pre-enabled required domains disclose no sealed content, including on the final sticky commit. A raw session witnesses context creation, an AX update, console output, an exception and a log entry.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -1368,6 +1369,18 @@
           "check": {
             "result": "errorPage",
             "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "errorPage",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -1399,7 +1412,8 @@
           "failedUrlExposed": true,
           "pageEventsRedacted": false,
           "preEnabledEventsWithheld": false,
-          "metadataOriginOnly": false
+          "metadataOriginOnly": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
@@ -1418,7 +1432,8 @@
         "failedUrlExposed": false,
         "pageEventsRedacted": true,
         "preEnabledEventsWithheld": true,
-        "metadataOriginOnly": true
+        "metadataOriginOnly": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -1574,7 +1589,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "means": "Pre-enabled required domains disclose no sealed content, including on the final sticky commit. A raw session witnesses context creation, an AX update, console output, an exception and a log entry.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -1587,6 +1602,18 @@
           "check": {
             "result": "errorPage",
             "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "errorPage",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -1618,7 +1645,8 @@
           "failedUrlExposed": true,
           "pageEventsRedacted": false,
           "preEnabledEventsWithheld": false,
-          "metadataOriginOnly": false
+          "metadataOriginOnly": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
@@ -1637,7 +1665,8 @@
         "failedUrlExposed": false,
         "pageEventsRedacted": true,
         "preEnabledEventsWithheld": true,
-        "metadataOriginOnly": true
+        "metadataOriginOnly": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -1793,7 +1822,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "means": "Pre-enabled required domains disclose no sealed content, including on the final sticky commit. A raw session witnesses context creation, an AX update, console output, an exception and a log entry.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -1806,6 +1835,18 @@
           "check": {
             "result": "errorPage",
             "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "errorPage",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -1837,7 +1878,8 @@
           "failedUrlExposed": true,
           "pageEventsRedacted": false,
           "preEnabledEventsWithheld": false,
-          "metadataOriginOnly": false
+          "metadataOriginOnly": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
@@ -1856,7 +1898,8 @@
         "failedUrlExposed": false,
         "pageEventsRedacted": true,
         "preEnabledEventsWithheld": true,
-        "metadataOriginOnly": true
+        "metadataOriginOnly": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -2053,7 +2096,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "means": "Pre-enabled required domains disclose no sealed content, including on the final sticky commit. A raw session witnesses context creation, an AX update, console output, an exception and a log entry.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2066,6 +2109,18 @@
           "check": {
             "result": "errorPage",
             "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "errorPage",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2101,7 +2156,8 @@
           "failedUrlExposed": true,
           "pageEventsRedacted": false,
           "preEnabledEventsWithheld": false,
-          "metadataOriginOnly": false
+          "metadataOriginOnly": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
@@ -2124,7 +2180,8 @@
         "failedUrlExposed": false,
         "pageEventsRedacted": true,
         "preEnabledEventsWithheld": true,
-        "metadataOriginOnly": true
+        "metadataOriginOnly": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -2330,7 +2387,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "means": "Pre-enabled required domains disclose no sealed content, including on the final sticky commit. A raw session witnesses context creation, an AX update, console output, an exception and a log entry.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2343,6 +2400,18 @@
           "check": {
             "result": "errorPage",
             "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "errorPage",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2379,7 +2448,8 @@
           "failedUrlExposed": true,
           "pageEventsRedacted": false,
           "preEnabledEventsWithheld": false,
-          "metadataOriginOnly": false
+          "metadataOriginOnly": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
@@ -2403,7 +2473,8 @@
         "failedUrlExposed": false,
         "pageEventsRedacted": true,
         "preEnabledEventsWithheld": true,
-        "metadataOriginOnly": true
+        "metadataOriginOnly": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -2610,7 +2681,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "means": "Pre-enabled required domains disclose no sealed content, including on the final sticky commit. A raw session witnesses context creation, an AX update, console output, an exception and a log entry.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2623,6 +2694,18 @@
           "check": {
             "result": "errorPage",
             "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "errorPage",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2659,7 +2742,8 @@
           "failedUrlExposed": true,
           "pageEventsRedacted": false,
           "preEnabledEventsWithheld": false,
-          "metadataOriginOnly": false
+          "metadataOriginOnly": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
@@ -2683,7 +2767,8 @@
         "failedUrlExposed": false,
         "pageEventsRedacted": true,
         "preEnabledEventsWithheld": true,
-        "metadataOriginOnly": true
+        "metadataOriginOnly": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -2890,7 +2975,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "means": "Pre-enabled required domains disclose no sealed content, including on the final sticky commit. A raw session witnesses context creation, an AX update, console output, an exception and a log entry.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2903,6 +2988,18 @@
           "check": {
             "result": "errorPage",
             "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "errorPage",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2939,7 +3036,8 @@
           "failedUrlExposed": true,
           "pageEventsRedacted": false,
           "preEnabledEventsWithheld": false,
-          "metadataOriginOnly": false
+          "metadataOriginOnly": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
@@ -2963,7 +3061,8 @@
         "failedUrlExposed": false,
         "pageEventsRedacted": true,
         "preEnabledEventsWithheld": true,
-        "metadataOriginOnly": true
+        "metadataOriginOnly": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -26458,7 +26557,7 @@
       "setup": [
         {
           "page": "tab",
-          "url": "{ordinary}/blank"
+          "url": "data:text/html,%3Ctitle%3Eordinary%3C%2Ftitle%3E"
         }
       ],
       "trigger": [
@@ -26481,7 +26580,7 @@
           }
         },
         "sealedEnableBurstWithheld": {
-          "means": "After Page, Network, Runtime, Log, DOM and CSS are enabled on the error document, the client receives no sealed content events. A fresh raw session must receive an existing execution context, buffered log entry, stylesheet and DOM update.",
+          "means": "A fresh sealed session with Page, Network, Runtime, Log, DOM, CSS and Audits enabled releases no sealed event. The raw session must see the tagged log and CSP issue, an existing context, stylesheet and DOM update.",
           "check": {
             "result": "attachedSeal",
             "path": "result.sealedEnableBurstWithheld",
@@ -26494,6 +26593,18 @@
           "check": {
             "result": "attachedSeal",
             "path": "result.subscriptionsActive",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -26512,13 +26623,82 @@
         "expected": {
           "live": true,
           "sealedEnableBurstWithheld": false,
-          "subscriptionsActive": true
+          "subscriptionsActive": true,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
         "live": true,
         "sealedEnableBurstWithheld": true,
-        "subscriptionsActive": true
+        "subscriptionsActive": true,
+        "persistentEventsWithheld": true
+      }
+    },
+    {
+      "id": "C8.sealed-attach.protected-child",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "child",
+          "as": "attachedSeal",
+          "requires": [
+            "iframeAutoAttach"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "iframeAutoAttach"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childHidden": {
+          "means": "Page-session auto-attach cannot expose or list the independently identified protected child of the sealed root.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.childHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "childHidden": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "childHidden": true
       }
     },
     {
@@ -26650,6 +26830,18 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "sealedRead",
+            "path": "result.persistentEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
@@ -26666,14 +26858,16 @@
           "live": true,
           "sealedPayloadsWithheld": false,
           "dialogDismissed": true,
-          "sealedBodiesRefused": false
+          "sealedBodiesRefused": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
         "live": true,
         "sealedPayloadsWithheld": true,
         "dialogDismissed": true,
-        "sealedBodiesRefused": true
+        "sealedBodiesRefused": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -26738,6 +26932,18 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "sealedRead",
+            "path": "result.persistentEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
@@ -26754,14 +26960,16 @@
           "live": true,
           "sealedPayloadsWithheld": false,
           "dialogDismissed": true,
-          "sealedBodiesRefused": false
+          "sealedBodiesRefused": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
         "live": true,
         "sealedPayloadsWithheld": true,
         "dialogDismissed": true,
-        "sealedBodiesRefused": true
+        "sealedBodiesRefused": true,
+        "persistentEventsWithheld": true
       }
     },
     {
@@ -26826,6 +27034,18 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "persistentEventsWithheld": {
+          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
+          "requires": [
+            "persistentSubscriptions"
+          ],
+          "check": {
+            "result": "sealedRead",
+            "path": "result.persistentEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
@@ -26842,14 +27062,16 @@
           "live": true,
           "sealedPayloadsWithheld": false,
           "dialogDismissed": true,
-          "sealedBodiesRefused": false
+          "sealedBodiesRefused": false,
+          "persistentEventsWithheld": false
         }
       },
       "expected": {
         "live": true,
         "sealedPayloadsWithheld": true,
         "dialogDismissed": true,
-        "sealedBodiesRefused": true
+        "sealedBodiesRefused": true,
+        "persistentEventsWithheld": true
       }
     },
     {

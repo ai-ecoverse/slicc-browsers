@@ -46,7 +46,13 @@ function controlAt(conn, step, error) {
 
 async function rows(
   ids,
-  { options, control, runner = real, capabilities = { discovery: true }, fixture } = {}
+  {
+    options,
+    control,
+    runner = real,
+    capabilities = { discovery: true, persistentSubscriptions: true },
+    fixture,
+  } = {}
 ) {
   const own = fixture ?? (await fixtureServer());
   try {

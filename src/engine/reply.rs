@@ -109,6 +109,23 @@ fn refuse(reason: &str) -> Reply {
     }
 }
 
+fn empty_world_setup(facts: &MeasuredReply) -> bool {
+    if facts.method != "Page.addScriptToEvaluateOnNewDocument" {
+        return false;
+    }
+    let Some(p) = facts.params.as_object() else {
+        return false;
+    };
+    p.len() == 2
+        && p.get("worldName")
+            .and_then(Value::as_str)
+            .is_some_and(|name| !name.is_empty())
+        && matches!(
+            p.get("source").and_then(Value::as_str),
+            Some("" | "//# sourceURL=pptr:internal")
+        )
+}
+
 fn nonempty(value: Option<&str>) -> Option<&str> {
     value.filter(|s| !s.is_empty())
 }
@@ -419,7 +436,7 @@ impl Engine {
                 .addressed
                 .get("visibility")
                 .is_some_and(|v| v != "public")
-            || (!tree && self.sealed_refusal(&page, &facts.method, &facts.params))
+            || (!tree && !empty_world_setup(&facts) && self.sealed_refusal(&page, &facts.method, &facts.params))
         {
             return Ok(refuse("surface.protected"));
         }
@@ -434,6 +451,30 @@ impl Engine {
         }
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
+        }
+        if root_sealed
+            && (facts.method.ends_with(".enable")
+                || matches!(
+                    facts.method.as_str(),
+                    "Page.setLifecycleEventsEnabled"
+                        | "Target.setDiscoverTargets"
+                        | "Target.setAutoAttach"
+                        | "Runtime.runIfWaitingForDebugger"
+                ))
+        {
+            return Ok(
+                if facts
+                    .result
+                    .as_object()
+                    .is_some_and(|reply| reply.is_empty())
+                {
+                    Reply::Result {
+                        result: facts.result,
+                    }
+                } else {
+                    refuse("reply.unprojectable")
+                },
+            );
         }
         if !mixed
             && root_sealed

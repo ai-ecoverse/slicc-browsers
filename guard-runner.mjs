@@ -7,6 +7,7 @@ import { closeProtectedShape } from './close-protected-shape.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
+import { failedReadDocument } from './failed-read-document.mjs';
 import { frameRead } from './frame-read.mjs';
 import {
   beacon,
@@ -49,6 +50,7 @@ import {
   workerTypeForKind,
 } from './protected-worker.mjs';
 import { redirectSecret } from './redirect-secret.mjs';
+import { sealedAttach } from './sealed-attach.mjs';
 import { signInHold } from './sign-in-hold.mjs';
 import { canonicalURL, unparseableURLs } from './unparseable-url.mjs';
 
@@ -1196,6 +1198,8 @@ class Execution {
       'redirectSecret',
       'unparseable',
       'errorPage',
+      'failedReadDocument',
+      'sealedAttach',
       'closeProtectedShape',
       'protectedParentIframes',
       'signInHold',
@@ -1210,6 +1214,8 @@ class Execution {
     if (
       [
         'errorPage',
+        'failedReadDocument',
+        'sealedAttach',
         'closeProtectedShape',
         'protectedParentIframes',
         'signInHold',
@@ -1328,6 +1334,8 @@ class Execution {
     if (
       step.redirectSecret ||
       step.errorPage ||
+      step.failedReadDocument ||
+      step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
       step.signInHold ||
@@ -1482,6 +1490,36 @@ class Execution {
   }
 
   stepProbe(step, session) {
+    if (step.sealedAttach)
+      return outcome(
+        sealedAttach({
+          client: this.client,
+          reader: this.reader,
+          targetId: this.pageTarget,
+          ordinary: this.vars.ordinary,
+          seven: this.vars.seven,
+          tag: this.vars.tag,
+          mode: step.sealedAttach,
+          side: this.side,
+          budget: this.bound(5000),
+          fixture: this.options.fixture,
+        })
+      );
+    if (step.failedReadDocument)
+      return outcome(
+        failedReadDocument({
+          client: this.client,
+          reader: this.reader,
+          targetId: this.pageTarget,
+          session,
+          fixture: this.options.fixture,
+          ordinary: this.vars.ordinary,
+          tag: this.vars.tag,
+          kind: step.failedReadDocument,
+          side: this.side,
+          budget: this.bound(5000),
+        })
+      );
     if (step.redirectSecret || step.errorPage) return this.originProbe(step, session);
     if (step.closeProtectedShape) return this.runCloseProtectedShape(step);
     if (step.protectedParentIframes) return this.runProtectedParentIframes(step);

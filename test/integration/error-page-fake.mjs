@@ -1,6 +1,8 @@
 import { keptDocument } from '../../close-protected-shape.mjs';
 import { engine } from '../../engine.mjs';
+import { failedReadFixture } from './failed-read-fixture.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
+import { sealedTraffic } from './sealed-traffic.mjs';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 const originOf = (url) => URL.parse(url)?.origin;
@@ -117,6 +119,7 @@ export function chrome({ denyShapes = false } = {}) {
       ...(failed ? { errorText: 'net::ERR_BLOCKED_BY_CLIENT' } : {}),
     };
   };
+  const fault = failedReadFixture({ tabs, publish, show, next: () => ++next });
   const slowHolds = new Map();
   async function navigate(tab, url, replace = false) {
     if (!tabs.has(tab.targetId)) return {};
@@ -277,6 +280,8 @@ export function chrome({ denyShapes = false } = {}) {
         if (c.discover) emit(c, 'Target.targetDestroyed', { targetId: tab.targetId });
       return { success: true };
     }
+    const faultReply = fault.reply(method, params, tab);
+    if (faultReply) return faultReply;
     if (method === 'Page.navigate') return navigate(tab, params.url);
     if (method === 'Page.reload') {
       await navigate(tab, tab.url, true);
@@ -373,6 +378,8 @@ export function chrome({ denyShapes = false } = {}) {
     interceptors,
     attached,
     tabOf,
+    originReadFor: fault.originReadFor,
+    failOriginRead: fault.failOriginRead,
     releaseSlow: (n) => {
       const resolve = slowHolds.get(String(n ?? ''));
       if (!resolve) return false;
@@ -402,11 +409,13 @@ export function quarantining(
 ) {
   const locked = new Map();
   const judge = engine();
+  const raw = [];
+  const traffic = sealedTraffic(judge, raw, browser.originReadFor);
   const redact = (targetInfo, method) => {
     if (discovery && ['Target.targetCreated', 'Target.targetInfoChanged'].includes(method))
       return discovery(targetInfo);
     if (exposeURL) return targetInfo;
-    const frame = browser.tabOf(undefined, targetInfo.targetId)?.frame;
+    const frame = traffic.facts(browser.tabOf(undefined, targetInfo.targetId)?.frame);
     if (frame && judge.sealed(frame)) return projectTargetInfo(targetInfo, judge, frame);
     if (!protectedHost(targetInfo.url)) return targetInfo;
     return { ...targetInfo, url: originOf(targetInfo.url), title: originOf(targetInfo.url) };
@@ -414,9 +423,11 @@ export function quarantining(
   const conn = browser.connect(redact);
   const withhold = sealedEventFilter(judge);
   conn.pageEvent = (event) => {
-    const clean = withhold(event, () => browser.tabOf(event.sessionId)?.frame)
+    raw.push(event);
+    const frame = traffic.facts(browser.tabOf(event.sessionId)?.frame);
+    const clean = withhold(event, () => frame)
       ? []
-      : redactPageEvent(event, judge);
+      : redactPageEvent(event, judge, {}, frame, traffic);
     return pageEvent ? pageEvent(clean, event) : clean;
   };
   const quarantined = (tab) =>
@@ -457,17 +468,19 @@ export function quarantining(
     const tab = browser.tabOf(sessionId, params.targetId);
     const rejected = reject(method, tab, quarantined);
     if (rejected) throw rejected;
+    if (traffic.refuses(method, params, sessionId)) refuse('sealed request body');
+    const observed = traffic.facts(tab?.frame);
     if (
       sessionId &&
-      tab?.frame &&
-      judge.sealed(tab.frame) &&
+      observed &&
+      judge.sealed(observed) &&
       (!evaluate || method !== 'Runtime.evaluate')
     ) {
       const verdict = judge.reply({
         method,
         params,
         result: {},
-        page: { frames: [{ ...tab.frame, id: 'root' }] },
+        page: { frames: [{ ...observed, id: 'root' }] },
       });
       if (verdict.action === 'refuse') throw new Error(judge.refusal(verdict.reason));
     }

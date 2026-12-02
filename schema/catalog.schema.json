@@ -316,7 +316,7 @@
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
         },
         "sealedAllowed": {
-          "description": "Exact commands allowed on a sealed document. Event-producing subscriptions are not implicitly allowed. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. Tree replies are separately projected. Unlisted commands are refused.",
+          "description": "Exact commands allowed on a sealed document. Stock attach subscriptions are forwarded; replayed and subsequent content events from sealed documents are withheld. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. Tree replies are separately projected. Unlisted commands are refused.",
           "type": "array",
           "uniqueItems": true,
           "items": {

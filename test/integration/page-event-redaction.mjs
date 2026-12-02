@@ -1,4 +1,5 @@
 import { sealedContentEvent } from '../../sealed-events.mjs';
+import { projectSealedTraffic } from './sealed-traffic.mjs';
 
 export function projectTargetInfo(info, engine, frame) {
   if (!engine) return info;
@@ -33,8 +34,12 @@ export function sealedEventFilter(engine) {
   };
 }
 
-export function redactPageEvent(event, engine, options = {}, frame) {
+export function redactPageEvent(event, engine, options = {}, frame, traffic) {
   if (!engine) return event;
+  const protectedEvent = traffic
+    ? traffic.event(event, frame)
+    : frame && engine.sealed(frame) && projectSealedTraffic(event);
+  if (protectedEvent) return protectedEvent;
   const admitted =
     options.admitProtectedNavigation &&
     event.method === 'Network.requestIntercepted' &&

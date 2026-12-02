@@ -957,6 +957,39 @@
       }
     },
     {
+      "id": "failed-origin.Network.getRequestPostData",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Network.getRequestPostData",
+      "params": {
+        "requestId": "request"
+      },
+      "result": {
+        "postData": "fixture-body"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-origin.Network.getResponseBody",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "request"
+      },
+      "result": {
+        "body": "fixture-response",
+        "base64Encoded": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
       "id": "sealed.Network.getResponseBody",
       "op": "reply",
       "page": "sealedSeven",
@@ -1585,8 +1618,7 @@
       "method": "Runtime.enable",
       "result": {},
       "expect": {
-        "action": "refuse",
-        "reason": "surface.protected"
+        "result": {}
       }
     },
     {
@@ -1596,8 +1628,7 @@
       "method": "DOM.enable",
       "result": {},
       "expect": {
-        "action": "refuse",
-        "reason": "surface.protected"
+        "result": {}
       }
     },
     {
@@ -1607,8 +1638,7 @@
       "method": "CSS.enable",
       "result": {},
       "expect": {
-        "action": "refuse",
-        "reason": "surface.protected"
+        "result": {}
       }
     },
     {
@@ -1618,8 +1648,7 @@
       "method": "Log.enable",
       "result": {},
       "expect": {
-        "action": "refuse",
-        "reason": "surface.protected"
+        "result": {}
       }
     },
     {
@@ -1705,6 +1734,151 @@
       "page": "sealedSeven",
       "method": "Network.enable",
       "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealedMixed.Runtime.enable",
+      "op": "reply",
+      "page": "sealedMixed",
+      "method": "Runtime.enable",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealedMixed.Runtime.enable-content-reply",
+      "op": "reply",
+      "page": "sealedMixed",
+      "method": "Runtime.enable",
+      "result": {
+        "content": "unexpected"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "sealed.Runtime.enable-content-reply",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Runtime.enable",
+      "result": {
+        "content": "unexpected"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "open.Performance.enable",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Performance.enable",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Audits.enable",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Audits.enable",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Target.setAutoAttach",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Target.setAutoAttach",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "open.Runtime.runIfWaitingForDebugger",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Runtime.runIfWaitingForDebugger",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "sealed.stock.0",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": {
+        "source": "//# sourceURL=pptr:internal",
+        "worldName": "__puppeteer_utility_world__26.0.0"
+      },
+      "result": {
+        "identifier": "s1"
+      },
+      "expect": {
+        "result": {
+          "identifier": "s1"
+        }
+      }
+    },
+    {
+      "id": "sealed.stock.1",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": {
+        "source": "document.title",
+        "worldName": "utility"
+      },
+      "result": {
+        "identifier": "s1"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.stock.2",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": {
+        "source": "",
+        "worldName": "utility",
+        "includeCommandLineAPI": true
+      },
+      "result": {
+        "identifier": "s1"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed.stock.3",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "DOM.querySelector",
+      "params": {
+        "nodeId": 1,
+        "selector": "body"
+      },
+      "result": {
+        "nodeId": 2
+      },
       "expect": {
         "action": "refuse",
         "reason": "surface.protected"

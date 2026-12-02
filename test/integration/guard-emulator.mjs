@@ -5,6 +5,7 @@ import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
+import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
 import { applySignInHold } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -29,7 +30,8 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
       1500,
       'read iframe origin'
     ).catch(() => null);
-    if (['about:srcdoc', 'about:blank'].includes(info.url) && tree?.frameTree?.frame) {
+    const frame = tree?.frameTree?.frame;
+    if (frame && (frame.url === '' || catalog.inheriting(frame.url))) {
       const own = await unguarded
         .send(
           'Runtime.evaluate',
@@ -37,12 +39,16 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
           attached.sessionId
         )
         .catch(() => null);
-      if (typeof own?.result?.value === 'string')
-        return catalog.frame({
-          ...tree.frameTree.frame,
-          type: 'iframe',
-          contextOrigin: own.result.value,
-        });
+      const ok = !own?.exceptionDetails && typeof own?.result?.value === 'string';
+      options.originReads.record(frame, ok);
+      const blocked = catalog.frame({
+        ...frame,
+        type: 'iframe',
+        originRead: ok ? 'ok' : 'failed',
+        contextOrigin: ok ? own.result.value : undefined,
+      });
+      frameBlocked.set(frame.id, blocked);
+      return blocked;
     }
     if (!tree?.frameTree?.frame) return catalog.target(info);
     const blocked = catalog.frame({ ...tree.frameTree.frame, type: 'iframe' });
@@ -339,7 +345,10 @@ function ownFrames(unguarded, catalog, options, currentFrame) {
   return { frameBlocked, protectedIframe, withhold, blockedContexts };
 }
 
-function checkSealed(catalog, frame, method, params) {
+function checkSealed(catalog, frame, method, params, traffic, sessionId) {
+  if (traffic.refuses(method, params, sessionId))
+    throw new Error(catalog.refusal('surface.protected'));
+  frame = traffic.facts(frame);
   if (!frame || !catalog?.sealed(frame) || method === 'Page.getNavigationHistory') return;
   const reply = catalog.reply({
     method,
@@ -495,6 +504,7 @@ function emulatedGuardPlain(browser, options = {}) {
   const catalog = options.protectedOrigins
     ? protectedOrigins(options.protectedOrigins, options.extraOrigins ?? [])
     : null;
+  const traffic = sealedTraffic(catalog, client.events, options.originReads.read);
   const { frameBlocked, protectedIframe, withhold, blockedContexts } = ownFrames(
     unguarded,
     catalog,
@@ -938,7 +948,7 @@ function emulatedGuardPlain(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget))
+            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic)
         );
         const admitPause =
           options.admitProtectedNavigation &&
@@ -1183,7 +1193,7 @@ function emulatedGuardPlain(browser, options = {}) {
     const targetId = params?.targetId ?? sessions.get(sessionId);
     if (sessionId) {
       learnFrames();
-      checkSealed(catalog, frames.get(targetId), method, params);
+      checkSealed(catalog, frames.get(targetId), method, params, traffic, sessionId);
     }
     if (
       (options.refuseTopReads || options.refuseIframeReads) &&
@@ -1703,6 +1713,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const catalog = options.protectedOrigins
     ? protectedOrigins(options.protectedOrigins, options.extraOrigins ?? [])
     : null;
+  const traffic = sealedTraffic(catalog, client.events, options.originReads.read);
   const { frameBlocked, protectedIframe, withhold, blockedContexts } = ownFrames(
     unguarded,
     catalog,
@@ -2130,7 +2141,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget))
+            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic)
         );
         const admitPause =
           options.admitProtectedNavigation &&
@@ -2392,7 +2403,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     const targetId = params?.targetId ?? sessions.get(sessionId);
     if (sessionId) {
       learnFrames();
-      checkSealed(catalog, frames.get(targetId), method, params);
+      checkSealed(catalog, frames.get(targetId), method, params, traffic, sessionId);
     }
     const startup =
       options.resumeUnexposed &&
@@ -2809,6 +2820,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
 
 export function emulatedGuard(browser, options = {}) {
   if (options.explicitAttach) return explicitAttachGuard(browser, options);
+  options = { ...options, originReads: originReadEvidence(browser.originReadFor) };
   const guard = options.workerRules
     ? emulatedGuardWithWorkerRules(browser, options)
     : emulatedGuardPlain(browser, options);

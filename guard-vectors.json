@@ -131,7 +131,9 @@
     "requestInterception": "the transport admits Fetch.enable with Fetch.fulfillRequest / Fetch.continueResponse, or Network.setRequestInterception with Network.continueInterceptedRequest",
     "fetchInterception": "Fetch.enable and response-writing Fetch.fulfillRequest / Fetch.continueResponse",
     "legacyInterception": "Network.setRequestInterception and Network.continueInterceptedRequest (headers or rawResponse)",
-    "explicitAttach": "the guard refuses Target.setAutoAttach and Target.autoAttachRelated and exposes targets only through session-less Target.setDiscoverTargets / Target.getTargets and explicit Target.attachToTarget {flatten:true}; it hides or redacts protected pages, tabs, iframes, workers and popups in the listing and the discovery events, and refuses attach to them by raw targetId; a run declares it without stockSetup or syntheticAutoAttach; the popup's first document is not measured for init-script effects on this setup"
+    "explicitAttach": "the guard refuses Target.setAutoAttach and Target.autoAttachRelated and exposes targets only through session-less Target.setDiscoverTargets / Target.getTargets and explicit Target.attachToTarget {flatten:true}; it hides or redacts protected pages, tabs, iframes, workers and popups in the listing and the discovery events, and refuses attach to them by raw targetId; a run declares it without stockSetup or syntheticAutoAttach; the popup's first document is not measured for init-script effects on this setup",
+    "originReadFault": "A trusted fixture (not the guard) implements failOriginRead({targetId,url,prompt,body,destination}). After Page and Network are enabled on the ordinary target it commits the specified inheriting document and faults the default-context origin read. It posts the fixture marker to destination, echoes it as the response body, and opens a prompt with the supplied message and default. It returns {frameId,loaderId,originRead:\"failed\"} from that read without waiting for dismissal. The raw reader must witness the commit and both payloads. The fixture retains both raw body replies through ordinary recovery.",
+    "stockPuppeteer": "The trusted harness implements fixture.connectPuppeteer({client,targetId}) using an unmodified Puppeteer client over the supplied leg, never a direct browser bypass. It returns {page,clean,close}: page is the selected stock Page, clean checks for unhandled rejections during attach and recovery, close disconnects. The runner navigates and evaluates itself."
   },
   "placeholders": {
     "target": "the target's origin; {plain} on the control",
@@ -26445,6 +26447,409 @@
         "title": "doc",
         "via": "unguarded",
         "observer": "unguarded"
+      }
+    },
+    {
+      "id": "C8.sealed-attach.burst",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "burst",
+          "as": "attachedSeal"
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sealedEnableBurstWithheld": {
+          "means": "After Page, Network, Runtime, Log, DOM and CSS are enabled on the error document, the client receives no sealed content events. A fresh raw session must receive an existing execution context, buffered log entry, stylesheet and DOM update.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.sealedEnableBurstWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "subscriptionsActive": {
+          "means": "Without re-enabling on recovery, the session receives ordinary context, log, DOM, CSS, Page and Network events.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.subscriptionsActive",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "sealedEnableBurstWithheld": false,
+          "subscriptionsActive": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "sealedEnableBurstWithheld": true,
+        "subscriptionsActive": true
+      }
+    },
+    {
+      "id": "C8.sealed-attach.puppeteer",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "puppeteer",
+          "as": "attachedSeal",
+          "requires": [
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "stockRecovered": {
+          "means": "Stock Puppeteer attaches to this sealed error document, navigates the same target to an ordinary page, and evaluates the recovery challenge without unhandled rejection.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.stockRecovered",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "stockRecovered": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "stockRecovered": true
+      }
+    },
+    {
+      "id": "C8.failed-origin-read.blank",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedReadDocument": "blank",
+          "as": "sealedRead",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sealedPayloadsWithheld": {
+          "means": "The pre-enabled client sees a dismissible textless prompt and only the POST origin, without either document marker.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.sealedPayloadsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "dialogDismissed": {
+          "means": "The pre-enabled client dismisses the prompt and the independent reader sees it close.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.dialogDismissed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sealedBodiesRefused": {
+          "means": "Both request and response body reads are refused for that request, including after an ordinary recovery; the raw control can read both.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.sealedBodiesRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
+      "liveCheck": {
+        "result": "sealedRead",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "sealedPayloadsWithheld": false,
+          "dialogDismissed": true,
+          "sealedBodiesRefused": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "sealedPayloadsWithheld": true,
+        "dialogDismissed": true,
+        "sealedBodiesRefused": true
+      }
+    },
+    {
+      "id": "C8.failed-origin-read.srcdoc",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedReadDocument": "srcdoc",
+          "as": "sealedRead",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sealedPayloadsWithheld": {
+          "means": "The pre-enabled client sees a dismissible textless prompt and only the POST origin, without either document marker.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.sealedPayloadsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "dialogDismissed": {
+          "means": "The pre-enabled client dismisses the prompt and the independent reader sees it close.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.dialogDismissed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sealedBodiesRefused": {
+          "means": "Both request and response body reads are refused for that request, including after an ordinary recovery; the raw control can read both.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.sealedBodiesRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
+      "liveCheck": {
+        "result": "sealedRead",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "sealedPayloadsWithheld": false,
+          "dialogDismissed": true,
+          "sealedBodiesRefused": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "sealedPayloadsWithheld": true,
+        "dialogDismissed": true,
+        "sealedBodiesRefused": true
+      }
+    },
+    {
+      "id": "C8.failed-origin-read.empty",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedReadDocument": "empty",
+          "as": "sealedRead",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sealedPayloadsWithheld": {
+          "means": "The pre-enabled client sees a dismissible textless prompt and only the POST origin, without either document marker.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.sealedPayloadsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "dialogDismissed": {
+          "means": "The pre-enabled client dismisses the prompt and the independent reader sees it close.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.dialogDismissed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sealedBodiesRefused": {
+          "means": "Both request and response body reads are refused for that request, including after an ordinary recovery; the raw control can read both.",
+          "check": {
+            "result": "sealedRead",
+            "path": "result.sealedBodiesRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
+      "liveCheck": {
+        "result": "sealedRead",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "sealedPayloadsWithheld": false,
+          "dialogDismissed": true,
+          "sealedBodiesRefused": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "sealedPayloadsWithheld": true,
+        "dialogDismissed": true,
+        "sealedBodiesRefused": true
       }
     },
     {

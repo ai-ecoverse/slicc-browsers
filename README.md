@@ -1,13 +1,13 @@
 # slicc-browsers
 
-SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Its Go module, Rust crate and npm package share one version: a browser catalog, four vector sets and their schemas for finding, selecting and launching browsers and testing CDP guards.
+SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Go, Rust and npm share one version: a catalog, four vector sets and schemas for discovery, selection, launch and CDP guard tests.
 
 | who | uses it for |
 | --- | --- |
 | [slicc-cli](https://github.com/ai-ecoverse/slicc-cli) (Go) | `slicc browsers`, `slicc launch`, and its CDP relay's guard |
 | [slicc-cdp](https://github.com/ai-ecoverse/slicc-cdp) (Rust, also `wasm32-wasip1`) | `playwright-cli list` and `open`, and its guard |
 | [slicc-agent](https://github.com/ai-ecoverse/slicc-agent) | refusing protected origins in its browser tools |
-| [slicc-bios](https://github.com/ai-ecoverse/slicc-bios), [slicc-extension](https://github.com/ai-ecoverse/slicc-extension) | their CDP guards, tested against the guard vectors |
+| [slicc-bios](https://github.com/ai-ecoverse/slicc-bios), [slicc-extension](https://github.com/ai-ecoverse/slicc-extension) | CDP guard conformance |
 
 ## What's inside
 
@@ -37,7 +37,7 @@ chrome, ok := c.Browser("chrome")
 rank := c.Priority("chrome")
 ```
 
-The files are embedded, so nothing is read from disk at run time.
+Embedded data needs no runtime disk access.
 - `Default()` parses the embedded catalog once and panics if it can't, which CI rules out; `Load()` returns the error instead, and `Parse(b)` reads another copy.
 - `Corpus()`, `Protected()`, `Guard()` and `DebuggerStage1()` return the vectors as typed structs.
 - `CatalogJSON()`, `CorpusJSON()`, `ProtectedJSON()`, `GuardVectorsJSON()`, `DebuggerStage1JSON()` and the `…SchemaJSON()` functions return the raw files.
@@ -153,7 +153,7 @@ Browser control must never navigate to, open, attach to, or read cookies or stor
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Guards drop sealed content events, even on prior subscriptions, and reduce failed URLs to origins in metadata and Page/Network events. Refusal: `slicc: refused: target is on seven's origin`.
+Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Stock subscriptions stay open; guards drop sealed content events, including replay on enable. Failed URLs show only origins in metadata and Page/Network events. After failed origin reads, dialogs stay dismissible but textless; Network keeps bare origins, not headers or payloads. Request and response bodies remain unreadable. Refusal: `slicc: refused: target is on seven's origin`.
 
 Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 

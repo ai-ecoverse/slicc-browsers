@@ -51,6 +51,8 @@ const (
 	GuardCapClientExit             = "clientExit"
 	GuardCapSiteIsolationOff       = "siteIsolationOff"
 	GuardCapInboundDelay           = "inboundDelay"
+	GuardCapOriginReadFault        = "originReadFault"
+	GuardCapStockPuppeteer         = "stockPuppeteer"
 	GuardCapSecureOrigin           = "secureOrigin"
 	GuardCapForwardAudit           = "forwardAudit"
 	GuardCapFrameOwnershipProbe    = "frameOwnershipProbe"
@@ -244,6 +246,8 @@ type GuardStep struct {
 	As                     string          `json:"as,omitempty"`
 	On                     string          `json:"on,omitempty"`
 	Requires               []string        `json:"requires,omitempty"`
+	FailedReadDocument     string          `json:"failedReadDocument,omitempty"`
+	SealedAttach           string          `json:"sealedAttach,omitempty"`
 }
 
 type GuardWhere struct {

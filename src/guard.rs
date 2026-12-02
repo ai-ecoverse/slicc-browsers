@@ -38,6 +38,8 @@ pub const CAP_DISCOVERY: &str = "discovery";
 pub const CAP_CLIENT_EXIT: &str = "clientExit";
 pub const CAP_SITE_ISOLATION_OFF: &str = "siteIsolationOff";
 pub const CAP_INBOUND_DELAY: &str = "inboundDelay";
+pub const CAP_ORIGIN_READ_FAULT: &str = "originReadFault";
+pub const CAP_STOCK_PUPPETEER: &str = "stockPuppeteer";
 pub const CAP_SECURE_ORIGIN: &str = "secureOrigin";
 pub const CAP_FORWARD_AUDIT: &str = "forwardAudit";
 pub const CAP_FRAME_OWNERSHIP_PROBE: &str = "frameOwnershipProbe";
@@ -235,6 +237,10 @@ pub struct Step {
     pub unparseable: bool,
     #[serde(rename = "errorPage", skip_serializing_if = "Option::is_none")]
     pub error_page: Option<String>,
+    #[serde(rename = "failedReadDocument", skip_serializing_if = "Option::is_none")]
+    pub failed_read_document: Option<String>,
+    #[serde(rename = "sealedAttach", skip_serializing_if = "Option::is_none")]
+    pub sealed_attach: Option<String>,
     #[serde(
         rename = "closeProtectedShape",
         skip_serializing_if = "Option::is_none"

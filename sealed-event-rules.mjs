@@ -13,6 +13,7 @@ export default Object.freeze([
   'IndexedDB.*',
   'Animation.*',
   'Audits.*',
+  'Performance.*',
   'Media.*',
   'DOMSnapshot.*',
 ]);

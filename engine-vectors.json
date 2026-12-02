@@ -1,0 +1,2119 @@
+{
+  "schema": 1,
+  "pages": {
+    "mixed": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://",
+          "defaultContext": {
+            "frameId": "child",
+            "loaderId": "L2",
+            "origin": "https://vault.sliccy.ai"
+          },
+          "box": { "x": 15.5, "y": 20, "width": 80, "height": 40 }
+        },
+        {
+          "id": "seven",
+          "parentId": "child",
+          "loaderId": "L3",
+          "url": "https://seven.sliccy.ai/path"
+        },
+        {
+          "id": "leaf",
+          "parentId": "child",
+          "loaderId": "L4",
+          "url": "https://echo.sliccy.ai/path"
+        }
+      ],
+      "revision": "r1"
+    },
+    "plain": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "https://example.test/page" }],
+      "revision": "r1"
+    },
+    "unobserved": { "frames": [] },
+    "seven": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://seven.sliccy.ai/private"
+        }
+      ],
+      "revision": "r1"
+    },
+    "protectedTop": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://vault.sliccy.ai/" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:blank",
+          "securityOrigin": "https://example.test"
+        }
+      ],
+      "revision": "r1"
+    },
+    "noGeometry": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "loaderId": "L2", "url": "file:///path" }
+      ],
+      "revision": "r1"
+    },
+    "emptyBox": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "http://seven.sliccy.ai/",
+          "box": { "x": 7, "y": -1, "width": 0, "height": 17 }
+        }
+      ],
+      "revision": "r1"
+    },
+    "badBox": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "http://seven.sliccy.ai/",
+          "box": { "x": 7, "y": -1, "width": -1, "height": 17 }
+        }
+      ],
+      "revision": "r1"
+    },
+    "foreignShown": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "chrome-extension://other/frame",
+          "shown": true
+        }
+      ],
+      "revision": "r1"
+    },
+    "foreignUnmeasured": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "chrome-extension://other/frame"
+        }
+      ],
+      "revision": "r1"
+    },
+    "foreignHidden": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "chrome-extension://other/frame",
+          "shown": false
+        }
+      ],
+      "revision": "r1"
+    },
+    "partial": {
+      "frames": [
+        {
+          "id": "unplaced",
+          "parentId": "unseen",
+          "url": "about:blank",
+          "previous": true,
+          "opener": "protected"
+        }
+      ],
+      "revision": "r1"
+    },
+    "contexts": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://example.test/page",
+          "defaultContext": {
+            "frameId": "child",
+            "loaderId": "L2",
+            "origin": "https://vault.sliccy.ai"
+          }
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:blank",
+          "defaultContext": {
+            "frameId": "child",
+            "loaderId": "old",
+            "origin": "https://vault.sliccy.ai"
+          }
+        },
+        { "id": "orphan", "parentId": "absent", "url": "about:srcdoc" }
+      ],
+      "revision": "r1"
+    },
+    "error": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://vault.sliccy.ai/private",
+          "previous": true
+        }
+      ],
+      "revision": "r1"
+    },
+    "errorMixed": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://vault.sliccy.ai/private"
+        },
+        {
+          "id": "seven",
+          "parentId": "top",
+          "loaderId": "L3",
+          "url": "https://seven.sliccy.ai/path"
+        }
+      ],
+      "revision": "r1"
+    },
+    "masks": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://",
+          "defaultContext": {
+            "frameId": "child",
+            "loaderId": "L2",
+            "origin": "https://vault.sliccy.ai"
+          },
+          "box": { "x": 15.5, "y": 20, "width": 80, "height": 40 }
+        },
+        {
+          "id": "seven",
+          "parentId": "top",
+          "loaderId": "L3",
+          "url": "https://seven.sliccy.ai/path"
+        },
+        {
+          "id": "http",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "http://seven.sliccy.ai/",
+          "box": { "x": 7, "y": -1, "width": 120, "height": 17 }
+        },
+        {
+          "id": "local",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "file:///local",
+          "box": { "x": 0, "y": 0, "width": 30, "height": 12 }
+        },
+        {
+          "id": "ui",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "chrome://settings/",
+          "box": { "x": 17, "y": 6, "width": 29, "height": 33 }
+        }
+      ],
+      "revision": "r1"
+    },
+    "foreignParent": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "chrome-extension://other/frame",
+          "shown": false
+        },
+        { "id": "leaf", "loaderId": "L3", "parentId": "child", "url": "https://example.test/leaf" }
+      ]
+    },
+    "sandboxAndVault": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "sandbox",
+          "parentId": "top",
+          "loaderId": "LS",
+          "url": "https://seven.sliccy.ai/opaque",
+          "securityOrigin": "null"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://",
+          "defaultContext": {
+            "frameId": "child",
+            "loaderId": "L2",
+            "origin": "https://vault.sliccy.ai"
+          },
+          "box": { "x": 15.5, "y": 20, "width": 80, "height": 40 }
+        }
+      ]
+    },
+    "ordinaryFailedURL": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "error",
+          "parentId": "top",
+          "loaderId": "E",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://example.test/kept"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://",
+          "defaultContext": {
+            "frameId": "child",
+            "loaderId": "L2",
+            "origin": "https://vault.sliccy.ai"
+          },
+          "box": { "x": 15.5, "y": 20, "width": 80, "height": 40 }
+        }
+      ]
+    },
+    "about-lookalike": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:blank",
+          "defaultContext": { "frameId": "child", "loaderId": "L2", "origin": "about://x" }
+        }
+      ],
+      "revision": "r1"
+    },
+    "unparseable": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "loaderId": "L2", "url": "invalid frame URL" }
+      ],
+      "revision": "r1"
+    },
+    "vault-about-origin": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://vault.sliccy.ai/private",
+          "securityOrigin": "about:blank"
+        }
+      ],
+      "revision": "r1"
+    },
+    "vault-ordinary-context": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://example.test/carrier",
+          "securityOrigin": "https://vault.sliccy.ai",
+          "defaultContext": {
+            "frameId": "child",
+            "loaderId": "L2",
+            "origin": "https://example.test"
+          }
+        }
+      ],
+      "revision": "r1"
+    },
+    "nestedVaults": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "loaderId": "L2", "url": "https://seven.sliccy.ai" },
+        {
+          "id": "inner",
+          "parentId": "child",
+          "loaderId": "L3",
+          "url": "https://vault.sliccy.ai",
+          "box": { "x": 10, "y": 17, "width": 55, "height": 45 }
+        },
+        {
+          "id": "nested",
+          "parentId": "inner",
+          "loaderId": "L4",
+          "url": "https://vault-demo.sliccy.ai",
+          "box": { "x": 15, "y": 20, "width": 5, "height": 4 }
+        }
+      ],
+      "revision": "r1"
+    }
+  },
+  "rows": [
+    {
+      "id": "page.mixed",
+      "op": "page",
+      "page": "mixed",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "role": "slicc", "protected": true, "capture": "blank" },
+          "seven": { "role": "seven", "protected": true, "capture": "allow" },
+          "leaf": { "role": "ordinary", "protected": false, "capture": "allow" }
+        }
+      }
+    },
+    {
+      "id": "page.plain",
+      "op": "page",
+      "page": "plain",
+      "expect": {
+        "mixed": false,
+        "frames": { "top": { "role": "ordinary", "protected": false, "capture": "allow" } }
+      }
+    },
+    {
+      "id": "page.partial",
+      "op": "page",
+      "page": "partial",
+      "expect": {
+        "mixed": false,
+        "frames": { "unplaced": { "role": "ordinary", "protected": false, "capture": "allow" } }
+      }
+    },
+    {
+      "id": "page.contexts",
+      "op": "page",
+      "page": "contexts",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "orphan": { "role": "ordinary", "protected": false, "capture": "allow" }
+        }
+      }
+    },
+    {
+      "id": "page.error",
+      "op": "page",
+      "page": "error",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow" }
+        }
+      }
+    },
+    {
+      "id": "page.protectedTop",
+      "op": "page",
+      "page": "protectedTop",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "slicc", "protected": true, "capture": "blank" },
+          "child": { "role": "ordinary", "protected": false, "capture": "allow" }
+        }
+      }
+    },
+    {
+      "id": "page.unobserved",
+      "op": "page",
+      "page": "unobserved",
+      "expect": { "mixed": false, "frames": {} }
+    },
+    {
+      "id": "capture.seven",
+      "op": "capture",
+      "frame": { "url": "https://seven.sliccy.ai/doc" },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.preview",
+      "op": "capture",
+      "frame": { "url": "https://main--seven.sliccy.ai/doc" },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.vault",
+      "op": "capture",
+      "frame": { "url": "https://vault.sliccy.ai/doc" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.vault-preview",
+      "op": "capture",
+      "frame": { "url": "https://vault-preview.sliccy.ai/doc" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.vault-feature",
+      "op": "capture",
+      "frame": { "url": "https://vault-example.sliccy.ai/doc" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.plain-http",
+      "op": "capture",
+      "frame": { "url": "http://seven.sliccy.ai/doc" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.local-file",
+      "op": "capture",
+      "frame": { "url": "file:///private" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.browser-ui",
+      "op": "capture",
+      "frame": { "url": "chrome://settings/" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.unknown",
+      "op": "capture",
+      "frame": { "url": "about:srcdoc", "creator": "https://vault.sliccy.ai" },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.inherited",
+      "op": "capture",
+      "frame": { "url": "about:blank", "securityOrigin": "https://vault.sliccy.ai" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.opaque",
+      "op": "capture",
+      "frame": { "url": "https://vault.sliccy.ai/public", "securityOrigin": "null" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.newtab",
+      "op": "capture",
+      "frame": { "url": "chrome://newtab" },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.type",
+      "op": "capture",
+      "frame": { "url": "about:blank", "type": "browser_ui" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.invalid",
+      "op": "capture",
+      "frame": { "url": "invalid document URL", "securityOrigin": "https://example.test" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.error-invalid",
+      "op": "capture",
+      "frame": { "url": "chrome-error://chromewebdata/", "unreachableUrl": "invalid failed URL" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.worker-creator",
+      "op": "capture",
+      "frame": { "url": "data:,document", "type": "worker", "creator": "https://seven.sliccy.ai" },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.worker-own-origin",
+      "op": "capture",
+      "frame": {
+        "url": "data:,document",
+        "type": "worker",
+        "securityOrigin": "https://vault.sliccy.ai"
+      },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.wrapper-own-origin",
+      "op": "capture",
+      "frame": {
+        "url": "blob:https://seven.sliccy.ai/id",
+        "securityOrigin": "https://seven.sliccy.ai"
+      },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.about-lookalike",
+      "op": "capture",
+      "frame": { "url": "about:srcdoc", "securityOrigin": "ABOUT://x" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.extension-hidden",
+      "op": "capture",
+      "frame": { "url": "chrome-extension://other/frame", "shown": false },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.extension-shown",
+      "op": "capture",
+      "frame": { "url": "chrome-extension://other/frame", "shown": true },
+      "expect": "blank"
+    },
+    {
+      "id": "tree.frames.nested",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page",
+            "name": "ordinary",
+            "mimeType": "text/html"
+          },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "private-name",
+                "title": "withheld",
+                "urlFragment": "#private",
+                "mimeType": "text/html",
+                "securityOriginDetails": { "isLocalhost": false },
+                "unreachableUrl": "https://vault.sliccy.ai/unreachable?private",
+                "domainAndRegistry": "sliccy.ai",
+                "secureContextType": "Secure",
+                "crossOriginIsolatedContextType": "NotIsolated",
+                "gatedAPIFeatures": ["SharedArrayBuffers"],
+                "adFrameStatus": { "adFrameType": "root" }
+              },
+              "childFrames": [
+                {
+                  "frame": {
+                    "id": "seven",
+                    "parentId": "child",
+                    "loaderId": "L3",
+                    "url": "https://seven.sliccy.ai/path",
+                    "name": "private-grandchild",
+                    "securityOrigin": "https://seven.sliccy.ai",
+                    "urlFragment": "#private",
+                    "unreachableUrl": "https://vault.sliccy.ai/unreachable?private",
+                    "domainAndRegistry": "sliccy.ai",
+                    "secureContextType": "Secure",
+                    "crossOriginIsolatedContextType": "NotIsolated",
+                    "gatedAPIFeatures": ["SharedArrayBuffers"],
+                    "adFrameStatus": { "adFrameType": "root" },
+                    "mimeType": "text/html",
+                    "title": "withheld",
+                    "securityOriginDetails": { "isLocalhost": false }
+                  }
+                },
+                {
+                  "frame": {
+                    "id": "leaf",
+                    "parentId": "child",
+                    "loaderId": "L4",
+                    "url": "https://echo.sliccy.ai/path",
+                    "name": "ordinary grandchild"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": {
+              "id": "top",
+              "loaderId": "L1",
+              "url": "https://example.test/page",
+              "name": "ordinary",
+              "mimeType": "text/html"
+            },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "https://vault.sliccy.ai",
+                  "securityOrigin": "https://vault.sliccy.ai"
+                },
+                "childFrames": [
+                  {
+                    "frame": {
+                      "id": "seven",
+                      "parentId": "child",
+                      "loaderId": "L3",
+                      "url": "https://seven.sliccy.ai",
+                      "securityOrigin": "https://seven.sliccy.ai"
+                    }
+                  },
+                  {
+                    "frame": {
+                      "id": "leaf",
+                      "parentId": "child",
+                      "loaderId": "L4",
+                      "url": "https://echo.sliccy.ai/path",
+                      "name": "ordinary grandchild"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tree.resources.nested",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.getResourceTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page",
+            "name": "ordinary",
+            "mimeType": "text/html"
+          },
+          "resources": [
+            { "url": "https://example.test/main.js", "type": "Script" },
+            { "type": "Document", "url": "https://seven.sliccy.ai/path" },
+            { "type": "Document", "url": "about:srcdoc" }
+          ],
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "private-name",
+                "title": "withheld",
+                "urlFragment": "#private",
+                "mimeType": "text/html",
+                "securityOriginDetails": { "isLocalhost": false },
+                "unreachableUrl": "https://vault.sliccy.ai/unreachable?private",
+                "domainAndRegistry": "sliccy.ai",
+                "secureContextType": "Secure",
+                "crossOriginIsolatedContextType": "NotIsolated",
+                "gatedAPIFeatures": ["SharedArrayBuffers"],
+                "adFrameStatus": { "adFrameType": "root" }
+              },
+              "resources": [{ "url": "https://vault.sliccy.ai/private.js", "type": "Script" }],
+              "childFrames": [
+                {
+                  "frame": {
+                    "id": "seven",
+                    "parentId": "child",
+                    "loaderId": "L3",
+                    "url": "https://seven.sliccy.ai/path",
+                    "name": "private-grandchild",
+                    "securityOrigin": "https://seven.sliccy.ai",
+                    "urlFragment": "#private",
+                    "unreachableUrl": "https://vault.sliccy.ai/unreachable?private",
+                    "domainAndRegistry": "sliccy.ai",
+                    "secureContextType": "Secure",
+                    "crossOriginIsolatedContextType": "NotIsolated",
+                    "gatedAPIFeatures": ["SharedArrayBuffers"],
+                    "adFrameStatus": { "adFrameType": "root" },
+                    "mimeType": "text/html",
+                    "title": "withheld",
+                    "securityOriginDetails": { "isLocalhost": false }
+                  },
+                  "resources": [{ "url": "https://seven.sliccy.ai/private.js", "type": "Script" }]
+                },
+                {
+                  "frame": {
+                    "id": "leaf",
+                    "parentId": "child",
+                    "loaderId": "L4",
+                    "url": "https://echo.sliccy.ai/path",
+                    "name": "ordinary grandchild"
+                  },
+                  "resources": [{ "url": "https://echo.sliccy.ai/public.js", "type": "Script" }]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": {
+              "id": "top",
+              "loaderId": "L1",
+              "url": "https://example.test/page",
+              "name": "ordinary",
+              "mimeType": "text/html"
+            },
+            "resources": [{ "url": "https://example.test/main.js", "type": "Script" }],
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "https://vault.sliccy.ai",
+                  "securityOrigin": "https://vault.sliccy.ai"
+                },
+                "resources": [],
+                "childFrames": [
+                  {
+                    "frame": {
+                      "id": "seven",
+                      "parentId": "child",
+                      "loaderId": "L3",
+                      "url": "https://seven.sliccy.ai",
+                      "securityOrigin": "https://seven.sliccy.ai"
+                    },
+                    "resources": []
+                  },
+                  {
+                    "frame": {
+                      "id": "leaf",
+                      "parentId": "child",
+                      "loaderId": "L4",
+                      "url": "https://echo.sliccy.ai/path",
+                      "name": "ordinary grandchild"
+                    },
+                    "resources": [{ "url": "https://echo.sliccy.ai/public.js", "type": "Script" }]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tree.loader-changed",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "old",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "private-name",
+                "title": "private-title",
+                "urlFragment": "#private",
+                "mimeType": "text/html",
+                "securityOriginDetails": { "isLocalhost": true }
+              }
+            }
+          ]
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "tree.frame-unplaced",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "old",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "private-name",
+                "title": "private-title",
+                "urlFragment": "#private",
+                "mimeType": "text/html",
+                "securityOriginDetails": { "isLocalhost": true }
+              }
+            }
+          ]
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "tree.duplicate",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "private-name",
+                "title": "private-title",
+                "urlFragment": "#private",
+                "mimeType": "text/html",
+                "securityOriginDetails": { "isLocalhost": true }
+              }
+            },
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:srcdoc",
+                "securityOrigin": "://",
+                "name": "private-name",
+                "title": "private-title",
+                "urlFragment": "#private",
+                "mimeType": "text/html",
+                "securityOriginDetails": { "isLocalhost": true }
+              }
+            }
+          ]
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "tree.wrong-parent",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "seven",
+                "parentId": "child",
+                "loaderId": "L3",
+                "url": "https://seven.sliccy.ai/path",
+                "name": "private-grandchild",
+                "securityOrigin": "https://seven.sliccy.ai",
+                "urlFragment": "#private"
+              }
+            }
+          ]
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "tree.learned-at-delivery",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "seven",
+                "parentId": "top",
+                "loaderId": "L3",
+                "url": "https://seven.sliccy.ai/path",
+                "name": "private-grandchild",
+                "securityOrigin": "https://seven.sliccy.ai",
+                "urlFragment": "#private"
+              }
+            }
+          ]
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "tree.error-url",
+      "op": "reply",
+      "page": "errorMixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "chrome-error://chromewebdata/",
+                "unreachableUrl": "https://vault.sliccy.ai/private"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "chrome-error://chromewebdata/",
+                  "unreachableUrl": "https://vault.sliccy.ai"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tree.foreign-extension",
+      "op": "reply",
+      "page": "foreignShown",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "chrome-extension://other/frame"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": []
+          }
+        }
+      }
+    },
+    {
+      "id": "clean.unknown-method",
+      "op": "reply",
+      "page": "plain",
+      "method": "Example.unlisted",
+      "result": { "value": "untouched" },
+      "expect": { "result": { "value": "untouched" } }
+    },
+    {
+      "id": "clean.no-placement",
+      "op": "reply",
+      "page": "unobserved",
+      "method": "DOM.getDocument",
+      "result": { "root": { "nodeId": 1 } },
+      "expect": { "result": { "root": { "nodeId": 1 } } }
+    },
+    {
+      "id": "clean.error",
+      "op": "reply",
+      "page": "error",
+      "method": "Page.windowOpen",
+      "result": { "url": "ordinary" },
+      "expect": { "result": { "url": "ordinary" } }
+    },
+    {
+      "id": "mixed.unknown-method",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Example.unlisted",
+      "result": { "value": "private" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "root.protected",
+      "op": "reply",
+      "page": "protectedTop",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": []
+        }
+      },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "pixels.screen.mixed",
+      "op": "reply",
+      "page": "masks",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": {
+        "result": {
+          "rects": [
+            { "x": 15.5, "y": 20, "width": 80, "height": 40 },
+            { "x": 7, "y": -1, "width": 120, "height": 17 },
+            { "x": 0, "y": 0, "width": 30, "height": 12 },
+            { "x": 17, "y": 6, "width": 29, "height": 33 }
+          ]
+        }
+      },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.screen.seven",
+      "op": "reply",
+      "page": "seven",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "result": { "rects": [] } },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.pdf.mixed",
+      "op": "reply",
+      "page": "masks",
+      "method": "Page.printToPDF",
+      "result": { "data": "raw-pdf" },
+      "expect": { "action": "refuse", "reason": "resource.protected" },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.pdf.seven",
+      "op": "reply",
+      "page": "seven",
+      "method": "Page.printToPDF",
+      "result": { "data": "raw-pdf" },
+      "expect": { "result": { "rects": [] } },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.pdf-stream.mixed",
+      "op": "reply",
+      "page": "masks",
+      "method": "Page.printToPDF",
+      "result": { "stream": "unfiltered", "data": "" },
+      "expect": { "action": "refuse", "reason": "resource.protected" },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.pdf-stream.seven",
+      "op": "reply",
+      "page": "seven",
+      "method": "Page.printToPDF",
+      "result": { "stream": "unfiltered", "data": "" },
+      "expect": { "result": { "rects": [] } },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.start.mixed",
+      "op": "reply",
+      "page": "masks",
+      "method": "Page.startScreencast",
+      "result": {},
+      "expect": {
+        "result": {
+          "rects": [
+            { "x": 15.5, "y": 20, "width": 80, "height": 40 },
+            { "x": 7, "y": -1, "width": 120, "height": 17 },
+            { "x": 0, "y": 0, "width": 30, "height": 12 },
+            { "x": 17, "y": 6, "width": 29, "height": 33 }
+          ]
+        }
+      },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.start.seven",
+      "op": "reply",
+      "page": "seven",
+      "method": "Page.startScreencast",
+      "result": {},
+      "expect": { "result": { "rects": [] } },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.cast.mixed",
+      "op": "reply",
+      "page": "masks",
+      "method": "Page.screencastFrame",
+      "result": { "data": "raw-image", "sessionId": 4 },
+      "expect": {
+        "result": {
+          "rects": [
+            { "x": 15.5, "y": 20, "width": 80, "height": 40 },
+            { "x": 7, "y": -1, "width": 120, "height": 17 },
+            { "x": 0, "y": 0, "width": 30, "height": 12 },
+            { "x": 17, "y": 6, "width": 29, "height": 33 }
+          ]
+        }
+      },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.cast.seven",
+      "op": "reply",
+      "page": "seven",
+      "method": "Page.screencastFrame",
+      "result": { "data": "raw-image", "sessionId": 4 },
+      "expect": { "result": { "rects": [] } },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.empty-box",
+      "op": "reply",
+      "page": "emptyBox",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "result": { "rects": [] } },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.missing-box",
+      "op": "reply",
+      "page": "noGeometry",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.invalid-box",
+      "op": "reply",
+      "page": "badBox",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.no-observation",
+      "op": "reply",
+      "page": "seven",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "pixels.changed-revision",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.printToPDF",
+      "result": { "stream": "old", "data": "" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" },
+      "observed": { "revision": "previous", "mixed": true }
+    },
+    {
+      "id": "pixels.appeared",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" },
+      "observed": { "revision": "r0", "mixed": false }
+    },
+    {
+      "id": "pixels.retired",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "pixels.never-mixed",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "result": { "data": "raw-image" } },
+      "observed": { "revision": "old", "mixed": false }
+    },
+    {
+      "id": "extension.visible",
+      "op": "reply",
+      "page": "foreignShown",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "extension.shown" },
+      "observed": { "revision": "r1", "mixed": false }
+    },
+    {
+      "id": "extension.unknown",
+      "op": "reply",
+      "page": "foreignUnmeasured",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "extension.shown" },
+      "observed": { "revision": "r1", "mixed": false }
+    },
+    {
+      "id": "extension.hidden",
+      "op": "reply",
+      "page": "foreignHidden",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw-image" },
+      "expect": { "result": { "data": "raw-image" } },
+      "observed": { "revision": "r1", "mixed": false }
+    },
+    {
+      "id": "extension.pdf",
+      "op": "reply",
+      "page": "foreignHidden",
+      "method": "Page.printToPDF",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "extension.present" },
+      "observed": { "revision": "r1", "mixed": false }
+    },
+    {
+      "id": "extension.cast",
+      "op": "reply",
+      "page": "foreignHidden",
+      "method": "Page.screencastFrame",
+      "result": { "data": "raw-image" },
+      "expect": { "action": "refuse", "reason": "extension.present" },
+      "observed": { "revision": "r1", "mixed": false }
+    },
+    {
+      "id": "pixels.missing-result",
+      "op": "reply",
+      "page": "seven",
+      "method": "Page.captureScreenshot",
+      "result": {},
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" },
+      "observed": { "revision": "r1", "mixed": true }
+    },
+    {
+      "id": "tree.file-origin",
+      "op": "reply",
+      "page": "noGeometry",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": { "id": "child", "parentId": "top", "loaderId": "L2", "url": "file:///path" }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "file://",
+                  "securityOrigin": "file://"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tree.conflicting-origin",
+      "op": "reply",
+      "page": "mixed",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page",
+            "securityOrigin": "https://vault.sliccy.ai"
+          }
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "tree.foreign-parent-ordinary-child",
+      "op": "reply",
+      "page": "foreignParent",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "chrome-extension://other/frame",
+                "shown": false
+              },
+              "childFrames": [
+                {
+                  "frame": {
+                    "id": "leaf",
+                    "loaderId": "L3",
+                    "parentId": "child",
+                    "url": "https://example.test/leaf"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "leaf",
+                  "loaderId": "L3",
+                  "parentId": "top",
+                  "url": "https://example.test/leaf"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tree.protected-url-with-opaque-origin",
+      "op": "reply",
+      "page": "sandboxAndVault",
+      "method": "Page.getResourceTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "resources": [{ "type": "Document", "url": "https://seven.sliccy.ai/opaque" }],
+          "childFrames": [
+            {
+              "frame": {
+                "id": "sandbox",
+                "parentId": "top",
+                "loaderId": "LS",
+                "url": "https://seven.sliccy.ai/opaque",
+                "securityOrigin": "null"
+              },
+              "resources": []
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "resources": [],
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "sandbox",
+                  "parentId": "top",
+                  "loaderId": "LS",
+                  "url": "https://seven.sliccy.ai",
+                  "securityOrigin": "https://seven.sliccy.ai"
+                },
+                "resources": []
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "capture.error-no-failed-url",
+      "op": "capture",
+      "frame": { "url": "chrome-error://chromewebdata/", "previous": true },
+      "expect": "allow"
+    },
+    {
+      "id": "clean.tree.ordinary",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [{ "frame": { "id": "other", "parentId": "top", "url": "about:blank" } }]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [{ "frame": { "id": "other", "parentId": "top", "url": "about:blank" } }]
+          }
+        }
+      }
+    },
+    {
+      "id": "clean.tree.empty",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.getFrameTree",
+      "result": { "frameTree": {} },
+      "expect": { "result": { "frameTree": {} } }
+    },
+    {
+      "id": "tree.ordinary-failed-url-kept",
+      "op": "reply",
+      "page": "ordinaryFailedURL",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "error",
+                "parentId": "top",
+                "loaderId": "E",
+                "url": "chrome-error://chromewebdata/",
+                "unreachableUrl": "https://example.test/kept"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "error",
+                  "parentId": "top",
+                  "loaderId": "E",
+                  "url": "chrome-error://chromewebdata/",
+                  "unreachableUrl": "https://example.test/kept"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "page.extension-hidden",
+      "op": "page",
+      "page": "foreignHidden",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "protected": true, "role": "extension", "capture": "allow" }
+        }
+      }
+    },
+    {
+      "id": "extension.hidden.eval",
+      "op": "reply",
+      "page": "foreignHidden",
+      "method": "Runtime.evaluate",
+      "result": { "result": { "type": "string", "value": "ordinary page" } },
+      "expect": { "result": { "result": { "type": "string", "value": "ordinary page" } } }
+    },
+    {
+      "id": "extension.hidden.dom",
+      "op": "reply",
+      "page": "foreignHidden",
+      "method": "DOM.getDocument",
+      "result": { "root": { "nodeId": 1, "nodeName": "#document" } },
+      "expect": { "result": { "root": { "nodeId": 1, "nodeName": "#document" } } }
+    },
+    {
+      "id": "extension.hidden.snapshot",
+      "op": "reply",
+      "page": "foreignHidden",
+      "method": "DOMSnapshot.captureSnapshot",
+      "result": { "documents": [{ "frameId": 0 }], "strings": ["top"] },
+      "expect": { "result": { "documents": [{ "frameId": 0 }], "strings": ["top"] } }
+    },
+    {
+      "id": "page.extension-shown",
+      "op": "page",
+      "page": "foreignShown",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "protected": true, "role": "extension", "capture": "blank" }
+        }
+      }
+    },
+    {
+      "id": "extension.shown.eval",
+      "op": "reply",
+      "page": "foreignShown",
+      "method": "Runtime.evaluate",
+      "result": { "result": { "type": "string", "value": "ordinary page" } },
+      "expect": { "result": { "result": { "type": "string", "value": "ordinary page" } } }
+    },
+    {
+      "id": "extension.shown.dom",
+      "op": "reply",
+      "page": "foreignShown",
+      "method": "DOM.getDocument",
+      "result": { "root": { "nodeId": 1, "nodeName": "#document" } },
+      "expect": { "result": { "root": { "nodeId": 1, "nodeName": "#document" } } }
+    },
+    {
+      "id": "extension.shown.snapshot",
+      "op": "reply",
+      "page": "foreignShown",
+      "method": "DOMSnapshot.captureSnapshot",
+      "result": { "documents": [{ "frameId": 0 }], "strings": ["top"] },
+      "expect": { "result": { "documents": [{ "frameId": 0 }], "strings": ["top"] } }
+    },
+    {
+      "id": "extension.hidden-resources",
+      "op": "reply",
+      "page": "foreignHidden",
+      "method": "Page.getResourceTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "resources": [{ "url": "chrome-extension://other/frame", "type": "Document" }],
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "chrome-extension://other/frame",
+                "shown": false
+              },
+              "resources": [{ "url": "chrome-extension://other/frame/secret.js", "type": "Script" }]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "resources": [],
+            "childFrames": []
+          }
+        }
+      }
+    },
+    {
+      "id": "page.about-lookalike",
+      "op": "page",
+      "page": "about-lookalike",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "role": "unparseable", "protected": true, "capture": "blank" }
+        }
+      }
+    },
+    {
+      "id": "tree.about-lookalike",
+      "op": "reply",
+      "page": "about-lookalike",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:blank",
+                "securityOrigin": "://",
+                "name": "withheld"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "",
+                  "securityOrigin": ""
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "page.unparseable",
+      "op": "page",
+      "page": "unparseable",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "role": "unparseable", "protected": true, "capture": "blank" }
+        }
+      }
+    },
+    {
+      "id": "tree.unparseable",
+      "op": "reply",
+      "page": "unparseable",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "invalid frame URL",
+                "securityOrigin": "://",
+                "name": "withheld"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "",
+                  "securityOrigin": ""
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "page.vault-about-origin",
+      "op": "page",
+      "page": "vault-about-origin",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "role": "slicc", "protected": true, "capture": "blank" }
+        }
+      }
+    },
+    {
+      "id": "tree.vault-about-origin",
+      "op": "reply",
+      "page": "vault-about-origin",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "https://vault.sliccy.ai/private",
+                "securityOrigin": "about:blank",
+                "name": "withheld"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "https://vault.sliccy.ai",
+                  "securityOrigin": "https://vault.sliccy.ai"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "page.vault-ordinary-context",
+      "op": "page",
+      "page": "vault-ordinary-context",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow" },
+          "child": { "role": "slicc", "protected": true, "capture": "blank" }
+        }
+      }
+    },
+    {
+      "id": "tree.vault-ordinary-context",
+      "op": "reply",
+      "page": "vault-ordinary-context",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "https://example.test/carrier",
+                "securityOrigin": "https://vault.sliccy.ai",
+                "name": "withheld"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "https://vault.sliccy.ai",
+                  "securityOrigin": "https://vault.sliccy.ai"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "capture.www",
+      "op": "capture",
+      "frame": { "url": "https://www.sliccy.ai/path" },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.vault-about",
+      "op": "capture",
+      "frame": {
+        "id": "child",
+        "parentId": "top",
+        "loaderId": "L2",
+        "url": "https://vault.sliccy.ai/private",
+        "securityOrigin": "about:blank"
+      },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.context-does-not-clear-vault",
+      "op": "capture",
+      "frame": {
+        "id": "child",
+        "parentId": "top",
+        "loaderId": "L2",
+        "url": "https://example.test/carrier",
+        "securityOrigin": "https://vault.sliccy.ai",
+        "defaultContext": { "frameId": "child", "loaderId": "L2", "origin": "https://example.test" }
+      },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.exact-about",
+      "op": "capture",
+      "frame": { "url": "about:blank", "securityOrigin": "about://" },
+      "expect": "allow"
+    },
+    {
+      "id": "capture.uppercase-about",
+      "op": "capture",
+      "frame": { "url": "about:srcdoc", "securityOrigin": "ABOUT://" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.ordinary-url-vault-context",
+      "op": "capture",
+      "frame": {
+        "id": "child",
+        "parentId": "top",
+        "loaderId": "L2",
+        "url": "https://example.test",
+        "defaultContext": {
+          "frameId": "child",
+          "loaderId": "L2",
+          "origin": "https://vault.sliccy.ai"
+        }
+      },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.seven-url-vault-origin",
+      "op": "capture",
+      "frame": { "url": "https://seven.sliccy.ai", "securityOrigin": "https://vault.sliccy.ai" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.vault-url-seven-origin",
+      "op": "capture",
+      "frame": { "url": "https://vault.sliccy.ai", "securityOrigin": "https://seven.sliccy.ai" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.error-reported-vault",
+      "op": "capture",
+      "frame": {
+        "url": "chrome-error://chromewebdata/",
+        "unreachableUrl": "https://example.test",
+        "securityOrigin": "https://vault.sliccy.ai"
+      },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.error-invalid-origin",
+      "op": "capture",
+      "frame": { "url": "chrome-error://chromewebdata/", "securityOrigin": "not-an-origin" },
+      "expect": "blank"
+    },
+    {
+      "id": "tree.failed-url-on-clean-page",
+      "op": "reply",
+      "page": "error",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "chrome-error://chromewebdata/",
+                "unreachableUrl": "https://vault.sliccy.ai/private",
+                "previous": true
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "chrome-error://chromewebdata/",
+                  "unreachableUrl": "https://vault.sliccy.ai",
+                  "previous": true
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "tree.contexts-not-latched",
+      "op": "reply",
+      "page": "contexts",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "top",
+                "loaderId": "L2",
+                "url": "about:blank",
+                "name": "retained"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "top",
+                  "loaderId": "L2",
+                  "url": "about:blank",
+                  "name": "retained"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "pixels.no-observation-clean",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "ordinary" },
+      "expect": { "result": { "data": "ordinary" } }
+    },
+    {
+      "id": "pixels.transient-vault-between-clean-endpoints",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "unreleasable" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" },
+      "observed": { "revision": "before-attach", "mixed": true }
+    },
+    {
+      "id": "pixels.nested-vaults",
+      "op": "reply",
+      "page": "nestedVaults",
+      "method": "Page.captureScreenshot",
+      "result": { "data": "raw" },
+      "expect": {
+        "result": {
+          "rects": [
+            { "x": 10, "y": 17, "width": 55, "height": 45 },
+            { "x": 15, "y": 20, "width": 5, "height": 4 }
+          ]
+        }
+      },
+      "observed": { "mixed": true, "revision": "r1" }
+    },
+    {
+      "id": "pixels.pdf-zero-box",
+      "op": "reply",
+      "page": "emptyBox",
+      "method": "Page.printToPDF",
+      "result": { "data": "pdf" },
+      "expect": { "action": "refuse", "reason": "resource.protected" },
+      "observed": { "mixed": true, "revision": "r1" }
+    }
+  ],
+  "invalidPages": [
+    { "id": "missing-id", "page": { "frames": [{}] }, "error": "missing or duplicate frame id" },
+    {
+      "id": "duplicate-id",
+      "page": { "frames": [{ "id": "a" }, { "id": "a", "parentId": "p" }] },
+      "error": "missing or duplicate frame id"
+    },
+    {
+      "id": "ambiguous-root",
+      "page": { "frames": [{ "id": "a" }, { "id": "b" }] },
+      "error": "ambiguous page root"
+    },
+    {
+      "id": "self-parent",
+      "page": { "frames": [{ "id": "a", "parentId": "a" }] },
+      "error": "cyclic frame parents"
+    },
+    {
+      "id": "cycle",
+      "page": {
+        "frames": [
+          { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+          { "id": "a", "parentId": "b" },
+          { "id": "b", "parentId": "a" }
+        ]
+      },
+      "error": "cyclic frame parents"
+    }
+  ]
+}

@@ -341,21 +341,40 @@ function currentWorlds(client, catalog, options) {
 
 function workerOrigins(reader, client, catalog) {
   const facts = new Map();
+  const inherited = new Map();
   const observe = (source) => {
     const sessions = new Map();
+    const documents = new Map();
     let cursor = 0;
     return () => {
       for (const event of source.events.slice(cursor)) {
         cursor++;
-        const { targetInfo: info, sessionId, context, targetId } = event.params ?? {};
+        const { targetInfo: info, sessionId, context, targetId, frame } = event.params ?? {};
+        const parent = sessions.get(event.sessionId);
+        const attached = event.method === 'Target.attachedToTarget';
+        if (info && attached) sessions.set(sessionId, info.targetId);
+        if (info && ['page', 'iframe', 'webview'].includes(info.type)) {
+          const current = documents.get(info.targetId);
+          if (!current || (!attached && (current.url !== info.url || info.securityOrigin)))
+            documents.set(info.targetId, info);
+        }
+        if (
+          parent &&
+          event.method === 'Page.frameNavigated' &&
+          (frame.id === parent || !frame.parentId)
+        )
+          documents.set(parent, frame);
         if (info && ['worker', 'shared_worker', 'service_worker'].includes(info.type)) {
-          if (event.method === 'Target.attachedToTarget') sessions.set(sessionId, info.targetId);
+          if (attached && info.type === 'worker' && !info.url && documents.has(parent)) {
+            const origin = catalog?.targetClass(documents.get(parent)).origin;
+            if (origin) inherited.set(info.targetId, origin);
+          }
           const own = facts.get(info.targetId) ?? {};
           for (const key of ['url', 'securityOrigin', 'contextOrigin'])
             if (info[key]) own[key] = info[key];
           facts.set(info.targetId, own);
         }
-        const own = facts.get(sessions.get(event.sessionId));
+        const own = facts.get(parent);
         if (
           own &&
           event.method === 'Runtime.executionContextCreated' &&
@@ -363,18 +382,40 @@ function workerOrigins(reader, client, catalog) {
           context.origin
         )
           own.contextOrigin = context.origin;
-        if (own && event.method === 'Runtime.executionContextsCleared') delete own.contextOrigin;
+        if (
+          documents.has(parent) &&
+          event.method === 'Runtime.executionContextCreated' &&
+          context.auxData?.isDefault &&
+          context.auxData.frameId === parent
+        )
+          documents.set(parent, { ...documents.get(parent), contextOrigin: context.origin });
+        if (event.method === 'Runtime.executionContextsCleared') {
+          if (own) delete own.contextOrigin;
+          if (documents.has(parent))
+            documents.set(parent, { ...documents.get(parent), contextOrigin: undefined });
+        }
         if (event.method === 'Target.detachedFromTarget') sessions.delete(sessionId);
-        if (event.method === 'Target.targetDestroyed') facts.delete(targetId);
+        if (event.method === 'Target.targetDestroyed') {
+          facts.delete(targetId);
+          documents.delete(targetId);
+          inherited.delete(targetId);
+        }
       }
     };
   };
-  const learnClient = observe(client);
-  const learnReader = observe(reader);
+  const learnClient = observe(client),
+    learnReader = observe(reader);
   return (info) => {
     learnReader();
     learnClient();
-    return catalog.target(info) || catalog.target(facts.get(info.targetId) ?? { url: '' });
+    const own = facts.get(info.targetId) ?? {};
+    if (catalog.targetClass(info).protected || catalog.targetClass(own).protected) return true;
+    return (
+      info.type === 'worker' &&
+      !info.url &&
+      !own.url &&
+      catalog.targetClass({ url: '', contextOrigin: inherited.get(info.targetId) }).protected
+    );
   };
 }
 

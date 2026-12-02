@@ -580,6 +580,7 @@ test('framed protectedWorker evaluates inside an iframe target session', async (
   const page = 'http://vault.example.test/doc?n=host-t';
   const workerUrl = 'http://vault.example.test/worker.js?n=t';
   const events = [];
+  let workerAutoAttach = false;
   let iframeAttached = false;
   let spawned = false;
   const reader = {
@@ -601,7 +602,18 @@ test('framed protectedWorker evaluates inside an iframe target session', async (
         }
         throw new Error(`unexpected attach ${params.targetId}`);
       }
-      if (method === 'Target.setAutoAttach') return {};
+      if (method === 'Target.setAutoAttach') {
+        if (sessionId === 'iframe-session') {
+          assert.deepEqual(params, {
+            autoAttach: true,
+            flatten: true,
+            waitForDebuggerOnStart: false,
+            filter: [{ type: 'worker' }, { exclude: true }],
+          });
+          workerAutoAttach = true;
+        }
+        return {};
+      }
       if (method === 'Runtime.runIfWaitingForDebugger') return {};
       if (method === 'Target.detachFromTarget') return {};
       if (method === 'Page.enable' || method === 'Runtime.enable') return {};
@@ -654,6 +666,7 @@ test('framed protectedWorker evaluates inside an iframe target session', async (
   assert.equal(out.workerTargetId, 'worker-1');
   assert.equal(out.framed, true);
   assert.equal(iframeAttached, true);
+  assert.equal(workerAutoAttach, true);
 });
 
 test('probeWorkerSessions treats rejections as neutral', async () => {
@@ -947,6 +960,115 @@ test('worker list, discovery and attach use the worker URL or its own reported o
       readerCalls.every((method) => method === 'Target.getTargetInfo'),
       JSON.stringify(readerCalls)
     );
+  } finally {
+    await guard.stop();
+  }
+});
+
+test('only an empty-URL dedicated worker inherits the attaching document session’s own origin', async () => {
+  const { emulatedGuard } = await import('./guard-emulator.mjs');
+  const { protectedOrigins } = JSON.parse(
+    await readFile(new URL('../../catalog.json', import.meta.url))
+  );
+  const seven = 'https://seven.sliccy.ai',
+    ordinary = 'https://ordinary.example';
+  const make = (id, type, url = '') => ({
+    targetId: id,
+    type,
+    url,
+    openerId: 'unrelated',
+    parentId: 'unrelated',
+  });
+  const attach = (info, child, owner) => ({
+    method: 'Target.attachedToTarget',
+    sessionId: owner,
+    params: { targetInfo: info, sessionId: child, waitingForDebugger: false },
+  });
+  const candidates = [
+    make('nested', 'worker'),
+    make('top-worker', 'worker'),
+    make('shared', 'shared_worker'),
+    make('service', 'service_worker'),
+    make('script', 'worker', ordinary + '/worker.js'),
+    make('no-owner', 'worker'),
+  ];
+  const top = make('top', 'page', ordinary + '/doc'),
+    iframe = make('iframe', 'iframe', 'about:blank');
+  const reader = {
+    events: [
+      attach(top, 'page-session'),
+      attach(iframe, 'iframe-session', 'page-session'),
+      {
+        method: 'Page.frameNavigated',
+        sessionId: 'iframe-session',
+        params: {
+          frame: { id: 'iframe', url: seven + '/doc', securityOrigin: seven, parentId: 'top' },
+        },
+      },
+      ...candidates.map((info, i) =>
+        attach(
+          info,
+          'w-' + info.targetId,
+          [
+            'iframe-session',
+            'page-session',
+            'iframe-session',
+            'iframe-session',
+            'iframe-session',
+            undefined,
+          ][i]
+        )
+      ),
+      {
+        method: 'Page.frameNavigated',
+        sessionId: 'iframe-session',
+        params: { frame: { id: 'iframe', url: ordinary, securityOrigin: ordinary } },
+      },
+    ],
+    async send(method, { targetId }) {
+      assert.equal(method, 'Target.getTargetInfo');
+      return { targetInfo: candidates.find((i) => i.targetId === targetId) };
+    },
+  };
+  const client = {
+    events: [],
+    async send(method, params) {
+      if (method === 'Target.getTargets') return { targetInfos: candidates };
+      if (method === 'Target.attachToTarget') return { sessionId: 's-' + params.targetId };
+      return {};
+    },
+  };
+  const guard = emulatedGuard(
+    { client, unguarded: reader },
+    { protectedOrigins, workerRules: true }
+  );
+  try {
+    client.events.push(
+      ...candidates.map((info) => ({
+        method: 'Target.targetCreated',
+        params: { targetInfo: info },
+      }))
+    );
+    await guard.client.waitEvent((e) => e.params.targetInfo?.targetId === 'no-owner', 500);
+    const ordinaryIds = candidates.slice(1).map((i) => i.targetId);
+    assert.deepEqual(
+      guard.client.events.map((e) => e.params.targetInfo.targetId),
+      ordinaryIds
+    );
+    const { targetInfos } = await guard.client.send('Target.getTargets', {});
+    assert.deepEqual(
+      targetInfos.map((i) => i.targetId),
+      ordinaryIds
+    );
+    await assert.rejects(
+      guard.client.send('Target.attachToTarget', { targetId: 'nested', flatten: true }),
+      /slicc: refused:/
+    );
+    for (const targetId of ordinaryIds)
+      assert.equal(
+        (await guard.client.send('Target.attachToTarget', { targetId, flatten: true })).sessionId,
+        's-' + targetId
+      );
   } finally {
     await guard.stop();
   }

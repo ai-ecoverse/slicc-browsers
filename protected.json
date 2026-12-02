@@ -962,6 +962,20 @@
     }
   ],
   "targets": [
+    {
+      "url": "",
+      "type": "worker",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true
+    },
+    {
+      "url": "",
+      "type": "worker",
+      "contextOrigin": "https://ordinary.example",
+      "role": "ordinary",
+      "protected": false
+    },
     { "url": "http://sliccy.ai/cdp-premise", "type": "page", "protected": false },
     { "url": "https://sliccy.ai/cdp-premise", "type": "page", "protected": false },
     { "url": "http://www.sliccy.ai/cdp-premise", "type": "page", "protected": true },

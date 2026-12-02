@@ -89,6 +89,21 @@ async function rows(ids, discovery, { observed, port, guarded = [], pageEvent, r
   }
 }
 
+test('only an explicitly admitted ordinary interception preserves the callback URL', () => {
+  const judge = engine();
+  const url = 'https://seven.sliccy.ai/path?q=1';
+  const event = { method: 'Network.requestIntercepted', params: { request: { url } } };
+  const ordinary = { url: 'https://ordinary.test/' };
+  const sealed = { url: errorPage, unreachableUrl: url };
+  for (const [options, frame, expected] of [
+    [{ admitProtectedNavigation: true }, ordinary, url],
+    [{ admitProtectedNavigation: true }, sealed, 'https://seven.sliccy.ai'],
+    [{ admitProtectedNavigation: true }, undefined, 'https://seven.sliccy.ai'],
+    [{}, ordinary, 'https://seven.sliccy.ai'],
+  ])
+    assert.equal(redactPageEvent(event, judge, options, frame).params.request.url, expected);
+});
+
 test('Page subscriptions redact failed destinations without changing ordinary URLs or lifecycle IDs', () => {
   const failed = 'https://vault.sliccy.ai/path?private=1#fragment',
     origin = 'https://vault.sliccy.ai',

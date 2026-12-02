@@ -944,7 +944,7 @@ function emulatedGuardPlain(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog, options.redirectSecrets)
+            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget))
         );
         const admitPause =
           options.admitProtectedNavigation &&
@@ -2142,7 +2142,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog, options.redirectSecrets)
+            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget))
         );
         const admitPause =
           options.admitProtectedNavigation &&

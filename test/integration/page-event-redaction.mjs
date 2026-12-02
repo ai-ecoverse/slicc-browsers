@@ -27,10 +27,16 @@ export function sealedEventFilter(engine) {
   };
 }
 
-export function redactPageEvent(event, engine, redirectSecrets = false) {
+export function redactPageEvent(event, engine, options = {}, frame) {
+  if (!engine) return event;
+  const admitted =
+    options.admitProtectedNavigation &&
+    event.method === 'Network.requestIntercepted' &&
+    frame &&
+    !engine.sealed(frame);
   if (
-    !engine ||
-    !(event.method.startsWith('Page.') || (!redirectSecrets && event.method.startsWith('Network.')))
+    !event.method.startsWith('Page.') &&
+    (!event.method.startsWith('Network.') || options.redirectSecrets || admitted)
   )
     return event;
   const project = (url) => {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { engine as jsEngine } from '@ai-ecoverse/slicc-browsers/engine-js';
 import catalog from '../../catalog.json' with { type: 'json' };
@@ -6,10 +7,31 @@ import { engine } from '../../engine.mjs';
 import vectors from '../../engine-vectors.json' with { type: 'json' };
 import { protectedOrigins } from '../../protected.mjs';
 
-function facts({ op, page, frame, method, params, observed, result }) {
+function facts({
+  op,
+  page,
+  frame,
+  method,
+  params,
+  observed,
+  result,
+  addressed,
+  context,
+  url,
+  ownerProtected,
+}) {
+  if (op === 'har') return { url, ownerProtected };
   if (op === 'capture') return frame;
   if (op === 'page') return vectors.pages[page];
-  return { method, params, observed, result, page: vectors.pages[page] };
+  return {
+    method,
+    params,
+    observed,
+    result,
+    page: vectors.pages[page],
+    addressed: vectors.proofs[addressed],
+    context: vectors.proofs[context],
+  };
 }
 
 test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI', () => {
@@ -18,14 +40,39 @@ test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI',
   const standalone = protectedOrigins(catalog.protectedOrigins);
   for (const row of vectors.rows) {
     const input = facts(row);
-    assert.equal(JSON.stringify(js[row.op](input)), JSON.stringify(e[row.op](input)), row.id);
-    assert.deepEqual(e[row.op](input), row.expect, row.id);
-    assert.deepEqual(standalone[row.op](input), row.expect, row.id);
+    const args = row.op === 'har' ? [input.url, input.ownerProtected] : [input];
+    for (const binding of [e, js, standalone])
+      assert.deepEqual(binding[row.op](...args), row.expect, row.id);
   }
   assert.deepEqual(
     e.batch(vectors.rows.map((row) => ({ op: row.op, ...facts(row) }))),
     vectors.rows.map((row) => row.expect)
   );
+});
+
+test('every mixed allowlist entry has a positive and a missing-proof row, with no prefix rules', () => {
+  for (const op of ['command', 'event']) {
+    const names = readFileSync(new URL(`../../src/engine/${op}.table`, import.meta.url), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => line.split(' ')[0]);
+    assert.equal(new Set(names).size, names.length);
+    for (const method of names) {
+      assert.match(method, /^[A-Z][A-Za-z]+\.[a-z][A-Za-z]+$/);
+      for (const suffix of ['proved', 'unproved']) {
+        const row = vectors.rows.find((r) => r.id === `${op}.${method}.${suffix}`);
+        assert.equal(row?.method, method);
+        assert.equal(engine().page(vectors.pages[row.page]).mixed, true, row.id);
+        assert.ok(
+          (suffix === 'proved'
+            ? ['allow', 'pass', 'rewrite']
+            : ['refuse', 'drop', 'internal']
+          ).includes(row.expect.action),
+          row.id
+        );
+      }
+    }
+  }
 });
 
 test('capture roles and extension method restrictions follow the loaded catalog', () => {

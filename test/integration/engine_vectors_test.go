@@ -17,13 +17,16 @@ func TestMixedPageVectors(t *testing.T) {
 			ID, Error string
 			Page      engine.ReadPageFacts
 		}
-		Pages map[string]engine.ReadPageFacts
-		Rows  []struct {
-			ID, Op, Page, Method string
-			Frame                engine.ReadPageFrame
-			Observed             *engine.Observation
-			Params, Result       json.RawMessage
-			Expect               any
+		Proofs map[string]json.RawMessage
+		Pages  map[string]json.RawMessage
+		Rows   []struct {
+			ID, Op, Page, Method, Addressed, Context string
+			URL                                      string
+			OwnerProtected                           *bool
+			Frame                                    engine.ReadPageFrame
+			Observed                                 *engine.Observation
+			Params, Result                           json.RawMessage
+			Expect                                   any
 		}
 	}
 	if !json.Valid(browsers.EngineVectorsSchemaJSON()) {
@@ -48,16 +51,32 @@ func TestMixedPageVectors(t *testing.T) {
 		}
 		for _, r := range v.Rows {
 			t.Run(r.ID, func(t *testing.T) {
-				page := v.Pages[r.Page]
+				var page engine.MeasuredPage
+				if r.Page != "" {
+					if err := json.Unmarshal(v.Pages[r.Page], &page); err != nil {
+						t.Fatal(err)
+					}
+				}
 				var result any
 				var err error
+				f := engine.DispatchFacts{Method: r.Method, Params: r.Params, Page: page, Addressed: v.Proofs[r.Addressed], Context: v.Proofs[r.Context]}
 				switch r.Op {
+				case "command":
+					result, err = e.Command(f)
+				case "event":
+					result, err = e.Event(f)
+				case "har":
+					result, err = e.HARForFrame(r.URL, r.OwnerProtected)
 				case "capture":
 					result, err = e.CaptureRead(r.Frame)
 				case "page":
-					result, err = e.PageRead(page)
+					var read engine.ReadPageFacts
+					if err := json.Unmarshal(v.Pages[r.Page], &read); err != nil {
+						t.Fatal(err)
+					}
+					result, err = e.PageRead(read)
 				case "reply":
-					result, err = e.ReplyRead(engine.ReadReplyFacts{Method: r.Method, Params: r.Params, Result: r.Result, Page: page, Observed: r.Observed})
+					result, err = e.ReplyMeasured(engine.MeasuredReply{Method: r.Method, Params: r.Params, Result: r.Result, Page: page, Observed: r.Observed, Addressed: f.Addressed})
 				default:
 					t.Fatal("unknown op", r.Op)
 				}
@@ -79,6 +98,9 @@ func TestMixedPageVectors(t *testing.T) {
 		}
 		if err := e.Close(); err != nil {
 			t.Fatal(err)
+		}
+		if reply, err := e.ReplyMeasured(engine.MeasuredReply{}); err == nil || reply.Action != "refuse" {
+			t.Fatal("measured reply released after close")
 		}
 		if p, err := e.Page(engine.PageFacts{}); err == nil || !p.Mixed {
 			t.Fatal("clean page after close")

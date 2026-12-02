@@ -73,6 +73,40 @@ pub struct ReadPageFrame {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeasuredFrame {
+    #[serde(flatten)]
+    pub frame: PageFrame,
+    pub document_box: Option<Rect>,
+    #[serde(default)]
+    pub origin_read: OriginRead,
+}
+
+impl From<PageFrame> for MeasuredFrame {
+    fn from(frame: PageFrame) -> Self {
+        Self {
+            frame,
+            document_box: None,
+            origin_read: OriginRead::None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Viewport {
+    pub width: f64,
+    pub height: f64,
+    pub device_scale_factor: f64,
+    pub page_scale_factor: Option<f64>,
+    pub offset_x: Option<f64>,
+    pub offset_y: Option<f64>,
+    pub offset_top: Option<f64>,
+    pub scroll_offset_x: Option<f64>,
+    pub scroll_offset_y: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct PageFacts {
     pub frames: Vec<PageFrame>,
     pub revision: Option<String>,
@@ -104,6 +138,40 @@ impl From<PageFacts> for ReadPageFacts {
     }
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct MeasuredPage {
+    pub viewport: Option<Viewport>,
+    pub frames: Vec<MeasuredFrame>,
+    pub revision: Option<String>,
+}
+
+impl From<PageFacts> for MeasuredPage {
+    fn from(page: PageFacts) -> Self {
+        Self {
+            frames: page.frames.into_iter().map(Into::into).collect(),
+            revision: page.revision,
+            viewport: None,
+        }
+    }
+}
+
+impl From<ReadPageFacts> for MeasuredPage {
+    fn from(page: ReadPageFacts) -> Self {
+        Self {
+            frames: page
+                .frames
+                .into_iter()
+                .map(|f| MeasuredFrame {
+                    frame: f.frame,
+                    origin_read: f.origin_read,
+                    document_box: None,
+                })
+                .collect(),
+            revision: page.revision,
+            viewport: None,
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Capture {
@@ -152,6 +220,7 @@ impl From<DocumentPageDecision> for PageDecision {
 
 pub(super) struct Placed<'a> {
     pub facts: &'a PageFrame,
+    pub document_box: Option<&'a Rect>,
     pub class: DocumentClass,
     pub foreign_extension: bool,
 }
@@ -181,6 +250,7 @@ impl Placed<'_> {
 }
 
 pub(super) struct Partition<'a> {
+    pub viewport: Option<&'a Viewport>,
     pub frames: BTreeMap<&'a str, Placed<'a>>,
     pub root: Option<&'a str>,
 }
@@ -190,6 +260,12 @@ impl Partition<'_> {
         self.root
             .and_then(|id| self.frames.get(id))
             .is_some_and(|root| root.class.protected)
+    }
+
+    pub(super) fn root_sealed(&self) -> bool {
+        self.root
+            .and_then(|id| self.frames.get(id))
+            .is_some_and(|p| p.class.sealed)
     }
 
     pub(super) fn mixed(&self) -> bool {
@@ -313,7 +389,12 @@ impl Engine {
         )
     }
 
-    fn place<'a>(&self, f: &'a PageFrame, origin_read: OriginRead) -> Placed<'a> {
+    fn place<'a>(
+        &self,
+        f: &'a PageFrame,
+        origin_read: OriginRead,
+        document_box: Option<&'a Rect>,
+    ) -> Placed<'a> {
         let class = self.document_class(f, origin_read);
         let foreign_extension = !class.sealed
             && class
@@ -322,32 +403,44 @@ impl Engine {
                 .is_some_and(|o| self.extension_frame(o));
         Placed {
             facts: f,
+            document_box,
             class,
             foreign_extension,
         }
     }
 
     pub fn capture(&self, facts: &PageFrame) -> Capture {
-        self.place(facts, OriginRead::None).capture()
+        self.place(facts, OriginRead::None, None).capture()
     }
 
     pub fn capture_read(&self, f: &ReadPageFrame) -> Capture {
-        self.place(&f.frame, f.origin_read).capture()
+        self.place(&f.frame, f.origin_read, None).capture()
     }
 
-    pub(super) fn partition<'a>(
+    pub(super) fn partition<'a>(&self, page: &'a MeasuredPage) -> Result<Partition<'a>, String> {
+        self.partition_frames(
+            page.frames
+                .iter()
+                .map(|m| (&m.frame, m.origin_read, m.document_box.as_ref())),
+            page.viewport.as_ref(),
+        )
+    }
+
+    fn partition_frames<'a>(
         &self,
-        frames: impl Iterator<Item = (&'a PageFrame, OriginRead)>,
+        frames: impl Iterator<Item = (&'a PageFrame, OriginRead, Option<&'a Rect>)>,
+        viewport: Option<&'a Viewport>,
     ) -> Result<Partition<'a>, String> {
         let mut view = Partition {
+            viewport,
             frames: BTreeMap::new(),
             root: None,
         };
-        for (frame, origin_read) in frames {
+        for (frame, origin_read, bounds) in frames {
             if frame.id.is_empty()
                 || view
                     .frames
-                    .insert(&frame.id, self.place(frame, origin_read))
+                    .insert(&frame.id, self.place(frame, origin_read, bounds))
                     .is_some()
             {
                 return Err("missing or duplicate frame id".into());
@@ -385,14 +478,16 @@ impl Engine {
     }
 
     pub fn page_document(&self, facts: &PageFacts) -> Result<DocumentPageDecision, String> {
-        Ok(Self::page_decision(self.partition(
-            facts.frames.iter().map(|f| (f, OriginRead::None)),
+        Ok(Self::page_decision(self.partition_frames(
+            facts.frames.iter().map(|f| (f, OriginRead::None, None)),
+            None,
         )?))
     }
 
     pub fn page_read(&self, p: &ReadPageFacts) -> Result<DocumentPageDecision, String> {
-        Ok(Self::page_decision(self.partition(
-            p.frames.iter().map(|f| (&f.frame, f.origin_read)),
+        Ok(Self::page_decision(self.partition_frames(
+            p.frames.iter().map(|f| (&f.frame, f.origin_read, None)),
+            None,
         )?))
     }
 

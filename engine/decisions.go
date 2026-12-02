@@ -101,7 +101,12 @@ func classify(e *Engine, request any) (URLClass, error) {
 }
 
 func (e *Engine) HAR(url string) (Har, error) {
-	v, err := callJSON(e, map[string]string{"op": "har", "url": url}, true, func(data json.RawMessage) (Har, error) {
+	ordinary := false
+	return e.HARForFrame(url, &ordinary)
+}
+
+func (e *Engine) HARForFrame(url string, ownerProtected *bool) (Har, error) {
+	v, err := callJSON(e, map[string]any{"op": "har", "url": url, "ownerProtected": ownerProtected}, true, func(data json.RawMessage) (Har, error) {
 		h, err := decode[Har](data)
 		if err == nil && h != Include && h != Exclude {
 			return Exclude, errors.New("invalid engine HAR verdict")

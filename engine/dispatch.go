@@ -1,0 +1,118 @@
+package engine
+
+import (
+	"encoding/json"
+	"errors"
+)
+
+type Viewport struct {
+	OffsetX           *float64 `json:"offsetX,omitempty"`
+	OffsetY           *float64 `json:"offsetY,omitempty"`
+	Width             float64  `json:"width"`
+	Height            float64  `json:"height"`
+	DeviceScaleFactor float64  `json:"deviceScaleFactor"`
+	PageScaleFactor   *float64 `json:"pageScaleFactor,omitempty"`
+	OffsetTop         *float64 `json:"offsetTop,omitempty"`
+	ScrollOffsetX     *float64 `json:"scrollOffsetX,omitempty"`
+	ScrollOffsetY     *float64 `json:"scrollOffsetY,omitempty"`
+}
+
+type MeasuredFrame struct {
+	ReadPageFrame
+	DocumentBox *Rect `json:"documentBox,omitempty"`
+}
+
+type MeasuredPage struct {
+	Frames   []MeasuredFrame `json:"frames"`
+	Revision string          `json:"revision,omitempty"`
+	Viewport *Viewport       `json:"viewport,omitempty"`
+}
+
+type MeasuredReply struct {
+	Method    string          `json:"method"`
+	Params    json.RawMessage `json:"params,omitempty"`
+	Result    json.RawMessage `json:"result"`
+	Page      MeasuredPage    `json:"page"`
+	Observed  *Observation    `json:"observed,omitempty"`
+	Addressed json.RawMessage `json:"addressed,omitempty"`
+}
+
+func (e *Engine) ReplyMeasured(facts MeasuredReply) (ReplyDecision, error) {
+	v, err := callJSON(e, struct {
+		Op string `json:"op"`
+		MeasuredReply
+	}{"reply", facts}, false, decodeReply)
+	if err != nil {
+		return ReplyDecision{Action: "refuse", Reason: "engine.failure"}, err
+	}
+	return v, nil
+}
+
+type DispatchFacts struct {
+	Method    string          `json:"method"`
+	Params    json.RawMessage `json:"params"`
+	Page      MeasuredPage    `json:"page"`
+	Addressed json.RawMessage `json:"addressed,omitempty"`
+	Context   json.RawMessage `json:"context,omitempty"`
+}
+
+type CommandDecision struct {
+	Action      string `json:"action"`
+	Reason      string `json:"reason,omitempty"`
+	ReplyFilter string `json:"replyFilter,omitempty"`
+}
+
+type EventDecision struct {
+	Action string          `json:"action"`
+	Params json.RawMessage `json:"params,omitempty"`
+}
+
+type dispatchRequest struct {
+	Op string `json:"op"`
+	DispatchFacts
+}
+
+func decodeCommand(data json.RawMessage) (CommandDecision, error) {
+	v, err := decode[CommandDecision](data)
+	if err != nil {
+		return CommandDecision{}, err
+	}
+	if v.Action == "allow" && v.Reason == "" || v.Action == "refuse" && v.Reason != "" && v.ReplyFilter == "" {
+		return v, nil
+	}
+	return CommandDecision{}, errors.New("invalid engine command decision")
+}
+
+func (e *Engine) Command(f DispatchFacts) (CommandDecision, error) {
+	v, err := callJSON(e, dispatchRequest{"command", f}, false, decodeCommand)
+	if err != nil {
+		return CommandDecision{Action: "refuse", Reason: "engine.failure"}, err
+	}
+	return v, nil
+}
+
+func decodeEvent(data json.RawMessage) (EventDecision, error) {
+	v, err := decode[EventDecision](data)
+	if err != nil {
+		return EventDecision{}, err
+	}
+	switch v.Action {
+	case "pass", "internal", "drop":
+		if len(v.Params) == 0 {
+			return v, nil
+		}
+	case "rewrite":
+		if len(v.Params) > 0 && v.Params[0] == '{' {
+			return v, nil
+		}
+	}
+	return EventDecision{}, errors.New("invalid engine event decision")
+}
+
+func (e *Engine) Event(f DispatchFacts) (EventDecision, error) {
+	v, err := callJSON(e, dispatchRequest{"event", f}, false, decodeEvent)
+	if err != nil {
+		return EventDecision{Action: "drop"}, err
+	}
+	return v, nil
+}

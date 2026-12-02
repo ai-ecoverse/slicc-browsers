@@ -62,10 +62,12 @@ test('engine vector IDs are unique and each named partition exists', async () =>
   const run = await validateMutation((v) => {
     v.rows[1].id = v.rows[0].id;
     v.rows[1].page = 'missing';
+    v.rows.find((r) => r.op === 'command').addressed = 'missing';
   }, 'engine-vectors.json');
   assert.equal(run.status, 1);
   assert.match(run.stderr, /engine-vectors.json: duplicate row/);
   assert.match(run.stderr, /engine-vectors.json: unknown page missing/);
+  assert.match(run.stderr, /engine-vectors.json: unknown proof missing/);
 });
 
 test('validate checks both missing and spurious unparseable URL flags', async () => {

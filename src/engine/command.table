@@ -1,0 +1,88 @@
+Page.getFrameTree tree
+Page.getResourceTree tree
+Page.getLayoutMetrics layout
+Page.captureScreenshot capture format? quality? clip? fromSurface? captureBeyondViewport? optimizeForSpeed?
+Page.printToPDF capture landscape? displayHeaderFooter? printBackground? scale? paperWidth? paperHeight? marginTop? marginBottom? marginLeft? marginRight? pageRanges? headerTemplate? footerTemplate? preferCSSPageSize? transferMode? generateTaggedPDF? generateDocumentOutline?
+Page.startScreencast capture format? quality? maxWidth? maxHeight? everyNthFrame? maxFramesInFlight? sendLastFrame?
+Page.createIsolatedWorld world frameId worldName? grantUniveralAccess?
+Runtime.evaluate eval expression uniqueContextId? returnByValue? generatePreview? silent? awaitPromise? userGesture? throwOnSideEffect? objectGroup? timeout? disableBreaks? replMode? includeCommandLineAPI? allowUnsafeEvalBlockedByCSP? serializationOptions?
+Runtime.callFunctionOn call functionDeclaration uniqueContextId? objectId? arguments? silent? returnByValue? generatePreview? userGesture? awaitPromise? objectGroup? throwOnSideEffect?
+Runtime.getProperties props objectId ownProperties generatePreview?
+DOM.describeNode node objectId
+DOM.getDocument dom depth? pierce?
+DOM.getFlattenedDocument flat depth? pierce?
+DOMSnapshot.captureSnapshot snapshot computedStyles includePaintOrder? includeDOMRects? includeBlendedBackgroundColors? includeTextColorOpacities?
+Accessibility.getFullAXTree ax frameId depth?
+Accessibility.getRootAXNode ax frameId
+Input.dispatchMouseEvent hit type x y modifiers? timestamp? button? buttons? clickCount? force? tangentialPressure? tiltX? tiltY? twist? deltaX? deltaY? pointerType?
+Input.dispatchDragEvent hit type x y data modifiers?
+Input.dispatchTouchEvent touch type touchPoints modifiers? timestamp?
+Input.dispatchKeyEvent focus type modifiers? timestamp? text? unmodifiedText? keyIdentifier? code? key? windowsVirtualKeyCode? nativeVirtualKeyCode? autoRepeat? isKeypad? isSystemKey? location? commands?
+Page.enable ack enableFileChooserOpenedEvent?
+Page.disable ack
+Runtime.enable ack
+Runtime.disable ack
+Runtime.runIfWaitingForDebugger ack
+Runtime.releaseObject release objectId
+Runtime.releaseObjectGroup release objectGroup
+DOM.enable ack includeWhitespace?
+DOM.disable ack
+DOMSnapshot.enable ack
+DOMSnapshot.disable ack
+Accessibility.enable ack
+Accessibility.disable ack
+DOMStorage.enable ack
+DOMStorage.disable ack
+IndexedDB.enable ack
+IndexedDB.disable ack
+Network.enable ack maxTotalBufferSize? maxResourceBufferSize? maxPostDataSize? reportDirectSocketTraffic? enableDurableMessages?
+Network.disable ack
+Log.enable ack
+Log.disable ack
+Fetch.enable ack patterns? handleAuthRequests?
+Fetch.disable ack
+Page.bringToFront top
+Page.close top
+Page.stopLoading top
+Page.stopScreencast top
+Page.setLifecycleEventsEnabled top enabled
+Page.setWebLifecycleState top state
+Page.handleJavaScriptDialog dialog accept promptText?
+Page.navigate navigate url frameId? referrer? referrerPolicy? transitionType?
+Page.reload reload ignoreCache? loaderId? checkForRepost?
+Page.navigateToHistoryEntry history entryId
+Page.getNavigationHistory historyList
+Browser.getWindowForTarget ownTarget targetId?
+Browser.getWindowBounds window windowId
+Browser.setWindowBounds resize windowId bounds
+Storage.getStorageKeyForFrame storageFrame frameId
+Storage.getUsageAndQuota origin origin
+DOMStorage.getDOMStorageItems storage storageId
+DOMStorage.setDOMStorageItem storage storageId key value
+DOMStorage.removeDOMStorageItem storage storageId key
+DOMStorage.clear storage storageId
+IndexedDB.requestDatabaseNames scope securityOrigin? storageKey? storageBucket?
+IndexedDB.requestDatabase scope securityOrigin? storageKey? storageBucket? databaseName
+IndexedDB.requestData scope securityOrigin? storageKey? storageBucket? databaseName objectStoreName indexName? skipCount pageSize keyRange?
+IndexedDB.getMetadata scope securityOrigin? storageKey? storageBucket? databaseName objectStoreName
+IndexedDB.deleteDatabase scope securityOrigin? storageKey? storageBucket? databaseName
+IndexedDB.deleteObjectStoreEntries scope securityOrigin? storageKey? storageBucket? databaseName objectStoreName keyRange
+IndexedDB.clearObjectStore scope securityOrigin? storageKey? storageBucket? databaseName objectStoreName
+CacheStorage.requestCacheNames scope securityOrigin? storageKey? storageBucket?
+CacheStorage.requestEntries cache cacheId skipCount? pageSize? pathFilter?
+CacheStorage.requestCachedResponse cache cacheId requestURL requestHeaders
+CacheStorage.deleteCache cache cacheId
+CacheStorage.deleteEntry cache cacheId request
+FileSystem.getDirectory filesystem bucketFileSystemLocator
+Storage.clearDataForStorageKey clearStorage storageKey storageTypes
+Storage.clearDataForOrigin clearOrigin origin storageTypes
+Network.getRequestPostData request requestId
+Network.getResponseBody request requestId
+Fetch.getResponseBody pauseBody requestId
+Fetch.continueRequest pause requestId
+Fetch.continueResponse pause requestId
+Fetch.failRequest pause requestId errorReason
+Fetch.continueWithAuth auth requestId authChallengeResponse
+IO.read stream handle offset? size?
+IO.close stream handle
+Page.screencastFrameAck castAck sessionId

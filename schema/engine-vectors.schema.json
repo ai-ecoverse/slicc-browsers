@@ -50,11 +50,111 @@
                 "$ref": "#/$defs/observation",
                 "description": "Record the dispatch revision. For a capture, observed.mixed is the logical OR of all mixed observations from dispatch through release, including both endpoints (per screencast frame). At release pass the freshly verified page. Reject an unstable mixed capture; apply screenshot and screencast masks privately. PDFs requiring blanking are refused, not overpainted."
               },
-              "expect": { "$ref": "#/$defs/replyDecision" }
+              "expect": { "$ref": "#/$defs/replyDecision" },
+              "addressed": { "type": "string", "minLength": 1 }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "op", "page", "method", "params", "expect"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "op": { "const": "command" },
+              "page": { "type": "string", "minLength": 1 },
+              "method": { "type": "string", "minLength": 1 },
+              "params": { "type": "object" },
+              "addressed": { "type": "string", "minLength": 1 },
+              "expect": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["action"],
+                    "properties": {
+                      "action": { "const": "allow" },
+                      "replyFilter": { "type": "string", "minLength": 1 }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["action", "reason"],
+                    "properties": {
+                      "action": { "const": "refuse" },
+                      "reason": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "op", "page", "method", "params", "expect"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "op": { "const": "event" },
+              "page": { "type": "string", "minLength": 1 },
+              "method": { "type": "string", "minLength": 1 },
+              "params": { "type": "object" },
+              "context": { "type": "string", "minLength": 1 },
+              "expect": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["action"],
+                    "properties": { "action": { "const": "pass" } }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["action"],
+                    "properties": { "action": { "const": "drop" } }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["action"],
+                    "properties": { "action": { "const": "internal" } }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["action", "params"],
+                    "properties": {
+                      "action": { "const": "rewrite" },
+                      "params": { "type": "object" }
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "op", "url", "ownerProtected", "expect"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "op": { "const": "har" },
+              "url": { "type": "string" },
+              "ownerProtected": {
+                "type": ["boolean", "null"],
+                "description": "Use the owning frame’s current engine-produced protected verdict for a correlated record, not the recording page’s verdict. Explicit null means no attributable owner: exclude. Omitting this optional ABI field retains the legacy URL-only operation."
+              },
+              "expect": { "enum": ["include", "exclude"] }
             }
           }
         ]
       }
+    },
+    "proofs": {
+      "type": "object",
+      "description": "Named fixture sets of trusted, session-owned observations. They never come from CDP params. The adapter verifies the containing page revision again at release; revisions cover realm and handle liveness as well as placement. Before send, translate numeric or default Runtime selectors into the observed uniqueContextId; do not send an unpinned selector. At event observation retain the revision, session, frame, loader, unique realm or request hop generation. A queued Fetch item needs both that original observation and current placement at take time. An event pass authorizes this frame attribution only; existing cookie, header, redirect and other independent filters still apply. A screencast rewrite supplies a private mask plan, never raw pixels.",
+      "additionalProperties": { "$ref": "#/$defs/proof" }
     },
     "invalidPages": {
       "type": "array",
@@ -93,16 +193,8 @@
         "type": { "type": "string" },
         "shown": { "type": "boolean" },
         "box": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["x", "y", "width", "height"],
-          "properties": {
-            "x": { "type": "number" },
-            "y": { "type": "number" },
-            "width": { "type": "number" },
-            "height": { "type": "number" }
-          },
-          "description": "Frame box in the top page CSS pixel coordinate system of this capture. A zero area is a measured empty box, not a missing measurement."
+          "$ref": "#/$defs/rect",
+          "description": "Measured top-level viewport-relative CSS pixels. A zero area is a measured empty box."
         },
         "defaultContext": {
           "type": "object",
@@ -117,7 +209,11 @@
         },
         "opener": { "type": "string" },
         "previous": { "type": "boolean" },
-        "creator": { "type": "string" }
+        "creator": { "type": "string" },
+        "documentBox": {
+          "$ref": "#/$defs/rect",
+          "description": "Document-relative CSS pixels in the actual beyond-viewport capture layout, not viewport bounds from before relayout."
+        }
       }
     },
     "page": {
@@ -138,11 +234,28 @@
           "type": "string",
           "minLength": 1,
           "description": "Guard-owned identity of this page observation, invalidated on membership, document, origin, geometry, visibility or focus changes. Use newly verified facts at release."
+        },
+        "viewport": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["width", "height", "deviceScaleFactor"],
+          "properties": {
+            "width": { "type": "number", "exclusiveMinimum": 0 },
+            "height": { "type": "number", "exclusiveMinimum": 0 },
+            "deviceScaleFactor": { "type": "number", "exclusiveMinimum": 0 },
+            "pageScaleFactor": { "type": "number", "exclusiveMinimum": 0 },
+            "offsetTop": { "type": "number" },
+            "offsetX": { "type": "number" },
+            "offsetY": { "type": "number" },
+            "scrollOffsetX": { "type": "number" },
+            "scrollOffsetY": { "type": "number" }
+          },
+          "description": "Current capture surface in DIP and device scale in output pixels/DIP. Supply pageScaleFactor, offsetX and offsetY from Page.getLayoutMetrics.cssVisualViewport (scale, offsetX, offsetY); offsets are visual displacement within the layout viewport in CSS pixels. offsetTop is the screencast top inset in DIP. scrollOffsetX/Y locate the layout viewport in document CSS pixels for a screenshot clip. Bind these measurements and the boxes to the capture revision. A screencast frame must match all six geometry fields of its metadata."
         }
       }
     },
     "capture": {
-      "description": "Frame-local pixel decision, not permission to publish a capture. A mixed-page reply supplies the complete mask or a refusal, including the method-specific extension policy.",
+      "description": "Frame-local pixel decision, not permission to publish a capture. A mixed-page reply supplies the complete mask or a refusal, including the method-specific extension policy. Output rects are in encoded-image pixels. Cover all touched pixels (floor near edges, ceil far edges, intersect with image bounds). A clipped surface capture subtracts the document-relative clip origin in the matching box space and multiplies by clip.scale and deviceScaleFactor; it ignores pinch scale and visual offsets. Without a surface clip, subtract the measured visual offsets and multiply by the pinch scale. An unclipped surface raster also uses deviceScaleFactor. A fromSurface:false view raster ignores clip, device scale and captureBeyondViewport. A screencast is bounded by the smaller width/height ratio and the native raster scale; scale the viewport box and account for page zoom and top inset. Pass original startScreencast params in context.screencastParams for every frame, even {}.",
       "enum": ["allow", "blank"]
     },
     "observation": {
@@ -213,6 +326,37 @@
           }
         }
       ]
+    },
+    "proof": {
+      "type": "object",
+      "properties": {
+        "level": { "enum": ["browser", "page", "child"] },
+        "visibility": { "enum": ["public", "private", "quarantined", "tombstone"] },
+        "sessionId": { "type": "string", "minLength": 1 },
+        "revision": { "type": "string", "minLength": 1 },
+        "boundFrames": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "observed": { "type": "object" },
+        "child": {
+          "type": "object",
+          "description": "A routed child receipt binds sessionId to parentSessionId, targetId and revision. Non-public children are never delivered. On a non-mixed page the reported targetInfo can prove an ordinary child without a receipt. For absent or empty targetInfo supply the bound child’s retained targetInfo, or a bound public attached/retiredOrdinary receipt. For an empty-URL dedicated worker without its own reported origin, context.frame identifies the attaching document and loader. Shared and service worker routes need their own script URL, never an owner verdict."
+        },
+        "queued": {
+          "type": "boolean",
+          "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. An immediate event on a never-mixed page needs no queue receipt."
+        }
+      },
+      "additionalProperties": true
+    },
+    "rect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x", "y", "width", "height"],
+      "properties": {
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" }
+      }
     }
   }
 }

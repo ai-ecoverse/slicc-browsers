@@ -65,6 +65,9 @@ export function protectedOrigins(rules, extraOrigins = []) {
     url: (value, options) =>
       url(string(value) ?? invalidURL, { readOnly: Boolean(options?.readOnly) }),
     target: (input) => target(facts(input)),
+    command: matcher.command,
+    event: matcher.event,
+    har: matcher.har,
     page: matcher.page,
     capture: matcher.capture,
     reply: matcher.reply,

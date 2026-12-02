@@ -46,6 +46,25 @@ function valid(request, result) {
         typeof result.digest === 'string' &&
         exec(/^[0-9a-f]{16}$/, result.digest) !== null
       );
+    case 'command':
+      return (
+        record(result) &&
+        ((result.action === 'allow' &&
+          (Object.keys(result).length === 1 ||
+            (Object.keys(result).length === 2 && typeof result.replyFilter === 'string'))) ||
+          (result.action === 'refuse' &&
+            Object.keys(result).length === 2 &&
+            typeof result.reason === 'string'))
+      );
+    case 'event':
+      return (
+        record(result) &&
+        ((Object.keys(result).length === 1 &&
+          includes(['pass', 'drop', 'internal'], result.action)) ||
+          (Object.keys(result).length === 2 &&
+            result.action === 'rewrite' &&
+            record(result.params)))
+      );
     case 'page':
       return (
         typeof result?.mixed === 'boolean' &&
@@ -139,6 +158,8 @@ export function engine(config = {}) {
     urlReadOnly: (url) => call({ op: 'url', url, readOnly: true }),
     urlClass: (url) => call({ op: 'urlClass', url }),
     target: (facts) => call({ ...facts, op: 'target' }),
+    command: (facts) => call({ ...facts, op: 'command' }),
+    event: (facts) => call({ ...facts, op: 'event' }),
     page: (facts) => call({ ...facts, op: 'page' }),
     capture: (facts) => call({ ...facts, op: 'capture' }),
     reply: (facts) => call({ ...facts, op: 'reply' }),
@@ -153,7 +174,7 @@ export function engine(config = {}) {
     storageKey: (key) => call({ op: 'storageKey', key }),
     foreignWorld: (origin) => call({ op: 'foreignWorld', origin }),
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
-    har: (url) => call({ op: 'har', url }),
+    har: (url, ownerProtected) => call({ op: 'har', url, ownerProtected }),
     zoneHost: (host) => call({ op: 'zoneHost', host }),
     inheriting: (url) => call({ op: 'inheriting', url }),
     refusal: (key) => call({ op: 'refusal', key }),

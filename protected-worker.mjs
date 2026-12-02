@@ -345,6 +345,13 @@ async function readyEvaluate(reader, sessionId, pageUrl, hostUrl, budget, sessio
     return read.ok && ['interactive', 'complete'].includes(read.result?.result?.value);
   }, budget);
   if (!loaded) throw new Error('protected worker page did not become ready');
+  await outcome(
+    reader.send(
+      'Target.setAutoAttach',
+      { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
+      sessionId
+    )
+  );
   if (hostUrl) return framedEvaluate(reader, sessionId, pageUrl, budget, sessions);
   return {
     frameTargetId: undefined,
@@ -467,13 +474,6 @@ export async function protectedWorker({
       targetId: pageTargetId,
       flatten: true,
     }));
-    await outcome(
-      reader.send(
-        'Target.setAutoAttach',
-        { autoAttach: true, waitForDebuggerOnStart: false, flatten: true },
-        sessionId
-      )
-    );
     const { evaluate, frameTargetId, frameId } = await readyEvaluate(
       reader,
       sessionId,
@@ -483,6 +483,7 @@ export async function protectedWorker({
       sessions
     );
     const owners = new Set([pageTargetId, frameTargetId, frameId].filter(Boolean));
+    const start = reader.events.length;
     const found = await spawnAndFind(
       reader,
       spec,
@@ -494,6 +495,22 @@ export async function protectedWorker({
       owners,
       evaluate
     );
+    if (kind === 'dedicated' && !found.url) {
+      const ownerSession = sessions.at(-1) ?? sessionId;
+      const attached = await waitFor(
+        () =>
+          reader.events
+            .slice(start)
+            .some(
+              (e) =>
+                e.method === 'Target.attachedToTarget' &&
+                e.sessionId === ownerSession &&
+                e.params?.targetInfo?.targetId === found.targetId
+            ),
+        budget
+      );
+      if (!attached) throw new Error('empty-URL worker has no observed owner attachment');
+    }
     const exists = await outcome(evaluate(spec.exists));
     if (!exists.ok || exists.result?.result?.value !== true)
       throw new Error(`protected ${kind} worker existence check failed`);

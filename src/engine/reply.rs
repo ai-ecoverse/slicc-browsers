@@ -1,4 +1,4 @@
-use super::page::{Capture, PageFacts, PageFrame, Partition, ReadPageFacts};
+use super::page::{MeasuredPage, PageFacts, PageFrame, Partition, ReadPageFacts};
 use super::Engine;
 use super::OriginRead;
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,44 @@ impl From<ReplyFacts> for ReadReplyFacts {
         }
     }
 }
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct MeasuredReply {
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+    pub result: Value,
+    pub page: MeasuredPage,
+    pub observed: Option<Observation>,
+    #[serde(default)]
+    pub addressed: Value,
+}
+
+impl From<ReplyFacts> for MeasuredReply {
+    fn from(f: ReplyFacts) -> Self {
+        Self {
+            method: f.method,
+            params: f.params,
+            result: f.result,
+            page: f.page.into(),
+            observed: f.observed,
+            addressed: Value::Null,
+        }
+    }
+}
+
+impl From<ReadReplyFacts> for MeasuredReply {
+    fn from(f: ReadReplyFacts) -> Self {
+        Self {
+            method: f.method,
+            params: f.params,
+            result: f.result,
+            page: f.page.into(),
+            observed: f.observed,
+            addressed: Value::Null,
+        }
+    }
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Reply {
@@ -75,7 +113,7 @@ fn nonempty(value: Option<&str>) -> Option<&str> {
     value.filter(|s| !s.is_empty())
 }
 
-fn carrier(frame: &Value) -> PageFrame {
+pub(super) fn carrier(frame: &Value) -> PageFrame {
     let text = |k: &str| frame.get(k).and_then(Value::as_str).map(str::to_owned);
     PageFrame {
         url: text("url").unwrap_or_default(),
@@ -140,24 +178,15 @@ impl Tree<'_, '_> {
         } else if placed.class.protected {
             json!({"frame": {"id": id, "parentId": parent?, "loaderId": loader, "url": placed.origin(), "securityOrigin": placed.origin()}})
         } else {
-            let carrier = carrier(frame);
             if ["url", "securityOrigin", "unreachableUrl"]
                 .iter()
                 .any(|k| frame.get(k).is_some_and(|v| !v.is_string()))
-                || {
-                    let c = self.engine.document_class(&carrier, OriginRead::None);
-                    c.protected || c.sealed
-                }
+                || self.engine.carrier_protected(frame, Some(f))
             {
                 return None;
             }
             let mut frame = frame.clone();
-            if let Some(url) = &carrier.unreachable_url {
-                let failed = self.engine.url_class(url);
-                if failed.protected {
-                    frame["unreachableUrl"] = json!(failed.origin.unwrap_or_default());
-                }
-            }
+            self.engine.redact_failed(&mut frame, Some(f));
             json!({"frame": frame})
         };
         if self.resources {
@@ -189,6 +218,62 @@ impl Tree<'_, '_> {
 }
 
 impl Engine {
+    pub(super) fn carrier_protected(&self, raw: &Value, placed: Option<&PageFrame>) -> bool {
+        let mut f = carrier(raw);
+        self.apply_error_document(&mut f.url, &mut f.unreachable_url, placed);
+        let c = self.document_class(&f, OriginRead::None);
+        c.protected || c.sealed
+    }
+
+    pub(super) fn apply_error_document(
+        &self,
+        url: &mut String,
+        failed: &mut Option<String>,
+        placed: Option<&PageFrame>,
+    ) {
+        if let Some(p) = placed {
+            if p.url == self.rules().error_page.url
+                && p.unreachable_url.as_deref() == Some(url)
+                && failed
+                    .as_ref()
+                    .is_none_or(|u| Some(u) == p.unreachable_url.as_ref())
+            {
+                url.clone_from(&p.url);
+                failed.clone_from(&p.unreachable_url);
+            }
+        }
+    }
+
+    pub(super) fn redact_failed(&self, raw: &mut Value, placed: Option<&PageFrame>) -> bool {
+        let reported = raw.get("unreachableUrl").and_then(Value::as_str);
+        let known = placed
+            .filter(|p| p.url == self.rules().error_page.url)
+            .and_then(|p| p.unreachable_url.as_deref());
+        let mut updates = Vec::new();
+        for (key, url) in [
+            ("unreachableUrl", reported),
+            (
+                "url",
+                raw.get("url")
+                    .and_then(Value::as_str)
+                    .filter(|u| Some(*u) == reported || Some(*u) == known),
+            ),
+        ] {
+            if let Some(url) = url {
+                let c = self.url_class(url);
+                let origin = c.origin.unwrap_or_default();
+                if c.protected && origin != url {
+                    updates.push((key, origin));
+                }
+            }
+        }
+        let changed = !updates.is_empty();
+        for (k, s) in updates {
+            raw[k] = Value::String(s)
+        }
+        changed
+    }
+
     pub(super) fn extension_refusal(
         &self,
         page: &Partition<'_>,
@@ -310,38 +395,31 @@ impl Engine {
     }
 
     pub fn reply(&self, facts: ReplyFacts) -> Result<Reply, String> {
-        self.reply_read(facts.into())
+        self.measured_reply(facts.into())
     }
     pub fn reply_read(&self, facts: ReadReplyFacts) -> Result<Reply, String> {
+        self.measured_reply(facts.into())
+    }
+    pub fn measured_reply(&self, facts: MeasuredReply) -> Result<Reply, String> {
         if facts.method.is_empty()
             || !facts.result.is_object()
             || !(facts.params.is_object() || facts.params.is_null())
         {
             return Err("invalid reply facts".into());
         }
-        let page = self.partition(facts.page.frames.iter().map(|f| (&f.frame, f.origin_read)))?;
+        let page = self.partition(&facts.page)?;
         let mixed = page.mixed();
-        let addressed = facts
-            .params
-            .get("frameId")
-            .and_then(Value::as_str)
-            .or(page.root)
-            .and_then(|id| page.frames.get(id));
-        let root_sealed = page
-            .root
-            .and_then(|id| page.frames.get(id))
-            .is_some_and(|p| p.class.sealed);
+        let root_sealed = page.root_sealed();
         let tree = matches!(
             facts.method.as_str(),
             "Page.getFrameTree" | "Page.getResourceTree"
         );
         if page.protected_root()
-            || (!tree
-                && (root_sealed || addressed.is_some_and(|p| p.class.sealed))
-                && !super::has(
-                    self.rules().sealed_allowed.as_deref().unwrap_or_default(),
-                    &facts.method,
-                ))
+            || facts
+                .addressed
+                .get("visibility")
+                .is_some_and(|v| v != "public")
+            || (!tree && self.sealed_refusal(&page, &facts.method, &facts.params))
         {
             return Ok(refuse("surface.protected"));
         }
@@ -425,22 +503,11 @@ impl Engine {
             | "Page.printToPDF"
             | "Page.startScreencast"
             | "Page.screencastFrame" => {
-                let mut rects = vec![];
-                for p in page
-                    .frames
-                    .values()
-                    .filter(|p| !p.foreign_extension && p.capture() == Capture::Blank)
-                {
-                    if facts.method == "Page.printToPDF" {
-                        return Ok(refuse("resource.protected"));
-                    }
-                    let Some(rect) = p.facts.bounds.as_ref().filter(|r| r.valid()) else {
-                        return Ok(refuse("reply.unprojectable"));
+                let rects =
+                    match page.mask(&facts.method, &facts.params, facts.result.get("metadata")) {
+                        Ok(r) => r,
+                        Err(reason) => return Ok(refuse(reason)),
                     };
-                    if rect.width > 0.0 && rect.height > 0.0 {
-                        rects.push(rect);
-                    }
-                }
                 let measured = match facts.method.as_str() {
                     "Page.startScreencast" => {
                         facts.result.as_object().is_some_and(|o| o.is_empty())
@@ -452,7 +519,13 @@ impl Engine {
                 };
                 (measured && facts.observed.is_some()).then(|| json!({"rects":rects}))
             }
-            _ => None,
+            _ => super::dispatch::Proof {
+                engine: self,
+                page: &page,
+                facts: &facts.addressed,
+                revision: &facts.page.revision,
+            }
+            .deliver(&facts),
         };
         Ok(projected.map_or_else(
             || refuse("reply.unprojectable"),

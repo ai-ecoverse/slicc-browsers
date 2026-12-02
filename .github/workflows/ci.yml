@@ -48,6 +48,7 @@ jobs:
         test/integration/engine.test.mjs
         test/integration/engine-page.test.mjs
         test/integration/engine-js.test.mjs
+        test/integration/engine-view-capture-chrome.test.mjs
         test/integration/debugger-raw-control.test.mjs
         test/integration/debugger-cleanup.test.mjs
         test/integration/debugger-stage1-vectors.test.mjs

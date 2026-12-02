@@ -1,0 +1,31 @@
+Runtime.executionContextCreated created
+Runtime.executionContextDestroyed destroyed
+Runtime.consoleAPICalled realm executionContextId
+Runtime.bindingCalled realm executionContextId
+Runtime.exceptionThrown exception
+Runtime.inspectRequested realm executionContextId
+Runtime.executionContextsCleared empty
+DOM.documentUpdated empty
+Page.frameNavigated frame
+Page.documentOpened frame
+Page.domContentEventFired notice timestamp
+Page.loadEventFired notice timestamp
+Page.frameResized empty
+Page.interstitialShown empty
+Page.interstitialHidden empty
+Page.frameAttached notice frameId parentFrameId
+Page.frameDetached notice frameId reason
+Page.frameStartedLoading notice frameId
+Page.frameStoppedLoading notice frameId
+Page.frameClearedScheduledNavigation notice frameId
+Page.frameSubtreeWillBeDetached notice frameId
+Page.lifecycleEvent notice frameId loaderId name timestamp
+Network.loadingFinished finished requestId timestamp encodedDataLength encodedBodyLength?
+Network.loadingFailed finished requestId timestamp type errorText canceled? blockedReason? corsErrorStatus?
+Network.requestWillBeSent network request
+Network.responseReceived network response
+Target.attachedToTarget attach
+Target.detachedFromTarget detach
+Fetch.requestPaused fetch
+Fetch.authRequired auth
+Page.screencastFrame pixels

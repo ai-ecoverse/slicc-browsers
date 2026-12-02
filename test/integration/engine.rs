@@ -466,7 +466,7 @@ fn the_zone_protects_sliccy_ai_one_label_deep() {
     }
     for (key, protected) in [
         ("https://widget.example/^0https://sliccy.ai", true),
-        ("https://widget.example/^0https://get.sliccy.ai", true),
+        ("https://widget.example/^0https://get.sliccy.ai", false),
         ("https://sliccy.ai/", false),
     ] {
         assert_eq!(e.storage_key(key).protected, protected, "{key}");

@@ -8,54 +8,6 @@ fn nonce_half(text: &str, tag: char) -> Option<u64> {
         .then_some(n)
 }
 
-const SUFFIXES: &str = include_str!("public-suffixes.txt");
-
-fn contains_rule(rule: &str) -> bool {
-    let mut list = SUFFIXES;
-    while !list.is_empty() {
-        let half = list.len() / 2;
-        let start = list[..half].rfind('\n').map_or(0, |n| n + 1);
-        let (line, after) = list[start..]
-            .split_once('\n')
-            .unwrap_or((&list[start..], ""));
-        match line.cmp(rule) {
-            std::cmp::Ordering::Equal => return true,
-            std::cmp::Ordering::Less => list = after,
-            std::cmp::Ordering::Greater => list = &list[..start],
-        }
-    }
-    false
-}
-
-fn site_host(url: &Url) -> &str {
-    let host = url.host_str().unwrap_or_default();
-    if !matches!(url.host(), Some(url::Host::Domain(_)))
-        || !matches!(url.origin(), Origin::Tuple(..))
-    {
-        return host;
-    }
-    let bare = host.strip_suffix('.').unwrap_or(host);
-    let mut start = 0;
-    let mut previous = 0;
-    loop {
-        let current = &bare[start..];
-        if contains_rule(&format!("!{current}")) {
-            return &host[start..];
-        }
-        let next = current.find('.').map(|i| start + i + 1);
-        if contains_rule(current)
-            || next.is_some_and(|i| contains_rule(&format!("*.{}", &bare[i..])))
-        {
-            return &host[previous..];
-        }
-        let Some(i) = next else {
-            return &host[previous..];
-        };
-        previous = start;
-        start = i;
-    }
-}
-
 impl Engine {
     pub(super) fn protected_storage_carrier(
         &self,
@@ -134,17 +86,14 @@ impl Engine {
     fn parsed_key(&self, key: &str) -> Option<UrlClass> {
         let mut fields = key.split('^');
         let first = fields.next()?;
-        let origin = self.storage_tuple(first, true)?;
+        self.storage_tuple(first, true)?;
         let class = self.url_class(first);
         match (fields.next(), fields.next(), fields.next(), fields.next()) {
             (None, None, None, None) | (Some("31"), None, None, None) => Some(class),
             (Some(tag), None, None, None) => {
                 let site_text = tag.strip_prefix('0')?;
                 let site = self.storage_tuple(site_text, false)?;
-                if site.port().is_some()
-                    || site_host(&site) != site.host_str().unwrap_or_default()
-                    || (site.scheme() == origin.scheme() && site_host(&origin) == site_host(&site))
-                {
+                if site.host().is_none() || site.port().is_some() {
                     return None;
                 }
                 if class.protected {

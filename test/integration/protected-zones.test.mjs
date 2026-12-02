@@ -296,8 +296,8 @@ const keyRows = [
   ['https://main--seven.sliccy.ai/', true],
   ['https://widget.example/^0https://sliccy.ai', true],
   ['https://get.sliccy.ai/^0https://sliccy.ai', true],
-  ['https://widget.example/^0https://get.sliccy.ai', true],
-  ['https://widget.example/^0https://sliccy.ai..', true],
+  ['https://widget.example/^0https://get.sliccy.ai', false],
+  ['https://widget.example/^0https://sliccy.ai..', false],
 ];
 
 test('each named zone storage-key row is in protected.json once with its answer', () => {

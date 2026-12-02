@@ -2281,6 +2281,27 @@
   ],
   "storageKeys": [
     {
+      "key": "https://widget.example/^0https://example.org:443",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://u@example.org",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://example.org?q",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://example.org#f",
+      "role": "unparseable",
+      "protected": true
+    },
+    { "key": "https://widget.example/^0file://", "role": "unparseable", "protected": true },
+    {
       "key": "https://widget.example/^412^534^6https://seven.sliccy.ai",
       "protected": false,
       "note": "The top-level site is opaque. Its ^6 Seven precursor is not a ^0 site.",
@@ -2422,48 +2443,40 @@
     { "key": "http://main--seven.sliccy.ai:8080/", "protected": true },
     { "key": "https://a.b.sliccy.ai/", "protected": false },
     { "key": "https://lease-pilot.sliccy.ai/^31", "protected": false },
-    {
-      "key": "https://get.sliccy.ai/^0https://sliccy.ai",
-      "protected": true,
-      "role": "unparseable"
-    },
+    { "key": "https://get.sliccy.ai/^0https://sliccy.ai", "protected": true, "role": "slicc" },
     { "key": "https://widget.example/^0http://sliccy.ai", "protected": true },
     { "key": "https://widget.example/^0wss://sliccy.ai", "protected": true },
-    {
-      "key": "https://widget.example/^0wss://vault.sliccy.ai",
-      "protected": true,
-      "role": "unparseable"
-    },
+    { "key": "https://widget.example/^0wss://vault.sliccy.ai", "protected": true, "role": "slicc" },
     {
       "key": "https://widget.example/^0wss://echo.sliccy.ai",
-      "protected": true,
-      "role": "unparseable"
+      "protected": false,
+      "role": "ordinary"
     },
     {
       "key": "https://widget.example/^0wss://a.b.sliccy.ai",
-      "protected": true,
-      "role": "unparseable"
+      "protected": false,
+      "role": "ordinary"
     },
     { "key": "https://widget.example/^0ftp://sliccy.ai", "protected": false },
     {
       "key": "https://widget.example/^0https://main--seven.sliccy.ai",
       "protected": true,
-      "role": "unparseable"
+      "role": "seven"
     },
     {
       "key": "https://widget.example/^0https://get.sliccy.ai",
-      "protected": true,
-      "role": "unparseable"
+      "protected": false,
+      "role": "ordinary"
     },
     {
       "key": "https://widget.example/^0https://a.b.sliccy.ai",
-      "protected": true,
-      "role": "unparseable"
+      "protected": false,
+      "role": "ordinary"
     },
     {
       "key": "https://widget.example/^0https://sliccy.ai..",
-      "protected": true,
-      "role": "unparseable"
+      "protected": false,
+      "role": "ordinary"
     },
     { "key": "https://main--seven.sliccy.ai../", "protected": false },
     {
@@ -2479,9 +2492,9 @@
     },
     {
       "key": "https://widget.example/^0https://widget.example",
-      "note": "A same-site key cannot encode its own site with ^0.",
-      "role": "unparseable",
-      "protected": true
+      "note": "The ^0 site has a valid scheme and host; registrability does not affect the host verdict.",
+      "role": "ordinary",
+      "protected": false
     },
     {
       "key": "https://widget.example/^0https://example.org/",
@@ -2503,15 +2516,15 @@
     },
     {
       "key": "https://widget.example/^0https://b.example.co.uk",
-      "note": "A site is the registrable domain, not a subdomain.",
-      "role": "unparseable",
-      "protected": true
+      "note": "The ^0 site has a valid scheme and host; registrability does not affect the host verdict.",
+      "role": "ordinary",
+      "protected": false
     },
     {
       "key": "https://widget.example/^0https://b.shop.github.io",
-      "note": "A site respects private suffixes too.",
-      "role": "unparseable",
-      "protected": true
+      "note": "The ^0 site has a valid scheme and host; registrability does not affect the host verdict.",
+      "role": "ordinary",
+      "protected": false
     },
     {
       "key": "https://widget.example/^0data:text/plain,x",
@@ -2654,8 +2667,8 @@
     { "key": "https://user@example.org/", "role": "unparseable", "protected": true },
     {
       "key": "https://sub.example.co.uk/^0https://example.co.uk",
-      "role": "unparseable",
-      "protected": true
+      "role": "ordinary",
+      "protected": false
     },
     { "key": "https://example.org/?q", "role": "unparseable", "protected": true },
     { "key": "https://example.org/#f", "role": "unparseable", "protected": true },
@@ -2707,8 +2720,8 @@
     },
     {
       "key": "https://a.example.org/^0https://x.y.foo.kawasaki.jp",
-      "role": "unparseable",
-      "protected": true
+      "role": "ordinary",
+      "protected": false
     },
     {
       "key": "https://widget.example/^418446744073709551615^50^6",

@@ -223,7 +223,7 @@ func TestTheFakeServesOnlyItsPorts(t *testing.T) {
 func TestTheProtectedVectorsParse(t *testing.T) {
 	d := json.NewDecoder(bytes.NewReader(sliccbrowsers.ProtectedJSON()))
 	d.DisallowUnknownFields()
-	var raw sliccbrowsers.ProtectedVectors
+	var raw sliccbrowsers.ProtectedVectorsWithConfigErrors
 	if err := d.Decode(&raw); err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestTheProtectedVectorsParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(*v, raw) || len(v.Origins) == 0 || len(v.URLs) == 0 || len(v.Targets) == 0 || len(v.CookieDomains) == 0 || len(v.StorageKeys) == 0 {
+	if !reflect.DeepEqual(*v, raw.ProtectedVectors) || len(raw.ConfigErrors) == 0 || len(v.Origins) == 0 || len(v.URLs) == 0 || len(v.Targets) == 0 || len(v.CookieDomains) == 0 || len(v.StorageKeys) == 0 {
 		t.Fatalf("vectors: %+v", v)
 	}
 	openers := []string{"", sliccbrowsers.OpenerProtected, sliccbrowsers.OpenerUnprotected, sliccbrowsers.OpenerUnknown}

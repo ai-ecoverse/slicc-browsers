@@ -154,6 +154,16 @@ type ProtectedVectors struct {
 	KeptTargets        []KeptTargetVector    `json:"keptTargets,omitempty"`
 }
 
+type ConfigErrorVector struct {
+	ExtraOrigins []string `json:"extraOrigins"`
+	Error        string   `json:"error"`
+}
+
+type ProtectedVectorsWithConfigErrors struct {
+	ProtectedVectors
+	ConfigErrors []ConfigErrorVector `json:"configErrors,omitempty"`
+}
+
 type URLVector struct {
 	Unparseable bool   `json:"unparseable,omitempty"`
 	ReadOnly    *bool  `json:"readOnly,omitempty"`

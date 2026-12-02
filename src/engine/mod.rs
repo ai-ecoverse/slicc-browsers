@@ -267,14 +267,7 @@ impl Engine {
     #[allow(deprecated)]
     pub fn from_catalog(text: &str) -> Result<Self, String> {
         let catalog = CatalogRules::parse(text)?;
-        let kept_origins = catalog
-            .protected_origins
-            .kept_origins
-            .iter()
-            .filter_map(|o| Url::parse(o).ok())
-            .filter(bare_https)
-            .filter_map(|u| origin(&u))
-            .collect();
+        let kept_origins = catalog.protected_origins.kept_origins.clone();
         let digest = text.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
         });
@@ -292,20 +285,40 @@ impl Engine {
         })
     }
 
-    pub fn with_extra_origins(&self, origins: &[String]) -> Self {
+    fn without_extra_origins(&self) -> Self {
         let mut engine = self.clone();
         engine.extra.clear();
         engine.extra_hosts.clear();
-        for u in origins.iter().filter_map(|o| Url::parse(o).ok()) {
-            if let Some(o) = origin(&u) {
-                match u.scheme() {
-                    "https" => engine.extra.push(o.replacen("https:", "wss:", 1)),
-                    "http" => engine.extra.push(o.replacen("http:", "ws:", 1)),
-                    _ => {}
-                }
-                engine.extra.push(o);
-                engine.extra_hosts.push(host(&u));
-            }
+        engine
+    }
+
+    fn add_extra_origin(&mut self, raw: &str) -> Option<()> {
+        let u = Url::parse(raw).ok()?;
+        let o = origin(&u)?;
+        match u.scheme() {
+            "https" => self.extra.push(o.replacen("https:", "wss:", 1)),
+            "http" => self.extra.push(o.replacen("http:", "ws:", 1)),
+            _ => {}
+        }
+        self.extra.push(o);
+        self.extra_hosts.push(host(&u));
+        Some(())
+    }
+
+    pub fn try_with_extra_origins(&self, origins: &[String]) -> Result<Self, String> {
+        let mut engine = self.without_extra_origins();
+        for (i, raw) in origins.iter().enumerate() {
+            engine
+                .add_extra_origin(raw)
+                .ok_or_else(|| format!("invalid extraOrigins[{i}]"))?;
+        }
+        Ok(engine)
+    }
+
+    pub fn with_extra_origins(&self, origins: &[String]) -> Self {
+        let mut engine = self.without_extra_origins();
+        for raw in origins {
+            engine.add_extra_origin(raw);
         }
         engine
     }

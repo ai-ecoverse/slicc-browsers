@@ -34,6 +34,25 @@ test('the init-script bundle keeps its intrinsics when the page replaces globals
   ]);
 });
 
+test('invalid extra-origin configurations reject across the JS bindings and standalone matchers', async () => {
+  for (const { extraOrigins, error } of vectors.configErrors) {
+    for (const api of [wasm, js]) {
+      assert.throws(() => api.engine({ extraOrigins }), { message: error });
+      await assert.rejects(api.loadEngine({ extraOrigins }), { message: error });
+    }
+    for (const api of [protectedWasm, standalone]) {
+      assert.throws(() => api.protectedOrigins(catalog.protectedOrigins, extraOrigins), {
+        message: error,
+      });
+    }
+  }
+  for (const api of [protectedWasm, standalone]) {
+    for (const invalid of [{}, [null], [42]]) {
+      assert.throws(() => api.protectedOrigins(catalog.protectedOrigins, invalid), /extraOrigins/);
+    }
+  }
+});
+
 function compare(calls) {
   const config = { extraOrigins: vectors.origins };
   const a = js.engine(config);

@@ -139,6 +139,38 @@ func TestEngineMemoIsolation(t *testing.T) {
 	}
 }
 
+func TestExtraOriginConfigErrors(t *testing.T) {
+	var rows browsers.ProtectedVectorsWithConfigErrors
+	if err := json.Unmarshal(browsers.ProtectedJSON(), &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows.ConfigErrors {
+		config := engine.Config{ExtraOrigins: row.ExtraOrigins}
+		if e, err := engine.NewChecked(config); e != nil || err == nil || !strings.Contains(err.Error(), row.Error) {
+			t.Fatalf("checked: %v, %v", e, err)
+		}
+		e := engine.New(config)
+		for range 2 {
+			if guarded, err := e.CookieDomain("example.com"); !guarded || err == nil || !strings.Contains(err.Error(), row.Error) {
+				t.Fatalf("lazy: %t, %v", guarded, err)
+			}
+		}
+		if err := e.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e, err := engine.NewChecked(engine.Config{ExtraOrigins: []string{"https://app.example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if guarded, err := e.CookieDomain("example.test"); !guarded || err != nil {
+		t.Fatal(guarded, err)
+	}
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestEngineDoesNotMemoizeErrors(t *testing.T) {
 	valid := engine.New(engine.Config{})
 	invalid := engine.New(engine.Config{Catalog: "{}"})

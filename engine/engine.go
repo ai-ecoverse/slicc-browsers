@@ -60,6 +60,14 @@ func New(config Config) *Engine {
 	return &Engine{config: config}
 }
 
+func NewChecked(config Config) (*Engine, error) {
+	e := New(config)
+	if err := e.initialize(); err != nil {
+		return nil, errors.Join(err, e.Close())
+	}
+	return e, nil
+}
+
 func (e *Engine) Close() error {
 	if e == &singleton {
 		return nil

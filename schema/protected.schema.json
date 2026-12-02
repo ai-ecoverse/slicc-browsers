@@ -31,6 +31,19 @@
       "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
     },
     "origins": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "configErrors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["extraOrigins", "error"],
+        "properties": {
+          "extraOrigins": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "error": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "urls": {
       "type": "array",
       "items": {

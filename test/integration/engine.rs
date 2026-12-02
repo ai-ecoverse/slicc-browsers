@@ -265,12 +265,37 @@ fn every_protected_vector_runs_through_native_decisions() {
     let rows = protected::vectors();
     let engine = Engine::embedded()
         .unwrap()
-        .with_extra_origins(&rows.origins);
+        .try_with_extra_origins(&rows.origins)
+        .unwrap();
     decisions(&engine, rows);
     for (key, text) in slicc_browsers::catalog().refusals {
         assert_eq!(engine.refusal(&key).unwrap(), text);
     }
     assert!(engine.refusal("missing").is_err());
+}
+
+#[test]
+fn invalid_extra_origins_reject_the_entire_configuration() {
+    let base = Engine::embedded().unwrap();
+    let data: protected::VectorsWithConfigErrors =
+        serde_json::from_str(slicc_browsers::PROTECTED).unwrap();
+    for row in data.config_errors {
+        assert_eq!(
+            base.try_with_extra_origins(&row.extra_origins).err(),
+            Some(row.error)
+        );
+        assert!(!base.cookie_domain("allowed.example"));
+    }
+    let origins = [
+        "http://kept.test:3456",
+        "not a URL",
+        "moz-extension://own",
+        "data:,opaque",
+    ]
+    .map(String::from);
+    let legacy = base.with_extra_origins(&origins);
+    assert!(legacy.cookie_domain("kept.test") && legacy.url("ws://kept.test:3456"));
+    assert!(legacy.url("moz-extension://own/path"));
 }
 
 #[test]

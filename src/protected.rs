@@ -35,6 +35,22 @@ pub struct Vectors {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigErrorVector {
+    pub extra_origins: Vec<String>,
+    pub error: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VectorsWithConfigErrors {
+    #[serde(flatten)]
+    pub vectors: Vectors,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub config_errors: Vec<ConfigErrorVector>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UrlVector {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unparseable: bool,

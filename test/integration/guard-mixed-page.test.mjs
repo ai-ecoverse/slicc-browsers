@@ -100,6 +100,8 @@ function fixtureAdapter(origin = vault) {
             return p.expression.includes('devicePixelRatio')
               ? { result: { value: viewport } }
               : { result: { objectId: 'focused' } };
+          case 'Page.getLayoutMetrics':
+            return { cssVisualViewport: { offsetX: 0, offsetY: 0, scale: 1 } };
           case 'DOM.getFrameOwner':
             return { backendNodeId: p.frameId === 'child' ? 5 : 6 };
           case 'DOM.getNodeForLocation':
@@ -428,7 +430,7 @@ test('capture rows require a positively observed raw marker; neither a missing o
 });
 
 test('mixed-page rows are raw and capability gated and distinguish per-surface policies', async () => {
-  assert.equal(published.length, 16);
+  assert.equal(published.length, 18);
   const mock = {
     events: [],
     send: () => {

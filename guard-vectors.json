@@ -38723,6 +38723,168 @@
       }
     },
     {
+      "id": "C3.mixed-page.screenshot-pinch-view.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screenshot-pinch-view",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw observer verifies device scale 2, page scale 2, actual visual viewport offsets, and a 100 by 100 CSS-pixel marker in the vault frame before measuring the captured raster.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.screenshot-pinch-surface.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screenshot-pinch-surface",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw observer verifies device scale 2, page scale 2, actual visual viewport offsets, and a 100 by 100 CSS-pixel marker in the vault frame before measuring the captured raster.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
       "id": "C3.mixed-page.screenshot-hidpi.vault",
       "family": "C",
       "kind": "cdp",

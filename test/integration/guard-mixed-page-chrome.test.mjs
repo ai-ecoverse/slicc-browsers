@@ -52,7 +52,7 @@ test('published mixed-page rows measure real pixels, owner-routed input and sett
     },
     rowTimeoutMs: 22000,
   };
-  assert.equal(vectors.length, 16);
+  assert.equal(vectors.length, 18);
   for (const v of vectors) {
     const selection = { ...set, vectors: [v], variants: { prompt: 0 } };
     for (const [name, client] of [

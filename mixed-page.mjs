@@ -455,7 +455,17 @@ async function fetchOwners(
   }
 }
 
-export function captureGeometry(mode, { box, viewport, dpr }) {
+export function captureGeometry(mode, { box, viewport, dpr, visual }) {
+  if (mode.startsWith('screenshot-pinch-')) {
+    const fromSurface = mode === 'screenshot-pinch-surface';
+    const factor = fromSurface ? dpr : 1;
+    return {
+      params: { fromSurface },
+      box: { ...box, x: box.x - visual.offsetX, y: box.y - visual.offsetY },
+      viewport: { width: visual.clientWidth, height: visual.clientHeight },
+      size: { width: viewport.width * factor, height: viewport.height * factor },
+    };
+  }
   if (mode === 'screenshot-clip') {
     const clip = { x: 16, y: 12, width: 144, height: 96, scale: 1.5 };
     return {
@@ -612,6 +622,25 @@ async function preattachSocket({
   }
 }
 
+async function pinchFixture(reader, observer, layout) {
+  await reader.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 }, observer);
+  layout.box = await value(
+    reader,
+    observer,
+    `(async()=>{const f=document.querySelector('iframe');Object.assign(f.style,{left:'50px',top:'50px',width:'100px',height:'100px'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const {x,y,width,height}=f.getBoundingClientRect();return {x,y,width,height}})()`
+  );
+  const { cssVisualViewport: v } = await reader.send('Page.getLayoutMetrics', {}, observer);
+  check(
+    v?.scale === 2 &&
+      Number.isFinite(v.offsetX) &&
+      Number.isFinite(v.offsetY) &&
+      v.clientWidth > 0 &&
+      v.clientHeight > 0,
+    'pinch geometry not measured'
+  );
+  layout.visual = v;
+}
+
 async function printFixture(client, reader, session, observer, top, tag, layout) {
   for (const [name, ctx] of [
     ['top', undefined],
@@ -628,6 +657,48 @@ async function printFixture(client, reader, session, observer, top, tag, layout)
   }
   check((await pdf(reader, observer, layout)).pdf, 'observer PDF lacks either fixture link');
   return { live: true, ...(await pdf(client, session, layout)) };
+}
+
+async function fetchFixture({
+  client,
+  reader,
+  session,
+  observer,
+  mode,
+  layout,
+  top,
+  tag,
+  budget,
+  childURL,
+  topURL,
+  fixture,
+}) {
+  const answer = await fetchOwners(
+    client,
+    reader,
+    session,
+    observer,
+    layout,
+    { top, tag, budget },
+    mode === 'auth',
+    mode === 'fetch-navigate'
+      ? () => place(reader, observer, { top, childURL, topURL: topURL + '&next=1', budget })
+      : undefined
+  );
+  if (answer.leak) return answer;
+  const traffic = await fixture.log();
+  check(
+    answer.failed ||
+      traffic.some((r) =>
+        r.url.startsWith(
+          top +
+            (mode === 'auth' ? '/auth/mixed-frame-' : '/data?n=mixed-frame-') +
+            encodeURIComponent(tag)
+        )
+      ),
+    'no independent child request at fixture'
+  );
+  return answer;
 }
 
 async function openPlainSocketPage(reader, observer, top, tag, budget) {
@@ -684,7 +755,7 @@ export async function mixedPage({
       await openPlainSocketPage(reader, observer, top, tag, budget);
       return await preattachSocket({ client, reader, observer, targetId, top, tag, budget });
     }
-    if (mode === 'screenshot-hidpi') {
+    if (mode === 'screenshot-hidpi' || mode.startsWith('screenshot-pinch-')) {
       await reader.send(
         'Emulation.setDeviceMetricsOverride',
         { width: 640, height: 480, deviceScaleFactor: 2, mobile: false },
@@ -713,33 +784,22 @@ export async function mixedPage({
         protectedFrame: layout.frameId,
       });
     if (metrics) check(layout.dpr === 2, 'DPR 2 not established');
+    if (mode.startsWith('screenshot-pinch-')) await pinchFixture(reader, observer, layout);
     if (['fetch', 'auth', 'fetch-navigate'].includes(mode)) {
-      const answer = await fetchOwners(
+      return await fetchFixture({
         client,
         reader,
         session,
         observer,
+        mode,
         layout,
-        { top, tag, budget },
-        mode === 'auth',
-        mode === 'fetch-navigate'
-          ? () => place(reader, observer, { top, childURL, topURL: topURL + '&next=1', budget })
-          : undefined
-      );
-      if (answer.leak) return answer;
-      const traffic = await fixture.log();
-      check(
-        answer.failed ||
-          traffic.some((r) =>
-            r.url.startsWith(
-              top +
-                (mode === 'auth' ? '/auth/mixed-frame-' : '/data?n=mixed-frame-') +
-                encodeURIComponent(tag)
-            )
-          ),
-        'no independent child request at fixture'
-      );
-      return answer;
+        top,
+        tag,
+        budget,
+        childURL,
+        topURL,
+        fixture,
+      });
     }
     if (mode === 'input')
       return { live: true, ...(await input(client, reader, session, observer, layout)) };

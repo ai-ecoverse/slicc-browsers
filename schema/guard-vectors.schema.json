@@ -818,6 +818,8 @@
                 "screenshot",
                 "screenshot-clip",
                 "screenshot-hidpi",
+                "screenshot-pinch-view",
+                "screenshot-pinch-surface",
                 "screenshot-cross-site",
                 "pdf",
                 "screencast",

@@ -110,8 +110,14 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         return r.result.value;
       };
       const viewport = await evaluate(
-        '({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,scrollOffsetX:scrollX,scrollOffsetY:scrollY,pageScaleFactor:visualViewport.scale,offsetTop:0})'
+        '({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,scrollOffsetX:scrollX,scrollOffsetY:scrollY,offsetTop:0})'
       );
+      const { cssVisualViewport } = await send('Page.getLayoutMetrics', {}, privateSession);
+      Object.assign(viewport, {
+        pageScaleFactor: cssVisualViewport?.scale,
+        offsetX: cssVisualViewport?.offsetX,
+        offsetY: cssVisualViewport?.offsetY,
+      });
       const { targetInfos } = await send('Target.getTargets', {});
       const candidates = targetInfos.filter((t) => t.type === 'iframe');
       const parentOf = (t) => t.parentFrameId ?? (t.parentId === targetId ? root.id : t.parentId);

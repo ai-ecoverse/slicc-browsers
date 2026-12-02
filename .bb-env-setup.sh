@@ -7,13 +7,13 @@ log() { printf '.bb-env-setup.sh: %s\n' "$*" >&2; }
 [ -f package-lock.json ] || exit 0
 command -v npm >/dev/null 2>&1 || { log "npm not found, skipping install"; exit 0; }
 
-out="$(mktemp -t bb-env-setup.XXXXXX 2>/dev/null || mktemp)" || out=/dev/null
-trap '[ "$out" = /dev/null ] || rm -f "$out"' EXIT
+out="$(mktemp -t bb-env-setup.XXXXXX 2>/dev/null || mktemp 2>/dev/null)" || out=
+trap '[ -z "$out" ] || rm -f "$out"' EXIT
 
 run() {
-  if "$@" >"$out" 2>&1; then return 0; fi
+  if "$@" >"${out:-/dev/null}" 2>&1; then return 0; fi
   log "'$*' failed:"
-  tail -n 20 "$out" >&2
+  [ -z "$out" ] || tail -n 20 "$out" >&2
   return 1
 }
 
@@ -31,7 +31,7 @@ can_clone() {
 }
 
 if can_clone; then
-  if cp -c -R "$main/node_modules" node_modules 2>"$out"; then
+  if cp -c -R "$main/node_modules" node_modules 2>"${out:-/dev/null}"; then
     if run npm install --prefer-offline --no-audit --no-fund; then
       log "cloned node_modules from $main"
     else
@@ -40,7 +40,8 @@ if can_clone; then
     git diff --quiet -- package-lock.json || git checkout -q -- package-lock.json
     exit 0
   fi
-  log "cloning $main/node_modules failed, running npm ci: $(head -n 1 "$out")"
+  log "cloning $main/node_modules failed, running npm ci: $(head -n 1 "${out:-/dev/null}")"
+  rm -rf node_modules
 fi
 
 run npm ci --no-audit --no-fund || log "npm ci failed; run it by hand"

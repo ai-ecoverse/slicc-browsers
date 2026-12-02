@@ -1,4 +1,6 @@
 import { keptDocument } from '../../close-protected-shape.mjs';
+import { engine } from '../../engine.mjs';
+import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 const originOf = (url) => URL.parse(url)?.origin;
@@ -28,25 +30,42 @@ export function chrome({ denyShapes = false } = {}) {
   });
   const emit = (conn, method, params, sessionId) => {
     const shown = params.targetInfo ? [conn.redact(params.targetInfo, method)].flat() : [null];
-    for (const targetInfo of shown)
-      conn.events.push({
+    for (const targetInfo of shown) {
+      const event = {
         method,
         params: targetInfo ? { ...params, targetInfo } : params,
         ...(sessionId ? { sessionId } : {}),
-      });
+      };
+      conn.events.push(...[conn.pageEvent ? conn.pageEvent(event) : event].flat());
+    }
   };
   const onTab = (tab, method, params) => {
     for (const [sessionId, s] of sessions)
       if (s.targetId === tab.targetId) emit(s.conn, method, params, sessionId);
+  };
+  const publish = (tab, method, params) => {
+    for (const [sessionId, s] of sessions)
+      if (s.targetId === tab.targetId && s.domains.has(method.split('.')[0]))
+        emit(s.conn, method, params, sessionId);
   };
   const discovered = (method, tab) => {
     for (const conn of connections)
       if (conn.discover) emit(conn, method, { targetInfo: info(tab) });
   };
   const show = (tab, entry, type) => {
-    Object.assign(tab, { frame: entry.frame, url: entry.url, title: entry.title });
+    Object.assign(tab, {
+      frame: entry.frame,
+      url: entry.url,
+      title: entry.title,
+      worlds: new Map(),
+    });
     for (const hook of commits) hook(tab);
     onTab(tab, 'Page.frameNavigated', { frame: entry.frame, type });
+    publish(tab, 'Runtime.executionContextCreated', {
+      context: { id: next, name: '', auxData: { isDefault: true, frameId: tab.targetId } },
+    });
+    publish(tab, 'DOM.documentUpdated', {});
+    publish(tab, 'Accessibility.loadComplete', { root: { name: { value: tab.title } } });
     discovered('Target.targetInfoChanged', tab);
   };
   const intercept = (conn, sessionId, url, targetId) =>
@@ -120,6 +139,7 @@ export function chrome({ denyShapes = false } = {}) {
     if (httpish) {
       tab.navigating = true;
       tab.navigationURL = url;
+      publish(tab, 'Network.requestWillBeSent', { request: { url } });
       onTab(tab, 'Page.frameStartedNavigating', {
         frameId: tab.targetId,
         url,
@@ -173,6 +193,24 @@ export function chrome({ denyShapes = false } = {}) {
     return created;
   };
   const evaluate = (tab, expression) => {
+    const marker = /console\.log\('(slicc-sealed-event-witness-[a-z0-9-]+)'\)/.exec(
+      expression
+    )?.[1];
+    if (marker) {
+      publish(tab, 'Runtime.consoleAPICalled', { args: [{ value: marker }] });
+      publish(tab, 'Console.messageAdded', { message: { text: marker } });
+      publish(tab, 'Runtime.exceptionThrown', {
+        exceptionDetails: { exception: { description: marker } },
+      });
+      publish(tab, 'CSS.styleSheetAdded', { header: { frameId: tab.targetId } });
+      publish(tab, 'Accessibility.nodesUpdated', { nodes: [{ name: { value: marker } }] });
+      publish(tab, 'Log.entryAdded', {
+        entry: { source: 'security', text: `img-src https://${marker}.invalid` },
+      });
+      return { result: { type: 'string', value: marker } };
+    }
+    if (expression.startsWith('globalThis.loadTimeDataRaw?.reloadButton?.reloadUrl'))
+      return { result: { type: 'string', value: tab.frame?.unreachableUrl ?? '' } };
     if (expression === 'document.readyState')
       return { result: { type: 'string', value: 'complete' } };
     if (expression === 'document.title') return { result: { type: 'string', value: tab.title } };
@@ -219,7 +257,7 @@ export function chrome({ denyShapes = false } = {}) {
     if (method === 'Target.getTargetInfo') return { targetInfo: info(tab) };
     if (method === 'Target.attachToTarget') {
       const id = `S${++next}`;
-      sessions.set(id, { targetId: tab.targetId, conn, fetch: false });
+      sessions.set(id, { targetId: tab.targetId, conn, fetch: false, domains: new Set() });
       emit(conn, 'Target.attachedToTarget', {
         sessionId: id,
         targetInfo: info(tab),
@@ -244,6 +282,53 @@ export function chrome({ denyShapes = false } = {}) {
       await navigate(tab, tab.url, true);
       return {};
     }
+    if (method === 'Runtime.addBinding') {
+      sessions.get(sessionId).binding = params;
+      return {};
+    }
+    if (
+      method === 'Runtime.evaluate' &&
+      params.expression.startsWith('globalThis.sliccSealedWitness?.(')
+    ) {
+      const payload = params.expression.split("'")[1];
+      for (const [sid, s] of sessions)
+        if (
+          s.targetId === tab.targetId &&
+          s.binding?.name === 'sliccSealedWitness' &&
+          s.binding.executionContextName === tab.worlds.get(params.contextId) &&
+          s.domains.has('Runtime')
+        )
+          emit(
+            s.conn,
+            'Runtime.bindingCalled',
+            { name: s.binding.name, payload, executionContextId: params.contextId },
+            sid
+          );
+      return { result: { type: 'undefined' } };
+    }
+    if (method === 'Runtime.compileScript') {
+      const scriptId = String(++next);
+      publish(tab, 'Debugger.scriptParsed', {
+        scriptId,
+        url: params.sourceURL,
+        executionContextId: params.executionContextId,
+      });
+      return { scriptId };
+    }
+    if (method === 'Page.createIsolatedWorld') {
+      const executionContextId = ++next;
+      tab.worlds.set(executionContextId, params.worldName);
+      publish(tab, 'Runtime.executionContextCreated', {
+        context: {
+          id: executionContextId,
+          name: params.worldName,
+          auxData: { frameId: tab.targetId },
+        },
+      });
+      return { executionContextId };
+    }
+    if (sessionId && method.endsWith('.enable'))
+      sessions.get(sessionId).domains.add(method.split('.')[0]);
     if (method === 'Page.getFrameTree') return { frameTree: { frame: tab.frame } };
     if (method === 'Page.getNavigationHistory')
       return {
@@ -268,6 +353,9 @@ export function chrome({ denyShapes = false } = {}) {
       return {};
     }
     if (method === 'Runtime.evaluate') return evaluate(tab, params.expression);
+    if (method === 'DOM.getDocument')
+      return { root: { nodeName: '#document', documentURL: tab.frame?.unreachableUrl ?? tab.url } };
+    if (method === 'Page.captureScreenshot') return { data: 'iVBORw0KGgo=' };
     return {};
   }
   const connect = (redact = (targetInfo) => targetInfo) => {
@@ -302,6 +390,7 @@ export function quarantining(
     refuseURL = () => false,
     unanswered = () => false,
     exposeURL = false,
+    pageEvent,
     discovery,
     evaluate = false,
     block = true,
@@ -312,13 +401,24 @@ export function quarantining(
   } = {}
 ) {
   const locked = new Map();
+  const judge = engine();
   const redact = (targetInfo, method) => {
     if (discovery && ['Target.targetCreated', 'Target.targetInfoChanged'].includes(method))
       return discovery(targetInfo);
-    if (exposeURL || !protectedHost(targetInfo.url)) return targetInfo;
+    if (exposeURL) return targetInfo;
+    const frame = browser.tabOf(undefined, targetInfo.targetId)?.frame;
+    if (frame && judge.sealed(frame)) return projectTargetInfo(targetInfo, judge, frame);
+    if (!protectedHost(targetInfo.url)) return targetInfo;
     return { ...targetInfo, url: originOf(targetInfo.url), title: originOf(targetInfo.url) };
   };
   const conn = browser.connect(redact);
+  const withhold = sealedEventFilter(judge);
+  conn.pageEvent = (event) => {
+    const clean = withhold(event, () => browser.tabOf(event.sessionId)?.frame)
+      ? []
+      : redactPageEvent(event, judge);
+    return pageEvent ? pageEvent(clean, event) : clean;
+  };
   const quarantined = (tab) =>
     tab.entries.some((entry) => protectedHost(entry.url)) ||
     keptDocument(tab.frame?.securityOrigin ?? '');
@@ -357,6 +457,20 @@ export function quarantining(
     const tab = browser.tabOf(sessionId, params.targetId);
     const rejected = reject(method, tab, quarantined);
     if (rejected) throw rejected;
+    if (
+      sessionId &&
+      tab?.frame &&
+      judge.sealed(tab.frame) &&
+      (!evaluate || method !== 'Runtime.evaluate')
+    ) {
+      const verdict = judge.reply({
+        method,
+        params,
+        result: {},
+        page: { frames: [{ ...tab.frame, id: 'root' }] },
+      });
+      if (verdict.action === 'refuse') throw new Error(judge.refusal(verdict.reason));
+    }
     if (
       method === 'Runtime.evaluate' &&
       tab &&

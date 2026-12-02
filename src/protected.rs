@@ -66,8 +66,16 @@ pub struct InheritingUrlVector {
     pub inheriting: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct TargetVector {
+    #[serde(
+        default,
+        rename = "originRead",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub origin_read: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<String>,
     #[serde(
@@ -104,6 +112,8 @@ pub struct TargetVector {
     )]
     pub context_origin: Option<String>,
     pub protected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
 }
 
 #[deprecated]

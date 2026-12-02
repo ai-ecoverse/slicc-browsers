@@ -160,6 +160,66 @@ func (e *Engine) TargetClass(facts TargetFacts) (URLClass, error) {
 	return classify(e, targetRequest{"targetClass", facts})
 }
 
+type ReadTargetFacts struct {
+	TargetFacts
+	OriginRead string `json:"originRead,omitempty"`
+}
+
+func (f TargetFacts) WithOriginRead(read string) ReadTargetFacts { return ReadTargetFacts{f, read} }
+
+func (e *Engine) Sealed(facts TargetFacts) (bool, error) {
+	return e.SealedRead(facts.WithOriginRead(""))
+}
+
+func (e *Engine) SealedRead(facts ReadTargetFacts) (bool, error) {
+	return guard(e, struct {
+		Op string `json:"op"`
+		ReadTargetFacts
+	}{"sealed", facts})
+}
+
+type DocumentClass struct {
+	URLClass
+	Sealed bool `json:"sealed"`
+}
+
+func (d *DocumentClass) UnmarshalJSON(data []byte) error {
+	var state struct {
+		Sealed *bool `json:"sealed"`
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		return err
+	}
+	if state.Sealed == nil {
+		return errors.New("missing engine document seal")
+	}
+	c, err := decode[URLClass](data)
+	if err != nil {
+		return err
+	}
+	*d = DocumentClass{c, *state.Sealed}
+	return nil
+}
+
+func documentClass(e *Engine, op string, facts ReadTargetFacts) (DocumentClass, error) {
+	req := struct {
+		Op string `json:"op"`
+		ReadTargetFacts
+	}{op, facts}
+	v, err := callJSON(e, req, true, decode[DocumentClass])
+	if err != nil {
+		return DocumentClass{URLClass{Protected: true, Role: Unparseable}, true}, err
+	}
+	return v, nil
+}
+
+func (e *Engine) TargetDocumentClass(f ReadTargetFacts) (DocumentClass, error) {
+	return documentClass(e, "targetClass", f)
+}
+func (e *Engine) FrameDocumentClass(f ReadTargetFacts) (DocumentClass, error) {
+	return documentClass(e, "frameClass", f)
+}
+
 func (e *Engine) FrameClass(facts TargetFacts) (URLClass, error) {
 	return classify(e, targetRequest{"frameClass", facts})
 }

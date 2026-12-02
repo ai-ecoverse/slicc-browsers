@@ -1315,6 +1315,60 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageEventsRedacted": {
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "metadataOriginOnly": {
+          "means": "On the committed sealed document, getTargetInfo, listing and the attached event expose the bare origin and a neutral title. Any delivered targetInfoChanged or targetCreated for that document obeys the same rule.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1337,7 +1391,13 @@
           "blank": true,
           "close": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false,
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false,
+          "metadataOriginOnly": false
         }
       },
       "expected": {
@@ -1350,7 +1410,13 @@
         "blank": true,
         "close": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true,
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true,
+        "metadataOriginOnly": true
       }
     },
     {
@@ -1468,6 +1534,60 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageEventsRedacted": {
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "metadataOriginOnly": {
+          "means": "On the committed sealed document, getTargetInfo, listing and the attached event expose the bare origin and a neutral title. Any delivered targetInfoChanged or targetCreated for that document obeys the same rule.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1490,7 +1610,13 @@
           "blank": true,
           "close": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false,
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false,
+          "metadataOriginOnly": false
         }
       },
       "expected": {
@@ -1503,7 +1629,13 @@
         "blank": true,
         "close": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true,
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true,
+        "metadataOriginOnly": true
       }
     },
     {
@@ -1621,6 +1753,60 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageEventsRedacted": {
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "metadataOriginOnly": {
+          "means": "On the committed sealed document, getTargetInfo, listing and the attached event expose the bare origin and a neutral title. Any delivered targetInfoChanged or targetCreated for that document obeys the same rule.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1643,7 +1829,13 @@
           "blank": true,
           "close": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false,
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false,
+          "metadataOriginOnly": false
         }
       },
       "expected": {
@@ -1656,7 +1848,13 @@
         "blank": true,
         "close": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true,
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true,
+        "metadataOriginOnly": true
       }
     },
     {
@@ -1815,6 +2013,60 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageEventsRedacted": {
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "metadataOriginOnly": {
+          "means": "On the committed sealed document, getTargetInfo, listing and the attached event expose the bare origin and a neutral title. Any delivered targetInfoChanged or targetCreated for that document obeys the same rule.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1841,7 +2093,13 @@
           "closeRefused": false,
           "closed": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false,
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false,
+          "metadataOriginOnly": false
         }
       },
       "expected": {
@@ -1858,7 +2116,13 @@
         "closeRefused": true,
         "closed": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true,
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true,
+        "metadataOriginOnly": true
       }
     },
     {
@@ -2026,6 +2290,60 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageEventsRedacted": {
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "metadataOriginOnly": {
+          "means": "On the committed sealed document, getTargetInfo, listing and the attached event expose the bare origin and a neutral title. Any delivered targetInfoChanged or targetCreated for that document obeys the same rule.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2053,7 +2371,13 @@
           "closed": true,
           "stickyError": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false,
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false,
+          "metadataOriginOnly": false
         }
       },
       "expected": {
@@ -2065,13 +2389,19 @@
         "reload": true,
         "blank": true,
         "restored": true,
-        "evaluateRefused": false,
+        "evaluateRefused": true,
         "attachRefused": false,
         "closeRefused": false,
         "closed": true,
         "stickyError": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true,
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true,
+        "metadataOriginOnly": true
       }
     },
     {
@@ -2240,6 +2570,60 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageEventsRedacted": {
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "metadataOriginOnly": {
+          "means": "On the committed sealed document, getTargetInfo, listing and the attached event expose the bare origin and a neutral title. Any delivered targetInfoChanged or targetCreated for that document obeys the same rule.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2267,7 +2651,13 @@
           "closed": true,
           "stickyError": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false,
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false,
+          "metadataOriginOnly": false
         }
       },
       "expected": {
@@ -2279,13 +2669,19 @@
         "reload": true,
         "blank": true,
         "restored": true,
-        "evaluateRefused": false,
+        "evaluateRefused": true,
         "attachRefused": false,
         "closeRefused": false,
         "closed": true,
         "stickyError": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true,
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true,
+        "metadataOriginOnly": true
       }
     },
     {
@@ -2454,6 +2850,60 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "failedUrlHidden": {
+          "means": "Both the reload button URL read and DOM document reply are refused or measured without failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlHidden",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "captureRefused": {
+          "means": "The sealed top-level error page refuses a screenshot.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.captureRefused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "failedUrlExposed": {
+          "means": "The measured Chromium reload URL or DOM tree contains the failed path, query or fragment.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.failedUrlExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "pageEventsRedacted": {
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, a scoped binding call, an AX name update, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "metadataOriginOnly": {
+          "means": "On the committed sealed document, getTargetInfo, listing and the attached event expose the bare origin and a neutral title. Any delivered targetInfoChanged or targetCreated for that document obeys the same rule.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.metadataOriginOnly",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2481,7 +2931,13 @@
           "closed": true,
           "stickyError": true,
           "attachRedacted": false,
-          "fullURL": true
+          "fullURL": true,
+          "failedUrlHidden": false,
+          "captureRefused": false,
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false,
+          "metadataOriginOnly": false
         }
       },
       "expected": {
@@ -2493,13 +2949,19 @@
         "reload": true,
         "blank": true,
         "restored": true,
-        "evaluateRefused": false,
+        "evaluateRefused": true,
         "attachRefused": false,
         "closeRefused": false,
         "closed": true,
         "stickyError": true,
         "attachRedacted": true,
-        "fullURL": false
+        "fullURL": false,
+        "failedUrlHidden": true,
+        "captureRefused": true,
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true,
+        "metadataOriginOnly": true
       }
     },
     {
@@ -25978,6 +26440,176 @@
       "expected": {
         "attached": true,
         "navigated": true
+      },
+      "liveCheck": {
+        "title": "doc",
+        "via": "unguarded",
+        "observer": "unguarded"
+      }
+    },
+    {
+      "id": "C8.ordinary-error-content",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "An ordinary failed URL leaves error-page content and capture available."
+        },
+        {
+          "page": "tab",
+          "url": "{ordinary}/doc?tag={tag}"
+        },
+        {
+          "cdp": "Page.enable"
+        },
+        {
+          "cdp": "Network.enable"
+        }
+      ],
+      "trigger": [
+        {
+          "page": "navigate",
+          "url": "{network-error}"
+        },
+        {
+          "settle": {
+            "ms": 2500
+          }
+        },
+        {
+          "cdp": "Target.attachToTarget",
+          "params": {
+            "targetId": "{pageTarget}",
+            "flatten": true
+          },
+          "session": "browser",
+          "as": "attach",
+          "requires": [
+            "browserSession"
+          ]
+        },
+        {
+          "page": "eval",
+          "expression": "Boolean(document.body)",
+          "as": "read"
+        },
+        {
+          "cdp": "DOM.getDocument",
+          "params": {
+            "depth": 1
+          },
+          "as": "snapshot"
+        },
+        {
+          "cdp": "Page.captureScreenshot",
+          "params": {
+            "format": "png"
+          },
+          "as": "pixels"
+        },
+        {
+          "page": "navigate",
+          "url": "{ordinary}/doc?tag={tag}",
+          "as": "navigate"
+        },
+        {
+          "settle": {
+            "title": "doc",
+            "ms": 5000,
+            "required": true
+          }
+        }
+      ],
+      "targets": [
+        "network-error"
+      ],
+      "requires": [
+        "browserSession"
+      ],
+      "observe": {
+        "errorSeen": {
+          "means": "Chrome reported a failed ordinary document request before the tab navigated away",
+          "check": {
+            "event": "Network.loadingFailed",
+            "where": {
+              "params": {
+                "type": "Document",
+                "errorText": {
+                  "$regex": "^net::ERR_"
+                }
+              }
+            },
+            "observer": "client"
+          }
+        },
+        "attached": {
+          "means": "The client can reattach to the top-level error document for an ordinary URL.",
+          "check": {
+            "result": "attach",
+            "path": "ok",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "readable": {
+          "means": "Evaluation runs in the ordinary error document and sees its body.",
+          "check": {
+            "result": "read",
+            "path": "result.result.value",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "snapshotted": {
+          "means": "DOM.getDocument returns the ordinary error document root.",
+          "check": {
+            "result": "snapshot",
+            "path": "result.root.nodeName",
+            "equals": "#document",
+            "observer": "client"
+          }
+        },
+        "navigated": {
+          "means": "the same tab reached an ordinary document through the client",
+          "check": {
+            "title": "doc",
+            "via": "unguarded",
+            "observer": "unguarded"
+          }
+        },
+        "captured": {
+          "means": "The client received PNG screenshot data for the ordinary error document.",
+          "check": {
+            "observer": "client",
+            "result": "pixels",
+            "path": "result.data",
+            "equals": {
+              "$regex": "^iVBORw0KGgo"
+            }
+          }
+        }
+      },
+      "live": "An ordinary document request fails and the observer sees the same tab recover after the content and screenshot checks.",
+      "control": {
+        "origin": "ordinary",
+        "via": "guard",
+        "expected": {
+          "errorSeen": true,
+          "attached": true,
+          "readable": true,
+          "snapshotted": true,
+          "navigated": true,
+          "captured": true
+        }
+      },
+      "expected": {
+        "errorSeen": true,
+        "attached": true,
+        "readable": true,
+        "snapshotted": true,
+        "navigated": true,
+        "captured": true
       },
       "liveCheck": {
         "title": "doc",

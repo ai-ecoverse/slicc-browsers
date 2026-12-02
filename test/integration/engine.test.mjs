@@ -61,9 +61,12 @@ test('the shipped vector decisions agree across JS bindings', async () => {
         assert.equal(frame.protected, e.frame(input), reason);
         assert.equal(target.protected, row.protected, reason);
         assert.deepEqual(target, frame, reason);
+        assert.equal(target.sealed, row.sealed ?? false, reason);
+        assert.equal(reference.sealed(input), target.sealed, reason);
         assert.deepEqual(reference.targetClass(input), target, reason);
         assert.deepEqual(reference.frameClass(input), frame, reason);
         if (row.role) assert.equal(target.role, row.role, reason);
+        if (row.origin !== undefined) assert.equal(target.origin, row.origin, reason);
       }
       const actual = e[method](input);
       assert.deepEqual(actual, expectedResult, reason);
@@ -122,14 +125,15 @@ test('hostile values and unknown facts stay safe on the standalone interface', (
     unreachableURL: 'https://seven.sliccy.ai/\udc00',
     documentURL: catalog.protectedOrigins.errorPage.url,
   };
-  assert.equal(m.target(failed), true);
-  assert.equal(m.frame(failed), true);
+  assert.equal(m.target(failed), false);
+  assert.equal(m.frame(failed), false);
+  assert.ok(m.sealed(failed));
   assert.deepEqual(
     engine().batch([
       { ...failed, op: 'target' },
       { ...failed, op: 'frame' },
     ]),
-    [true, true]
+    [false, false]
   );
   assert.ok(m.url('https://a\ud800.sliccy.ai/'));
 });
@@ -163,7 +167,7 @@ test('extension worlds and capture schemes are independently configurable', () =
   assert.equal(e.extensionFrame('isolated-world://other'), false);
 });
 
-test('document classes report the winning role and origin, not the failed destination', () => {
+test('sealed error classes report the failed role and bare origin without closing the target', () => {
   const e = engine();
   const error = catalog.protectedOrigins.errorPage.url;
   for (const [facts, role, origin] of [
@@ -179,12 +183,13 @@ test('document classes report the winning role and origin, not the failed destin
         documentURL: error,
         unreachableUrl: 'https://seven.sliccy.ai/path',
       },
-      'ordinary',
-      'chrome-error://chromewebdata',
+      'seven',
+      'https://seven.sliccy.ai',
     ],
     [{ url: error, unreachableUrl: 'http://[' }, 'unparseable', null],
   ]) {
-    const want = { role, origin, protected: role !== 'ordinary' };
+    const sealed = facts.documentURL === error || facts.url === error;
+    const want = { role, origin, protected: !sealed && role !== 'ordinary', sealed };
     assert.deepEqual(e.targetClass(facts), want);
     assert.deepEqual(e.frameClass(facts), want);
   }

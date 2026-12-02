@@ -62,7 +62,9 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	}
 	var targets struct {
 		Targets, Frames []struct {
-			engine.TargetFacts
+			engine.ReadTargetFacts
+			Sealed    bool
+			Origin    *string
 			Role      engine.Role
 			Protected bool
 		}
@@ -75,13 +77,19 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 		t.Fatal(err)
 	}
 	for _, r := range append(targets.Targets, targets.Frames...) {
-		check(r.URL, r.Protected)(e.Target(r.TargetFacts))
-		check(r.URL, r.Protected)(e.Frame(r.TargetFacts))
-		target, err := e.TargetClass(r.TargetFacts)
+		if r.OriginRead == "" {
+			check(r.URL, r.Protected)(e.Target(r.TargetFacts))
+			check(r.URL, r.Protected)(e.Frame(r.TargetFacts))
+		}
+		target, err := e.TargetDocumentClass(r.ReadTargetFacts)
 		check(r.URL, r.Protected)(target.Protected, err)
-		frame, err := e.FrameClass(r.TargetFacts)
+		check(r.URL, r.Sealed)(e.SealedRead(r.ReadTargetFacts))
+		frame, err := e.FrameDocumentClass(r.ReadTargetFacts)
 		check(r.URL, r.Protected)(frame.Protected, err)
-		if !reflect.DeepEqual(frame, target) || (r.Role != "" && frame.Role != r.Role) {
+		if r.Origin != nil && !reflect.DeepEqual(target.Origin, r.Origin) {
+			t.Fatalf("%s: expected origin %q; class %+v", r.URL, *r.Origin, target)
+		}
+		if frame.Sealed != r.Sealed || !reflect.DeepEqual(frame, target) || (r.Role != "" && frame.Role != r.Role) {
 			t.Fatalf("%s: frame %+v, target %+v, expected role %q", r.URL, frame, target, r.Role)
 		}
 	}

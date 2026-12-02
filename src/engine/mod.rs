@@ -4,8 +4,11 @@ mod page;
 mod reply;
 mod rules;
 use crate::ProtectedOrigins;
-pub use page::{Capture, FrameContext, FrameDecision, PageDecision, PageFacts, PageFrame, Rect};
-pub use reply::{Observation, Refuse, Reply, ReplyFacts};
+pub use page::{
+    Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision,
+    PageDecision, PageFacts, PageFrame, ReadPageFacts, ReadPageFrame, Rect,
+};
+pub use reply::{Observation, ReadReplyFacts, Refuse, Reply, ReplyFacts};
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
@@ -21,7 +24,7 @@ pub struct EngineInfo {
     pub digest: String,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Role {
     Seven,
@@ -31,14 +34,46 @@ pub enum Role {
     Extension,
     File,
     Unparseable,
+    #[default]
     Ordinary,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
 pub struct UrlClass {
     pub protected: bool,
     pub role: Role,
     pub origin: Option<String>,
+}
+
+impl UrlClass {
+    pub fn new(protected: bool, role: Role, origin: Option<String>) -> Self {
+        Self {
+            protected,
+            role,
+            origin,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+pub struct DocumentClass {
+    #[serde(flatten)]
+    pub class: UrlClass,
+    pub sealed: bool,
+}
+impl From<UrlClass> for DocumentClass {
+    fn from(class: UrlClass) -> Self {
+        Self {
+            class,
+            sealed: false,
+        }
+    }
+}
+impl std::ops::Deref for DocumentClass {
+    type Target = UrlClass;
+    fn deref(&self) -> &UrlClass {
+        &self.class
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -80,7 +115,78 @@ pub struct FrameFacts {
     pub security_origin: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OriginRead {
+    #[default]
+    None,
+    Ok,
+    Failed,
+}
+
+pub trait DocumentFacts {
+    fn target_facts(&self) -> &TargetFacts;
+    fn security_origin(&self) -> Option<&str> {
+        None
+    }
+    fn origin_read(&self) -> OriginRead {
+        OriginRead::None
+    }
+}
+impl DocumentFacts for TargetFacts {
+    fn target_facts(&self) -> &TargetFacts {
+        self
+    }
+}
+impl DocumentFacts for FrameFacts {
+    fn target_facts(&self) -> &TargetFacts {
+        &self.target
+    }
+    fn security_origin(&self) -> Option<&str> {
+        self.security_origin.as_deref()
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReadFrameFacts {
+    #[serde(flatten)]
+    pub frame: FrameFacts,
+    #[serde(default)]
+    pub origin_read: OriginRead,
+}
+impl DocumentFacts for ReadFrameFacts {
+    fn target_facts(&self) -> &TargetFacts {
+        &self.frame.target
+    }
+    fn security_origin(&self) -> Option<&str> {
+        self.frame.security_origin.as_deref()
+    }
+    fn origin_read(&self) -> OriginRead {
+        self.origin_read
+    }
+}
+impl FrameFacts {
+    pub fn new(target: TargetFacts, security_origin: Option<String>) -> Self {
+        Self {
+            target,
+            security_origin,
+        }
+    }
+    pub fn with_origin_read(self, origin_read: OriginRead) -> ReadFrameFacts {
+        ReadFrameFacts {
+            frame: self,
+            origin_read,
+        }
+    }
+}
 impl TargetFacts {
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            ..Self::default()
+        }
+    }
     pub fn with_security_origin(self, security_origin: Option<String>) -> FrameFacts {
         FrameFacts {
             target: self,
@@ -367,35 +473,46 @@ impl Engine {
         }
     }
 
-    fn classify_document(&self, facts: &TargetFacts, security_origin: Option<&str>) -> UrlClass {
+    pub fn target_document_class(&self, document: &impl DocumentFacts) -> DocumentClass {
+        let facts = document.target_facts();
         let error = &self.rules().error_page.url;
-        let failed = facts.unreachable_url.as_deref();
-        let confirmed_error = !error.is_empty()
-            && facts.document_url.as_ref() == Some(error)
-            && (failed == Some(facts.url.as_str()) || facts.url.is_empty());
-        let url = if confirmed_error { error } else { &facts.url };
+        let error_document = !error.is_empty() && facts.document_url.as_ref() == Some(error);
+        let url = if error_document { error } else { &facts.url };
+        let reported = facts.unreachable_url.as_deref().filter(|u| !u.is_empty());
+        let target_url = (error_document && facts.url != *error && !facts.url.is_empty())
+            .then_some(facts.url.as_str());
+        let failed = reported
+            .filter(|u| self.url(u))
+            .or(target_url.filter(|u| self.url(u)))
+            .or(reported)
+            .or(target_url);
         self.own_document(
             url,
             facts.kind.as_deref(),
             failed,
-            security_origin
+            document
+                .security_origin()
                 .into_iter()
                 .chain(facts.context_origin.as_deref()),
+            document.origin_read(),
         )
     }
 
-    pub fn frame_class(&self, facts: &FrameFacts) -> UrlClass {
-        self.classify_document(&facts.target, facts.security_origin.as_deref())
+    pub fn frame_document_class(&self, facts: &impl DocumentFacts) -> DocumentClass {
+        self.target_document_class(facts)
     }
-
     pub fn target_class(&self, facts: &TargetFacts) -> UrlClass {
-        self.classify_document(facts, None)
+        self.target_document_class(facts).class
     }
-
-    pub fn frame(&self, facts: &FrameFacts) -> bool {
-        self.frame_class(facts).protected
+    pub fn frame_class(&self, facts: &FrameFacts) -> UrlClass {
+        self.frame_document_class(facts).class
     }
-
+    pub fn sealed(&self, facts: &impl DocumentFacts) -> bool {
+        self.target_document_class(facts).sealed
+    }
+    pub fn frame(&self, facts: &impl DocumentFacts) -> bool {
+        self.frame_document_class(facts).protected
+    }
     pub fn target(&self, facts: &TargetFacts) -> bool {
         self.target_class(facts).protected
     }

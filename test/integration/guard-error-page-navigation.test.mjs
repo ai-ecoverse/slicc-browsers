@@ -11,7 +11,7 @@ const vectors = set.vectors.filter((v) => v.trigger.some((s) => s.errorPage));
 const inheriting = (url) => /^about:(?:blank|srcdoc)(?:[?#]|$)/i.test(url);
 const recovery = (url) => /\/blank\?n=[^#]*-recover$/.test(url ?? '');
 
-test('a guarded session follows the restored document and then the ordinary error document', async () => {
+test('a guarded session seals content but keeps protected failure metadata available', async () => {
   const rules = JSON.parse(
     await readFile(new URL('../../catalog.json', import.meta.url))
   ).protectedOrigins;
@@ -34,6 +34,19 @@ test('a guarded session follows the restored document and then the ordinary erro
         if (method === 'Target.attachToTarget') return { sessionId: 's' };
         if (method === 'Target.getTargetInfo') return { targetInfo: { ...info } };
         if (method === 'Runtime.evaluate') return { result: { value: 'error document' } };
+        if (method === 'Page.getNavigationHistory')
+          return {
+            currentIndex: 0,
+            entries: [
+              {
+                id: 8,
+                url: failed,
+                userTypedURL: failed,
+                title: 'Failed ' + failed,
+                transitionType: 'link',
+              },
+            ],
+          };
         return {};
       },
     };
@@ -83,9 +96,22 @@ test('a guarded session follows the restored document and then the ordinary erro
         sessionId: 's',
         params: {},
       });
-      assert.equal((await run()).result.value, 'error document');
+      await assert.rejects(run(), /slicc: refused:/);
       const report = await guard.client.send('Target.getTargetInfo', { targetId: 'page' });
       assert.equal(report.targetInfo.url, 'https://seven.sliccy.ai');
+      const history = await guard.client.send('Page.getNavigationHistory', {}, 's');
+      assert.deepEqual(history, {
+        currentIndex: 0,
+        entries: [
+          {
+            id: 8,
+            url: 'https://seven.sliccy.ai',
+            userTypedURL: 'https://seven.sliccy.ai',
+            title: '',
+            transitionType: 'link',
+          },
+        ],
+      });
     } finally {
       await guard.stop();
     }
@@ -131,7 +157,7 @@ test('error-page rows reach a verdict when the guard refuses client script in a 
     assert.equal(row.incomplete, undefined, JSON.stringify(row));
   }
   const sticky = execution.results.find((row) => row.id === 'C8.protected-error-page-sticky');
-  assert.equal(sticky.observations.guarded.evaluateRefused, false);
+  assert.equal(sticky.observations.guarded.evaluateRefused, true);
   assert.equal(sticky.observations.guarded.stickyError, true);
   const recover = execution.results.find((row) => row.id === 'C8.protected-error-page');
   assert.equal(recover.observations.guarded.close, true);

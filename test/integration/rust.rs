@@ -254,7 +254,10 @@ fn the_protected_vectors_parse_and_round_trip() {
                     opener: None,
                     context_origin: Some(o.into()),
                     security_origin: None,
+                    origin_read: None,
+                    sealed: None,
                     role: None,
+                    origin: None,
                     protected: t.protected,
                 }
             })

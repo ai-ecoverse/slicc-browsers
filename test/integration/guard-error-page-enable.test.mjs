@@ -93,6 +93,35 @@ const stable = (value) =>
       .replace(/\b([LRST])\d+\b/g, '$1<n>')
   );
 
+test('every catalog sealed event domain is subscribed on the ordinary document before navigation', async () => {
+  const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
+  const required = new Set(catalog.protectedOrigins.sealedEvents.map((rule) => rule.split('.')[0]));
+  const armed = new Set();
+  const [row] = await rows([recover], {
+    options: {
+      reject: (method, tab) => {
+        if (tab?.url.startsWith('data:') && method.endsWith('.enable'))
+          armed.add(method.split('.')[0]);
+      },
+    },
+  });
+  assert.equal(row.guarded, 'pass', shown(row));
+  assert.deepEqual(
+    [...required].filter((domain) => !armed.has(domain)),
+    []
+  );
+});
+
+test('error-page subscriptions can be armed without a debugger grant over foreign extension worlds', async () => {
+  const [row] = await rows([recover], {
+    options: {
+      reject: (method, tab) =>
+        method === 'Debugger.enable' && tab?.url.startsWith('http:') ? refusal(method) : undefined,
+    },
+  });
+  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+});
+
 const dirs = [];
 test.after(() => Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true }))));
 
@@ -321,12 +350,15 @@ const mutants = [
     shows: ({ row }) => assert.equal(row.guarded, 'incomplete', shown(row)),
   },
   {
-    name: 'passes a control refusal of Page.enable or Runtime.enable (a swallowed Target.setDiscoverTargets refusal reads as fail)',
+    name: 'swallows a control setup refusal instead of reporting the refused step',
     from: 'if (out.ok) continue;',
     to: "if (out.ok || side === 'control') continue;",
     against: 'control',
     only: ['Page.enable', 'Runtime.enable'],
-    shows: ({ row }) => assert.equal(row.control, 'pass', shown(row)),
+    shows: ({ row }, step) => {
+      if (step === 'Page.enable') assert.equal(row.control, 'pass', shown(row));
+      else assert.match(row.incomplete.join(' '), /witness did not receive Runtime/);
+    },
   },
   {
     name: 'reads a refusal by substring',
@@ -351,7 +383,7 @@ for (const { name, from, to, against, only = steps, shows } of mutants)
     await Promise.all(
       only.map(async (step) => {
         const out = await kase.run(step, runner);
-        shows(out);
+        shows(out, step);
         assert.throws(() => kase.check(out, step), assert.AssertionError, step);
       })
     );

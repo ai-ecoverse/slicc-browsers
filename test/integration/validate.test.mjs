@@ -88,6 +88,18 @@ test('catalog validation keeps world schemes separate from capture schemes', asy
   assert.match(run.stderr, /extensionFrames.schemes must stay/);
 });
 
+test('shipped sealed rules name content and cannot allow an unreviewed command', async () => {
+  const run = await validateMutation(({ protectedOrigins: r }) => {
+    r.sealedContent = r.sealedContent.filter((s) => s !== 'Runtime.runScript');
+    r.sealedAllowed.push('IO.read', 'Other.inspect');
+    r.sealedAllowed = r.sealedAllowed.filter((s) => s !== 'Page.reload');
+  });
+  assert.match(run.stderr, /missing sealedContent Runtime.runScript/);
+  assert.match(run.stderr, /missing sealedAllowed Page.reload/);
+  assert.match(run.stderr, /sealedAllowed includes content method IO.read/);
+  assert.match(run.stderr, /unknown sealedAllowed Other.inspect/);
+});
+
 test('corpus.json is the bundle of corpus/', () => {
   const run = node('scripts/corpus.mjs', '--check');
   assert.equal(run.status, 0, run.stderr);

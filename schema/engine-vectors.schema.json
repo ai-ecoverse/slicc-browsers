@@ -88,6 +88,7 @@
         "loaderId": { "type": "string" },
         "url": { "type": "string" },
         "securityOrigin": { "type": "string" },
+        "originRead": { "enum": ["ok", "failed", "none"] },
         "unreachableUrl": { "type": "string" },
         "type": { "type": "string" },
         "shown": { "type": "boolean" },
@@ -164,9 +165,10 @@
           "additionalProperties": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["protected", "role", "capture"],
+            "required": ["protected", "sealed", "role", "capture"],
             "properties": {
               "protected": { "type": "boolean" },
+              "sealed": { "type": "boolean" },
               "role": {
                 "enum": [
                   "seven",

@@ -315,6 +315,34 @@
         "unparseableRefusal": {
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
         },
+        "sealedAllowed": {
+          "description": "Exact commands allowed on a sealed document. Event-producing subscriptions are not implicitly allowed. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. Tree replies are separately projected. Unlisted commands are refused.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$"
+          }
+        },
+        "sealedEvents": {
+          "description": "Content events withheld on sealed documents even for earlier subscriptions. Domain.* covers every event in the domain; named events do not close other lifecycle or metadata events.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*\\.(?:[a-z][A-Za-z0-9]*|\\*)$"
+          }
+        },
+        "sealedContent": {
+          "description": "Examples of content methods denied on sealed documents; Domain.* denotes a domain prefix. sealedAllowed is the only allowlist.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*\\.(?:[a-z][A-Za-z0-9]*|\\*)$"
+          }
+        },
         "extensionWorlds": {
           "type": "object",
           "additionalProperties": false,

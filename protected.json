@@ -963,6 +963,216 @@
   ],
   "targets": [
     {
+      "type": "page",
+      "url": "https://vault.sliccy.ai/private?query=hidden#fragment",
+      "documentURL": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://vault.sliccy.ai/private?query=hidden#fragment",
+      "protected": false,
+      "sealed": true,
+      "role": "slicc",
+      "origin": "https://vault.sliccy.ai"
+    },
+    {
+      "type": "iframe",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://seven.sliccy.ai/private",
+      "sealed": true,
+      "protected": true,
+      "role": "seven"
+    },
+    {
+      "type": "iframe",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "http://[",
+      "sealed": true,
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "type": "iframe",
+      "url": "about:srcdoc",
+      "originRead": "failed",
+      "sealed": true,
+      "protected": true
+    },
+    {
+      "type": "iframe",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://ordinary.example/error",
+      "sealed": false,
+      "protected": false
+    },
+    {
+      "type": "page",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://seven.sliccy.ai/private",
+      "sealed": true,
+      "protected": false,
+      "role": "seven"
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://vault.sliccy.ai",
+      "role": "slicc",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "failed",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": true
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "://",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "about:blank",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "null",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://vault.sliccy.ai",
+      "role": "slicc",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "failed",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": true
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "://",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "about:srcdoc",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "null",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://vault.sliccy.ai",
+      "role": "slicc",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "unprotected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "role": "seven",
+      "protected": true,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "failed",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": true
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "://",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
+      "url": "",
+      "type": "page",
+      "opener": "protected",
+      "securityOrigin": "://",
+      "originRead": "ok",
+      "contextOrigin": "null",
+      "role": "ordinary",
+      "protected": false,
+      "sealed": false
+    },
+    {
       "url": "",
       "type": "worker",
       "contextOrigin": "https://seven.sliccy.ai",
@@ -992,24 +1202,28 @@
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/other",
-      "protected": true
+      "sealed": true,
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/path?secret=query#fragment",
       "navigating": true,
+      "sealed": true,
       "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
-      "protected": true
+      "sealed": true,
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/path?secret=query#fragment",
+      "sealed": true,
       "protected": false
     },
     {
@@ -1017,6 +1231,7 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/path?secret=query#fragment",
       "previous": true,
+      "sealed": true,
       "protected": false
     },
     {
@@ -1520,6 +1735,7 @@
       "url": "https://get.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://get.sliccy.ai/path?secret=query#fragment",
+      "sealed": false,
       "protected": false
     },
     {
@@ -1527,6 +1743,7 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://get.sliccy.ai/path?secret=query#fragment",
       "previous": true,
+      "sealed": false,
       "protected": false
     },
     {
@@ -1534,6 +1751,7 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://get.sliccy.ai/path?secret=query#fragment",
       "navigating": true,
+      "sealed": false,
       "protected": false
     },
     {
@@ -1541,24 +1759,36 @@
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://main--seven.sliccy.ai/path?secret=query#fragment",
       "navigating": true,
-      "role": "ordinary",
+      "role": "seven",
+      "sealed": true,
       "protected": false
     },
     {
       "url": "https://main--seven.sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://main--seven.sliccy.ai/path?secret=query#fragment",
-      "role": "ordinary",
+      "role": "seven",
+      "sealed": true,
       "protected": false
     },
     {
       "url": "https://sliccy.ai/path?secret=query#fragment",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://sliccy.ai/other",
+      "sealed": false,
       "protected": false
     }
   ],
   "frames": [
+    {
+      "url": "https://vault.sliccy.ai/navigating",
+      "documentURL": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://ordinary.example/failed",
+      "navigating": true,
+      "sealed": true,
+      "protected": false,
+      "role": "slicc"
+    },
     { "url": "wss://seven.example.test/", "type": "worker", "protected": true, "role": "extra" },
     {
       "url": "wss://seven.example.test:443/socket",
@@ -1645,30 +1875,44 @@
       "url": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai",
       "previous": true,
-      "role": "ordinary",
+      "role": "seven",
+      "sealed": true,
       "protected": false
     },
     {
       "url": "chrome-error://chromewebdata/",
       "unreachableURL": "https://ordinary.example",
       "role": "ordinary",
+      "sealed": false,
       "protected": false
     },
-    { "url": "chrome-error://chromewebdata/", "role": "ordinary", "protected": false },
+    {
+      "url": "chrome-error://chromewebdata/",
+      "role": "ordinary",
+      "sealed": false,
+      "protected": false
+    },
     {
       "url": "chrome-error://chromewebdata/",
       "unreachableURL": "http://[",
       "role": "unparseable",
-      "protected": true
+      "sealed": true,
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai",
       "navigating": true,
+      "sealed": true,
       "protected": false
     },
-    { "url": "http://[", "documentURL": "chrome-error://chromewebdata/", "protected": true },
+    {
+      "url": "http://[",
+      "documentURL": "chrome-error://chromewebdata/",
+      "sealed": true,
+      "protected": false
+    },
     { "url": "chrome-extension://id/frame", "protected": true },
     { "url": "chrome://newtab/", "protected": false },
     {
@@ -1777,36 +2021,110 @@
       "url": "http://[",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://other.example/x",
-      "protected": true
+      "sealed": true,
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/a",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://vault.sliccy.ai/b",
-      "protected": true
+      "sealed": true,
+      "protected": false
     },
     {
       "url": "https://seven.sliccy.ai/a",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/a",
+      "sealed": true,
       "protected": false
     },
     {
       "url": "https://other.example/x",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/a",
-      "protected": true
+      "sealed": true,
+      "protected": false
     },
     {
       "url": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/a",
       "contextOrigin": "file://",
+      "sealed": false,
       "protected": true
     },
     {
       "url": "",
       "documentURL": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/a",
+      "sealed": true,
+      "protected": false
+    },
+    { "url": "about:blank", "originRead": "failed", "sealed": true, "protected": false },
+    {
+      "url": "about:blank",
+      "originRead": "ok",
+      "securityOrigin": "null",
+      "sealed": false,
+      "protected": false
+    },
+    { "url": "about:blank", "originRead": "none", "sealed": false, "protected": false },
+    {
+      "url": "about:blank",
+      "originRead": "failed",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "sealed": false,
+      "protected": true
+    },
+    { "url": "about:srcdoc", "originRead": "failed", "sealed": true, "protected": false },
+    {
+      "url": "about:srcdoc",
+      "originRead": "ok",
+      "securityOrigin": "null",
+      "sealed": false,
+      "protected": false
+    },
+    { "url": "about:srcdoc", "originRead": "none", "sealed": false, "protected": false },
+    {
+      "url": "about:srcdoc",
+      "originRead": "failed",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "sealed": false,
+      "protected": true
+    },
+    { "url": "", "originRead": "failed", "sealed": true, "protected": false },
+    {
+      "url": "",
+      "originRead": "ok",
+      "securityOrigin": "null",
+      "sealed": false,
+      "protected": false
+    },
+    { "url": "", "originRead": "none", "sealed": false, "protected": false },
+    {
+      "url": "",
+      "originRead": "failed",
+      "contextOrigin": "https://seven.sliccy.ai",
+      "sealed": false,
+      "protected": true
+    },
+    { "url": "https://example.test", "originRead": "failed", "sealed": false, "protected": false },
+    {
+      "url": "blob:https://seven.sliccy.ai/id",
+      "documentURL": "chrome-error://chromewebdata/",
+      "sealed": true,
+      "protected": false
+    },
+    {
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "view-source:https://vault.sliccy.ai",
+      "role": "slicc",
+      "sealed": true,
+      "protected": false
+    },
+    {
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "filesystem:https://example.test/x",
+      "sealed": false,
       "protected": false
     }
   ],

@@ -63,6 +63,9 @@
           "opener": { "enum": ["protected", "unprotected", "unknown"] },
           "contextOrigin": { "type": "string" },
           "securityOrigin": { "type": "string" },
+          "origin": { "type": "string" },
+          "sealed": { "type": "boolean" },
+          "originRead": { "enum": ["ok", "failed", "none"] },
           "role": {
             "enum": [
               "ordinary",

@@ -15,12 +15,12 @@ func TestMixedPageVectors(t *testing.T) {
 	var v struct {
 		InvalidPages []struct {
 			ID, Error string
-			Page      engine.PageFacts
+			Page      engine.ReadPageFacts
 		}
-		Pages map[string]engine.PageFacts
+		Pages map[string]engine.ReadPageFacts
 		Rows  []struct {
 			ID, Op, Page, Method string
-			Frame                engine.PageFrame
+			Frame                engine.ReadPageFrame
 			Observed             *engine.Observation
 			Params, Result       json.RawMessage
 			Expect               any
@@ -36,11 +36,11 @@ func TestMixedPageVectors(t *testing.T) {
 		e := engine.New(cfg)
 		for _, r := range v.InvalidPages {
 			t.Run(r.ID, func(t *testing.T) {
-				got, err := e.Page(r.Page)
+				got, err := e.PageRead(r.Page)
 				if err == nil || !got.Mixed || !strings.Contains(err.Error(), r.Error) {
 					t.Fatal(got, err)
 				}
-				reply, err := e.Reply(engine.ReplyFacts{Method: "Page.getFrameTree", Page: r.Page, Result: json.RawMessage("{}")})
+				reply, err := e.ReplyRead(engine.ReadReplyFacts{Method: "Page.getFrameTree", Page: r.Page, Result: json.RawMessage("{}")})
 				if err == nil || reply.Action != "refuse" || !strings.Contains(err.Error(), r.Error) {
 					t.Fatal(reply, err)
 				}
@@ -53,11 +53,11 @@ func TestMixedPageVectors(t *testing.T) {
 				var err error
 				switch r.Op {
 				case "capture":
-					result, err = e.Capture(r.Frame)
+					result, err = e.CaptureRead(r.Frame)
 				case "page":
-					result, err = e.Page(page)
+					result, err = e.PageRead(page)
 				case "reply":
-					result, err = e.Reply(engine.ReplyFacts{Method: r.Method, Params: r.Params, Result: r.Result, Page: page, Observed: r.Observed})
+					result, err = e.ReplyRead(engine.ReadReplyFacts{Method: r.Method, Params: r.Params, Result: r.Result, Page: page, Observed: r.Observed})
 				default:
 					t.Fatal("unknown op", r.Op)
 				}

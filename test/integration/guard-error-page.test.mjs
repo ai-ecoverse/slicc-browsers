@@ -28,16 +28,14 @@ const caps = (extra = {}) => ({
   ...extra,
 });
 
-test('error documents are ordinary unless the failed URL is unparseable', () => {
+test('confirmed protected failures seal the error document without locking attachment', () => {
   const m = protectedOrigins(rules);
   const facts = { url: 'https://seven.sliccy.ai/path', documentURL: rules.errorPage.url };
   for (const unreachableURL of [facts.url, 'https://other.example', undefined, 'http://[']) {
     for (const previous of [true, false])
       for (const navigating of [true, false]) {
-        assert.equal(
-          m.target({ ...facts, unreachableURL, previous, navigating }),
-          unreachableURL !== facts.url
-        );
+        assert.equal(m.sealed({ ...facts, unreachableURL, previous, navigating }), true);
+        assert.equal(m.target({ ...facts, unreachableURL, previous, navigating }), false);
       }
   }
   assert.ok(m.target({ ...facts, type: 'browser_ui' }));

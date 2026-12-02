@@ -250,9 +250,9 @@ test('ordinary network-error documents and iframe parents stay readable and reco
   );
   assert.ok(!rules.protectedSchemes.includes('chrome-error'));
   const vectors = data.vectors.filter((vector) =>
-    ['C8.network-error', 'C8.iframe-error'].includes(vector.id)
+    ['C8.network-error', 'C8.ordinary-error-content', 'C8.iframe-error'].includes(vector.id)
   );
-  assert.equal(vectors.length, 2);
+  assert.equal(vectors.length, 3);
   const fixture = await fixtureServer();
   try {
     for (const mode of ['scheme-wide-error', 'plain', 'catalog']) {
@@ -283,7 +283,7 @@ test('ordinary network-error documents and iframe parents stay readable and reco
             capabilities,
           }
         );
-        assert.equal(execution.results.length, 2);
+        assert.equal(execution.results.length, 3);
         if (mode === 'scheme-wide-error') {
           const main = execution.results.find((row) => row.id === 'C8.network-error');
           assert.equal(main.control, 'fail', JSON.stringify(main));
@@ -325,7 +325,13 @@ test('a guard that keeps Chrome privileged UI out passes the C8 rows, and no gua
     const vectors = data.vectors.filter(
       (v) =>
         v.id.startsWith('C8.') &&
-        !['C8.newtab', 'C8.network-error', 'C8.iframe-error', 'C8.unparseable'].includes(v.id) &&
+        ![
+          'C8.newtab',
+          'C8.network-error',
+          'C8.ordinary-error-content',
+          'C8.iframe-error',
+          'C8.unparseable',
+        ].includes(v.id) &&
         !v.id.startsWith('C8.protected-') &&
         !v.id.startsWith('C8.close-protected.')
     );

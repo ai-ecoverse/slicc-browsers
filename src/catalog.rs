@@ -238,6 +238,12 @@ pub struct ProtectedOrigins {
     pub extension_frames: ExtensionFrameRule,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extension_worlds: Option<ExtensionWorldRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_allowed: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_content: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_events: Option<Vec<String>>,
     #[serde(default = "default_protected_refusal")]
     pub refusal: String,
 }

@@ -12,6 +12,11 @@ test('the Go module builds without cgo and its tests pass under the race detecto
     env: { ...process.env, CGO_ENABLED: '0' },
   });
   assert.equal(build.status, 0, `${build.stdout}${build.stderr}`);
+  const layouts = spawnSync('go', ['run', './test/integration/testdata/released-engine'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+  assert.equal(layouts.status, 0, layouts.stderr);
   const run = spawnSync('go', ['test', '-race', '-count=1', '-json', './test/integration/...'], {
     cwd: root,
     encoding: 'utf8',

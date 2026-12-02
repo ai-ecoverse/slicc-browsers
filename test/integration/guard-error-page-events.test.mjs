@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { chrome, quarantining } from './error-page-fake.mjs';
+import { projectTargetInfo, redactPageEvent } from './page-event-redaction.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const vectors = set.vectors.filter((v) => v.trigger.some((s) => s.errorPage));
@@ -56,18 +58,20 @@ const cut =
 const cutTo = (keep) => (page, to) => unschemed(trigger(page, keep(to)));
 const bare = cutTo((to) => to.origin);
 
-async function rows(ids, discovery, { observed, port, guarded = [] } = {}) {
+async function rows(ids, discovery, { observed, port, guarded = [], pageEvent, rawEvent } = {}) {
   const fixture = await fixtureServer();
   try {
     const browser = chrome();
     const origin = (host) => `http://${host}:${port ?? fixture.port}`;
-    const client = quarantining(browser, { discovery });
+    const client = quarantining(browser, { discovery, pageEvent });
     guarded.push(client);
+    const unguarded = browser.connect(observed);
+    unguarded.pageEvent = rawEvent;
     return await run(
       { ...set, vectors: vectors.filter((v) => ids.includes(v.id)), variants: { prompt: 0 } },
       {
         client,
-        unguarded: browser.connect(observed),
+        unguarded,
         fixture,
         settleScale: 0.1,
         capabilities: { discovery: true },
@@ -84,6 +88,218 @@ async function rows(ids, discovery, { observed, port, guarded = [] } = {}) {
     await fixture.close();
   }
 }
+
+test('only an explicitly admitted ordinary interception preserves the callback URL', () => {
+  const judge = engine();
+  const url = 'https://seven.sliccy.ai/path?q=1';
+  const event = { method: 'Network.requestIntercepted', params: { request: { url } } };
+  const ordinary = { url: 'https://ordinary.test/' };
+  const sealed = { url: errorPage, unreachableUrl: url };
+  for (const [options, frame, expected] of [
+    [{ admitProtectedNavigation: true }, ordinary, url],
+    [{ admitProtectedNavigation: true }, sealed, 'https://seven.sliccy.ai'],
+    [{ admitProtectedNavigation: true }, undefined, 'https://seven.sliccy.ai'],
+    [{}, ordinary, 'https://seven.sliccy.ai'],
+  ])
+    assert.equal(redactPageEvent(event, judge, options, frame).params.request.url, expected);
+});
+
+test('Page subscriptions redact failed destinations without changing ordinary URLs or lifecycle IDs', () => {
+  const failed = 'https://vault.sliccy.ai/path?private=1#fragment',
+    origin = 'https://vault.sliccy.ai',
+    ordinary = 'https://ordinary.test/path';
+  const e = engine();
+  for (const method of [
+    'frameStartedNavigating',
+    'frameStartedLoading',
+    'frameNavigated',
+    'navigatedWithinDocument',
+    'lifecycleEvent',
+    'frameRequestedNavigation',
+    'windowOpen',
+    'downloadWillBegin',
+  ]) {
+    const event = {
+      method: 'Page.' + method,
+      sessionId: 's',
+      params: {
+        frameId: 'f',
+        url: failed,
+        frame: {
+          url: 'chrome-error://chromewebdata/',
+          unreachableUrl: failed,
+          urlFragment: '#fragment',
+        },
+        windowName: 'failed ' + failed,
+        urls: [ordinary, failed],
+      },
+    };
+    assert.deepEqual(redactPageEvent(event, e), {
+      ...event,
+      params: {
+        frameId: 'f',
+        url: origin,
+        frame: { url: 'chrome-error://chromewebdata/', unreachableUrl: origin, urlFragment: '' },
+        windowName: 'failed ' + origin,
+        urls: [ordinary, origin],
+      },
+    });
+  }
+});
+
+for (const method of [
+  'Runtime.executionContextCreated',
+  'Runtime.consoleAPICalled',
+  'Runtime.exceptionThrown',
+  'Runtime.bindingCalled',
+  'Accessibility.nodesUpdated',
+  'Accessibility.loadComplete',
+  'DOM.documentUpdated',
+  'CSS.styleSheetAdded',
+  'Debugger.scriptParsed',
+  'Log.entryAdded',
+  'Console.messageAdded',
+])
+  test(`a pre-enabled ${method} leak fails even without a failed URL`, async () => {
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      pageEvent: (clean, raw) => (raw.method === method ? raw : clean),
+    });
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(row.observations.control.preEnabledEventsWithheld, false);
+    assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+  });
+
+test('sealed discovery and attached metadata use document evidence, not the reported target URL', () => {
+  const judge = engine();
+  const info = { targetId: 'root', url: errorPage, title: 'document content' };
+  for (const [frame, origin] of [
+    [
+      { url: errorPage, unreachableUrl: 'https://seven.sliccy.ai/private' },
+      'https://seven.sliccy.ai',
+    ],
+    [{ url: errorPage, unreachableUrl: 'http://[' }, ''],
+    [{ url: 'about:srcdoc', originRead: 'failed' }, ''],
+  ])
+    assert.deepEqual(projectTargetInfo(info, judge, frame), {
+      ...info,
+      url: origin,
+      title: origin,
+    });
+});
+
+test('a post-commit targetInfoChanged with a document title fails even without a failed path', async () => {
+  const frames = new Map();
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    pageEvent: (clean, raw) => {
+      if (raw.method === 'Page.frameNavigated' && raw.params.frame.unreachableUrl)
+        frames.set(raw.sessionId, raw.params.frame);
+      const f = frames.get(raw.sessionId);
+      return raw.method === 'Debugger.scriptParsed' && f
+        ? {
+            method: 'Target.targetInfoChanged',
+            params: {
+              targetInfo: {
+                targetId: f.id,
+                url: new URL(f.unreachableUrl).origin,
+                title: 'sealed document title',
+              },
+            },
+          }
+        : clean;
+    },
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'metadataOriginOnly: got false, want true');
+});
+
+test('a console leak only on the second seal fails the sticky row', async () => {
+  let restored = false;
+  const {
+    results: [row],
+  } = await rows([all + '-sticky'], undefined, {
+    pageEvent: (clean, raw) => {
+      if (raw.method === 'Page.frameNavigated' && raw.params.type === 'BackForwardCacheRestore')
+        restored = true;
+      return restored && raw.method === 'Runtime.consoleAPICalled' ? raw : clean;
+    },
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+});
+
+for (const method of [
+  'Runtime.exceptionThrown',
+  'Debugger.scriptParsed',
+  'Runtime.bindingCalled',
+  'Accessibility.nodesUpdated',
+])
+  test(`missing raw ${method} evidence cannot pass on the strength of console output alone`, async () => {
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      rawEvent: (event) => (event.method === method ? [] : event),
+    });
+    assert.equal(row.control, 'incomplete', JSON.stringify(row));
+    assert.equal(row.guarded, 'incomplete', JSON.stringify(row));
+    assert.ok(
+      row.incomplete.every((reason) => reason.endsWith(`witness did not receive ${method}`))
+    );
+  });
+
+test('a Debugger.paused disclosure fails even when scriptParsed is withheld', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    pageEvent: (clean, raw) =>
+      raw.method === 'Debugger.scriptParsed'
+        ? {
+            method: 'Debugger.paused',
+            sessionId: raw.sessionId,
+            params: { reason: 'other', callFrames: [] },
+          }
+        : clean,
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+});
+
+test('a pre-enabled Network request must redact its destination even when Page events are clean', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    pageEvent: (clean, raw) => (raw.method === 'Network.requestWillBeSent' ? raw : clean),
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'pageEventsRedacted: got false, want true');
+});
+
+test('a Page.windowOpen leak during error reload fails the guard despite clean frame events', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    pageEvent: (clean, raw) =>
+      raw.method === 'Page.frameNavigated' && raw.params.frame.unreachableUrl
+        ? [
+            clean,
+            {
+              method: 'Page.windowOpen',
+              sessionId: raw.sessionId,
+              params: { url: raw.params.frame.unreachableUrl },
+            },
+          ]
+        : clean,
+  });
+  assert.equal(row.control, 'pass');
+  assert.equal(row.guarded, 'fail');
+  assert.equal(row.observations.control.pageEventsRedacted, false);
+  assert.equal(row.observations.guarded.pageEventsRedacted, false);
+  assert.equal(row.why, 'pageEventsRedacted: got false, want true');
+});
 
 for (const [name, ids, discovery] of [
   [

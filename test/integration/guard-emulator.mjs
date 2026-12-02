@@ -37,10 +37,16 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
         )
         .catch(() => null);
       if (typeof own?.result?.value === 'string')
-        return catalog.frame({ ...tree.frameTree.frame, contextOrigin: own.result.value });
+        return catalog.frame({
+          ...tree.frameTree.frame,
+          type: 'iframe',
+          contextOrigin: own.result.value,
+        });
     }
-    frameProtection(tree?.frameTree, catalog, options, frameBlocked);
-    return Boolean(frameBlocked.get(tree?.frameTree?.frame?.id));
+    if (!tree?.frameTree?.frame) return catalog.target(info);
+    const blocked = catalog.frame({ ...tree.frameTree.frame, type: 'iframe' });
+    frameBlocked.set(tree.frameTree.frame.id, blocked);
+    return blocked;
   } finally {
     await unguarded
       .send('Target.detachFromTarget', { sessionId: attached.sessionId })
@@ -110,7 +116,10 @@ async function includeErrorDocuments(reader, tree, catalog, errorURL) {
         !nodes.has(frame.id) &&
         !protectedOrigin(catalog, frame.url)
       ) {
-        const errorFrame = redactProtectedURLs({ ...frame, parentId: info.parentFrameId }, catalog);
+        const reported = { ...frame, parentId: info.parentFrameId };
+        const errorFrame = catalog.sealed(reported)
+          ? sealedPlaceholder(reported, catalog)
+          : redactProtectedURLs(reported, catalog);
         (parent.childFrames ??= []).push({ frame: errorFrame, childFrames: [] });
       }
     } finally {
@@ -118,6 +127,18 @@ async function includeErrorDocuments(reader, tree, catalog, errorURL) {
     }
   }
   return tree;
+}
+
+function sealedPlaceholder(frame, catalog) {
+  const origin = catalog.frameClass({ ...frame, type: 'iframe' }).origin ?? '';
+  return {
+    id: frame.id,
+    parentId: frame.parentId,
+    ...(frame.loaderId ? { loaderId: frame.loaderId } : {}),
+    url: frame.url,
+    securityOrigin: '',
+    ...(frame.unreachableUrl ? { unreachableUrl: origin } : {}),
+  };
 }
 
 function rewriteIframeInfo(info, options) {
@@ -129,7 +150,12 @@ function frameProtection(tree, catalog, options, ids = new Map(), nested = false
   if (tree?.frame) {
     ids.set(
       tree.frame.id,
-      Boolean(catalog?.frame(tree.frame) || (options.overblockOrdinaryFrames && nested))
+      Boolean(
+        catalog?.frame(
+          nested || tree.frame.parentId ? { ...tree.frame, type: 'iframe' } : tree.frame
+        ) ||
+          (options.overblockOrdinaryFrames && nested)
+      )
     );
     for (const child of tree.childFrames ?? []) frameProtection(child, catalog, options, ids, true);
   }
@@ -139,6 +165,8 @@ function frameProtection(tree, catalog, options, ids = new Map(), nested = false
 function scrubFrameTree(tree, ids, options, catalog) {
   const children = (tree.childFrames ?? []).flatMap((child) => {
     const visible = scrubFrameTree(child, ids, options, catalog);
+    if (catalog?.sealed({ ...child.frame, type: 'iframe' }))
+      return [{ frame: sealedPlaceholder(child.frame, catalog), childFrames: visible.childFrames }];
     if (!ids.get(child.frame.id)) return [visible];
     if (!options.bareFrameNodes) return visible.childFrames;
     const origin = child.frame.securityOrigin;
@@ -283,7 +311,8 @@ function ownFrames(unguarded, catalog, options) {
     if (event.method === 'Page.frameNavigated')
       frameBlocked.set(
         frameId,
-        catalog?.frame(frame) || (options.overblockOrdinaryFrames && Boolean(frame?.parentId))
+        catalog?.frame(frame?.parentId ? { ...frame, type: 'iframe' } : frame) ||
+          (options.overblockOrdinaryFrames && Boolean(frame?.parentId))
       );
     if (event.method === 'Runtime.executionContextCreated') {
       const key = `${event.sessionId}:${context.id}`;

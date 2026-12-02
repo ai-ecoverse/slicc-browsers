@@ -1662,7 +1662,7 @@
           },
           "child": {
             "role": "slicc",
-            "protected": false,
+            "protected": true,
             "capture": "blank",
             "sealed": true
           }

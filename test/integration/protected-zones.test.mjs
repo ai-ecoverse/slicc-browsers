@@ -90,14 +90,15 @@ const judge = (o = {}, rules = po) => {
       .some((text) => read(text) || site(text));
   };
   const isError = (v) => v.documentURL === po.errorPage.url || v.url === po.errorPage.url;
+  const zonedOrigin = (v) => zonedURL(v.securityOrigin) || zonedURL(v.contextOrigin);
+  const zonedDestination = (v) => zonedURL(v.url) || zonedURL(v.unreachableURL);
+  const sealed = (v) =>
+    !zonedOrigin(v) && (base.sealed(v) || (!base.target(v) && isError(v) && zonedDestination(v)));
   const target = (v) =>
     base.target(v) ||
-    zonedURL(v.securityOrigin) ||
-    zonedURL(v.contextOrigin) ||
-    (!isError(v) && (zonedURL(v.url) || zonedURL(v.unreachableURL)));
-  const sealed = (v) =>
-    !target(v) &&
-    (base.sealed(v) || (isError(v) && (zonedURL(v.unreachableURL) || zonedURL(v.url))));
+    zonedOrigin(v) ||
+    (!isError(v) && zonedDestination(v)) ||
+    (v.type === 'iframe' && sealed(v));
   return { url, target, sealed, cookieDomain, storageKey };
 };
 

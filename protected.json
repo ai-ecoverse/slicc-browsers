@@ -963,6 +963,44 @@
   ],
   "targets": [
     {
+      "type": "iframe",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://seven.sliccy.ai/private",
+      "sealed": true,
+      "protected": true,
+      "role": "seven"
+    },
+    {
+      "type": "iframe",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "http://[",
+      "sealed": true,
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "type": "iframe",
+      "url": "about:srcdoc",
+      "originRead": "failed",
+      "sealed": true,
+      "protected": true
+    },
+    {
+      "type": "iframe",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://ordinary.example/error",
+      "sealed": false,
+      "protected": false
+    },
+    {
+      "type": "page",
+      "url": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://seven.sliccy.ai/private",
+      "sealed": true,
+      "protected": false,
+      "role": "seven"
+    },
+    {
       "url": "about:blank",
       "type": "page",
       "opener": "unprotected",

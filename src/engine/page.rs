@@ -245,7 +245,7 @@ impl Engine {
             if let Some(failure) = failed_class.filter(|_| error) {
                 return DocumentClass {
                     class: UrlClass {
-                        protected: false,
+                        protected: kind == Some("iframe"),
                         ..failure
                     },
                     sealed: true,
@@ -253,7 +253,10 @@ impl Engine {
             }
             if inheriting && origin_read == OriginRead::Failed {
                 return DocumentClass {
-                    class,
+                    class: UrlClass {
+                        protected: kind == Some("iframe"),
+                        ..class
+                    },
                     sealed: true,
                 };
             }
@@ -271,7 +274,11 @@ impl Engine {
         });
         self.own_document(
             &f.url,
-            f.kind.as_deref(),
+            if f.parent_id.is_some() {
+                Some("iframe")
+            } else {
+                f.kind.as_deref()
+            },
             f.unreachable_url.as_deref(),
             f.security_origin
                 .as_deref()

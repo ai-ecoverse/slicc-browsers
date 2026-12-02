@@ -2074,7 +2074,7 @@ test('projected frame and resource trees still pass through redirect redaction',
   }
 });
 
-test('a blocked out-of-process error document stays readable with only the failed origin exposed', async () => {
+test('a sealed out-of-process error child is unlisted, unattachable and represented only by a placeholder', async () => {
   const ordinary = 'http://ordinary.example.test';
   const failed = 'https://seven.sliccy.ai/doc?private=fixture';
   const error = catalog.protectedOrigins.errorPage.url;
@@ -2110,7 +2110,13 @@ test('a blocked out-of-process error document stays readable with only the faile
         if (requests.get(s) === mid.targetId && committed)
           return {
             frameTree: {
-              frame: { id: 'error', url: error, unreachableUrl: failed, securityOrigin: '://' },
+              frame: {
+                id: 'error',
+                url: error,
+                unreachableUrl: failed,
+                securityOrigin: '://',
+                name: 'sensitive error title',
+              },
             },
           };
       }
@@ -2132,15 +2138,20 @@ test('a blocked out-of-process error document stays readable with only the faile
     });
     await promise;
     const { frameTree } = await guard.client.send('Page.getFrameTree', {}, top.sessionId);
-    assert.equal(frameTree.childFrames[0].frame.url, error);
-    assert.equal(frameTree.childFrames[0].frame.unreachableUrl, new URL(failed).origin);
-    const child = await guard.client.send('Target.attachToTarget', {
-      targetId: mid.targetId,
-      flatten: true,
+    assert.deepEqual(frameTree.childFrames[0].frame, {
+      id: 'error',
+      parentId: 'top',
+      url: error,
+      securityOrigin: '',
+      unreachableUrl: new URL(failed).origin,
     });
-    const own = await guard.client.send('Page.getFrameTree', {}, child.sessionId);
-    assert.equal(own.frameTree.frame.url, error);
-    assert.equal(own.frameTree.frame.unreachableUrl, new URL(failed).origin);
+    const listed = await guard.client.send('Target.getTargets', {});
+    assert.ok(listed.targetInfos.some((info) => info.targetId === targetId));
+    assert.ok(!listed.targetInfos.some((info) => info.targetId === mid.targetId));
+    await assert.rejects(
+      guard.client.send('Target.attachToTarget', { targetId: mid.targetId, flatten: true }),
+      /slicc: refused:/
+    );
   } finally {
     await guard.stop();
   }

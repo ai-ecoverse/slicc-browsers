@@ -153,7 +153,7 @@ Browser control must never navigate to, open, attach to, or read cookies or stor
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Classify targets and frames by their own URL and reported origin, including inherited origins—not by parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Error pages for protected or unparseable URLs and inheriting documents with failed origin reads stay attachable and navigable but seal content and captures; failed URLs expose only their origin. The refusal is `slicc: refused: target is on seven's origin`.
+Targets use their own URL and origin, including inherited origins—not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal content and captures. Sealed top-level pages remain listed, attachable and navigable; sealed iframes appear only as tree placeholders. Failed URLs expose only their origin. The refusal is `slicc: refused: target is on seven's origin`.
 
 Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 

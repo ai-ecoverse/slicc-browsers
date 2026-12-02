@@ -372,9 +372,13 @@ for (const row of vectors.foreignWorlds ?? []) {
     fail(`protected.json: foreignWorlds disagrees for ${row.origin}`);
 }
 for (const row of [...vectors.targets, ...(vectors.frames ?? [])]) {
-  if (!row.role) continue;
+  if (!row.role && row.origin === undefined) continue;
   const classification = m.targetClass(row);
-  if (classification.role !== row.role || classification.protected !== row.protected)
+  if (
+    (row.role && classification.role !== row.role) ||
+    classification.protected !== row.protected ||
+    (row.origin !== undefined && classification.origin !== row.origin)
+  )
     fail(`protected.json: targetClass disagrees for ${JSON.stringify(row)}`);
 }
 for (const row of vectors.urls)

@@ -66,6 +66,7 @@ test('the shipped vector decisions agree across JS bindings', async () => {
         assert.deepEqual(reference.targetClass(input), target, reason);
         assert.deepEqual(reference.frameClass(input), frame, reason);
         if (row.role) assert.equal(target.role, row.role, reason);
+        if (row.origin !== undefined) assert.equal(target.origin, row.origin, reason);
       }
       const actual = e[method](input);
       assert.deepEqual(actual, expectedResult, reason);

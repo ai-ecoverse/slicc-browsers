@@ -79,9 +79,9 @@ Only `./fixture` requires Node. MV3 extension pages using wasm need `'wasm-unsaf
 
 ## Engine
 
-One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Use Rust's `slicc_browsers::engine::Engine::embedded()?` (feature `engine`), import `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or call `engine.Default()` in Go's `github.com/ai-ecoverse/slicc-browsers/engine`. The default JS and Go bindings run the same import-free wasm (under 512 KiB); on macOS, Go defaults to wazero’s interpreter for hardened-runtime compatibility (wazero issue 2393). Bindings check ABI 1; only incompatible request or answer changes bump it. Treat errors as refusals. `refusal(key)` returns the shared text from `catalog.json`’s `refusals` or errors on an unknown key.
+One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Use `slicc_browsers::engine::Engine::embedded()?` in Rust (feature `engine`), `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine` in JS, or `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine` in Go. Default JS and Go share import-free wasm (under 512 KiB); Go uses wazero’s interpreter by default on macOS for hardened runtimes (wazero issue 2393). Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. `refusal(key)` returns catalog text or errors on unknown keys.
 
-An inheriting document takes its own origin from its default execution context (`contextOrigin`).
+An inheriting document’s origin is its default execution context’s `contextOrigin`.
 
 ## The catalog
 
@@ -93,7 +93,7 @@ An inheriting document takes its own origin from its default execution context (
 - **Profiles and platforms**: where SLICC keeps its browser profiles, and the config dirs and registry keys per OS.
 - **Protected origins**: see [below](#protected-origins).
 
-Schema 1 grows additively in minors; removing or changing fields requires schema 2 and a major. slicc-cli has no browser tables: change `catalog.json`, release and bump the dependency.
+Construct catalog and vector types by field name (Go) or with `..Default::default()` (Rust). Schema 1 grows additively; changing or removing fields requires schema 2 and a major. slicc-cli has no browser tables: change `catalog.json`, release and bump the dependency.
 
 ## Discovery
 
@@ -153,7 +153,7 @@ Browser control must never navigate to, open, attach to, or read cookies or stor
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Targets use their own URL and origin, including inherited origins—not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal content and captures. Sealed top-level pages remain listed, attachable and navigable; sealed iframes appear only as tree placeholders. Failed URLs expose only their origin. The refusal is `slicc: refused: target is on seven's origin`.
+Targets use their own URL and origin, including inherited origins—not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal content and captures. Sealed top-level pages remain listed, attachable and navigable; sealed iframes appear only as tree placeholders. Guards redact failed URLs to their origin in metadata and Page events. The refusal is `slicc: refused: target is on seven's origin`.
 
 Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 

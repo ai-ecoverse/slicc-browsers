@@ -220,6 +220,16 @@ function eventsRedacted({ events, targetId, start, ...failure }) {
     );
 }
 
+async function reloadEventsRedacted(client, start, failedURL, tag, requireLeak, until) {
+  const { leaks } = failureRules({ failedURL, tag });
+  const reported = () =>
+    client.events
+      .slice(start)
+      .some((e) => e.method.startsWith('Page.') && leaks(JSON.stringify(e.params ?? {})));
+  if (requireLeak) await until(reported);
+  return !reported();
+}
+
 async function privateBlank({ frame, reader, observer, targetId, failedURL, tag }) {
   const { leaks, names } = failureRules({ failedURL, tag });
   if (frame.url !== privateBlankURL || frame.unreachableUrl) return false;
@@ -450,6 +460,7 @@ export async function protectedErrorPage({
     await contentChecks(client, session, failedURL, tag, result);
     await redaction({ client, targetId, failedURL, ordinary, tag, start, result, discovery });
     const beforeReload = (await frame()).loaderId;
+    const reloadStart = client.events.length;
     result.reload = (await outcome(client.send('Page.reload', {}, session))).ok;
     if (result.reload) {
       result.reload = await until(async () => {
@@ -467,6 +478,14 @@ export async function protectedErrorPage({
         result.incomplete = 'protected-error-page: the private blank page could not be read';
       }
     }
+    result.pageEventsRedacted = await reloadEventsRedacted(
+      client,
+      reloadStart,
+      failedURL,
+      tag,
+      side === 'control' && result.reload,
+      until
+    );
     const recovery = `${ordinary}/blank?n=${tag}-recover`;
     result.blank = (await outcome(client.send('Page.navigate', { url: recovery }, session))).ok;
     if (result.blank) result.blank = await loaded(recovery);

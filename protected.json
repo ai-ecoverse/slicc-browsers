@@ -963,6 +963,16 @@
   ],
   "targets": [
     {
+      "type": "page",
+      "url": "https://vault.sliccy.ai/private?query=hidden#fragment",
+      "documentURL": "chrome-error://chromewebdata/",
+      "unreachableURL": "https://vault.sliccy.ai/private?query=hidden#fragment",
+      "protected": false,
+      "sealed": true,
+      "role": "slicc",
+      "origin": "https://vault.sliccy.ai"
+    },
+    {
       "type": "iframe",
       "url": "chrome-error://chromewebdata/",
       "unreachableURL": "https://seven.sliccy.ai/private",

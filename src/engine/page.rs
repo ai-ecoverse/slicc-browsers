@@ -113,7 +113,6 @@ pub enum Capture {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct FrameDecision {
-    pub sealed: bool,
     pub protected: bool,
     pub role: Role,
     pub capture: Capture,
@@ -123,6 +122,32 @@ pub struct FrameDecision {
 pub struct PageDecision {
     pub mixed: bool,
     pub frames: BTreeMap<String, FrameDecision>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct DocumentFrameDecision {
+    #[serde(flatten)]
+    pub frame: FrameDecision,
+    pub sealed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct DocumentPageDecision {
+    pub mixed: bool,
+    pub frames: BTreeMap<String, DocumentFrameDecision>,
+}
+
+impl From<DocumentPageDecision> for PageDecision {
+    fn from(page: DocumentPageDecision) -> Self {
+        Self {
+            mixed: page.mixed,
+            frames: page
+                .frames
+                .into_iter()
+                .map(|(id, decision)| (id, decision.frame))
+                .collect(),
+        }
+    }
 }
 
 pub(super) struct Placed<'a> {
@@ -356,15 +381,23 @@ impl Engine {
     }
 
     pub fn page(&self, facts: &PageFacts) -> Result<PageDecision, String> {
-        self.page_decision(self.partition(facts.frames.iter().map(|f| (f, OriginRead::None)))?)
+        Ok(self.page_document(facts)?.into())
     }
 
-    pub fn page_read(&self, p: &ReadPageFacts) -> Result<PageDecision, String> {
-        self.page_decision(self.partition(p.frames.iter().map(|f| (&f.frame, f.origin_read)))?)
+    pub fn page_document(&self, facts: &PageFacts) -> Result<DocumentPageDecision, String> {
+        Ok(Self::page_decision(self.partition(
+            facts.frames.iter().map(|f| (f, OriginRead::None)),
+        )?))
     }
 
-    fn page_decision(&self, view: Partition<'_>) -> Result<PageDecision, String> {
-        Ok(PageDecision {
+    pub fn page_read(&self, p: &ReadPageFacts) -> Result<DocumentPageDecision, String> {
+        Ok(Self::page_decision(self.partition(
+            p.frames.iter().map(|f| (&f.frame, f.origin_read)),
+        )?))
+    }
+
+    fn page_decision(view: Partition<'_>) -> DocumentPageDecision {
+        DocumentPageDecision {
             mixed: view.mixed(),
             frames: view
                 .frames
@@ -372,15 +405,17 @@ impl Engine {
                 .map(|(id, p)| {
                     (
                         id.to_owned(),
-                        FrameDecision {
+                        DocumentFrameDecision {
                             sealed: p.class.sealed,
-                            protected: p.class.protected,
-                            role: p.class.role,
-                            capture: p.capture(),
+                            frame: FrameDecision {
+                                protected: p.class.protected,
+                                role: p.class.role,
+                                capture: p.capture(),
+                            },
                         },
                     )
                 })
                 .collect(),
-        })
+        }
     }
 }

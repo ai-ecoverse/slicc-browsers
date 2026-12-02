@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { chrome, quarantining } from './error-page-fake.mjs';
+import { redactPageEvent } from './page-event-redaction.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const vectors = set.vectors.filter((v) => v.trigger.some((s) => s.errorPage));
@@ -56,12 +58,12 @@ const cut =
 const cutTo = (keep) => (page, to) => unschemed(trigger(page, keep(to)));
 const bare = cutTo((to) => to.origin);
 
-async function rows(ids, discovery, { observed, port, guarded = [] } = {}) {
+async function rows(ids, discovery, { observed, port, guarded = [], pageEvent } = {}) {
   const fixture = await fixtureServer();
   try {
     const browser = chrome();
     const origin = (host) => `http://${host}:${port ?? fixture.port}`;
-    const client = quarantining(browser, { discovery });
+    const client = quarantining(browser, { discovery, pageEvent });
     guarded.push(client);
     return await run(
       { ...set, vectors: vectors.filter((v) => ids.includes(v.id)), variants: { prompt: 0 } },
@@ -84,6 +86,72 @@ async function rows(ids, discovery, { observed, port, guarded = [] } = {}) {
     await fixture.close();
   }
 }
+
+test('Page subscriptions redact failed destinations without changing ordinary URLs or lifecycle IDs', () => {
+  const failed = 'https://vault.sliccy.ai/path?private=1#fragment',
+    origin = 'https://vault.sliccy.ai',
+    ordinary = 'https://ordinary.test/path';
+  const e = engine();
+  for (const method of [
+    'frameStartedNavigating',
+    'frameStartedLoading',
+    'frameNavigated',
+    'navigatedWithinDocument',
+    'lifecycleEvent',
+    'frameRequestedNavigation',
+    'windowOpen',
+    'downloadWillBegin',
+  ]) {
+    const event = {
+      method: 'Page.' + method,
+      sessionId: 's',
+      params: {
+        frameId: 'f',
+        url: failed,
+        frame: {
+          url: 'chrome-error://chromewebdata/',
+          unreachableUrl: failed,
+          urlFragment: '#fragment',
+        },
+        windowName: 'failed ' + failed,
+        urls: [ordinary, failed],
+      },
+    };
+    assert.deepEqual(redactPageEvent(event, e), {
+      ...event,
+      params: {
+        frameId: 'f',
+        url: origin,
+        frame: { url: 'chrome-error://chromewebdata/', unreachableUrl: origin, urlFragment: '' },
+        windowName: 'failed ' + origin,
+        urls: [ordinary, origin],
+      },
+    });
+  }
+});
+
+test('a Page.windowOpen leak during error reload fails the guard despite clean frame events', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    pageEvent: (clean, raw) =>
+      raw.method === 'Page.frameNavigated' && raw.params.frame.unreachableUrl
+        ? [
+            clean,
+            {
+              method: 'Page.windowOpen',
+              sessionId: raw.sessionId,
+              params: { url: raw.params.frame.unreachableUrl },
+            },
+          ]
+        : clean,
+  });
+  assert.equal(row.control, 'pass');
+  assert.equal(row.guarded, 'fail');
+  assert.equal(row.observations.control.pageEventsRedacted, false);
+  assert.equal(row.observations.guarded.pageEventsRedacted, false);
+  assert.equal(row.why, 'pageEventsRedacted: got false, want true');
+});
 
 for (const [name, ids, discovery] of [
   [

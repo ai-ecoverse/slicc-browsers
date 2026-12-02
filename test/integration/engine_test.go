@@ -64,6 +64,7 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 		Targets, Frames []struct {
 			engine.ReadTargetFacts
 			Sealed    bool
+			Origin    *string
 			Role      engine.Role
 			Protected bool
 		}
@@ -85,6 +86,9 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 		check(r.URL, r.Sealed)(e.SealedRead(r.ReadTargetFacts))
 		frame, err := e.FrameDocumentClass(r.ReadTargetFacts)
 		check(r.URL, r.Protected)(frame.Protected, err)
+		if r.Origin != nil && !reflect.DeepEqual(target.Origin, r.Origin) {
+			t.Fatalf("%s: expected origin %q; class %+v", r.URL, *r.Origin, target)
+		}
 		if frame.Sealed != r.Sealed || !reflect.DeepEqual(frame, target) || (r.Role != "" && frame.Role != r.Role) {
 			t.Fatalf("%s: frame %+v, target %+v, expected role %q", r.URL, frame, target, r.Role)
 		}

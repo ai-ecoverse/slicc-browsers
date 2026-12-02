@@ -4,6 +4,7 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
+import { redactPageEvent } from './page-event-redaction.mjs';
 import { applySignInHold } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -937,7 +938,7 @@ function emulatedGuardPlain(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : event
+            : redactPageEvent(event, catalog)
         );
         const admitPause =
           options.admitProtectedNavigation &&
@@ -2131,7 +2132,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : event
+            : redactPageEvent(event, catalog)
         );
         const admitPause =
           options.admitProtectedNavigation &&

@@ -5,8 +5,8 @@ mod reply;
 mod rules;
 use crate::ProtectedOrigins;
 pub use page::{
-    Capture, FrameContext, FrameDecision, PageDecision, PageFacts, PageFrame, ReadPageFacts,
-    ReadPageFrame, Rect,
+    Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision,
+    PageDecision, PageFacts, PageFrame, ReadPageFacts, ReadPageFrame, Rect,
 };
 pub use reply::{Observation, ReadReplyFacts, Refuse, Reply, ReplyFacts};
 use rules::CatalogRules;

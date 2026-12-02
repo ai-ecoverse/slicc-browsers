@@ -26,6 +26,9 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         {
             assert_eq!(frame, target, "{row:?}");
         }
+        if let Some(origin) = &row.origin {
+            assert_eq!(frame.origin.as_ref(), Some(origin), "{row:?}");
+        }
         if let Some(role) = &row.role {
             assert_eq!(json!(frame.role), json!(role), "{row:?}");
         }
@@ -170,6 +173,24 @@ fn released_struct_literals_and_origin_read_wrappers_compile() {
         observed: None,
     };
     let page = PageFacts::new(vec![PageFrame::new("top", "about:blank")]);
+    use slicc_browsers::engine::{Capture, DocumentPageDecision, FrameDecision, PageDecision};
+    let legacy: PageDecision = e.page(&page).unwrap();
+    let released = FrameDecision {
+        protected: false,
+        role: Role::Ordinary,
+        capture: Capture::Allow,
+    };
+    let FrameDecision {
+        protected,
+        role,
+        capture,
+    } = &legacy.frames["top"];
+    assert_eq!(
+        (*protected, *role, *capture),
+        (released.protected, released.role, released.capture)
+    );
+    let read: DocumentPageDecision = e.page_document(&page).unwrap();
+    assert!(!read.frames["top"].sealed);
     assert!(e
         .reply(ReplyFacts::new("Page.reload", json!({}), page))
         .is_ok());

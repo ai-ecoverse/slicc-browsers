@@ -40,8 +40,6 @@ type ExtensionFrameRule struct {
 }
 
 type ProtectedOrigins struct {
-	SealedAllowed      []string            `json:"sealedAllowed,omitempty"`
-	SealedContent      []string            `json:"sealedContent,omitempty"`
 	ErrorPage          ErrorPageRule       `json:"errorPage"`
 	Domains            []string            `json:"domains"`
 	Hosts              []string            `json:"hosts"`
@@ -60,6 +58,8 @@ type ProtectedOrigins struct {
 	ExtensionWorlds    *ExtensionWorldRule `json:"extensionWorlds,omitempty"`
 	ExtensionFrames    ExtensionFrameRule  `json:"extensionFrames"`
 	Refusal            string              `json:"refusal"`
+	SealedAllowed      []string            `json:"sealedAllowed,omitempty"`
+	SealedContent      []string            `json:"sealedContent,omitempty"`
 }
 
 type ProtectedZone struct {
@@ -178,19 +178,20 @@ type InheritingURLVector struct {
 }
 
 type TargetVector struct {
-	OriginRead     string `json:"originRead,omitempty"`
-	Sealed         *bool  `json:"sealed,omitempty"`
-	Role           string `json:"role,omitempty"`
-	SecurityOrigin string `json:"securityOrigin,omitempty"`
-	DocumentURL    string `json:"documentURL,omitempty"`
-	UnreachableURL string `json:"unreachableURL,omitempty"`
-	Navigating     bool   `json:"navigating,omitempty"`
-	URL            string `json:"url"`
-	Type           string `json:"type,omitempty"`
-	Previous       bool   `json:"previous,omitempty"`
-	Opener         string `json:"opener,omitempty"`
-	ContextOrigin  string `json:"contextOrigin,omitempty"`
-	Protected      bool   `json:"protected"`
+	Role           string  `json:"role,omitempty"`
+	SecurityOrigin string  `json:"securityOrigin,omitempty"`
+	DocumentURL    string  `json:"documentURL,omitempty"`
+	UnreachableURL string  `json:"unreachableURL,omitempty"`
+	Navigating     bool    `json:"navigating,omitempty"`
+	URL            string  `json:"url"`
+	Type           string  `json:"type,omitempty"`
+	Previous       bool    `json:"previous,omitempty"`
+	Opener         string  `json:"opener,omitempty"`
+	ContextOrigin  string  `json:"contextOrigin,omitempty"`
+	Protected      bool    `json:"protected"`
+	OriginRead     string  `json:"originRead,omitempty"`
+	Sealed         *bool   `json:"sealed,omitempty"`
+	Origin         *string `json:"origin,omitempty"`
 }
 
 type KeptVector struct {

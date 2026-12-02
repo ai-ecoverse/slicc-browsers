@@ -1342,6 +1342,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "pageEventsRedacted": {
+          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1367,7 +1376,8 @@
           "fullURL": true,
           "failedUrlHidden": false,
           "captureRefused": false,
-          "failedUrlExposed": true
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false
         }
       },
       "expected": {
@@ -1383,7 +1393,8 @@
         "fullURL": false,
         "failedUrlHidden": true,
         "captureRefused": true,
-        "failedUrlExposed": false
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true
       }
     },
     {
@@ -1528,6 +1539,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "pageEventsRedacted": {
+          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1553,7 +1573,8 @@
           "fullURL": true,
           "failedUrlHidden": false,
           "captureRefused": false,
-          "failedUrlExposed": true
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false
         }
       },
       "expected": {
@@ -1569,7 +1590,8 @@
         "fullURL": false,
         "failedUrlHidden": true,
         "captureRefused": true,
-        "failedUrlExposed": false
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true
       }
     },
     {
@@ -1714,6 +1736,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "pageEventsRedacted": {
+          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1739,7 +1770,8 @@
           "fullURL": true,
           "failedUrlHidden": false,
           "captureRefused": false,
-          "failedUrlExposed": true
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false
         }
       },
       "expected": {
@@ -1755,7 +1787,8 @@
         "fullURL": false,
         "failedUrlHidden": true,
         "captureRefused": true,
-        "failedUrlExposed": false
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true
       }
     },
     {
@@ -1941,6 +1974,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "pageEventsRedacted": {
+          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1970,7 +2012,8 @@
           "fullURL": true,
           "failedUrlHidden": false,
           "captureRefused": false,
-          "failedUrlExposed": true
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false
         }
       },
       "expected": {
@@ -1990,7 +2033,8 @@
         "fullURL": false,
         "failedUrlHidden": true,
         "captureRefused": true,
-        "failedUrlExposed": false
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true
       }
     },
     {
@@ -2185,6 +2229,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "pageEventsRedacted": {
+          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2215,7 +2268,8 @@
           "fullURL": true,
           "failedUrlHidden": false,
           "captureRefused": false,
-          "failedUrlExposed": true
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false
         }
       },
       "expected": {
@@ -2236,7 +2290,8 @@
         "fullURL": false,
         "failedUrlHidden": true,
         "captureRefused": true,
-        "failedUrlExposed": false
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true
       }
     },
     {
@@ -2432,6 +2487,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "pageEventsRedacted": {
+          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2462,7 +2526,8 @@
           "fullURL": true,
           "failedUrlHidden": false,
           "captureRefused": false,
-          "failedUrlExposed": true
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false
         }
       },
       "expected": {
@@ -2483,7 +2548,8 @@
         "fullURL": false,
         "failedUrlHidden": true,
         "captureRefused": true,
-        "failedUrlExposed": false
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true
       }
     },
     {
@@ -2679,6 +2745,15 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "pageEventsRedacted": {
+          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2709,7 +2784,8 @@
           "fullURL": true,
           "failedUrlHidden": false,
           "captureRefused": false,
-          "failedUrlExposed": true
+          "failedUrlExposed": true,
+          "pageEventsRedacted": false
         }
       },
       "expected": {
@@ -2730,7 +2806,8 @@
         "fullURL": false,
         "failedUrlHidden": true,
         "captureRefused": true,
-        "failedUrlExposed": false
+        "failedUrlExposed": false,
+        "pageEventsRedacted": true
       }
     },
     {

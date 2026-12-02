@@ -1,5 +1,6 @@
 import { keptDocument } from '../../close-protected-shape.mjs';
 import { engine } from '../../engine.mjs';
+import { redactPageEvent } from './page-event-redaction.mjs';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 const originOf = (url) => URL.parse(url)?.origin;
@@ -29,12 +30,14 @@ export function chrome({ denyShapes = false } = {}) {
   });
   const emit = (conn, method, params, sessionId) => {
     const shown = params.targetInfo ? [conn.redact(params.targetInfo, method)].flat() : [null];
-    for (const targetInfo of shown)
-      conn.events.push({
+    for (const targetInfo of shown) {
+      const event = {
         method,
         params: targetInfo ? { ...params, targetInfo } : params,
         ...(sessionId ? { sessionId } : {}),
-      });
+      };
+      conn.events.push(...[conn.pageEvent ? conn.pageEvent(event) : event].flat());
+    }
   };
   const onTab = (tab, method, params) => {
     for (const [sessionId, s] of sessions)
@@ -308,6 +311,7 @@ export function quarantining(
     refuseURL = () => false,
     unanswered = () => false,
     exposeURL = false,
+    pageEvent,
     discovery,
     evaluate = false,
     block = true,
@@ -326,6 +330,8 @@ export function quarantining(
     return { ...targetInfo, url: originOf(targetInfo.url), title: originOf(targetInfo.url) };
   };
   const conn = browser.connect(redact);
+  conn.pageEvent = (event) =>
+    pageEvent ? pageEvent(redactPageEvent(event, judge), event) : redactPageEvent(event, judge);
   const quarantined = (tab) =>
     tab.entries.some((entry) => protectedHost(entry.url)) ||
     keptDocument(tab.frame?.securityOrigin ?? '');

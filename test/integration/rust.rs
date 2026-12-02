@@ -257,6 +257,7 @@ fn the_protected_vectors_parse_and_round_trip() {
                     origin_read: None,
                     sealed: None,
                     role: None,
+                    origin: None,
                     protected: t.protected,
                 }
             })

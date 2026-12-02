@@ -54,6 +54,12 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 		check(r.Domain, r.Protected)(e.CookieDomain(r.Domain))
 	}
 	for _, r := range v.StorageKeys {
+		if r.Role != "" {
+			c, err := e.StorageKeyClass(r.Key)
+			if err != nil || string(c.Role) != r.Role || c.Protected != r.Protected {
+				t.Fatalf("storageKeyClass(%q): %v, %v", r.Key, c, err)
+			}
+		}
 		got, err := e.StorageKey(r.Key)
 		check(r.Key, r.Protected)(got.Protected, err)
 	}

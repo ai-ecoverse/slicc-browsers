@@ -30,7 +30,7 @@ const invalid = [
   'https://exa mple.com/',
 ];
 
-test('unparseable navigations fail closed; read-only keys also protect a matching raw authority', () => {
+test('unparseable URLs protect navigation and storage keys; read-only URL checks use raw authority', () => {
   const matcher = protectedOrigins(catalog.protectedOrigins, data.origins);
   assert.throws(
     () => protectedOrigins({ ...catalog.protectedOrigins, unparseable: undefined }),
@@ -42,7 +42,7 @@ test('unparseable navigations fail closed; read-only keys also protect a matchin
     assert.equal(matcher.target({ url }), true, url);
     const sensitive = url.endsWith('.sliccy.ai/');
     assert.equal(matcher.url(url, { readOnly: true }), sensitive, url);
-    assert.equal(matcher.storageKey(url), sensitive, url);
+    assert.equal(matcher.storageKey(url), true, url);
   }
   for (const url of ['', 'null', '://', 'about:blank']) {
     assert.equal(matcher.unparseable(url), false, url);
@@ -56,7 +56,7 @@ test('unparseable navigations fail closed; read-only keys also protect a matchin
     matcher.url('view-source:'.repeat(9) + 'https://example.com/', { readOnly: true }),
     false
   );
-  assert.equal(matcher.storageKey('https://example.com/^0http://[::1'), false);
+  assert.equal(matcher.storageKey('https://example.com/^0http://[::1'), true);
   assert.equal(matcher.storageKey('https://example.com/^0https://seven.sliccy.ai'), true);
   assert.equal(catalog.protectedOrigins.unparseable, data.unparseable);
   assert.equal(catalog.protectedOrigins.unparseableRefusal, data.unparseableRefusal);

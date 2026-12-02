@@ -12,6 +12,7 @@ pub use dispatch::{Command, DispatchFacts};
 pub use event::Event;
 mod reply;
 mod rules;
+mod storage;
 use crate::ProtectedOrigins;
 pub use page::{
     Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision,
@@ -248,14 +249,6 @@ fn bare_https(u: &Url) -> bool {
 
 fn exempt(text: &str) -> bool {
     matches!(text, "" | "null" | "://")
-}
-
-fn storage_parts(key: &str) -> (&str, impl Iterator<Item = &str>) {
-    let mut parts = key.split('^');
-    (
-        parts.next().unwrap_or_default(),
-        parts.filter_map(|p| p.strip_prefix('0')),
-    )
 }
 
 impl Engine {
@@ -591,10 +584,8 @@ impl Engine {
     }
 
     pub fn storage_key(&self, key: &str) -> StorageKey {
-        let (first, mut sites) = storage_parts(key);
         StorageKey {
-            protected: self.url_read_only(first)
-                || sites.any(|s| self.url_read_only(s) || self.zone_site(s)),
+            protected: self.storage_key_class(key).protected,
         }
     }
 

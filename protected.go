@@ -231,6 +231,7 @@ type CookieVector struct {
 }
 
 type KeyVector struct {
+	Role      string `json:"role,omitempty"`
 	Note      string `json:"note,omitempty"`
 	Key       string `json:"key"`
 	Protected bool   `json:"protected"`

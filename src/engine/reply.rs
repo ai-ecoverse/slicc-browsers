@@ -432,6 +432,15 @@ impl Engine {
         {
             return Ok(refuse("surface.protected"));
         }
+        if facts.method == "Storage.getStorageKeyForFrame"
+            && facts
+                .result
+                .get("storageKey")
+                .and_then(Value::as_str)
+                .is_none_or(|k| self.storage_key(k).protected)
+        {
+            return Ok(refuse("reply.unprojectable"));
+        }
         if let Some(o) = &facts.observed {
             if (o.mixed || mixed)
                 && (o.mixed != mixed

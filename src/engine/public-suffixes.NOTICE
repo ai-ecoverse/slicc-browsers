@@ -1,0 +1,3 @@
+public-suffixes.txt is derived from the Public Suffix List, including its PRIVATE section, distributed with psl 2.1.262 (crate SHA-256 89f289b4224facea23965f0a12e265f3f18b2019f2e042cd18a79b42df282485). The list is available under the Mozilla Public License, v. 2.0: https://mozilla.org/MPL/2.0/.
+
+Source: https://publicsuffix.org/list/public_suffix_list.dat. The pinned input is data/rules.txt in the crate. To reproduce the embedded lookup table, strip CR line endings, convert each domain to ASCII with the WHATWG domain-to-ASCII algorithm, preserving ! and *. prefixes, sort the unique rules in ASCII order and terminate each with LF.

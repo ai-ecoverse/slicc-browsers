@@ -51,6 +51,13 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         assert_eq!(e.cookie_domain(&row.domain), row.protected, "{row:?}");
     }
     for row in vectors.storage_keys {
+        if let Some(role) = &row.role {
+            assert_eq!(
+                json!(e.storage_key_class(&row.key).role),
+                json!(role),
+                "{row:?}"
+            );
+        }
         assert_eq!(e.storage_key(&row.key).protected, row.protected, "{row:?}");
     }
     for row in vectors.kept {
@@ -459,7 +466,7 @@ fn the_zone_protects_sliccy_ai_one_label_deep() {
     }
     for (key, protected) in [
         ("https://widget.example/^0https://sliccy.ai", true),
-        ("https://widget.example/^0https://get.sliccy.ai", false),
+        ("https://widget.example/^0https://get.sliccy.ai", true),
         ("https://sliccy.ai/", false),
     ] {
         assert_eq!(e.storage_key(key).protected, protected, "{key}");

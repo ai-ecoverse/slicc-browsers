@@ -146,6 +146,18 @@
         "required": ["key", "protected"],
         "properties": {
           "key": { "type": "string" },
+          "role": {
+            "enum": [
+              "ordinary",
+              "unparseable",
+              "seven",
+              "slicc",
+              "extra",
+              "file",
+              "extension",
+              "browser"
+            ]
+          },
           "note": { "type": "string", "minLength": 1 },
           "protected": { "type": "boolean" }
         }

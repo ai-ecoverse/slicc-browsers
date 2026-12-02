@@ -152,6 +152,9 @@ impl Engine {
         if self.extension_refusal(&page, &f.method).is_some() {
             return Ok(withhold());
         }
+        if self.protected_storage_carrier(&f.method, p) {
+            return Ok(Event::Drop);
+        }
         let mixed = page.mixed();
         if bool_at(c, "queued") && c.get("observed").is_none() {
             return Ok(withhold());

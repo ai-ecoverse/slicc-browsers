@@ -379,6 +379,10 @@ for (const [field, run, label] of vectorChecks) {
       fail(`protected.json: ${field} ${JSON.stringify(label(v))} should be ${v.protected}`);
   }
 }
+for (const row of vectors.storageKeys) {
+  if (row.role && m.storageKeyClass(row.key).role !== row.role)
+    fail(`protected.json: storageKeyClass disagrees for ${row.key}`);
+}
 for (const row of vectors.foreignWorlds ?? []) {
   if (
     m.foreignWorld(row.origin) !== row.foreign ||

@@ -166,6 +166,8 @@ pub struct CookieVector {
 pub struct KeyVector {
     pub key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub protected: bool,
 }

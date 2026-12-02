@@ -2281,162 +2281,444 @@
   ],
   "storageKeys": [
     {
-      "key": "https://widget.example/^4N^5M^6https://seven.sliccy.ai",
+      "key": "https://widget.example/^412^534^6https://seven.sliccy.ai",
       "protected": false,
-      "note": "The top-level site is opaque. Its ^6 Seven precursor is not a ^0 site."
+      "note": "The top-level site is opaque. Its ^6 Seven precursor is not a ^0 site.",
+      "role": "ordinary"
     },
     {
-      "key": "https://widget.example/^4N^5M^6https://vault.sliccy.ai",
+      "key": "https://widget.example/^412^534^6https://vault.sliccy.ai",
       "protected": false,
-      "note": "The top-level site is opaque. Its ^6 vault precursor is not a ^0 site."
+      "note": "The top-level site is opaque. Its ^6 vault precursor is not a ^0 site.",
+      "role": "ordinary"
     },
-    { "key": "https://ordinary.example/^0wss://seven.example.test/", "protected": true },
-    { "key": "https://ordinary.example/^0wss://seven.example.test:443/socket", "protected": true },
-    { "key": "https://ordinary.example/^0wss://seven.example.test:444/", "protected": false },
-    { "key": "https://ordinary.example/^0ws://seven.example.test:443/", "protected": false },
-    { "key": "https://ordinary.example/^0ws://seven.example.test/", "protected": false },
-    { "key": "https://ordinary.example/^0ws://127.0.0.1:5710/", "protected": true },
-    { "key": "https://ordinary.example/^0ws://127.0.0.1:5711/", "protected": false },
-    { "key": "https://ordinary.example/^0wss://127.0.0.1:5710/", "protected": false },
-    { "key": "https://ordinary.example/^0ws://127.0.0.1/", "protected": false },
+    {
+      "key": "https://ordinary.example/^0wss://seven.example.test/",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0wss://seven.example.test:443/socket",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0wss://seven.example.test:444/",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0ws://seven.example.test:443/",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0ws://seven.example.test/",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0ws://127.0.0.1:5710/",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0ws://127.0.0.1:5711/",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0wss://127.0.0.1:5710/",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://ordinary.example/^0ws://127.0.0.1/",
+      "protected": true,
+      "role": "unparseable"
+    },
     { "key": "ws://127.0.0.1:5710/", "protected": true },
-    { "key": "file://xn--a.example.com/x", "protected": true },
-    { "key": "https://ordinary.example/^0chrome://[bad/x", "protected": true },
-    { "key": "chrome-extension://[bad/x", "protected": true },
+    { "key": "file://xn--a.example.com/x", "protected": true, "role": "unparseable" },
+    {
+      "key": "https://ordinary.example/^0chrome://[bad/x",
+      "protected": true,
+      "role": "unparseable"
+    },
+    { "key": "chrome-extension://[bad/x", "protected": true, "role": "unparseable" },
     {
       "key": "https://ordinary.example/^0blob:filesystem:view-source:CHROME-EXTENSION://[bad/x",
-      "protected": true
-    },
-    { "key": "https://ordinary.example/^1file://xn--a.example.com/x", "protected": false },
-    { "key": "https://ordinary.example/^0chrome-extension-like://[bad/x", "protected": false },
-    {
-      "key": "https://xn--a.%73liccy.ai/",
-      "protected": true
+      "protected": true,
+      "role": "unparseable"
     },
     {
-      "key": "https://xn--a.sliccy%2eai/",
-      "protected": true
+      "key": "https://ordinary.example/^1file://xn--a.example.com/x",
+      "protected": true,
+      "role": "unparseable"
     },
     {
-      "key": "http://xn--a.sliccy.ai/",
-      "protected": true
+      "key": "https://ordinary.example/^0chrome-extension-like://[bad/x",
+      "protected": true,
+      "role": "unparseable"
     },
+    { "key": "https://xn--a.%73liccy.ai/", "protected": true, "role": "unparseable" },
+    { "key": "https://xn--a.sliccy%2eai/", "protected": true, "role": "unparseable" },
+    { "key": "http://xn--a.sliccy.ai/", "protected": true, "role": "unparseable" },
     {
       "key": "https://ordinary.example/^0https://xn--a-lld.sliccy.ai",
-      "protected": true
+      "protected": true,
+      "role": "unparseable"
     },
-    {
-      "key": "blob:https://aࡳ.sliccy.ai/x",
-      "protected": true
-    },
+    { "key": "blob:https://aࡳ.sliccy.ai/x", "protected": true, "role": "unparseable" },
     {
       "key": "view-source:filesystem:https://first@user@bad host.SLICCY.AI.:99999/path",
-      "protected": true
+      "protected": true,
+      "role": "unparseable"
     },
     {
       "key": "https://sliccy.ai@unrelated.invalid:99999/",
-      "protected": false
+      "protected": true,
+      "role": "unparseable"
     },
     {
       "key": "https://bad host.sliccy.ai.example:99999/",
-      "protected": false
+      "protected": true,
+      "role": "unparseable"
     },
-    {
-      "key": "https://seven.example.test:99999\\path",
-      "protected": true
-    },
-
+    { "key": "https://seven.example.test:99999\\path", "protected": true, "role": "unparseable" },
     {
       "key": "https://ordinary.example/^0file://xn--a.example.com/x",
       "protected": true,
-      "note": "The protected file scheme survives a rejected top-level site host."
+      "note": "The protected file scheme survives a rejected top-level site host.",
+      "role": "unparseable"
     },
-    {
-      "key": "http://[::1",
-      "protected": false
-    },
-    {
-      "key": "https://exa mple.com/",
-      "protected": false
-    },
-    {
-      "key": "blob:http://[::1",
-      "protected": false
-    },
+    { "key": "http://[::1", "protected": true, "role": "unparseable" },
+    { "key": "https://exa mple.com/", "protected": true, "role": "unparseable" },
+    { "key": "blob:http://[::1", "protected": true, "role": "unparseable" },
     {
       "key": "view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:view-source:https://seven.sliccy.ai/",
       "protected": true,
-      "note": "The wrapped authority matches a protected host even beyond the parser unwrap limit."
+      "note": "The wrapped authority matches a protected host even beyond the parser unwrap limit.",
+      "role": "unparseable"
     },
-    {
-      "key": "https://example.com/^0http://[::1",
-      "protected": false
-    },
-    {
-      "key": "https://seven.sliccy.ai/",
-      "protected": true
-    },
-    {
-      "key": "https://sliccy.ai/",
-      "protected": false
-    },
-    {
-      "key": "https://vault.sliccy.ai/",
-      "protected": true
-    },
-    {
-      "key": "http://127.0.0.1:5710/",
-      "protected": true
-    },
-    {
-      "key": "https://widget.example/^0https://sliccy.ai",
-      "protected": true
-    },
-    {
-      "key": "https://seven.sliccy.ai/^31",
-      "protected": true
-    },
-    {
-      "key": "https://seven.sliccy.ai/^112345^267890",
-      "protected": true
-    },
-    {
-      "key": "https://example.com/",
-      "protected": false
-    },
-    {
-      "key": "https://example.com/^0https://example.org",
-      "protected": false
-    },
+    { "key": "https://example.com/^0http://[::1", "protected": true, "role": "unparseable" },
+    { "key": "https://seven.sliccy.ai/", "protected": true },
+    { "key": "https://sliccy.ai/", "protected": false },
+    { "key": "https://vault.sliccy.ai/", "protected": true },
+    { "key": "http://127.0.0.1:5710/", "protected": true },
+    { "key": "https://widget.example/^0https://sliccy.ai", "protected": true },
+    { "key": "https://seven.sliccy.ai/^31", "protected": true },
+    { "key": "https://seven.sliccy.ai/^112345^267890", "protected": true },
+    { "key": "https://example.com/", "protected": false },
+    { "key": "https://example.com/^0https://example.org", "protected": false },
     {
       "key": "https://example.com/^112345^2https://sliccy.ai",
-      "protected": false
+      "protected": true,
+      "role": "unparseable"
     },
-    {
-      "key": "http://127.0.0.1:5711/",
-      "protected": false
-    },
-    {
-      "key": "",
-      "protected": false
-    },
+    { "key": "http://127.0.0.1:5711/", "protected": false },
+    { "key": "", "protected": true, "role": "unparseable" },
     { "key": "https://get.sliccy.ai/", "protected": false },
     { "key": "https://main--seven.sliccy.ai/", "protected": true },
     { "key": "http://main--seven.sliccy.ai:8080/", "protected": true },
     { "key": "https://a.b.sliccy.ai/", "protected": false },
     { "key": "https://lease-pilot.sliccy.ai/^31", "protected": false },
-    { "key": "https://get.sliccy.ai/^0https://sliccy.ai", "protected": true },
+    {
+      "key": "https://get.sliccy.ai/^0https://sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
     { "key": "https://widget.example/^0http://sliccy.ai", "protected": true },
     { "key": "https://widget.example/^0wss://sliccy.ai", "protected": true },
-    { "key": "https://widget.example/^0wss://vault.sliccy.ai", "protected": true },
-    { "key": "https://widget.example/^0wss://echo.sliccy.ai", "protected": false },
-    { "key": "https://widget.example/^0wss://a.b.sliccy.ai", "protected": false },
+    {
+      "key": "https://widget.example/^0wss://vault.sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://widget.example/^0wss://echo.sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://widget.example/^0wss://a.b.sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
     { "key": "https://widget.example/^0ftp://sliccy.ai", "protected": false },
-    { "key": "https://widget.example/^0https://main--seven.sliccy.ai", "protected": true },
-    { "key": "https://widget.example/^0https://get.sliccy.ai", "protected": false },
-    { "key": "https://widget.example/^0https://a.b.sliccy.ai", "protected": false },
-    { "key": "https://widget.example/^0https://sliccy.ai..", "protected": false },
+    {
+      "key": "https://widget.example/^0https://main--seven.sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://widget.example/^0https://get.sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://widget.example/^0https://a.b.sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://widget.example/^0https://sliccy.ai..",
+      "protected": true,
+      "role": "unparseable"
+    },
     { "key": "https://main--seven.sliccy.ai../", "protected": false },
-    { "key": "https://get.sliccy.ai/^112345^2https://sliccy.ai", "protected": false }
+    {
+      "key": "https://get.sliccy.ai/^112345^2https://sliccy.ai",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "key": "https://widget.example/^0https://example.org^31",
+      "note": "A serialized site has exactly one attribute.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://widget.example",
+      "note": "A same-site key cannot encode its own site with ^0.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://example.org/",
+      "note": "The schemeful site must round trip without a slash.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://example.org/path",
+      "note": "A site is not a URL path.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://example.org:8443",
+      "note": "The site serialization excludes nondefault ports.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://b.example.co.uk",
+      "note": "A site is the registrable domain, not a subdomain.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://b.shop.github.io",
+      "note": "A site respects private suffixes too.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0data:text/plain,x",
+      "note": "A site may not have an opaque origin.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^1",
+      "note": "Missing nonce digits.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^11",
+      "note": "Missing low half.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^22",
+      "note": "A low half cannot start the attributes.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^22^11",
+      "note": "Reordered halves.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^10^20",
+      "note": "A nonce must not be all zero.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^101^22",
+      "note": "A leading zero is not canonical.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^1+1^22",
+      "note": "A plus sign is not canonical.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^118446744073709551616^21",
+      "note": "The high half overflows uint64.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^11^218446744073709551616",
+      "note": "The low half overflows uint64.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^30",
+      "note": "The same-site bit is encoded by omitting the attribute.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^301",
+      "note": "The cross-site bit has no leading zero.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^32",
+      "note": "Unknown ancestor-chain bit.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^31^31",
+      "note": "Repeated ancestor-chain attribute.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^9unknown",
+      "note": "Unknown attribute.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^4N^5M^6https://seven.sliccy.ai",
+      "note": "Literal placeholders are not canonical uint64 values.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^41^52",
+      "note": "Missing precursor attribute.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^41^62^53",
+      "note": "Reordered opaque-site attributes.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^40^50^6",
+      "note": "An opaque-site nonce cannot be all zero.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^401^52^6",
+      "note": "Opaque nonce halves must be canonical.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^41^52^6https://seven.sliccy.ai/path",
+      "note": "Precursor must round trip as a tuple, not a path.",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^41^52^6data:text/html,opaque",
+      "note": "An opaque URL cannot be a precursor tuple.",
+      "role": "unparseable",
+      "protected": true
+    },
+    { "key": "not a key", "role": "unparseable", "protected": true },
+    { "key": "data:text/plain,opaque", "role": "unparseable", "protected": true },
+    { "key": "https://example.org/path", "role": "unparseable", "protected": true },
+    { "key": "https://example.org", "role": "unparseable", "protected": true },
+    { "key": "https://EXAMPLE.org/", "role": "unparseable", "protected": true },
+    { "key": "https://example.org:443/", "role": "unparseable", "protected": true },
+    { "key": "https://user@example.org/", "role": "unparseable", "protected": true },
+    {
+      "key": "https://sub.example.co.uk/^0https://example.co.uk",
+      "role": "unparseable",
+      "protected": true
+    },
+    { "key": "https://example.org/?q", "role": "unparseable", "protected": true },
+    { "key": "https://example.org/#f", "role": "unparseable", "protected": true },
+    { "key": "https://widget.example/^31", "role": "ordinary", "protected": false },
+    { "key": "https://widget.example/^10^21", "role": "ordinary", "protected": false },
+    {
+      "key": "https://widget.example/^118446744073709551615^20",
+      "role": "ordinary",
+      "protected": false
+    },
+    { "key": "https://widget.example/^41^50^6", "role": "ordinary", "protected": false },
+    {
+      "key": "https://widget.example/^41^52^6https://example.org:8443",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^0https://example.co.uk",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^0https://shop.github.io",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^0https://city.kawasaki.jp",
+      "role": "ordinary",
+      "protected": false
+    },
+    { "key": "https://widget.example/^0http://127.0.0.1", "role": "ordinary", "protected": false },
+    {
+      "key": "https://vault.sliccy.ai/^41^52^6https://example.org",
+      "role": "slicc",
+      "protected": true
+    },
+    { "key": "https://other.test/^0https://example.com", "role": "ordinary", "protected": false },
+    { "key": "blob:https://example.org/", "role": "unparseable", "protected": true },
+    {
+      "key": "https://example.org/^41^52^6blob:https://example.com",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://example.org/^0https://x.foo.kawasaki.jp",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://a.example.org/^0https://x.y.foo.kawasaki.jp",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^418446744073709551615^50^6",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^40^518446744073709551616^6",
+      "role": "unparseable",
+      "protected": true
+    }
   ]
 }

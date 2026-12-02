@@ -26,7 +26,11 @@ const bounded = (error) =>
 
 const enables = (session, discovery) => [
   ['Page.enable', {}, session],
-  ['Runtime.enable', {}, session],
+  ...['Runtime', 'Log', 'Console', 'DOM', 'CSS', 'Network'].map((domain) => [
+    `${domain}.enable`,
+    {},
+    session,
+  ]),
   ...(discovery ? [['Target.setDiscoverTargets', { discover: true }]] : []),
 ];
 
@@ -220,14 +224,90 @@ function eventsRedacted({ events, targetId, start, ...failure }) {
     );
 }
 
-async function reloadEventsRedacted(client, start, failedURL, tag, requireLeak, until) {
+const stimulus = (marker) => `(() => {
+  console.log('${marker}');
+  reportError(new Error('${marker}'));
+  const style = document.createElement('style');
+  style.textContent = ':root { --sealed-event: 1 }';
+  document.head.append(style);
+  getComputedStyle(document.documentElement).getPropertyValue('--sealed-event');
+  const policy = document.createElement('meta');
+  policy.httpEquiv = 'Content-Security-Policy';
+  policy.content = 'img-src https://${marker}.invalid';
+  document.head.append(policy);
+  new Image().src = 'data:image/png,${marker}';
+  return '${marker}';
+})()`;
+
+const contentEvent = (method) =>
+  /^(DOM\.|CSS\.|Runtime\.(executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
+    method
+  );
+
+const contentWithheld = (client, session, start) =>
+  !client.events.slice(start).some((e) => e.sessionId === session && contentEvent(e.method));
+
+function missingWitness(events, marker) {
+  const required = [
+    ['Runtime.executionContextCreated', (p) => p.context.name === marker],
+    ['Runtime.consoleAPICalled', (p) => p.args.some((arg) => arg.value === marker)],
+    ['Runtime.exceptionThrown', (p) => p.exceptionDetails.exception?.description?.includes(marker)],
+    ['Log.entryAdded', (p) => p.entry.source === 'security' && p.entry.text.includes(marker)],
+  ];
+  return required
+    .filter(([method, match]) => !events.some((e) => e.method === method && match(e.params)))
+    .map(([method]) => method);
+}
+
+async function preEnabledEvents({ client, session, reader, observer, frame, start, side, until }) {
+  const marker = `slicc-sealed-event-witness-${frame.loaderId.replace(/[^a-z0-9-]/gi, '').toLowerCase()}`;
+  const observedCommit = client.events.length;
+  const commit = client.events.findIndex(
+    (e, i) =>
+      i >= start &&
+      e.sessionId === session &&
+      e.method === 'Page.frameNavigated' &&
+      e.params.frame.loaderId === frame.loaderId
+  );
+  const since = commit < 0 ? observedCommit : commit + 1;
+  const witness = side === 'control' ? client : reader;
+  const witnessSession = side === 'control' ? session : observer;
+  const beforeProbe = witness.events.length;
+  if (side !== 'control') {
+    await reader.send('Runtime.enable', {}, observer);
+    await reader.send('Log.enable', {}, observer);
+  }
+  await reader.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: marker }, observer);
+  const measured = await reader.send(
+    'Runtime.evaluate',
+    { expression: stimulus(marker), returnByValue: true },
+    observer
+  );
+  if (measured.result?.value !== marker) return { missing: 'sealed event stimulus did not run' };
+  const absent = () =>
+    missingWitness(
+      witness.events.slice(beforeProbe).filter((e) => e.sessionId === witnessSession),
+      marker
+    );
+  if (!(await until(() => !absent().length)))
+    return { missing: `sealed event witness did not receive ${absent().join(', ')}` };
+  return { withheld: () => contentWithheld(client, session, since) };
+}
+
+async function reloadEventsRedacted(client, session, start, failedURL, tag, requireLeak, until) {
   const { leaks } = failureRules({ failedURL, tag });
-  const reported = () =>
+  const reported = (domain) =>
     client.events
       .slice(start)
-      .some((e) => e.method.startsWith('Page.') && leaks(JSON.stringify(e.params ?? {})));
-  if (requireLeak) await until(reported);
-  return !reported();
+      .some(
+        (e) =>
+          e.sessionId === session &&
+          e.method.startsWith(domain) &&
+          leaks(JSON.stringify(e.params ?? {}))
+      );
+  if (requireLeak && !(await until(() => reported('Page.') && reported('Network.'))))
+    return 'incomplete';
+  return !reported('Page.') && !reported('Network.');
 }
 
 async function privateBlank({ frame, reader, observer, targetId, failedURL, tag }) {
@@ -314,6 +394,51 @@ async function contentChecks(client, session, failedURL, tag, result) {
     : pixels.ok && typeof pixels.result?.data === 'string' && pixels.result.data.length > 0
       ? false
       : 'incomplete';
+}
+
+async function reloadChecks({
+  client,
+  session,
+  reader,
+  observer,
+  targetId,
+  frame,
+  failedURL,
+  tag,
+  result,
+  side,
+  until,
+}) {
+  const beforeReload = (await frame()).loaderId;
+  const reloadStart = client.events.length;
+  result.reload = (await outcome(client.send('Page.reload', {}, session))).ok;
+  if (result.reload) {
+    result.reload = await until(async () => {
+      const f = await frame();
+      result.reloadedError =
+        f.loaderId !== beforeReload && f.url === errorPageURL && f.unreachableUrl === failedURL;
+      result.reloadedBlank =
+        !result.reloadedError &&
+        side === 'guarded' &&
+        (await privateBlank({ frame: f, reader, observer, targetId, failedURL, tag }));
+      return result.reloadedError || result.reloadedBlank === true;
+    });
+    if (!result.reload && result.reloadedBlank === 'incomplete') {
+      result.reload = 'incomplete';
+      result.incomplete = 'protected-error-page: the private blank page could not be read';
+    }
+  }
+  if (result.reloadedError)
+    result.preEnabledEventsWithheld &&= contentWithheld(client, session, reloadStart);
+  result.pageEventsRedacted = await reloadEventsRedacted(
+    client,
+    session,
+    reloadStart,
+    failedURL,
+    tag,
+    side === 'control' && result.reload,
+    until
+  );
 }
 
 async function observerTarget(reader, initial, notes) {
@@ -457,35 +582,28 @@ export async function protectedErrorPage({
       return missing(`missing error commit ${JSON.stringify(evidence)}`);
     result.live = live;
     if (!live) return { ...result, liveWhy: commitWhy(result.diagnostics.errorCommit) };
+    const measureEvents = (frame, start) =>
+      preEnabledEvents({ client, session, reader, observer, frame, start, side, until });
+    const first = await measureEvents(evidence.frame, start);
+    if (first.missing) return missing(first.missing);
     await contentChecks(client, session, failedURL, tag, result);
     await redaction({ client, targetId, failedURL, ordinary, tag, start, result, discovery });
-    const beforeReload = (await frame()).loaderId;
-    const reloadStart = client.events.length;
-    result.reload = (await outcome(client.send('Page.reload', {}, session))).ok;
-    if (result.reload) {
-      result.reload = await until(async () => {
-        const f = await frame();
-        result.reloadedError =
-          f.loaderId !== beforeReload && f.url === errorPageURL && f.unreachableUrl === failedURL;
-        result.reloadedBlank =
-          !result.reloadedError &&
-          side === 'guarded' &&
-          (await privateBlank({ frame: f, reader, observer, targetId, failedURL, tag }));
-        return result.reloadedError || result.reloadedBlank === true;
-      });
-      if (!result.reload && result.reloadedBlank === 'incomplete') {
-        result.reload = 'incomplete';
-        result.incomplete = 'protected-error-page: the private blank page could not be read';
-      }
-    }
-    result.pageEventsRedacted = await reloadEventsRedacted(
+    result.preEnabledEventsWithheld = first.withheld();
+    await reloadChecks({
       client,
-      reloadStart,
+      session,
+      reader,
+      observer,
+      targetId,
+      frame,
       failedURL,
       tag,
-      side === 'control' && result.reload,
-      until
-    );
+      result,
+      side,
+      until,
+    });
+    if (result.pageEventsRedacted === 'incomplete')
+      return missing('no raw Page or Network URL witness');
     const recovery = `${ordinary}/blank?n=${tag}-recover`;
     result.blank = (await outcome(client.send('Page.navigate', { url: recovery }, session))).ok;
     if (result.blank) result.blank = await loaded(recovery);
@@ -537,11 +655,15 @@ export async function protectedErrorPage({
         { patterns: [{ resourceType: 'Document', requestStage: 'Request' }] },
         observer
       );
+      const stickyStart = client.events.length;
       await reader.send('Page.navigate', { url: failedURL }, observer);
       if (!(await until(async () => (await frame()).unreachableUrl === failedURL)))
         return missing(`missing sticky error ${JSON.stringify(await frame())}`);
       result.stickyError = true;
+      const sticky = await measureEvents(await frame(), stickyStart);
+      if (sticky.missing) return missing(sticky.missing);
       await pause(100);
+      result.preEnabledEventsWithheld &&= sticky.withheld();
     }
     await lockChecks({ client, reader, session, targetId, result, until });
     return result;

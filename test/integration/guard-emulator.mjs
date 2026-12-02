@@ -4,7 +4,7 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
-import { redactPageEvent } from './page-event-redaction.mjs';
+import { redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { applySignInHold } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -258,7 +258,8 @@ function emitProtectedIframeLeak(event, options, ctx) {
   return event.method === 'Target.attachedToTarget' ? 'attached' : 'skip';
 }
 
-function ownFrames(unguarded, catalog, options) {
+function ownFrames(unguarded, catalog, options, currentFrame) {
+  const sealedEvent = sealedEventFilter(catalog);
   const frameBlocked = new Map();
   const withheldTargets = new Set();
   const blockedContexts = new Set();
@@ -287,6 +288,7 @@ function ownFrames(unguarded, catalog, options) {
     return blocked;
   };
   const withhold = async (event, owner) => {
+    if (sealedEvent(event, () => currentFrame(owner))) return true;
     if (event.method === 'Target.targetDestroyed')
       return withheldTargets.delete(event.params.targetId);
     const context = event.params?.context;
@@ -496,7 +498,11 @@ function emulatedGuardPlain(browser, options = {}) {
   const { frameBlocked, protectedIframe, withhold, blockedContexts } = ownFrames(
     unguarded,
     catalog,
-    options
+    options,
+    (owner) => {
+      learnFrames();
+      return frames.get(owner);
+    }
   );
   const pages = new Set();
   const shielded = new Set();
@@ -938,7 +944,7 @@ function emulatedGuardPlain(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog)
+            : redactPageEvent(event, catalog, options.redirectSecrets)
         );
         const admitPause =
           options.admitProtectedNavigation &&
@@ -1706,7 +1712,11 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const { frameBlocked, protectedIframe, withhold, blockedContexts } = ownFrames(
     unguarded,
     catalog,
-    options
+    options,
+    (owner) => {
+      learnFrames();
+      return frames.get(owner);
+    }
   );
   const pages = new Set();
   const shielded = new Set();
@@ -2132,7 +2142,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog)
+            : redactPageEvent(event, catalog, options.redirectSecrets)
         );
         const admitPause =
           options.admitProtectedNavigation &&

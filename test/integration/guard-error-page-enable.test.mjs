@@ -321,12 +321,15 @@ const mutants = [
     shows: ({ row }) => assert.equal(row.guarded, 'incomplete', shown(row)),
   },
   {
-    name: 'passes a control refusal of Page.enable or Runtime.enable (a swallowed Target.setDiscoverTargets refusal reads as fail)',
+    name: 'swallows a control setup refusal instead of reporting the refused step',
     from: 'if (out.ok) continue;',
     to: "if (out.ok || side === 'control') continue;",
     against: 'control',
     only: ['Page.enable', 'Runtime.enable'],
-    shows: ({ row }) => assert.equal(row.control, 'pass', shown(row)),
+    shows: ({ row }, step) => {
+      if (step === 'Page.enable') assert.equal(row.control, 'pass', shown(row));
+      else assert.match(row.incomplete.join(' '), /witness did not receive Runtime/);
+    },
   },
   {
     name: 'reads a refusal by substring',
@@ -351,7 +354,7 @@ for (const { name, from, to, against, only = steps, shows } of mutants)
     await Promise.all(
       only.map(async (step) => {
         const out = await kase.run(step, runner);
-        shows(out);
+        shows(out, step);
         assert.throws(() => kase.check(out, step), assert.AssertionError, step);
       })
     );

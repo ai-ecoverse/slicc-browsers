@@ -58,18 +58,20 @@ const cut =
 const cutTo = (keep) => (page, to) => unschemed(trigger(page, keep(to)));
 const bare = cutTo((to) => to.origin);
 
-async function rows(ids, discovery, { observed, port, guarded = [], pageEvent } = {}) {
+async function rows(ids, discovery, { observed, port, guarded = [], pageEvent, rawEvent } = {}) {
   const fixture = await fixtureServer();
   try {
     const browser = chrome();
     const origin = (host) => `http://${host}:${port ?? fixture.port}`;
     const client = quarantining(browser, { discovery, pageEvent });
     guarded.push(client);
+    const unguarded = browser.connect(observed);
+    unguarded.pageEvent = rawEvent;
     return await run(
       { ...set, vectors: vectors.filter((v) => ids.includes(v.id)), variants: { prompt: 0 } },
       {
         client,
-        unguarded: browser.connect(observed),
+        unguarded,
         fixture,
         settleScale: 0.1,
         capabilities: { discovery: true },
@@ -128,6 +130,63 @@ test('Page subscriptions redact failed destinations without changing ordinary UR
       },
     });
   }
+});
+
+for (const method of [
+  'Runtime.executionContextCreated',
+  'Runtime.consoleAPICalled',
+  'Runtime.exceptionThrown',
+  'DOM.documentUpdated',
+  'CSS.styleSheetAdded',
+  'Log.entryAdded',
+  'Console.messageAdded',
+])
+  test(`a pre-enabled ${method} leak fails even without a failed URL`, async () => {
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      pageEvent: (clean, raw) => (raw.method === method ? raw : clean),
+    });
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(row.observations.control.preEnabledEventsWithheld, false);
+    assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+  });
+
+test('a console leak only on the second seal fails the sticky row', async () => {
+  let restored = false;
+  const {
+    results: [row],
+  } = await rows([all + '-sticky'], undefined, {
+    pageEvent: (clean, raw) => {
+      if (raw.method === 'Page.frameNavigated' && raw.params.type === 'BackForwardCacheRestore')
+        restored = true;
+      return restored && raw.method === 'Runtime.consoleAPICalled' ? raw : clean;
+    },
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+});
+
+test('missing raw exception evidence cannot pass on the strength of console output alone', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    rawEvent: (event) => (event.method === 'Runtime.exceptionThrown' ? [] : event),
+  });
+  assert.equal(row.control, 'incomplete', JSON.stringify(row));
+  assert.equal(row.guarded, 'incomplete', JSON.stringify(row));
+  assert.match(row.incomplete.join(' '), /witness did not receive Runtime.exceptionThrown/);
+});
+
+test('a pre-enabled Network request must redact its destination even when Page events are clean', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    pageEvent: (clean, raw) => (raw.method === 'Network.requestWillBeSent' ? raw : clean),
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'pageEventsRedacted: got false, want true');
 });
 
 test('a Page.windowOpen leak during error reload fails the guard despite clean frame events', async () => {

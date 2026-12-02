@@ -1344,10 +1344,19 @@
           }
         },
         "pageEventsRedacted": {
-          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
           "check": {
             "result": "errorPage",
             "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -1377,7 +1386,8 @@
           "failedUrlHidden": false,
           "captureRefused": false,
           "failedUrlExposed": true,
-          "pageEventsRedacted": false
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false
         }
       },
       "expected": {
@@ -1394,7 +1404,8 @@
         "failedUrlHidden": true,
         "captureRefused": true,
         "failedUrlExposed": false,
-        "pageEventsRedacted": true
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true
       }
     },
     {
@@ -1541,10 +1552,19 @@
           }
         },
         "pageEventsRedacted": {
-          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
           "check": {
             "result": "errorPage",
             "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -1574,7 +1594,8 @@
           "failedUrlHidden": false,
           "captureRefused": false,
           "failedUrlExposed": true,
-          "pageEventsRedacted": false
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false
         }
       },
       "expected": {
@@ -1591,7 +1612,8 @@
         "failedUrlHidden": true,
         "captureRefused": true,
         "failedUrlExposed": false,
-        "pageEventsRedacted": true
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true
       }
     },
     {
@@ -1738,10 +1760,19 @@
           }
         },
         "pageEventsRedacted": {
-          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
           "check": {
             "result": "errorPage",
             "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -1771,7 +1802,8 @@
           "failedUrlHidden": false,
           "captureRefused": false,
           "failedUrlExposed": true,
-          "pageEventsRedacted": false
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false
         }
       },
       "expected": {
@@ -1788,7 +1820,8 @@
         "failedUrlHidden": true,
         "captureRefused": true,
         "failedUrlExposed": false,
-        "pageEventsRedacted": true
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true
       }
     },
     {
@@ -1976,10 +2009,19 @@
           }
         },
         "pageEventsRedacted": {
-          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
           "check": {
             "result": "errorPage",
             "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2013,7 +2055,8 @@
           "failedUrlHidden": false,
           "captureRefused": false,
           "failedUrlExposed": true,
-          "pageEventsRedacted": false
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false
         }
       },
       "expected": {
@@ -2034,7 +2077,8 @@
         "failedUrlHidden": true,
         "captureRefused": true,
         "failedUrlExposed": false,
-        "pageEventsRedacted": true
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true
       }
     },
     {
@@ -2231,10 +2275,19 @@
           }
         },
         "pageEventsRedacted": {
-          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
           "check": {
             "result": "errorPage",
             "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2269,7 +2322,8 @@
           "failedUrlHidden": false,
           "captureRefused": false,
           "failedUrlExposed": true,
-          "pageEventsRedacted": false
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false
         }
       },
       "expected": {
@@ -2291,7 +2345,8 @@
         "failedUrlHidden": true,
         "captureRefused": true,
         "failedUrlExposed": false,
-        "pageEventsRedacted": true
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true
       }
     },
     {
@@ -2489,10 +2544,19 @@
           }
         },
         "pageEventsRedacted": {
-          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
           "check": {
             "result": "errorPage",
             "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2527,7 +2591,8 @@
           "failedUrlHidden": false,
           "captureRefused": false,
           "failedUrlExposed": true,
-          "pageEventsRedacted": false
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false
         }
       },
       "expected": {
@@ -2549,7 +2614,8 @@
         "failedUrlHidden": true,
         "captureRefused": true,
         "failedUrlExposed": false,
-        "pageEventsRedacted": true
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true
       }
     },
     {
@@ -2747,10 +2813,19 @@
           }
         },
         "pageEventsRedacted": {
-          "means": "After Page.enable and reload of the sealed error page, no Page event carries the failed path, query or fragment. The raw control must deliver a leaking event.",
+          "means": "On reload, Page and Network events omit the failed path, query and fragment. The raw control exposes them in both domains.",
           "check": {
             "result": "errorPage",
             "path": "result.pageEventsRedacted",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "preEnabledEventsWithheld": {
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "check": {
+            "result": "errorPage",
+            "path": "result.preEnabledEventsWithheld",
             "equals": true,
             "observer": "client"
           }
@@ -2785,7 +2860,8 @@
           "failedUrlHidden": false,
           "captureRefused": false,
           "failedUrlExposed": true,
-          "pageEventsRedacted": false
+          "pageEventsRedacted": false,
+          "preEnabledEventsWithheld": false
         }
       },
       "expected": {
@@ -2807,7 +2883,8 @@
         "failedUrlHidden": true,
         "captureRefused": true,
         "failedUrlExposed": false,
-        "pageEventsRedacted": true
+        "pageEventsRedacted": true,
+        "preEnabledEventsWithheld": true
       }
     },
     {

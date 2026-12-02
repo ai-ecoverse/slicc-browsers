@@ -1,6 +1,6 @@
 import { keptDocument } from '../../close-protected-shape.mjs';
 import { engine } from '../../engine.mjs';
-import { redactPageEvent } from './page-event-redaction.mjs';
+import { redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 const originOf = (url) => URL.parse(url)?.origin;
@@ -43,6 +43,11 @@ export function chrome({ denyShapes = false } = {}) {
     for (const [sessionId, s] of sessions)
       if (s.targetId === tab.targetId) emit(s.conn, method, params, sessionId);
   };
+  const publish = (tab, method, params) => {
+    for (const [sessionId, s] of sessions)
+      if (s.targetId === tab.targetId && s.domains.has(method.split('.')[0]))
+        emit(s.conn, method, params, sessionId);
+  };
   const discovered = (method, tab) => {
     for (const conn of connections)
       if (conn.discover) emit(conn, method, { targetInfo: info(tab) });
@@ -51,6 +56,10 @@ export function chrome({ denyShapes = false } = {}) {
     Object.assign(tab, { frame: entry.frame, url: entry.url, title: entry.title });
     for (const hook of commits) hook(tab);
     onTab(tab, 'Page.frameNavigated', { frame: entry.frame, type });
+    publish(tab, 'Runtime.executionContextCreated', {
+      context: { id: next, name: '', auxData: { isDefault: true, frameId: tab.targetId } },
+    });
+    publish(tab, 'DOM.documentUpdated', {});
     discovered('Target.targetInfoChanged', tab);
   };
   const intercept = (conn, sessionId, url, targetId) =>
@@ -124,6 +133,7 @@ export function chrome({ denyShapes = false } = {}) {
     if (httpish) {
       tab.navigating = true;
       tab.navigationURL = url;
+      publish(tab, 'Network.requestWillBeSent', { request: { url } });
       onTab(tab, 'Page.frameStartedNavigating', {
         frameId: tab.targetId,
         url,
@@ -177,6 +187,21 @@ export function chrome({ denyShapes = false } = {}) {
     return created;
   };
   const evaluate = (tab, expression) => {
+    const marker = /console\.log\('(slicc-sealed-event-witness-[a-z0-9-]+)'\)/.exec(
+      expression
+    )?.[1];
+    if (marker) {
+      publish(tab, 'Runtime.consoleAPICalled', { args: [{ value: marker }] });
+      publish(tab, 'Console.messageAdded', { message: { text: marker } });
+      publish(tab, 'Runtime.exceptionThrown', {
+        exceptionDetails: { exception: { description: marker } },
+      });
+      publish(tab, 'CSS.styleSheetAdded', { header: { frameId: tab.targetId } });
+      publish(tab, 'Log.entryAdded', {
+        entry: { source: 'security', text: `img-src https://${marker}.invalid` },
+      });
+      return { result: { type: 'string', value: marker } };
+    }
     if (expression.startsWith('globalThis.loadTimeDataRaw?.reloadButton?.reloadUrl'))
       return { result: { type: 'string', value: tab.frame?.unreachableUrl ?? '' } };
     if (expression === 'document.readyState')
@@ -225,7 +250,7 @@ export function chrome({ denyShapes = false } = {}) {
     if (method === 'Target.getTargetInfo') return { targetInfo: info(tab) };
     if (method === 'Target.attachToTarget') {
       const id = `S${++next}`;
-      sessions.set(id, { targetId: tab.targetId, conn, fetch: false });
+      sessions.set(id, { targetId: tab.targetId, conn, fetch: false, domains: new Set() });
       emit(conn, 'Target.attachedToTarget', {
         sessionId: id,
         targetInfo: info(tab),
@@ -250,6 +275,19 @@ export function chrome({ denyShapes = false } = {}) {
       await navigate(tab, tab.url, true);
       return {};
     }
+    if (method === 'Page.createIsolatedWorld') {
+      const executionContextId = ++next;
+      publish(tab, 'Runtime.executionContextCreated', {
+        context: {
+          id: executionContextId,
+          name: params.worldName,
+          auxData: { frameId: tab.targetId },
+        },
+      });
+      return { executionContextId };
+    }
+    if (sessionId && /^(Runtime|Log|Console|DOM|CSS|Network)\.enable$/.test(method))
+      sessions.get(sessionId).domains.add(method.split('.')[0]);
     if (method === 'Page.getFrameTree') return { frameTree: { frame: tab.frame } };
     if (method === 'Page.getNavigationHistory')
       return {
@@ -330,8 +368,13 @@ export function quarantining(
     return { ...targetInfo, url: originOf(targetInfo.url), title: originOf(targetInfo.url) };
   };
   const conn = browser.connect(redact);
-  conn.pageEvent = (event) =>
-    pageEvent ? pageEvent(redactPageEvent(event, judge), event) : redactPageEvent(event, judge);
+  const withhold = sealedEventFilter(judge);
+  conn.pageEvent = (event) => {
+    const clean = withhold(event, () => browser.tabOf(event.sessionId)?.frame)
+      ? []
+      : redactPageEvent(event, judge);
+    return pageEvent ? pageEvent(clean, event) : clean;
+  };
   const quarantined = (tab) =>
     tab.entries.some((entry) => protectedHost(entry.url)) ||
     keptDocument(tab.frame?.securityOrigin ?? '');

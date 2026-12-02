@@ -1,5 +1,38 @@
-export function redactPageEvent(event, engine) {
-  if (!engine || !event.method.startsWith('Page.')) return event;
+export function sealedEventFilter(engine) {
+  const sessions = new Map();
+  return (event, currentFrame) => {
+    if (!engine) return false;
+    const { method, params, sessionId } = event;
+    if (method === 'Target.detachedFromTarget') sessions.delete(params.sessionId);
+    const sealed = sessions.get(sessionId) ?? new Set();
+    if (method === 'Page.frameNavigated') {
+      if (!params.frame.parentId) sealed.clear();
+      if (engine.sealed(params.frame)) sealed.add(params.frame.id);
+      else sealed.delete(params.frame.id);
+      sessions.set(sessionId, sealed);
+    }
+    if (method === 'Page.frameDetached') sealed.delete(params.frameId);
+    if (
+      !/^(?:DOM\.|CSS\.|Runtime\.(?:executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
+        method
+      )
+    )
+      return false;
+    const root = currentFrame();
+    const frameId = params.context?.auxData?.frameId ?? params.frameId ?? params.header?.frameId;
+    return Boolean(
+      (root && (engine.sealed(root) || sealed.has(root.id))) ||
+        (frameId ? sealed.has(frameId) : sealed.size)
+    );
+  };
+}
+
+export function redactPageEvent(event, engine, redirectSecrets = false) {
+  if (
+    !engine ||
+    !(event.method.startsWith('Page.') || (!redirectSecrets && event.method.startsWith('Network.')))
+  )
+    return event;
   const project = (url) => {
     const c = engine.targetClass({ url });
     return c.protected ? (c.origin ?? '') : url;

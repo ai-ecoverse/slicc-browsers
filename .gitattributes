@@ -2,3 +2,5 @@
 *.wasm binary
 /protected.mjs linguist-generated=true
 /engine/engine-wasm.mjs linguist-generated=true
+/engine/engine-js.mjs linguist-generated=true
+/protected-js.mjs linguist-generated=true

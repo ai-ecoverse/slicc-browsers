@@ -47,6 +47,7 @@ jobs:
         test/integration/cargo.test.mjs
         test/integration/engine.test.mjs
         test/integration/engine-page.test.mjs
+        test/integration/engine-js.test.mjs
         test/integration/debugger-raw-control.test.mjs
         test/integration/debugger-cleanup.test.mjs
         test/integration/debugger-stage1-vectors.test.mjs
@@ -215,7 +216,7 @@ jobs:
         env:
           RUSTUP_PERMIT_COPY_RENAME: 1
       - id: compare
-        run: git diff --quiet -- engine/engine.wasm engine/engine-wasm.mjs protected.mjs
+        run: git diff --quiet -- engine/engine.wasm engine/engine-wasm.mjs protected.mjs engine/engine-js.mjs protected-js.mjs
       - if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -224,5 +225,7 @@ jobs:
             engine/engine.wasm
             engine/engine-wasm.mjs
             protected.mjs
+            engine/engine-js.mjs
+            protected-js.mjs
           if-no-files-found: error
           retention-days: 7

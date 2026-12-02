@@ -107,7 +107,12 @@ test('the pipeline runs on its own runners with the repo lint, keeps every job b
     /# renovate: datasource=github-releases depName=golangci\/golangci-lint\n {8}GOLANGCI_LINT=v\d+\.\d+\.\d+\n/
   );
   assert.match(lint, /rustup show active-toolchain/);
-  assert.match(pkg.scripts.lint, /npm run engine && git diff --exit-code -- engine\//);
+  assert.match(pkg.scripts.lint, /npm run engine && git diff --exit-code -- \$artifacts/);
+  assert.ok(
+    pkg.scripts.lint.includes(
+      "artifacts='engine/engine.wasm engine/engine-wasm.mjs protected.mjs engine/engine-js.mjs protected-js.mjs'"
+    )
+  );
   assert.match(lint, /npm run lint\n$/);
   assert.match(pkg.scripts.lint, /GOOS=darwin go vet \.\/\.\.\. && GOOS=windows go vet \.\/\.\.\./);
   for (const features of ['--no-default-features', '--features serde', '--all-features'])
@@ -313,9 +318,12 @@ test('a failed Linux byte comparison publishes all canonical artifacts for recov
   assert.match(recovery, /npm ci && npm run engine/);
   assert.match(
     recovery,
-    /git diff --quiet -- engine\/engine\.wasm engine\/engine-wasm\.mjs protected\.mjs/
+    /git diff --quiet -- engine\/engine\.wasm engine\/engine-wasm\.mjs protected\.mjs engine\/engine-js\.mjs protected-js\.mjs/
   );
-  assert.match(recovery, /engine\/engine-wasm\.mjs\n +protected\.mjs/);
+  assert.match(
+    recovery,
+    /engine\/engine-wasm\.mjs\n +protected\.mjs\n +engine\/engine-js\.mjs\n +protected-js\.mjs/
+  );
   assert.match(recovery, /failure\(\) && steps\.compare\.outcome == 'failure'/);
   assert.match(recovery, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(recovery, /if-no-files-found: error/);

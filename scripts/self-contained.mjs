@@ -72,7 +72,11 @@ export async function check(path) {
   if (/\bimport\s*\(/.test(source)) fail('has a dynamic import()');
   if (/\bimport\.meta\b/.test(source)) fail('uses import.meta');
   if (/^\s*export\b[^;]*\bfrom\s*['"]/m.test(source)) fail('has an export-from statement');
-  const context = vm.createContext(name === 'protected.mjs' ? {} : { URL: globalThis.URL });
+  const js = name === 'protected-js.mjs';
+  const context = vm.createContext(name === 'seven.mjs' ? { URL: globalThis.URL } : {}, {
+    codeGeneration: { strings: false, wasm: !js },
+  });
+  if (js) vm.runInContext('delete globalThis.WebAssembly', context);
   let module;
   try {
     module = new vm.SourceTextModule(source, { context, identifier: name });
@@ -91,7 +95,7 @@ export async function check(path) {
     fail(`does not load in isolation: ${error.message}`);
     return problems;
   }
-  const exercise = exercises[name];
+  const exercise = exercises[js ? 'protected.mjs' : name];
   try {
     if (exercise && !(await exercise(module.namespace))) fail('gives wrong answers in isolation');
   } catch (error) {

@@ -783,7 +783,7 @@ const isolated = spawnSync(
     '--experimental-vm-modules',
     '--no-warnings',
     join(root, 'scripts/self-contained.mjs'),
-    ...['protected.mjs', 'seven.mjs'].map((f) => join(root, f)),
+    ...['protected.mjs', 'protected-js.mjs', 'seven.mjs'].map((f) => join(root, f)),
   ],
   { encoding: 'utf8' }
 );

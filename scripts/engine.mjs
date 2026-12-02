@@ -2,8 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildEngineJS, features } from './engine-js.mjs';
 
 const cwd = realpathSync(fileURLToPath(new URL('../', import.meta.url)));
 const args = process.argv.slice(2);
@@ -49,13 +50,7 @@ execFileSync(
     join(cwd, 'node_modules/binaryen/bin/wasm-opt'),
     join(out, target, 'release', 'slicc_engine_wasm.wasm'),
     '-Oz',
-    '--mvp-features',
-    '--enable-bulk-memory',
-    '--enable-sign-ext',
-    '--enable-nontrapping-float-to-int',
-    '--enable-mutable-globals',
-    '--enable-multivalue',
-    '--enable-reference-types',
+    ...features,
     '-o',
     wasm,
   ],
@@ -82,3 +77,8 @@ execFileSync(
   ],
   { cwd, stdio: 'inherit' }
 );
+for (const { path, contents } of await buildEngineJS(wasm)) {
+  const name = basename(path);
+  writeFileSync(join(args.length || name === 'engine-js.mjs' ? dir : cwd, name), contents);
+  process.stdout.write(`${name}: ${contents.length} bytes\n`);
+}

@@ -26,7 +26,7 @@ const result = await build({
     {
       name: 'canonical-engine-bytes',
       setup(build) {
-        build.onResolve({ filter: /^\.\/engine\/engine-wasm\.mjs$/ }, () => ({ path: wasm }));
+        build.onResolve({ filter: /^\.\/engine-wasm\.mjs$/ }, () => ({ path: wasm }));
       },
     },
   ],

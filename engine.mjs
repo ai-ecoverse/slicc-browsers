@@ -1,4 +1,4 @@
-import bytes from './engine/engine-wasm.mjs';
+import { createInstance, prepare } from './engine/runtime.mjs';
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -12,7 +12,6 @@ const roles = [
   'unparseable',
   'ordinary',
 ];
-let compiled;
 
 const captureDecision = (v) => v === 'allow' || v === 'blank';
 const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -107,10 +106,10 @@ function preserveFailedURL(request) {
   return { ...request, documentURL: undefined };
 }
 
-function binding(module, config) {
+export function engine(config = {}) {
   const input = encode(config);
   function create() {
-    const wasm = new WebAssembly.Instance(module).exports;
+    const wasm = createInstance();
     if (wasm.engine_abi() !== 1) throw new Error('unsupported engine ABI');
     if (exchange(wasm, 'engine_init', input) !== true)
       throw new Error('engine initialization failed');
@@ -165,12 +164,7 @@ function binding(module, config) {
   };
 }
 
-export function engine(config = {}) {
-  compiled ??= new WebAssembly.Module(bytes);
-  return binding(compiled, config);
-}
-
 export async function loadEngine(config = {}) {
-  compiled ??= await WebAssembly.compile(bytes);
-  return binding(compiled, config);
+  await prepare();
+  return engine(config);
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { engine as jsEngine } from '@ai-ecoverse/slicc-browsers/engine-js';
 import catalog from '../../catalog.json' with { type: 'json' };
 import { engine } from '../../engine.mjs';
 import vectors from '../../engine-vectors.json' with { type: 'json' };
@@ -13,9 +14,11 @@ function facts({ op, page, frame, method, params, observed, result }) {
 
 test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI', () => {
   const e = engine();
+  const js = jsEngine();
   const standalone = protectedOrigins(catalog.protectedOrigins);
   for (const row of vectors.rows) {
     const input = facts(row);
+    assert.equal(JSON.stringify(js[row.op](input)), JSON.stringify(e[row.op](input)), row.id);
     assert.deepEqual(e[row.op](input), row.expect, row.id);
     assert.deepEqual(standalone[row.op](input), row.expect, row.id);
   }
@@ -39,8 +42,9 @@ test('capture roles and extension method restrictions follow the loaded catalog'
 
 test('ambiguous frame identity is an input error, not a clean page or a partial result', () => {
   const e = engine();
+  const js = jsEngine();
   for (const { id, page, error } of vectors.invalidPages) {
-    for (const m of [e, protectedOrigins(catalog.protectedOrigins)]) {
+    for (const m of [e, js, protectedOrigins(catalog.protectedOrigins)]) {
       assert.throws(() => m.page(page), { message: error }, id);
       assert.throws(
         () => m.reply({ method: 'Page.getFrameTree', result: {}, page }),

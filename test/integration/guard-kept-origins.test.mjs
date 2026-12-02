@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { protectedOrigins } from '../../protected.mjs';
+import { fixture, pilot } from './fixtures/kept-origins.mjs';
 
 const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
 const vectors = JSON.parse(await readFile(new URL('../../protected.json', import.meta.url)));
 const po = catalog.protectedOrigins;
-const pilot = 'https://lease-pilot.sliccy.ai';
 const reference = (rules) => protectedOrigins(rules, vectors.origins);
 const keeping = {
   ...po,
@@ -183,71 +183,6 @@ test('the reference and its model pass every check', () => {
   for (const v of fixture.keptTargets)
     assert.equal(model(keeping).keptTarget(v), reference(keeping).keptTarget(v), JSON.stringify(v));
 });
-
-const keptRows = [
-  [`${pilot}/`, true],
-  [pilot, true],
-  [`${pilot}/os/x`, true],
-  [`${pilot}/auth/callback`, true],
-  [`${pilot}/os/x/y/z/deep/path/index.html`, true],
-  [`${pilot}/?x=1&y=2`, true],
-  [`${pilot}/#x`, true],
-  ['HTTPS://LEASE-PILOT.SLICCY.AI/', true],
-  ['https://lease-pilot.sliccy.ai./', true],
-  ['https://user:secret@lease-pilot.sliccy.ai/', true],
-  ['https://lease-pilot.sliccy.ai:443/', true],
-  ['https://lease-pilot%2Esliccy.ai/', true],
-  ['https://\uff4c\uff45\uff41\uff53\uff45-\uff50\uff49\uff4c\uff4f\uff54.sliccy.ai/', true],
-  ['https://lease-pilot.sliccy.ai:8443/', false],
-  ['https://lease-pilot.sliccy.ai:80/', false],
-  ['http://lease-pilot.sliccy.ai/', false],
-  ['http://lease-pilot.sliccy.ai:80/', false],
-  ['https://a.lease-pilot.sliccy.ai/', false],
-  ['https://a.b.lease-pilot.sliccy.ai/', false],
-  ['https://lease-pilot.sliccy.ai.example/', false],
-  ['https://lease-pilot-sliccy.ai/', false],
-  ['https://notsliccy.ai/', false],
-  ['https://lease-pilot.sliccy.aix/', false],
-  ['https://lease-pilot.sliccy.ai@example.com/', false],
-  ['wss://lease-pilot.sliccy.ai/', false],
-  ['ftp://lease-pilot.sliccy.ai/', false],
-  ['https://sliccy.ai/', false],
-  ['https://seven.sliccy.ai/', false],
-  ['https://www.sliccy.ai/', false],
-  ['https://vault.sliccy.ai/', false],
-  ['blob:https://lease-pilot.sliccy.ai/x', false],
-  ['view-source:https://lease-pilot.sliccy.ai/', false],
-  ['https://lease-pilot.sliccy.ai:99999/', false],
-];
-
-const keptTargetRows = [
-  [{ url: 'about:blank', contextOrigin: pilot }, true],
-  [{ url: 'about:blank', contextOrigin: pilot, opener: 'protected' }, true],
-  [{ url: 'about:blank', contextOrigin: pilot, opener: 'unprotected' }, true],
-  [{ url: 'about:blank', contextOrigin: pilot, previous: true }, true],
-  [{ url: 'about:blank', contextOrigin: 'https://lease-pilot.sliccy.ai:8443' }, false],
-  [{ url: 'about:blank', contextOrigin: 'http://lease-pilot.sliccy.ai' }, false],
-  [{ url: 'about:blank', contextOrigin: 'https://a.lease-pilot.sliccy.ai' }, false],
-  [{ url: 'about:blank', contextOrigin: 'https://seven.sliccy.ai' }, false],
-  [{ url: 'about:blank', contextOrigin: 'https://example.com' }, false],
-  [{ url: 'about:blank', contextOrigin: `${pilot}/` }, false],
-  [{ url: 'about:blank', contextOrigin: 'HTTPS://LEASE-PILOT.SLICCY.AI' }, false],
-  [{ url: 'about:blank', contextOrigin: 'about://' }, false],
-  [{ url: 'about:blank', contextOrigin: '://' }, false],
-  [{ url: 'about:blank' }, false],
-  [{ url: 'about:blank', previous: true }, false],
-  [{ url: 'about:blank', opener: 'protected' }, false],
-  [{ url: `${pilot}/` }, true],
-  [{ url: `${pilot}/os/x`, opener: 'unprotected' }, true],
-  [{ url: 'https://seven.sliccy.ai/', contextOrigin: pilot }, false],
-  [{ url: 'blob:https://lease-pilot.sliccy.ai/x' }, false],
-  [{ url: 'view-source:https://lease-pilot.sliccy.ai/' }, false],
-];
-
-const fixture = {
-  kept: keptRows.map(([url, kept]) => ({ url, kept })),
-  keptTargets: keptTargetRows.map(([row, kept]) => ({ ...row, kept })),
-};
 
 test('the kept fixture names each row once', () => {
   assert.equal(new Set(fixture.kept.map((v) => v.url)).size, fixture.kept.length);

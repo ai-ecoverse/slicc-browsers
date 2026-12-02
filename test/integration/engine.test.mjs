@@ -253,6 +253,8 @@ test('the matcher reuses the engine without sharing extra origins across callers
   assert.ok(protectedOrigins(rules, [extra]).url(extra));
   assert.equal(count, 1);
   assert.equal(protectedOrigins(rules).url(extra), false);
+  assert.equal(protectedOrigins(rules, [extra]).url(extra), true);
+  assert.equal(count, 2);
   assert.ok(p.url(extra));
   assert.equal(protectedOrigins({ ...rules }).url(extra), false);
   assert.equal(count, 3);

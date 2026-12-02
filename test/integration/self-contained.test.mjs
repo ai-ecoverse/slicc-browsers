@@ -16,7 +16,7 @@ const run = (...files) =>
     script,
     ...files,
   ]);
-const shipped = ['protected.mjs', 'seven.mjs'];
+const shipped = ['protected.mjs', 'protected-js.mjs', 'seven.mjs'];
 
 for (const name of shipped) {
   test(`${name} has no import or export-from statements`, async () => {
@@ -27,9 +27,9 @@ for (const name of shipped) {
   });
 }
 
-test('the standalone engine and loadEngine need no Web APIs or linker; seven.mjs needs only URL', async () => {
+test('both standalone engines need no Web APIs or linker; the JS engine needs no WebAssembly', async () => {
   const { stdout } = await run(...shipped.map((f) => join(root, f)));
-  assert.match(stdout, /^self-contained: PASS protected\.mjs, seven\.mjs$/m);
+  assert.match(stdout, /^self-contained: PASS protected\.mjs, protected-js\.mjs, seven\.mjs$/m);
 });
 
 test('a shipped module that imports the driver fails the check', async () => {

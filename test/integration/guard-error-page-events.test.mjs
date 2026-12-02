@@ -138,6 +138,7 @@ for (const method of [
   'Runtime.exceptionThrown',
   'DOM.documentUpdated',
   'CSS.styleSheetAdded',
+  'Debugger.scriptParsed',
   'Log.entryAdded',
   'Console.messageAdded',
 ])
@@ -168,15 +169,35 @@ test('a console leak only on the second seal fails the sticky row', async () => 
   assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
 });
 
-test('missing raw exception evidence cannot pass on the strength of console output alone', async () => {
+for (const method of ['Runtime.exceptionThrown', 'Debugger.scriptParsed'])
+  test(`missing raw ${method} evidence cannot pass on the strength of console output alone`, async () => {
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      rawEvent: (event) => (event.method === method ? [] : event),
+    });
+    assert.equal(row.control, 'incomplete', JSON.stringify(row));
+    assert.equal(row.guarded, 'incomplete', JSON.stringify(row));
+    assert.ok(
+      row.incomplete.every((reason) => reason.endsWith(`witness did not receive ${method}`))
+    );
+  });
+
+test('a Debugger.paused disclosure fails even when scriptParsed is withheld', async () => {
   const {
     results: [row],
   } = await rows([all], undefined, {
-    rawEvent: (event) => (event.method === 'Runtime.exceptionThrown' ? [] : event),
+    pageEvent: (clean, raw) =>
+      raw.method === 'Debugger.scriptParsed'
+        ? {
+            method: 'Debugger.paused',
+            sessionId: raw.sessionId,
+            params: { reason: 'other', callFrames: [] },
+          }
+        : clean,
   });
-  assert.equal(row.control, 'incomplete', JSON.stringify(row));
-  assert.equal(row.guarded, 'incomplete', JSON.stringify(row));
-  assert.match(row.incomplete.join(' '), /witness did not receive Runtime.exceptionThrown/);
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
 });
 
 test('a pre-enabled Network request must redact its destination even when Page events are clean', async () => {

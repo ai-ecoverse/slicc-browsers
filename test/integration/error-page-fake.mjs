@@ -275,6 +275,15 @@ export function chrome({ denyShapes = false } = {}) {
       await navigate(tab, tab.url, true);
       return {};
     }
+    if (method === 'Runtime.compileScript') {
+      const scriptId = String(++next);
+      publish(tab, 'Debugger.scriptParsed', {
+        scriptId,
+        url: params.sourceURL,
+        executionContextId: params.executionContextId,
+      });
+      return { scriptId };
+    }
     if (method === 'Page.createIsolatedWorld') {
       const executionContextId = ++next;
       publish(tab, 'Runtime.executionContextCreated', {
@@ -286,7 +295,7 @@ export function chrome({ denyShapes = false } = {}) {
       });
       return { executionContextId };
     }
-    if (sessionId && /^(Runtime|Log|Console|DOM|CSS|Network)\.enable$/.test(method))
+    if (sessionId && /^(Runtime|Log|Console|DOM|CSS|Debugger|Network)\.enable$/.test(method))
       sessions.get(sessionId).domains.add(method.split('.')[0]);
     if (method === 'Page.getFrameTree') return { frameTree: { frame: tab.frame } };
     if (method === 'Page.getNavigationHistory')

@@ -1353,7 +1353,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, console output, an exception and a log entry from the error document.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -1561,7 +1561,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, console output, an exception and a log entry from the error document.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -1769,7 +1769,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, console output, an exception and a log entry from the error document.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2018,7 +2018,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, console output, an exception and a log entry from the error document.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2284,7 +2284,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, console output, an exception and a log entry from the error document.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2553,7 +2553,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, console output, an exception and a log entry from the error document.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",
@@ -2822,7 +2822,7 @@
           }
         },
         "preEnabledEventsWithheld": {
-          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, console output, an exception and a log entry from the error document.",
+          "means": "Subscriptions enabled on the ordinary page disclose no sealed content events, including after a sticky transition. A raw session witnesses context creation, script parsing, console output, an exception and a log entry from the error document.",
           "check": {
             "result": "errorPage",
             "path": "result.preEnabledEventsWithheld",

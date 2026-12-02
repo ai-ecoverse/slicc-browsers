@@ -26,7 +26,7 @@ const bounded = (error) =>
 
 const enables = (session, discovery) => [
   ['Page.enable', {}, session],
-  ...['Runtime', 'Log', 'Console', 'DOM', 'CSS', 'Network'].map((domain) => [
+  ...['Runtime', 'Log', 'Console', 'DOM', 'CSS', 'Debugger', 'Network'].map((domain) => [
     `${domain}.enable`,
     {},
     session,
@@ -240,7 +240,7 @@ const stimulus = (marker) => `(() => {
 })()`;
 
 const contentEvent = (method) =>
-  /^(DOM\.|CSS\.|Runtime\.(executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
+  /^(DOM\.|CSS\.|Debugger\.|Runtime\.(executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
     method
   );
 
@@ -249,6 +249,7 @@ const contentWithheld = (client, session, start) =>
 
 function missingWitness(events, marker) {
   const required = [
+    ['Debugger.scriptParsed', (p) => p.url === `sealed-witness:${marker}`],
     ['Runtime.executionContextCreated', (p) => p.context.name === marker],
     ['Runtime.consoleAPICalled', (p) => p.args.some((arg) => arg.value === marker)],
     ['Runtime.exceptionThrown', (p) => p.exceptionDetails.exception?.description?.includes(marker)],
@@ -273,11 +274,26 @@ async function preEnabledEvents({ client, session, reader, observer, frame, star
   const witness = side === 'control' ? client : reader;
   const witnessSession = side === 'control' ? session : observer;
   const beforeProbe = witness.events.length;
+  await reader.send('Runtime.enable', {}, observer);
   if (side !== 'control') {
-    await reader.send('Runtime.enable', {}, observer);
     await reader.send('Log.enable', {}, observer);
+    await reader.send('Debugger.enable', {}, observer);
   }
-  await reader.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: marker }, observer);
+  const { executionContextId } = await reader.send(
+    'Page.createIsolatedWorld',
+    { frameId: frame.id, worldName: marker },
+    observer
+  );
+  await reader.send(
+    'Runtime.compileScript',
+    {
+      expression: 'void 0',
+      sourceURL: `sealed-witness:${marker}`,
+      persistScript: true,
+      executionContextId,
+    },
+    observer
+  );
   const measured = await reader.send(
     'Runtime.evaluate',
     { expression: stimulus(marker), returnByValue: true },

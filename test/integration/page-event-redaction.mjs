@@ -13,7 +13,7 @@ export function sealedEventFilter(engine) {
     }
     if (method === 'Page.frameDetached') sealed.delete(params.frameId);
     if (
-      !/^(?:DOM\.|CSS\.|Runtime\.(?:executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
+      !/^(?:DOM\.|CSS\.|Debugger\.|Runtime\.(?:executionContextCreated|consoleAPICalled|exceptionThrown)$|Log\.entryAdded$|Console\.messageAdded$)/.test(
         method
       )
     )

@@ -53,6 +53,17 @@ test('invalid extra-origin configurations reject across the JS bindings and stan
   }
 });
 
+test('standalone extra-origin checks use the array predicate captured at import', (t) => {
+  const rules = structuredClone(catalog.protectedOrigins);
+  const extra = 'https://extra.example';
+  for (const api of [protectedWasm, standalone]) api.protectedOrigins(rules, [extra]);
+  t.mock.method(Array, 'isArray', () => false);
+  for (const api of [protectedWasm, standalone]) {
+    assert.equal(api.protectedOrigins(rules, [extra]).cookieDomain('extra.example'), true);
+    assert.throws(() => api.protectedOrigins(rules, {}), /extraOrigins must be an array/);
+  }
+});
+
 function compare(calls) {
   const config = { extraOrigins: vectors.origins };
   const a = js.engine(config);

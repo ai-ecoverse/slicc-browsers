@@ -48,8 +48,8 @@ test('unparseable navigations fail closed; read-only keys also protect a matchin
     assert.equal(matcher.unparseable(url), false, url);
     assert.equal(matcher.url(url), false, url);
   }
-  assert.equal(matcher.target({ url: '', previous: true }), true);
-  assert.equal(matcher.target({ url: 'about:blank', opener: 'protected' }), true);
+  assert.equal(matcher.target({ url: '', previous: true }), false);
+  assert.equal(matcher.target({ url: 'about:blank', opener: 'protected' }), false);
   assert.equal(matcher.url('view-source:'.repeat(8) + 'https://example.com/'), false);
   assert.equal(matcher.url('view-source:'.repeat(9) + 'https://example.com/'), true);
   assert.equal(

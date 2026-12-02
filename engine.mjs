@@ -19,6 +19,8 @@ const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function valid(request, result) {
   switch (request.op) {
+    case 'targetClass':
+    case 'frameClass':
     case 'urlClass':
       return (
         typeof result?.protected === 'boolean' &&
@@ -89,19 +91,20 @@ function encode(value) {
   );
 }
 
-function preserveTargetComparison(request) {
+function preserveFailedURL(request) {
   if (
-    request?.op !== 'target' ||
-    typeof request.url !== 'string' ||
-    typeof request.unreachableURL !== 'string'
+    !['target', 'frame', 'targetClass', 'frameClass'].includes(request?.op) ||
+    typeof request.url !== 'string'
   )
     return request;
+  const failed = request.unreachableURL ?? request.unreachableUrl;
   if (
-    request.url !== request.unreachableURL &&
-    request.url.toWellFormed() === request.unreachableURL.toWellFormed()
+    typeof failed !== 'string' ||
+    failed === request.url ||
+    failed.toWellFormed() !== request.url.toWellFormed()
   )
-    return { ...request, unreachableURL: undefined };
-  return request;
+    return request;
+  return { ...request, documentURL: undefined };
 }
 
 function binding(module, config) {
@@ -119,8 +122,8 @@ function binding(module, config) {
       instance ??= create();
       const wire =
         request.op === 'batch' && Array.isArray(request.calls)
-          ? { ...request, calls: request.calls.map(preserveTargetComparison) }
-          : preserveTargetComparison(request);
+          ? { ...request, calls: request.calls.map(preserveFailedURL) }
+          : preserveFailedURL(request);
       const result = exchange(instance, 'engine_call', encode(wire));
       const ok =
         request.op === 'batch'
@@ -143,11 +146,15 @@ function binding(module, config) {
     page: (facts) => call({ ...facts, op: 'page' }),
     capture: (facts) => call({ ...facts, op: 'capture' }),
     reply: (facts) => call({ ...facts, op: 'reply' }),
+    frame: (facts) => call({ ...facts, op: 'frame' }),
+    targetClass: (facts) => call({ ...facts, op: 'targetClass' }),
+    frameClass: (facts) => call({ ...facts, op: 'frameClass' }),
     kept: (url) => call({ op: 'kept', url }),
     keptTarget: (facts) => call({ ...facts, op: 'keptTarget' }),
     unparseable: (url) => call({ op: 'unparseable', url }),
     cookieDomain: (domain) => call({ op: 'cookieDomain', domain }),
     storageKey: (key) => call({ op: 'storageKey', key }),
+    foreignWorld: (origin) => call({ op: 'foreignWorld', origin }),
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
     har: (url) => call({ op: 'har', url }),
     zoneHost: (host) => call({ op: 'zoneHost', host }),

@@ -48,6 +48,15 @@ const catalog = read('catalog.json');
 check('catalog', catalog, 'catalog.json');
 {
   const frames = catalog.protectedOrigins?.extensionFrames ?? {};
+  const worlds = catalog.protectedOrigins?.extensionWorlds?.schemes ?? [];
+  if (
+    !['chrome-extension', 'moz-extension', 'safari-web-extension', 'ms-browser-extension'].every(
+      (s) => worlds.includes(s)
+    )
+  )
+    fail('catalog.json: extensionWorlds.schemes must cover the four extension transports');
+  if (frames.schemes?.length !== 1 || frames.schemes[0] !== 'chrome-extension')
+    fail('catalog.json: extensionFrames.schemes must stay chrome-extension only');
   const input = (frames.whenShown ?? []).filter((method) => method.startsWith('Input.'));
   if (shownRefusal !== frames.shownRefusal)
     fail('extension-frames-rules.mjs: shownRefusal does not match catalog.json');
@@ -271,6 +280,7 @@ const vectorChecks = [
   ['urls', (v) => m.url(v.url), (v) => v.url],
   ['zoneHosts', (v) => m.zoneHost(v.host), (v) => v.host],
   ['targets', (v) => m.target(v), (v) => JSON.stringify(v)],
+  ['frames', (v) => m.frame(v), (v) => JSON.stringify(v)],
   ['cookieDomains', (v) => m.cookieDomain(v.domain), (v) => v.domain],
   ['storageKeys', (v) => m.storageKey(v.key), (v) => v.key],
 ];
@@ -280,6 +290,22 @@ for (const [field, run, label] of vectorChecks) {
       fail(`protected.json: ${field} ${JSON.stringify(label(v))} should be ${v.protected}`);
   }
 }
+for (const row of vectors.foreignWorlds ?? []) {
+  if (
+    m.foreignWorld(row.origin) !== row.foreign ||
+    m.extensionFrame(row.origin) !== row.extensionFrame
+  )
+    fail(`protected.json: foreignWorlds disagrees for ${row.origin}`);
+}
+for (const row of [...vectors.targets, ...(vectors.frames ?? [])]) {
+  if (!row.role) continue;
+  const classification = m.targetClass(row);
+  if (classification.role !== row.role || classification.protected !== row.protected)
+    fail(`protected.json: targetClass disagrees for ${JSON.stringify(row)}`);
+}
+for (const row of vectors.urls)
+  if (m.unparseable(row.url) !== (row.unparseable ?? false))
+    fail(`protected.json: unparseable flag disagrees for ${row.url}`);
 for (const { url, inheriting } of vectors.inheritingUrls ?? [])
   if (m.inheriting(url) !== inheriting)
     fail(`protected.json: inheritingUrls ${JSON.stringify(url)} should be ${inheriting}`);

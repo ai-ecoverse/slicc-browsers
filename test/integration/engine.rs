@@ -1,5 +1,5 @@
 use serde_json::json;
-use slicc_browsers::engine::{Engine, Har, Role, TargetFacts, ABI};
+use slicc_browsers::engine::{Engine, FrameFacts, Har, Role, TargetFacts, ABI};
 use slicc_browsers::{protected, CATALOG};
 
 #[allow(deprecated)]
@@ -11,9 +11,27 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         }
         assert_eq!(e.har(&row.url) == Har::Exclude, row.protected, "{row:?}");
     }
-    for row in vectors.targets {
-        let facts = serde_json::from_value(json!(row)).unwrap();
-        assert_eq!(e.target(&facts), row.protected, "{row:?}");
+    for row in vectors.targets.into_iter().chain(vectors.frames) {
+        let facts: FrameFacts = serde_json::from_value(json!(row)).unwrap();
+        let frame = e.frame_class(&facts);
+        assert_eq!(frame.protected, e.frame(&facts), "{row:?}");
+        assert_eq!(frame.protected, row.protected, "{row:?}");
+        let target = e.target_class(&facts.target);
+        assert_eq!(target.protected, e.target(&facts.target), "{row:?}");
+        if facts.security_origin.is_none() {
+            assert_eq!(frame, target, "{row:?}");
+        }
+        if let Some(role) = &row.role {
+            assert_eq!(json!(frame.role), json!(role), "{row:?}");
+        }
+    }
+    for row in vectors.foreign_worlds {
+        assert_eq!(e.foreign_world(&row.origin), row.foreign, "{row:?}");
+        assert_eq!(
+            e.extension_frame(&row.origin),
+            row.extension_frame,
+            "{row:?}"
+        );
     }
     for row in vectors.zone_hosts {
         assert_eq!(e.zone_host(&row.host), row.protected, "{row:?}");
@@ -74,6 +92,28 @@ fn mixed_page_vectors_run_through_native_decisions() {
         }
         assert_eq!(got, want, "{}", row["id"]);
     }
+}
+
+#[test]
+fn cdp_client_can_construct_both_target_fact_literals() {
+    let engine = Engine::embedded().unwrap();
+    let partial = TargetFacts {
+        kind: Some("browser_ui".into()),
+        ..TargetFacts::default()
+    };
+    assert!(engine.target(&partial));
+    let facts = TargetFacts {
+        url: "about:blank".into(),
+        kind: None,
+        previous: true,
+        navigating: false,
+        document_url: None,
+        unreachable_url: None,
+        opener: Some("protected".into()),
+        context_origin: None,
+    };
+    assert!(!engine.target(&facts));
+    assert!(engine.frame(&facts.with_security_origin(Some("file://".into()))));
 }
 
 #[test]
@@ -219,6 +259,8 @@ fn the_zone_protects_sliccy_ai_one_label_deep() {
     let e = Engine::embedded().unwrap();
     for (url, protected, role) in [
         ("https://seven.sliccy.ai/", true, Role::Seven),
+        ("wss://seven.sliccy.ai/", true, Role::Slicc),
+        ("ws://seven.sliccy.ai/", true, Role::Slicc),
         ("https://main--seven.sliccy.ai/", true, Role::Seven),
         ("https://www.sliccy.ai/7", true, Role::Seven),
         ("https://vault.sliccy.ai/", true, Role::Slicc),

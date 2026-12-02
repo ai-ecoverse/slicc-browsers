@@ -27,7 +27,7 @@ for (const name of shipped) {
   });
 }
 
-test('protected.mjs and seven.mjs load in a fresh context with only URL and no linker', async () => {
+test('the standalone engine and loadEngine need no Web APIs or linker; seven.mjs needs only URL', async () => {
   const { stdout } = await run(...shipped.map((f) => join(root, f)));
   assert.match(stdout, /^self-contained: PASS protected\.mjs, seven\.mjs$/m);
 });

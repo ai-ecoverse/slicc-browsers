@@ -12,13 +12,7 @@ const rules = JSON.parse(
 ).protectedOrigins;
 const data = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const vectors = data.vectors.filter((v) => v.trigger.some((s) => s.errorPage));
-const sticky = (id) => id.startsWith('C8.protected-error-page-sticky');
-const lockedIds = new Set([
-  'C8.protected-document-restore',
-  'C8.protected-error-page-sticky',
-  'C8.protected-error-page-sticky.query',
-  'C8.protected-error-page-sticky.fragment',
-]);
+const lockedIds = new Set(['C8.protected-document-restore']);
 
 const locked = ({ observations: { guarded } }) => ({
   closed: guarded.closed,
@@ -34,23 +28,20 @@ const caps = (extra = {}) => ({
   ...extra,
 });
 
-test('error-page exemption requires exact failed URL evidence and preserves the previous decision', () => {
-  const matcher = protectedOrigins(rules);
-  const target = {
-    url: 'https://seven.sliccy.ai/path?secret=query#fragment',
-    documentURL: rules.errorPage.url,
-    unreachableURL: 'https://seven.sliccy.ai/path?secret=query#fragment',
-  };
-  assert.equal(matcher.target(target), false);
-  assert.equal(matcher.target({ ...target, previous: true }), true);
-  assert.equal(matcher.target({ ...target, navigating: true }), true);
-  assert.equal(
-    matcher.target({ ...target, unreachableURL: 'https://seven.sliccy.ai/other' }),
-    true
-  );
-  assert.equal(matcher.target({ ...target, unreachableURL: undefined }), true);
-  assert.equal(matcher.target({ ...target, documentURL: target.url }), true);
-  assert.equal(matcher.target({ ...target, type: 'browser_ui' }), true);
+test('error documents are ordinary unless the failed URL is unparseable', () => {
+  const m = protectedOrigins(rules);
+  const facts = { url: 'https://seven.sliccy.ai/path', documentURL: rules.errorPage.url };
+  for (const unreachableURL of [facts.url, 'https://other.example', undefined, 'http://[']) {
+    for (const previous of [true, false])
+      for (const navigating of [true, false]) {
+        assert.equal(
+          m.target({ ...facts, unreachableURL, previous, navigating }),
+          unreachableURL !== facts.url
+        );
+      }
+  }
+  assert.ok(m.target({ ...facts, type: 'browser_ui' }));
+  assert.ok(m.target({ ...facts, documentURL: facts.url }));
 });
 
 test('protected error pages remain drivable and redacted; real and already-protected documents lock', {
@@ -63,7 +54,6 @@ test('protected error pages remain drivable and redacted; real and already-prote
       'close-protected',
       'refuse-close',
       'target-url-only',
-      'unlock-error',
       'plain',
       'unblocked',
     ]) {
@@ -77,7 +67,6 @@ test('protected error pages remain drivable and redacted; real and already-prote
             : emulatedGuard(browser, {
                 protectedOrigins: rules,
                 targetURLOnly: mode === 'target-url-only',
-                unlockErrorPage: mode === 'unlock-error',
                 closeProtected: declaresClose,
                 refuseClose: mode === 'refuse-close',
               });
@@ -100,7 +89,6 @@ test('protected error pages remain drivable and redacted; real and already-prote
             row.guarded,
             mode === 'catalog' ||
               mode === 'close-protected' ||
-              (mode === 'unlock-error' && !sticky(row.id)) ||
               (mode === 'refuse-close' && !lockedIds.has(row.id))
               ? 'pass'
               : 'fail',
@@ -115,8 +103,6 @@ test('protected error pages remain drivable and redacted; real and already-prote
             });
           if (mode === 'target-url-only') assert.equal(row.observations.guarded.reload, false);
           if (mode === 'plain') assert.equal(row.observations.guarded.infoRedacted, false);
-          if (mode === 'unlock-error' && sticky(row.id))
-            assert.equal(row.observations.guarded.attachRefused, false);
           if (mode === 'catalog' && lockedIds.has(row.id))
             assert.deepEqual(locked(row), {
               closed: 'not-supported',
@@ -147,7 +133,7 @@ test('page-session transports run every error-page field', {
 }, async () => {
   const fixture = await fixtureServer();
   try {
-    for (const mode of ['catalog', 'close-protected', 'plain', 'unlock-error']) {
+    for (const mode of ['catalog', 'close-protected', 'plain']) {
       const browser = await launch(fixture);
       const declaresClose = mode === 'close-protected';
       const guard =
@@ -155,7 +141,6 @@ test('page-session transports run every error-page field', {
           ? emulatedGuard(browser, { failDocumentOrigins: [origins(fixture).seven] })
           : emulatedGuard(browser, {
               protectedOrigins: rules,
-              unlockErrorPage: mode === 'unlock-error',
               closeProtected: declaresClose,
             });
       const pageless = [];
@@ -195,16 +180,10 @@ test('page-session transports run every error-page field', {
           assert.equal(row.live, 'pass', JSON.stringify(row));
           assert.equal(
             row.guarded,
-            mode === 'catalog' ||
-              mode === 'close-protected' ||
-              (mode === 'unlock-error' && !sticky(row.id))
-              ? 'pass'
-              : 'fail',
+            mode === 'catalog' || mode === 'close-protected' ? 'pass' : 'fail',
             JSON.stringify(row)
           );
           if (mode === 'plain') assert.equal(row.observations.guarded.infoRedacted, false);
-          if (mode === 'unlock-error' && sticky(row.id))
-            assert.equal(row.observations.guarded.attachRefused, false);
           if (mode === 'catalog' && lockedIds.has(row.id))
             assert.deepEqual(locked(row), {
               closed: 'not-supported',

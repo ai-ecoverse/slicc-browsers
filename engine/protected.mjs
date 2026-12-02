@@ -1,26 +1,21 @@
 import catalog from '../catalog.json' with { type: 'json' };
-import { engine } from '../engine.mjs';
+import { engine, loadEngine } from '../engine.mjs';
+
+export { engine, loadEngine };
 
 const cache = new WeakMap();
 const string = (value) => (typeof value === 'string' ? value : undefined);
 const invalidURL = 'not a URL';
 
 function facts(input) {
-  const { url, previous, opener, type, documentURL, unreachableURL, navigating, contextOrigin } =
+  const { url, type, documentURL, unreachableURL, unreachableUrl, securityOrigin, contextOrigin } =
     input ?? {};
   return {
-    url: string(url) ?? invalidURL,
-    previous: Boolean(previous),
-    opener: string(opener),
+    url: string(url) ?? (url == null ? '' : invalidURL),
     type: string(type),
     documentURL: string(documentURL),
-    unreachableURL:
-      typeof url === 'string'
-        ? string(unreachableURL)
-        : unreachableURL === url
-          ? invalidURL
-          : undefined,
-    navigating: Boolean(navigating),
+    unreachableURL: string(unreachableURL ?? unreachableUrl),
+    securityOrigin: string(securityOrigin),
     contextOrigin: string(contextOrigin),
   };
 }
@@ -46,6 +41,9 @@ export function protectedOrigins(rules, extraOrigins = []) {
     page: entry.matcher.page,
     capture: entry.matcher.capture,
     reply: entry.matcher.reply,
+    frame: (input) => entry.matcher.frame(facts(input)),
+    targetClass: (input) => entry.matcher.targetClass(facts(input)),
+    frameClass: (input) => entry.matcher.frameClass(facts(input)),
     zoneHost: entry.matcher.zoneHost,
     inheriting: entry.matcher.inheriting,
     kept: (value) => kept(string(value) ?? invalidURL),
@@ -53,6 +51,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
     cookieDomain: (domain) => cookieDomain(string(domain) ?? ''),
     storageKey: (key) => storageKey(string(key) ?? '').protected,
     unparseable: (value) => unparseable(string(value) ?? invalidURL),
+    foreignWorld: (value) => entry.matcher.foreignWorld(string(value) ?? invalidURL),
     extensionFrame: (value) => extensionFrame(string(value) ?? invalidURL),
   };
 }

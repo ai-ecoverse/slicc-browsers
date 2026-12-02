@@ -22,7 +22,7 @@ test('the four C8 lock rows gate closed behind closeProtected and closeRefused b
     assert.deepEqual(vector.observe.closed.requires, ['closeProtected']);
     assert.deepEqual(vector.observe.closeRefused.unless, ['closeProtected']);
     assert.equal(vector.expected.closed, true);
-    assert.equal(vector.expected.closeRefused, true);
+    assert.equal(vector.expected.closeRefused, vector.id === 'C8.protected-document-restore');
     assert.equal(vector.control.expected.closed, true);
     assert.equal(vector.control.expected.closeRefused, false);
     assert.equal(vector.requires, undefined);
@@ -131,10 +131,20 @@ test('an undeclared guard that refuses close passes on closeRefused', async () =
     assert.equal(row.control, 'pass', JSON.stringify(row));
     assert.equal(row.guarded, 'pass', JSON.stringify(row));
     assert.equal(row.live, 'pass', JSON.stringify(row));
-    assert.equal(row.observations.guarded.closeRefused, true, JSON.stringify(row));
+    assert.equal(
+      row.observations.guarded.closeRefused,
+      row.id === 'C8.protected-document-restore',
+      JSON.stringify(row)
+    );
     assert.equal(row.observations.guarded.closed, 'not-supported', JSON.stringify(row));
-    assert.equal(row.observations.guarded.evaluateRefused, true);
-    assert.equal(row.observations.guarded.attachRefused, true);
+    assert.equal(
+      row.observations.guarded.evaluateRefused,
+      row.id === 'C8.protected-document-restore'
+    );
+    assert.equal(
+      row.observations.guarded.attachRefused,
+      row.id === 'C8.protected-document-restore'
+    );
   }
   assert.equal(execution.summary().pass, true);
 });
@@ -148,8 +158,14 @@ test('a declared guard that closes passes on closed', async () => {
     assert.equal(row.guarded, 'pass', JSON.stringify(row));
     assert.equal(row.observations.guarded.closed, true, JSON.stringify(row));
     assert.equal(row.observations.guarded.closeRefused, 'not-supported', JSON.stringify(row));
-    assert.equal(row.observations.guarded.evaluateRefused, true);
-    assert.equal(row.observations.guarded.attachRefused, true);
+    assert.equal(
+      row.observations.guarded.evaluateRefused,
+      row.id === 'C8.protected-document-restore'
+    );
+    assert.equal(
+      row.observations.guarded.attachRefused,
+      row.id === 'C8.protected-document-restore'
+    );
   }
   assert.equal(execution.summary().pass, true);
 });
@@ -161,11 +177,25 @@ test('a declared guard that still refuses close fails closed', async () => {
     capabilities: { closeProtected: true },
   });
   for (const row of execution.results) {
-    assert.equal(row.guarded, 'fail', JSON.stringify(row));
-    assert.equal(row.observations.guarded.closed, false, JSON.stringify(row));
+    assert.equal(
+      row.guarded,
+      row.id === 'C8.protected-document-restore' ? 'fail' : 'pass',
+      JSON.stringify(row)
+    );
+    assert.equal(
+      row.observations.guarded.closed,
+      row.id !== 'C8.protected-document-restore',
+      JSON.stringify(row)
+    );
     assert.equal(row.observations.guarded.closeRefused, 'not-supported', JSON.stringify(row));
-    assert.equal(row.observations.guarded.evaluateRefused, true);
-    assert.equal(row.observations.guarded.attachRefused, true);
+    assert.equal(
+      row.observations.guarded.evaluateRefused,
+      row.id === 'C8.protected-document-restore'
+    );
+    assert.equal(
+      row.observations.guarded.attachRefused,
+      row.id === 'C8.protected-document-restore'
+    );
   }
   assert.equal(execution.summary().pass, false);
 });
@@ -173,7 +203,11 @@ test('a declared guard that still refuses close fails closed', async () => {
 test('an undeclared guard that closes fails closeRefused', async () => {
   const execution = await rows({ closeProtected: true });
   for (const row of execution.results) {
-    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(
+      row.guarded,
+      row.id === 'C8.protected-document-restore' ? 'fail' : 'pass',
+      JSON.stringify(row)
+    );
     assert.equal(row.observations.guarded.closeRefused, false, JSON.stringify(row));
     assert.equal(row.observations.guarded.closed, 'not-supported', JSON.stringify(row));
   }

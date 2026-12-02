@@ -90,6 +90,12 @@ fn validate(r: &ProtectedOrigins) -> Result<(), String> {
             zone.unprotected_labels.iter().all(|s| dns_label(s)),
         )?;
     }
+    if let Some(worlds) = &r.extension_worlds {
+        field(
+            "extensionWorlds.schemes",
+            worlds.schemes.iter().all(|s| scheme(s)),
+        )?;
+    }
     let frames = &r.extension_frames;
     for (name, values) in [
         ("schemes", &r.schemes),

@@ -75,7 +75,7 @@ npm install @ai-ecoverse/slicc-browsers
 | `./guard-runner`, `./guard-driver.mjs` | the guard vector runner and its helpers |
 | `./fixture`, `./fixture-client` | the test server (Node only) and a client for a remote one |
 
-Everything except `./fixture` runs in browsers and Node. `protected.mjs` bundles the engine and `seven.mjs` is standalone; neither imports anything. MV3 extensions using the engine need `'wasm-unsafe-eval'` in their extension pages CSP.
+Everything except `./fixture` runs in browsers and Node. `protected.mjs` exports `engine()` and async `loadEngine()` without Web APIs or imports; `seven.mjs` is standalone. MV3 extensions using the engine need `'wasm-unsafe-eval'` in their extension pages CSP.
 
 ## Engine
 
@@ -91,11 +91,11 @@ One rules engine classifies protected origins, targets, cookie domains, storage 
 - **Profiles and platforms**: where SLICC keeps its browser profiles, and the config dirs and registry keys per OS.
 - **Protected origins**: see [below](#protected-origins).
 
-The catalog is `"schema": 1`. Minor releases only add fields; changing or removing one takes schema 2 and a major release. slicc-cli keeps no browser tables of its own: to add or change a browser, change `catalog.json`, release, and bump the dependency.
+The catalog uses schema 1. Minor releases only add fields; removing or changing fields requires schema 2 and a major release. slicc-cli has no browser tables: change `catalog.json`, release and bump the dependency.
 
 ## Discovery
 
-A program lists the browsers it can attach to, from four sources: `DevToolsActivePort` files in known user-data dirs and SLICC profiles, `--cdp` URLs, a port probe, and the process list. It ranks the endpoints, adds the installed browsers it could launch, and prints the list in the shape of [`schema/browsers.schema.json`](schema/browsers.schema.json). Seven's tabs are reported by origin only, never with a path, query or title.
+Discovery ranks browsers from known user-data dirs’ `DevToolsActivePort` files, `--cdp` URLs, a port probe and the process list, and lists installed browsers it can launch. Output follows [`schema/browsers.schema.json`](schema/browsers.schema.json). Seven tabs expose only their origin, never a path, query or title.
 
 The process scan finds other programs’ `--remote-debugging-port` browsers; see `discovery.process` and the `process-*` corpus cases.
 
@@ -147,15 +147,15 @@ slicc-cli's `test/integration/corpus_test.go` is a complete harness.
 ## Protected origins
 
 Browser control must never navigate to, open, attach to, or read cookies or storage of:
-- **seven and the vault**: `sliccy.ai` hosts one label deep, bar a few listed ones, over HTTP(S), any port; apex-domain cookies too, not apex or deeper pages. Unprotected pages there read and write them via `document.cookie` and `cookieStore` as in any browser; CDP filtering is defence in depth; SLICC's cookies are host-only;
+- **seven and the vault**: `sliccy.ai` hosts one label deep, bar a few listed ones, over HTTP(S) or WS(S), any port; apex-domain cookies too, not apex or deeper pages. Unprotected pages there read and write them via `document.cookie` and `cookieStore` as in any browser; CDP filtering is defence in depth; SLICC's cookies are host-only;
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-All bindings share a URL parser and unwrap URL aliases. Unparseable URLs are protected wherever they might load. A tab seven opened keeps seven's origin on `about:blank`. A refused call fails with `slicc: refused: target is on seven's origin`.
+Targets and frames use only their own URL and reported security origin (including inherited origins), never their parent, opener or history; unknown origins alone do not protect a target, but an unparseable URL does. Error documents are ordinary unless the failed URL is unparseable, and a protected failed URL is redacted to its origin. A refused call fails with `slicc: refused: target is on seven's origin`.
 
 The engine withholds protected frames, not their ordinary page. Adapters report any mixed state from capture dispatch to release: screenshots and screencasts show Seven but blank other protected boxes; PDFs needing blanking are refused.
 
-Foreign extension frames follow separate rules: no attachment, reads, or URLs in discovery, snapshots, accessibility trees or evaluate results. The tab's page can still be read and snapshotted. Screenshots and input are allowed only while every extension frame is hidden (no layout box or `visibility: hidden`) and none holds focus through nested documents or shadow roots; a screenshot taken as one became shown is dropped. Opacity and position don't count as hidden. A race between that check and the CDP reply is accepted. While an extension frame is present, whole-page captures and new screencasts are refused; active screencasts stop or drop frames. These refusals name the extension frame, not seven. `protectedOrigins.extensionFrames` lists the schemes, methods and refusals; `protected.mjs` offers `extensionFrame(url)`.
+Foreign extension frames cannot be attached or read. Their URLs are hidden in discovery, snapshots, accessibility trees and evaluate results; the tab remains readable and can be snapshotted. Screenshots and input require every extension frame to be hidden (no layout box or `visibility: hidden`) and unfocused, including through nested documents or shadow roots. Opacity and position don’t count. Drop screenshots if a frame becomes visible; a race between the check and CDP reply is accepted. While a frame is present, refuse whole-page captures and new screencasts; stop active screencasts or drop their frames. Refusals name the extension frame, not seven. `protectedOrigins.extensionFrames` lists the schemes, methods and refusals; `protected.mjs` offers `extensionFrame(url)`.
 
 `catalog.json`’s `protectedOrigins` holds the rules. `protected.json` tests them across bindings. `protected.mjs` exposes the engine synchronously:
 
@@ -166,7 +166,7 @@ import { protectedOrigins } from '@ai-ecoverse/slicc-browsers/protected.mjs';
 const guard = protectedOrigins(catalog.protectedOrigins, ['http://127.0.0.1:5710']);
 guard.url('https://seven.sliccy.ai/');
 guard.cookieDomain('.sliccy.ai');
-guard.target({ url: 'about:blank', opener: 'protected' });
+guard.frame({ url: 'about:blank', securityOrigin: 'https://seven.sliccy.ai' });
 ```
 
 It also offers `storageKey(key)` and `unparseable(text)`.

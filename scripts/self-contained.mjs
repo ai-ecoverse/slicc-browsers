@@ -8,7 +8,20 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const catalog = JSON.parse(readFileSync(join(root, 'catalog.json'), 'utf8'));
 
 const exercises = {
-  'protected.mjs': ({ protectedOrigins }) => {
+  'protected.mjs': async ({ engine, loadEngine, protectedOrigins }) => {
+    const asyncEngine = await loadEngine();
+    for (const e of [engine(), asyncEngine]) {
+      if (
+        !e.foreignWorld('moz-extension://other') ||
+        e.extensionFrame('moz-extension://other') ||
+        e.urlClass('https://seven.sliccy.ai/').role !== 'seven' ||
+        e.targetClass({ url: 'about:blank', contextOrigin: 'https://seven.sliccy.ai' }).role !==
+          'seven' ||
+        e.frameClass({ url: 'https://vault.sliccy.ai/doc' }).origin !== 'https://vault.sliccy.ai' ||
+        e.refusal('url.invalid') !== catalog.refusals['url.invalid']
+      )
+        return false;
+    }
     const p = protectedOrigins(catalog.protectedOrigins, ['http://127.0.0.1:5710']);
     const k = protectedOrigins({
       ...catalog.protectedOrigins,
@@ -36,7 +49,7 @@ const exercises = {
         documentURL: 'chrome-error://chromewebdata/',
         unreachableURL: 'https://seven.sliccy.ai/secret',
       }) &&
-      p.target({
+      !p.target({
         url: 'https://seven.sliccy.ai/secret',
         documentURL: 'chrome-error://chromewebdata/',
         unreachableURL: 'https://seven.sliccy.ai/secret',
@@ -59,7 +72,7 @@ export async function check(path) {
   if (/\bimport\s*\(/.test(source)) fail('has a dynamic import()');
   if (/\bimport\.meta\b/.test(source)) fail('uses import.meta');
   if (/^\s*export\b[^;]*\bfrom\s*['"]/m.test(source)) fail('has an export-from statement');
-  const context = vm.createContext({ URL: globalThis.URL });
+  const context = vm.createContext(name === 'protected.mjs' ? {} : { URL: globalThis.URL });
   let module;
   try {
     module = new vm.SourceTextModule(source, { context, identifier: name });
@@ -75,12 +88,12 @@ export async function check(path) {
     });
     await module.evaluate();
   } catch (error) {
-    fail(`does not load with only globalThis.URL: ${error.message}`);
+    fail(`does not load in isolation: ${error.message}`);
     return problems;
   }
   const exercise = exercises[name];
   try {
-    if (exercise && !exercise(module.namespace)) fail('gives wrong answers in isolation');
+    if (exercise && !(await exercise(module.namespace))) fail('gives wrong answers in isolation');
   } catch (error) {
     fail(`fails in isolation: ${error.message}`);
   }

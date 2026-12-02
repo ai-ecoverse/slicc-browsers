@@ -40,6 +40,10 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 			t.Fatalf("HAR %q: %s %v", r.URL, h, err)
 		}
 	}
+	for _, r := range v.ForeignWorlds {
+		check(r.Origin, r.Foreign)(e.ForeignWorld(r.Origin))
+		check(r.Origin, r.ExtensionFrame)(e.ExtensionFrame(r.Origin))
+	}
 	for _, r := range v.ZoneHosts {
 		check(r.Host, r.Protected)(e.ZoneHost(r.Host))
 	}
@@ -57,8 +61,9 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 		check(r.URL, r.Kept)(e.Kept(r.URL))
 	}
 	var targets struct {
-		Targets []struct {
+		Targets, Frames []struct {
 			engine.TargetFacts
+			Role      engine.Role
 			Protected bool
 		}
 		KeptTargets []struct {
@@ -69,8 +74,16 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	if err := json.Unmarshal(raw, &targets); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range targets.Targets {
+	for _, r := range append(targets.Targets, targets.Frames...) {
 		check(r.URL, r.Protected)(e.Target(r.TargetFacts))
+		check(r.URL, r.Protected)(e.Frame(r.TargetFacts))
+		target, err := e.TargetClass(r.TargetFacts)
+		check(r.URL, r.Protected)(target.Protected, err)
+		frame, err := e.FrameClass(r.TargetFacts)
+		check(r.URL, r.Protected)(frame.Protected, err)
+		if !reflect.DeepEqual(frame, target) || (r.Role != "" && frame.Role != r.Role) {
+			t.Fatalf("%s: frame %+v, target %+v, expected role %q", r.URL, frame, target, r.Role)
+		}
 	}
 	for _, r := range targets.KeptTargets {
 		check(r.URL, r.Kept)(e.KeptTarget(r.TargetFacts))
@@ -311,7 +324,7 @@ func TestEngineErrors(t *testing.T) {
 	if _, err := e.Info(); err == nil {
 		t.Fatal("used a closed engine")
 	}
-	for _, predicate := range []func(string) (bool, error){e.URL, e.URLReadOnly, e.Unparseable, e.ExtensionFrame, e.CookieDomain} {
+	for _, predicate := range []func(string) (bool, error){e.URL, e.URLReadOnly, e.Unparseable, e.ForeignWorld, e.ExtensionFrame, e.CookieDomain} {
 		if got, err := predicate(""); !got || err == nil {
 			t.Fatal("nonrestrictive closed-engine predicate")
 		}

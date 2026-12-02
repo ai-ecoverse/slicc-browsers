@@ -751,7 +751,7 @@
         "unprotectedLabels": ["get", "mcpcat", "echo", "lease-pilot"]
       }
     ],
-    "schemes": ["https", "http"],
+    "schemes": ["https", "http", "ws", "wss"],
     "innerSchemes": ["blob", "filesystem", "view-source"],
     "anySchemes": ["devtools"],
     "protectedSchemes": [
@@ -786,11 +786,19 @@
     "inheriting": ["about:blank", "about:srcdoc"],
     "errorPage": {
       "url": "chrome-error://chromewebdata/",
-      "target": "previous",
+      "target": "ownOrigin",
       "redact": "origin"
     },
     "unparseable": "protected",
     "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
+    "extensionWorlds": {
+      "schemes": [
+        "chrome-extension",
+        "moz-extension",
+        "safari-web-extension",
+        "ms-browser-extension"
+      ]
+    },
     "extensionFrames": {
       "schemes": ["chrome-extension"],
       "whenShown": [

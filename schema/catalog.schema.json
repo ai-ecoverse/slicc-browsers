@@ -307,13 +307,19 @@
           "required": ["url", "target", "redact"],
           "properties": {
             "url": { "const": "chrome-error://chromewebdata/" },
-            "target": { "const": "previous" },
+            "target": { "enum": ["previous", "ownOrigin"] },
             "redact": { "const": "origin" }
           }
         },
         "unparseable": { "const": "protected" },
         "unparseableRefusal": {
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
+        },
+        "extensionWorlds": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schemes"],
+          "properties": { "schemes": { "$ref": "#/$defs/schemes" } }
         },
         "extensionFrames": {
           "type": "object",

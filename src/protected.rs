@@ -17,7 +17,11 @@ pub struct Vectors {
     pub urls: Vec<UrlVector>,
     pub targets: Vec<TargetVector>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<TargetVector>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zone_hosts: Vec<ZoneHostVector>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub foreign_worlds: Vec<ForeignWorldVector>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inheriting_urls: Vec<InheritingUrlVector>,
     pub cookie_domains: Vec<CookieVector>,
@@ -32,6 +36,8 @@ pub struct Vectors {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UrlVector {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unparseable: bool,
     pub url: String,
     #[serde(default, rename = "readOnly", skip_serializing_if = "Option::is_none")]
     pub read_only: Option<bool>,
@@ -47,6 +53,14 @@ pub struct ZoneHostVector {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForeignWorldVector {
+    pub origin: String,
+    pub foreign: bool,
+    pub extension_frame: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InheritingUrlVector {
     pub url: String,
     pub inheriting: bool,
@@ -54,6 +68,14 @@ pub struct InheritingUrlVector {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TargetVector {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
+    #[serde(
+        default,
+        rename = "securityOrigin",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub security_origin: Option<String>,
     #[serde(
         default,
         rename = "documentURL",

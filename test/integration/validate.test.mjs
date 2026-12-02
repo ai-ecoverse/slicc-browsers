@@ -68,6 +68,26 @@ test('engine vector IDs are unique and each named partition exists', async () =>
   assert.match(run.stderr, /engine-vectors.json: unknown page missing/);
 });
 
+test('validate checks both missing and spurious unparseable URL flags', async () => {
+  const run = await validateMutation((rows) => {
+    const spurious = rows.urls.find((row) => !row.unparseable);
+    delete rows.urls.find((row) => row.unparseable).unparseable;
+    spurious.unparseable = true;
+  }, 'protected.json');
+  assert.equal(run.status, 1);
+  assert.equal(run.stderr.match(/unparseable flag disagrees/g)?.length, 2);
+});
+
+test('catalog validation keeps world schemes separate from capture schemes', async () => {
+  const run = await validateMutation(({ protectedOrigins: rules }) => {
+    rules.extensionWorlds.schemes = ['chrome-extension'];
+    rules.extensionFrames.schemes.push('moz-extension');
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /extensionWorlds.schemes must cover/);
+  assert.match(run.stderr, /extensionFrames.schemes must stay/);
+});
+
 test('corpus.json is the bundle of corpus/', () => {
   const run = node('scripts/corpus.mjs', '--check');
   assert.equal(run.status, 0, run.stderr);

@@ -56,12 +56,13 @@ pub enum Har {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TargetFacts {
+    #[serde(default)]
     pub url: String,
     #[serde(rename = "type")]
     pub kind: Option<String>,
     #[serde(rename = "documentURL")]
     pub document_url: Option<String>,
-    #[serde(rename = "unreachableURL")]
+    #[serde(rename = "unreachableURL", alias = "unreachableUrl")]
     pub unreachable_url: Option<String>,
     #[serde(default)]
     pub navigating: bool,
@@ -69,6 +70,23 @@ pub struct TargetFacts {
     pub previous: bool,
     pub opener: Option<String>,
     pub context_origin: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameFacts {
+    #[serde(flatten)]
+    pub target: TargetFacts,
+    pub security_origin: Option<String>,
+}
+
+impl TargetFacts {
+    pub fn with_security_origin(self, security_origin: Option<String>) -> FrameFacts {
+        FrameFacts {
+            target: self,
+            security_origin,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -165,6 +183,11 @@ impl Engine {
         engine.extra_hosts.clear();
         for u in origins.iter().filter_map(|o| Url::parse(o).ok()) {
             if let Some(o) = origin(&u) {
+                match u.scheme() {
+                    "https" => engine.extra.push(o.replacen("https:", "wss:", 1)),
+                    "http" => engine.extra.push(o.replacen("http:", "ws:", 1)),
+                    _ => {}
+                }
                 engine.extra.push(o);
                 engine.extra_hosts.push(host(&u));
             }
@@ -286,18 +309,25 @@ impl Engine {
         self.url_class(text).protected
     }
 
-    fn protected_authority(&self, text: &str) -> bool {
+    fn protected_raw_url(&self, text: &str) -> bool {
+        let r = self.rules();
         let mut text = text.trim();
         while let Some((scheme, rest)) = text.split_once(':') {
-            if !self
-                .rules()
-                .inner_schemes
+            if r.inner_schemes
                 .iter()
                 .any(|s| scheme.eq_ignore_ascii_case(s))
             {
-                break;
+                text = rest;
+                continue;
             }
-            text = rest;
+            if r.protected_schemes
+                .iter()
+                .chain(&r.any_schemes)
+                .any(|s| scheme.eq_ignore_ascii_case(s))
+            {
+                return true;
+            }
+            break;
         }
         let Some(authority) = text
             .strip_prefix("//")
@@ -320,7 +350,6 @@ impl Engine {
             .strip_suffix('.')
             .unwrap_or(&decoded)
             .to_ascii_lowercase();
-        let r = self.rules();
         r.hosts
             .iter()
             .chain(&r.domains)
@@ -332,30 +361,43 @@ impl Engine {
     pub fn url_read_only(&self, text: &str) -> bool {
         let class = self.url_class(text);
         if class.role == Role::Unparseable {
-            self.protected_authority(text)
+            self.protected_raw_url(text)
         } else {
             class.protected
         }
     }
 
-    pub fn target(&self, facts: &TargetFacts) -> bool {
-        let r = self.rules();
-        let error = !r.error_page.url.is_empty()
-            && facts.document_url.as_ref() == Some(&r.error_page.url)
-            && facts.unreachable_url.as_ref() == Some(&facts.url)
-            && !facts.navigating;
-        let url = if error { &r.error_page.url } else { &facts.url };
+    fn classify_document(&self, facts: &TargetFacts, security_origin: Option<&str>) -> UrlClass {
+        let error = &self.rules().error_page.url;
+        let failed = facts.unreachable_url.as_deref();
+        let confirmed_error = !error.is_empty()
+            && facts.document_url.as_ref() == Some(error)
+            && (failed == Some(facts.url.as_str()) || facts.url.is_empty());
+        let url = if confirmed_error { error } else { &facts.url };
         self.own_document(
             url,
             facts.kind.as_deref(),
-            facts.unreachable_url.as_deref(),
-            facts.context_origin.as_deref(),
+            failed,
+            security_origin
+                .into_iter()
+                .chain(facts.context_origin.as_deref()),
         )
-        .protected
-            || error && facts.previous
-            || self.inheriting(url)
-                && (facts.previous
-                    || matches!(facts.opener.as_deref(), Some("protected" | "unknown")))
+    }
+
+    pub fn frame_class(&self, facts: &FrameFacts) -> UrlClass {
+        self.classify_document(&facts.target, facts.security_origin.as_deref())
+    }
+
+    pub fn target_class(&self, facts: &TargetFacts) -> UrlClass {
+        self.classify_document(facts, None)
+    }
+
+    pub fn frame(&self, facts: &FrameFacts) -> bool {
+        self.frame_class(facts).protected
+    }
+
+    pub fn target(&self, facts: &TargetFacts) -> bool {
+        self.target_class(facts).protected
     }
 
     pub fn kept(&self, text: &str) -> bool {
@@ -414,6 +456,17 @@ impl Engine {
             protected: self.url_read_only(first)
                 || sites.any(|s| self.url_read_only(s) || self.zone_site(s)),
         }
+    }
+
+    pub fn foreign_world(&self, text: &str) -> bool {
+        let Ok(u) = Url::parse(text) else {
+            return !exempt(text);
+        };
+        self.rules()
+            .extension_worlds
+            .as_ref()
+            .is_some_and(|worlds| has(&worlds.schemes, u.scheme()))
+            && !origin(&u).is_some_and(|o| has(&self.extra, &o))
     }
 
     pub fn extension_frame(&self, text: &str) -> bool {

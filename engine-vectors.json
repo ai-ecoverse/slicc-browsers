@@ -582,7 +582,7 @@
       "id": "capture.about-lookalike",
       "op": "capture",
       "frame": { "url": "about:srcdoc", "securityOrigin": "ABOUT://x" },
-      "expect": "blank"
+      "expect": "allow"
     },
     {
       "id": "capture.extension-hidden",
@@ -1668,10 +1668,10 @@
       "op": "page",
       "page": "about-lookalike",
       "expect": {
-        "mixed": true,
+        "mixed": false,
         "frames": {
           "top": { "role": "ordinary", "protected": false, "capture": "allow" },
-          "child": { "role": "unparseable", "protected": true, "capture": "blank" }
+          "child": { "role": "ordinary", "protected": false, "capture": "allow" }
         }
       }
     },
@@ -1700,15 +1700,20 @@
       "expect": {
         "result": {
           "frameTree": {
-            "frame": { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+            "frame": {
+              "id": "top",
+              "loaderId": "L1",
+              "url": "https://example.test/page"
+            },
             "childFrames": [
               {
                 "frame": {
                   "id": "child",
                   "parentId": "top",
                   "loaderId": "L2",
-                  "url": "",
-                  "securityOrigin": ""
+                  "url": "about:blank",
+                  "securityOrigin": "://",
+                  "name": "withheld"
                 }
               }
             ]
@@ -1916,7 +1921,7 @@
       "id": "capture.uppercase-about",
       "op": "capture",
       "frame": { "url": "about:srcdoc", "securityOrigin": "ABOUT://" },
-      "expect": "blank"
+      "expect": "allow"
     },
     {
       "id": "capture.ordinary-url-vault-context",

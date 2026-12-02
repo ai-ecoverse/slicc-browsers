@@ -1,6 +1,6 @@
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
-use slicc_browsers::engine::{Engine, TargetFacts, ABI};
+use slicc_browsers::engine::{Engine, FrameFacts, TargetFacts, ABI};
 use std::cell::RefCell;
 
 thread_local! {
@@ -112,14 +112,17 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
                 _ => return Err("invalid readOnly".into()),
             }
         }
-        "target" | "keptTarget" => {
-            let kept = field("op")? == "keptTarget";
+        "target" | "frame" => {
+            let facts: FrameFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            e.frame(&facts)
+        }
+        "targetClass" | "frameClass" => {
+            let facts: FrameFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
+            return Ok(json!(e.frame_class(&facts)));
+        }
+        "keptTarget" => {
             let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
-            if kept {
-                e.kept_target(&facts)
-            } else {
-                e.target(&facts)
-            }
+            e.kept_target(&facts)
         }
         "page" => return Ok(json!(e.page(&facts(request)?)?)),
         "capture" => return Ok(json!(e.capture(&facts(request)?))),
@@ -132,6 +135,7 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         "unparseable" => e.unparseable(field("url")?),
         "cookieDomain" => e.cookie_domain(field("domain")?),
         "storageKey" => return Ok(json!(e.storage_key(field("key")?))),
+        "foreignWorld" => e.foreign_world(field("origin")?),
         "extensionFrame" => e.extension_frame(field("url")?),
         "har" => return Ok(json!(e.har(field("url")?))),
         "info" => return Ok(json!(e.info())),

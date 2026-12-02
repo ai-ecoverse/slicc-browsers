@@ -90,16 +90,22 @@ const judge = (o = {}, rules = po) => {
       .some((text) => read(text) || site(text));
   };
   const target = (v) => {
-    const committed =
-      v.documentURL === po.errorPage.url && v.unreachableURL === v.url && !v.navigating;
-    return base.target(v) || (!committed && zonedURL(v.url));
+    const error =
+      v.url === po.errorPage.url ||
+      (v.documentURL === po.errorPage.url && (v.url === '' || v.url === v.unreachableURL));
+    return (
+      base.target(v) ||
+      zonedURL(v.securityOrigin) ||
+      zonedURL(v.contextOrigin) ||
+      (!error && (zonedURL(v.url) || zonedURL(v.unreachableURL)))
+    );
   };
   return { url, target, cookieDomain, storageKey };
 };
 
 const disagreements = (j) => [
   ...vectors.urls.filter((v) => j.url(v.url) !== v.protected).map((v) => `url ${v.url}`),
-  ...vectors.targets
+  ...[...vectors.targets, ...vectors.frames]
     .filter((v) => j.target(v) !== v.protected)
     .map((v) => `target ${JSON.stringify(v)}`),
   ...vectors.cookieDomains
@@ -247,13 +253,17 @@ const urlRows = [
   ['https://main--seven.sliccy.ai:8443/', true],
   ['https://get.sliccy.ai:8443/', false],
   ['http://get.sliccy.ai/', false],
-  ['wss://main--seven.sliccy.ai/', false],
+  ['wss://main--seven.sliccy.ai/', true],
 ];
 
 test('each named zone url row is in protected.json once with its answer', () => {
   for (const [url, protectedAnswer] of urlRows) {
     const rows = vectors.urls.filter((v) => v.url === url);
-    assert.deepEqual(rows, [{ url, protected: protectedAnswer }], url);
+    assert.deepEqual(
+      rows.map((row) => row.protected),
+      [protectedAnswer],
+      url
+    );
   }
 });
 

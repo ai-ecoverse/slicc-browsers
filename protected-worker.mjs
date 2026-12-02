@@ -100,6 +100,16 @@ async function framedEvaluate(reader, sessionId, pageUrl, budget, sessions) {
       );
     const iframeSession = attached.result.sessionId;
     sessions.push(iframeSession);
+    await reader.send(
+      'Target.setAutoAttach',
+      {
+        autoAttach: true,
+        waitForDebuggerOnStart: false,
+        flatten: true,
+        filter: [{ type: 'worker' }, { exclude: true }],
+      },
+      iframeSession
+    );
     await outcome(reader.send('Runtime.runIfWaitingForDebugger', {}, iframeSession));
     await outcome(reader.send('Page.enable', {}, iframeSession));
     await outcome(reader.send('Runtime.enable', {}, iframeSession));

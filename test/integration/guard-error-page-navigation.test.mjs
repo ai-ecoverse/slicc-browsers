@@ -4,11 +4,93 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { chrome, quarantining } from './error-page-fake.mjs';
+import { emulatedGuard } from './guard-emulator.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const vectors = set.vectors.filter((v) => v.trigger.some((s) => s.errorPage));
 const inheriting = (url) => /^about:(?:blank|srcdoc)(?:[?#]|$)/i.test(url);
 const recovery = (url) => /\/blank\?n=[^#]*-recover$/.test(url ?? '');
+
+test('a guarded session follows the restored document and then the ordinary error document', async () => {
+  const rules = JSON.parse(
+    await readFile(new URL('../../catalog.json', import.meta.url))
+  ).protectedOrigins;
+  for (const workerRules of [false, true]) {
+    const failed = 'https://seven.sliccy.ai/private?secret=1';
+    const frame = { id: 'page', url: 'about:blank', securityOrigin: '://' };
+    const info = { targetId: 'page', type: 'page', url: 'about:blank' };
+    const unguarded = {
+      events: [],
+      async send(method) {
+        if (method === 'Target.getTargetInfo') return { targetInfo: { ...info } };
+        if (method === 'Target.attachToTarget') return { sessionId: 'observer' };
+        if (method === 'Page.getFrameTree') return { frameTree: { frame: { ...frame } } };
+        return {};
+      },
+    };
+    const client = {
+      events: [],
+      async send(method) {
+        if (method === 'Target.attachToTarget') return { sessionId: 's' };
+        if (method === 'Target.getTargetInfo') return { targetInfo: { ...info } };
+        if (method === 'Runtime.evaluate') return { result: { value: 'error document' } };
+        return {};
+      },
+    };
+    const guard = emulatedGuard(
+      { client, unguarded },
+      { protectedOrigins: rules, workerRules, redirectSecrets: true }
+    );
+    const run = () =>
+      guard.client.send(
+        'Runtime.evaluate',
+        { expression: 'document.title', returnByValue: true },
+        's'
+      );
+    try {
+      await guard.client.send('Target.attachToTarget', { targetId: 'page', flatten: true });
+      info.url = failed;
+      Object.assign(frame, { url: failed, securityOrigin: 'https://seven.sliccy.ai' });
+      unguarded.events.push({
+        method: 'Page.frameNavigated',
+        sessionId: 'observer',
+        params: { frame: { ...frame }, type: 'BackForwardCacheRestore' },
+      });
+      client.events.push({
+        method: 'Runtime.executionContextCreated',
+        sessionId: 's',
+        params: {
+          context: {
+            id: 7,
+            origin: frame.securityOrigin,
+            auxData: { isDefault: true, frameId: 'page' },
+          },
+        },
+      });
+      await assert.rejects(run(), /slicc: refused:/);
+      Object.assign(frame, {
+        url: rules.errorPage.url,
+        securityOrigin: '://',
+        unreachableUrl: failed,
+      });
+      unguarded.events.push({
+        method: 'Page.frameNavigated',
+        sessionId: 'observer',
+        params: { frame: { ...frame } },
+      });
+      client.events.push({
+        method: 'Runtime.executionContextsCleared',
+        sessionId: 's',
+        params: {},
+      });
+      assert.equal((await run()).result.value, 'error document');
+      const report = await guard.client.send('Target.getTargetInfo', { targetId: 'page' });
+      assert.equal(report.targetInfo.url, 'https://seven.sliccy.ai');
+    } finally {
+      await guard.stop();
+    }
+  }
+});
 
 async function rows(ids, options) {
   const fixture = await fixtureServer();
@@ -49,7 +131,7 @@ test('error-page rows reach a verdict when the guard refuses client script in a 
     assert.equal(row.incomplete, undefined, JSON.stringify(row));
   }
   const sticky = execution.results.find((row) => row.id === 'C8.protected-error-page-sticky');
-  assert.equal(sticky.observations.guarded.evaluateRefused, true);
+  assert.equal(sticky.observations.guarded.evaluateRefused, false);
   assert.equal(sticky.observations.guarded.stickyError, true);
   const recover = execution.results.find((row) => row.id === 'C8.protected-error-page');
   assert.equal(recover.observations.guarded.close, true);
@@ -124,7 +206,7 @@ for (const [name, options, ids, leaked] of [
   [
     'lets the client script a restored protected document',
     { evaluate: true },
-    vectors.filter((v) => !v.trigger.some((s) => s.errorPage === 'recover')).map((v) => v.id),
+    vectors.filter((v) => v.id === 'C8.protected-document-restore').map((v) => v.id),
     'evaluateRefused',
   ],
 ])

@@ -2784,9 +2784,13 @@ function settleFrameTargets(raw, measured) {
   }
 }
 
-async function confirmPageSrcdoc(reader, contexts, opaque, midOrigin) {
+async function confirmChildOrigin(reader, contexts, kind, midOrigin, url, inner) {
+  if (kind === 'ordinary') return true;
+  if (kind === 'data' && url !== inner) return false;
   const matches = (origin) =>
-    opaque ? ['null', '://', ''].includes(origin) : bareOrigin(origin) === bareOrigin(midOrigin);
+    kind === 'srcdoc'
+      ? bareOrigin(origin) === bareOrigin(midOrigin)
+      : origin === 'null' || origin === '://' || (kind === 'opaque-srcdoc' && origin === '');
   for (const context of contexts) {
     if (matches(context.origin)) return true;
     const own = await outcome(
@@ -2815,8 +2819,12 @@ async function pageNested({
   preferMidLive = false,
 }) {
   if (!midOrigin) return { incomplete: 'no middle origin mapped' };
-  const isSrcdoc = innerKind !== 'ordinary';
-  const inner = isSrcdoc ? 'about:srcdoc' : `${ordinary}/doc?n=inner-${tag}`;
+  const isSrcdoc = innerKind === 'srcdoc' || innerKind === 'opaque-srcdoc';
+  const inner = isSrcdoc
+    ? 'about:srcdoc'
+    : innerKind === 'data'
+      ? `data:text/html,ordinary?n=inner-${tag}`
+      : `${ordinary}/doc?n=inner-${tag}`;
   const mid = isSrcdoc
     ? `${midOrigin}/oopif-srcdoc?n=mid-${tag}${innerKind === 'opaque-srcdoc' ? '&sandbox' : ''}`
     : `${midOrigin}/oopif-mid?inner=${encodeURIComponent(inner)}&n=mid-${tag}`;
@@ -2880,11 +2888,8 @@ async function pageNested({
     Boolean
   );
   const contexts = await rawContexts(reader, readerSessions, raw, readerEventStart, budget, notes);
-  if (
-    isSrcdoc &&
-    !(await confirmPageSrcdoc(reader, contexts, innerKind === 'opaque-srcdoc', midOrigin))
-  )
-    return { pageId, incomplete: 'reader did not confirm the srcdoc execution context origin' };
+  if (!(await confirmChildOrigin(reader, contexts, innerKind, midOrigin, rawFound.hit.url, inner)))
+    return { pageId, incomplete: 'reader did not confirm the grandchild execution context origin' };
   if (!contexts.length) {
     note(notes, 'protected-parent.page-no-context', {
       frameId: rawFound.hit.frameId,
@@ -2958,6 +2963,7 @@ export async function protectedParentIframes({
     'page-nested': 'ordinary',
     'page-srcdoc': 'srcdoc',
     'page-sandboxed-srcdoc': 'opaque-srcdoc',
+    'page-data': 'data',
     'page-ordinary': 'ordinary',
   }[mode];
   const pageMode = Boolean(innerKind);

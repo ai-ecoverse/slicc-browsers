@@ -25,6 +25,13 @@ export function maskRaster(data, rects) {
   return PNG.sync.write(image).toString('base64');
 }
 
+const unattributedPayload = (ev) =>
+  [
+    'Network.webSocketFrameReceived',
+    'Network.webSocketFrameSent',
+    'Network.eventSourceMessageReceived',
+    'Network.dataReceived',
+  ].includes(ev.method);
 const fetchEvent = (ev) =>
   ev.method === 'Fetch.requestPaused' || ev.method === 'Fetch.authRequired';
 
@@ -61,7 +68,11 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       ].includes(ev.method)
     )
       epochs.set(ev.sessionId, (epochs.get(ev.sessionId) ?? 0) + 1);
-    if (fetchEvent(ev) && subscriptions.has(ev.sessionId)) arrivals.set(ev, begin(ev));
+    if (
+      (fetchEvent(ev) && subscriptions.has(ev.sessionId)) ||
+      (unattributedPayload(ev) && sessions.has(ev.sessionId))
+    )
+      arrivals.set(ev, begin(ev));
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
   async function observe(session, measure) {
@@ -279,13 +290,29 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       await browser.client.send('Page.screencastFrameAck', { sessionId: p.sessionId }, s);
       return null;
     }
-    if (!fetchEvent(ev) || !subscriptions.has(s)) return ev;
+    const payload = unattributedPayload(ev) && sessions.has(s);
+    if (!payload && (!fetchEvent(ev) || !subscriptions.has(s))) return ev;
     const stamp = arrivals.get(ev);
     required(stamp);
     const arrival = await stamp;
     if (arrival.error) throw arrival.error;
     const before = arrival.snapshot;
     const after = await observe(s);
+    if (payload) {
+      const observed = {
+        ...before.addressed.frame,
+        mixed: before.mixed,
+        revision:
+          arrival.epoch === (epochs.get(s) ?? 0) ? before.page.revision : 'changed-before-delivery',
+      };
+      const decision = e.event({
+        method: ev.method,
+        params: p,
+        page: after.page,
+        context: { ...after.addressed, observed, queued: true },
+      });
+      return decision.action === 'pass' ? ev : null;
+    }
     const f = before.page.frames.find((f) => f.id === p.frameId);
     const generation = JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
     const owner = before.receipt(f);

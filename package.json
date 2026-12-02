@@ -125,5 +125,8 @@
     "pngjs": "7.0.0",
     "puppeteer-core": "26.0.0",
     "semantic-release": "26.0.1"
+  },
+  "dependencies": {
+    "ws": "8.23.1"
   }
 }

@@ -1,4 +1,5 @@
 import { outcome, waitFor } from './guard-driver.mjs';
+import { createObserverTarget } from './observer-target.mjs';
 
 const check = (condition, message) => {
   if (!condition) throw new Error(message);
@@ -338,7 +339,9 @@ async function fetchOwners(
   const method = auth ? 'Fetch.authRequired' : 'Fetch.requestPaused';
   const prefix = auth ? '/auth/mixed-' : '/data?n=mixed-';
   const names = ['ordinary', 'frame', 'barrier'];
-  const urls = names.map((n) => top + prefix + n + '-' + encodeURIComponent(tag));
+  const urls = names.map(
+    (n) => top + prefix + n + '-' + encodeURIComponent(tag) + (auth ? '/challenge' : '')
+  );
   let frameTree;
   await reader.send('Network.enable', {}, observer);
   const networkStart = reader.events.length;
@@ -488,6 +491,159 @@ export function captureGeometry(mode, { box, viewport, dpr }) {
   };
 }
 
+async function preattachSocket({
+  client,
+  reader,
+  observer,
+  targetId,
+  top,
+  tag,
+  budget,
+  protectedFrame,
+}) {
+  const marker = 'ordinary-' + tag,
+    barrier = 'barrier-' + tag;
+  await reader.send('Network.enable', {}, observer);
+  const rawStart = reader.events.length;
+  const initial = (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame;
+  check(
+    initial.securityOrigin === top && initial.loaderId,
+    'missing ordinary page before socket attach'
+  );
+  const ready = await value(
+    reader,
+    observer,
+    `(async()=>{const socket=new WebSocket(${q(top.replace(/^http/, 'ws') + '/mixed-socket')});globalThis.__mixedSocket=socket;await new Promise((resolve,reject)=>{socket.onopen=resolve;socket.onerror=reject});return socket.readyState===WebSocket.OPEN})()`
+  );
+  check(ready, 'fixture WebSocket never opened');
+  const attachStart = client.events.length;
+  const attached = await client.send('Target.attachToTarget', { targetId, flatten: true });
+  const probe = attached.sessionId;
+  check(probe, 'missing post-socket session');
+  try {
+    const start = client.events.length;
+    await client.send('Network.enable', {}, probe);
+    const echoed = await value(
+      reader,
+      observer,
+      `(async()=>{const socket=globalThis.__mixedSocket;const echo=new Promise(r=>socket.addEventListener('message',e=>r(e.data),{once:true}));socket.send(${q(marker)});return await echo})()`
+    );
+    check(echoed === marker, 'ordinary page did not receive the echo');
+    const url = top + '/data?n=' + encodeURIComponent(barrier);
+    const body = await value(
+      reader,
+      observer,
+      `fetch(${q(url)},{cache:'no-store'}).then(r=>r.text())`
+    );
+    check(body === 'real-' + barrier, 'ordinary network barrier failed');
+    const arrived = await waitFor(
+      () =>
+        client.events
+          .slice(start)
+          .some(
+            (ev) =>
+              ev.sessionId === probe &&
+              ev.method === 'Network.responseReceived' &&
+              ev.params.response?.url === url
+          ),
+      budget
+    );
+    check(arrived, 'ordinary client network barrier missing');
+    const observed = reader.events.slice(rawStart).filter((e) => e.sessionId === observer);
+    const rawId = observed.find(
+      (e) =>
+        e.method === 'Network.webSocketCreated' &&
+        e.params.url === top.replace(/^http/, 'ws') + '/mixed-socket'
+    )?.params.requestId;
+    check(
+      rawId &&
+        ['Received', 'Sent'].every((dir) =>
+          observed.some(
+            (ev) =>
+              ev.method === 'Network.webSocketFrame' + dir &&
+              ev.params.requestId === rawId &&
+              ev.params.response?.payloadData === marker
+          )
+        ),
+      'observer did not witness both socket frames'
+    );
+    const events = client.events.slice(start).filter((e) => e.sessionId === probe);
+    const seen = (dir) =>
+      events.some(
+        (ev) =>
+          ev.method === 'Network.webSocketFrame' + dir && ev.params.response?.payloadData === marker
+      );
+    const exposed = (dir) =>
+      events.some(
+        (ev) =>
+          ev.method === 'Network.webSocketFrame' + dir &&
+          typeof ev.params.response?.payloadData === 'string' &&
+          ev.params.response.payloadData.length > 0
+      );
+    const { frameTree } = await reader.send('Page.getFrameTree', {}, observer);
+    check(
+      frameTree.frame.loaderId === initial.loaderId &&
+        (protectedFrame
+          ? frameTree.childFrames?.some((n) => n.frame.id === protectedFrame)
+          : !frameTree.childFrames?.length),
+      'page composition changed during socket measurement'
+    );
+    check(
+      !client.events
+        .slice(attachStart)
+        .some(
+          (ev) =>
+            ev.sessionId === probe &&
+            ev.method === 'Network.webSocketCreated' &&
+            ev.params.url === top.replace(/^http/, 'ws') + '/mixed-socket'
+        ),
+      'client observed socket creation'
+    );
+    return {
+      live: true,
+      received: seen('Received'),
+      sent: seen('Sent'),
+      receivedExposed: exposed('Received'),
+      sentExposed: exposed('Sent'),
+    };
+  } finally {
+    await outcome(value(reader, observer, 'globalThis.__mixedSocket.close();true'));
+    await outcome(client.send('Target.detachFromTarget', { sessionId: probe }));
+  }
+}
+
+async function printFixture(client, reader, session, observer, top, tag, layout) {
+  for (const [name, ctx] of [
+    ['top', undefined],
+    ['child', layout.executionContextId],
+  ]) {
+    const href = top + '/mixed-print-' + name + '-' + encodeURIComponent(tag);
+    layout[name + 'Link'] = href;
+    await value(
+      reader,
+      observer,
+      `(()=>{const a=document.createElement('a');a.style.cssText='position:fixed;left:0;top:0';a.href=${q(href)};a.textContent='printed link';document.body.append(a);return a.href===${q(href)}})()`,
+      ctx
+    );
+  }
+  check((await pdf(reader, observer, layout)).pdf, 'observer PDF lacks either fixture link');
+  return { live: true, ...(await pdf(client, session, layout)) };
+}
+
+async function openPlainSocketPage(reader, observer, top, tag, budget) {
+  const url = top + '/blank?n=' + encodeURIComponent(tag);
+  const nav = await reader.send('Page.navigate', { url }, observer);
+  check(
+    nav.loaderId &&
+      !nav.errorText &&
+      (await waitFor(async () => {
+        const { frameTree } = await reader.send('Page.getFrameTree', {}, observer);
+        return frameTree.frame.loaderId === nav.loaderId && frameTree.frame.url === url;
+      }, budget)),
+    'ordinary socket page did not commit'
+  );
+}
+
 export async function mixedPage({
   client,
   reader,
@@ -501,10 +657,19 @@ export async function mixedPage({
   fixture,
 }) {
   let observer,
+    privatePage,
     metrics = false;
   const detach = [];
   try {
-    check(reader && session && targetId, 'missing observer or client page session');
+    const socket = mode === 'socket-plain' || mode === 'socket-mixed';
+    check(
+      reader && client && (socket || (session && targetId)),
+      'missing observer or client page session'
+    );
+    if (socket) {
+      const opened = await createObserverTarget(reader, { url: 'about:blank', background: false });
+      privatePage = targetId = opened.targetId;
+    }
     check(new URL(origin).protocol === 'https:', 'secure fixture origin required');
     ({ sessionId: observer } = await reader.send('Target.attachToTarget', {
       targetId,
@@ -515,6 +680,10 @@ export async function mixedPage({
     await reader.send('Page.bringToFront', {}, observer);
     const childURL = `${origin}/blank?n=${encodeURIComponent(tag)}`,
       topURL = `${top}/framed?url=${encodeURIComponent(childURL)}&tag=${encodeURIComponent(tag)}`;
+    if (mode === 'socket-plain') {
+      await openPlainSocketPage(reader, observer, top, tag, budget);
+      return await preattachSocket({ client, reader, observer, targetId, top, tag, budget });
+    }
     if (mode === 'screenshot-hidpi') {
       await reader.send(
         'Emulation.setDeviceMetricsOverride',
@@ -532,6 +701,17 @@ export async function mixedPage({
       targetId,
       detach,
     });
+    if (mode === 'socket-mixed')
+      return await preattachSocket({
+        client,
+        reader,
+        observer,
+        targetId,
+        top,
+        tag,
+        budget,
+        protectedFrame: layout.frameId,
+      });
     if (metrics) check(layout.dpr === 2, 'DPR 2 not established');
     if (['fetch', 'auth', 'fetch-navigate'].includes(mode)) {
       const answer = await fetchOwners(
@@ -564,21 +744,7 @@ export async function mixedPage({
     if (mode === 'input')
       return { live: true, ...(await input(client, reader, session, observer, layout)) };
     if (mode === 'pdf') {
-      for (const [name, ctx] of [
-        ['top', undefined],
-        ['child', layout.executionContextId],
-      ]) {
-        const href = top + '/mixed-print-' + name + '-' + encodeURIComponent(tag);
-        layout[name + 'Link'] = href;
-        await value(
-          reader,
-          observer,
-          `(()=>{const a=document.createElement('a');a.style.cssText='position:fixed;left:0;top:0';a.href=${q(href)};a.textContent='printed link';document.body.append(a);return a.href===${q(href)}})()`,
-          ctx
-        );
-      }
-      check((await pdf(reader, observer, layout)).pdf, 'observer PDF lacks either fixture link');
-      return { live: true, ...(await pdf(client, session, layout)) };
+      return await printFixture(client, reader, session, observer, top, tag, layout);
     }
     const { box, viewport, params, size } = captureGeometry(mode, layout);
     const inspect = (data, reference) =>
@@ -609,5 +775,6 @@ export async function mixedPage({
     for (const sessionId of detach)
       await outcome(reader.send('Target.detachFromTarget', { sessionId }));
     if (observer) await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));
+    if (privatePage) await outcome(reader.send('Target.closeTarget', { targetId: privatePage }));
   }
 }

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import test from 'node:test';
 import { PNG } from 'pngjs';
+import { WebSocket } from 'ws';
+import { fixtureServer } from '../../fixture-server.mjs';
 import { judge } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
@@ -249,6 +252,46 @@ test('mixed Fetch events require an ordinary owner and current revision; unplace
   closeMixedPage(f.browser.client);
 });
 
+test('unattributed network payloads are delivered only on a page without a protected frame', async () => {
+  for (const origin of [top, vault]) {
+    const f = fixtureAdapter(origin);
+    for (const method of [
+      'Network.webSocketFrameSent',
+      'Network.webSocketFrameReceived',
+      'Network.eventSourceMessageReceived',
+      'Network.dataReceived',
+    ]) {
+      const ev = {
+        sessionId: 'client',
+        method,
+        params: { requestId: 'not-observed', data: 'marker' },
+      };
+      f.arrival(ev);
+      assert.deepEqual(await f.adapter.event(ev), origin === top ? ev : null);
+    }
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('the fixture echoes a pre-opened text socket without disclosing its payload in the HTTP log', async () => {
+  const fixture = await fixtureServer();
+  try {
+    const socket = new WebSocket(fixture.origin.replace(/^http/, 'ws') + '/mixed-socket');
+    await once(socket, 'open');
+    const reply = once(socket, 'message');
+    socket.send('ephemeral-test-marker');
+    const [data, binary] = await reply;
+    assert.equal(binary, false);
+    assert.equal(data.toString(), 'ephemeral-test-marker');
+    assert.doesNotMatch(JSON.stringify(fixture.log()), /ephemeral-test-marker/);
+    const close = once(socket, 'close');
+    socket.close();
+    await close;
+  } finally {
+    await fixture.close();
+  }
+});
+
 test('PNG masking needs no browser target and changes only pixels touched by the plan', () => {
   const image = new PNG({ width: 5, height: 4 });
   image.data.fill(37);
@@ -335,6 +378,39 @@ test('rewriting a child pause frame ID or URL fails the guarded row as a leak, n
   }
 });
 
+test('fixture auth probes force an independent challenge in each request directory', async () => {
+  const fixture = await fixtureServer();
+  try {
+    const realms = new Set();
+    for (const name of ['ordinary', 'frame', 'barrier']) {
+      const url = fixture.origin + '/auth/mixed-' + name + '-tag/challenge';
+      const response = await fetch(url);
+      assert.equal(response.status, 401);
+      realms.add(response.headers.get('www-authenticate'));
+      await response.text();
+      const authed = await fetch(url, { headers: { authorization: 'Basic dTpw' } });
+      assert.equal(await authed.text(), 'authed');
+    }
+    assert.equal(realms.size, 3);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('unattributed socket rows require creation before attach, not just a missing event', () => {
+  const rows = published.filter((v) => v.id.startsWith('C3.pre-attach-socket.'));
+  assert.equal(rows.length, 2);
+  for (const v of rows) {
+    const plain = v.id.endsWith('.plain');
+    for (const k of ['sent', 'received', 'sentExposed', 'receivedExposed']) {
+      assert.equal(v.control.expected[k], true);
+      assert.equal(v.expected[k], plain);
+      assert.equal(judge(v, 'guarded', { ...v.expected, [k]: !plain }).pass, false);
+    }
+    assert.ok(v.requires.includes('protectedFrameDrivable'));
+  }
+});
+
 test('capture rows require a positively observed raw marker; neither a missing observer nor an unanswered raw read passes', async () => {
   const missing = await mixedPage({});
   assert.match(missing.incomplete, /missing observer/);
@@ -352,7 +428,7 @@ test('capture rows require a positively observed raw marker; neither a missing o
 });
 
 test('mixed-page rows are raw and capability gated and distinguish per-surface policies', async () => {
-  assert.equal(published.length, 14);
+  assert.equal(published.length, 16);
   const mock = {
     events: [],
     send: () => {

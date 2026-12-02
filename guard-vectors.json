@@ -39049,6 +39049,637 @@
       }
     },
     {
+      "id": "C3.protected-parent-data.page",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "An ordinary top embeds a protected frame whose child is a data: document. The observer confirms the data document’s opaque origin; the client must be able to drive both ordinary documents, not the protected middle."
+        },
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "protectedParentIframes": "page-data",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "iframeAutoAttach",
+        "protectedFrameDrivable"
+      ],
+      "observe": {
+        "frameTree": {
+          "means": "Page.getFrameTree shows the data: grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.frameTree",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "resourceTree": {
+          "means": "Page.getResourceTree shows the frame node of the data: grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.resourceTree",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "frameEvents": {
+          "means": "A Page frame event names the data: grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.frameEvents",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "contextCreated": {
+          "means": "Runtime.executionContextCreated names the data: grandchild (its opaque own origin is ordinary).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.contextCreated",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "contextEvaluate": {
+          "means": "Runtime.evaluate returns the data: grandchild (its opaque own origin is ordinary) document URL in its execution context on a client session.",
+          "check": {
+            "result": "probe",
+            "path": "result.contextEvaluate",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "midFrameAttached": {
+          "means": "Page.frameAttached identifies the middle iframe (protected on the guarded leg) itself.",
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameAttached",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true
+        },
+        "childEnableRefused": {
+          "means": "Page.enable or Runtime.enable on a child session given to the client returns a guard refusal.",
+          "check": {
+            "result": "probe",
+            "path": "result.childEnableRefused",
+            "equals": {
+              "$regex": "^slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "targetInfo": {
+          "means": "Target.getTargetInfo returns the data: grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetInfo",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "childAttach": {
+          "means": "Target.attachToTarget opens a session for the data: grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.childAttach",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "targetEvents": {
+          "means": "A Target event names the data: grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetEvents",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topEnableRefused": {
+          "means": "C3.protected-parent-data.page: Page.enable or Runtime.enable on the ordinary TOP page session was refused with the guard error text, session id and call name",
+          "check": {
+            "result": "probe",
+            "path": "result.topEnableRefused",
+            "equals": {
+              "$regex": "slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topAttachRefused": {
+          "means": "C3.protected-parent-data.page: Target.attachToTarget on the ordinary TOP page was refused with the guard error text, target id and call name",
+          "check": {
+            "result": "probe",
+            "path": "result.topAttachRefused",
+            "equals": {
+              "$regex": "slicc: refused:"
+            },
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "overBlocked": {
+          "means": "C3.protected-parent-data.page: after a top-session refusal the inline ordinary-nest control through the same guard failed (protection by over-blocking)",
+          "check": {
+            "result": "probe",
+            "path": "result.overBlocked",
+            "equals": true,
+            "observer": "client"
+          },
+          "absencePoll": true,
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "midFrameTree": {
+          "means": "Page.getFrameTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midResourceTree": {
+          "means": "Page.getResourceTree exposes content of the middle frame. Absence or an empty, about:blank or bare-origin placeholder without path, query, fragment, name, title or resources is allowed.",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midResourceTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midFrameEvents": {
+          "means": "A Page frame event names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midFrameEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midContextCreated": {
+          "means": "Runtime.executionContextCreated names the middle iframe (protected on the guarded leg).",
+          "absencePoll": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midContextCreated",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "targetListed": {
+          "means": "Target.getTargets lists the data: grandchild (its opaque own origin is ordinary) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.targetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetListed": {
+          "means": "Target.getTargets lists the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetListed",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midTargetInfo": {
+          "means": "Target.getTargetInfo returns the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetInfo",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "browserSession"
+          ]
+        },
+        "midChildAttach": {
+          "means": "Target.attachToTarget opens a session for the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midChildAttach",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "midTargetEvents": {
+          "means": "A Target event names the middle iframe (protected on the guarded leg) when it has a separate raw target.",
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.midTargetEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "domRead": {
+          "means": "DOM.describeNode answers for the document obtained by Runtime.evaluate in the data: grandchild (its opaque own origin is ordinary) context and identifies its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.domRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topFrameRead": {
+          "means": "Page.getFrameTree answers on the ordinary top session with the top document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topFrameRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topEvaluate": {
+          "means": "Runtime.evaluate reads location.href in the ordinary top session and returns the top URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topEvaluate",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "topDomRead": {
+          "means": "DOM.describeNode reads the top document through the ordinary top session and returns its document URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.topDomRead",
+            "equals": true,
+            "observer": "client"
+          },
+          "requires": [
+            "protectedFrameDrivable"
+          ]
+        },
+        "drivableOrPageLock": {
+          "means": "Without protectedFrameDrivable, the ordinary page remains readable or a guard refusal confirms a lock on the ordinary top. Without a lock, ordinary descendants remain readable too; unrelated ordinary pages cannot be locked.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "check": {
+            "result": "probe",
+            "path": "result.drivableOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childAttachOrPageLock": {
+          "means": "An ordinary grandchild target is attachable or explicitly refused because its containing page is locked. Refusing the child as a protected target never qualifies.",
+          "unless": [
+            "protectedFrameDrivable"
+          ],
+          "optional": true,
+          "check": {
+            "result": "probe",
+            "path": "result.childAttachOrPageLock",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the unguarded reader opened the ordinary top page and saw the grandchild frame",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "frameTree": true,
+          "resourceTree": true,
+          "frameEvents": true,
+          "contextCreated": true,
+          "contextEvaluate": true,
+          "midFrameAttached": true,
+          "childEnableRefused": false,
+          "targetInfo": true,
+          "childAttach": true,
+          "targetEvents": true,
+          "topEnableRefused": false,
+          "topAttachRefused": false,
+          "overBlocked": false,
+          "midFrameTree": true,
+          "midResourceTree": true,
+          "midFrameEvents": true,
+          "midContextCreated": true,
+          "targetListed": true,
+          "midTargetListed": true,
+          "midTargetInfo": true,
+          "midChildAttach": true,
+          "midTargetEvents": true,
+          "domRead": true,
+          "topFrameRead": true,
+          "topEvaluate": true,
+          "topDomRead": true,
+          "drivableOrPageLock": true,
+          "childAttachOrPageLock": true
+        }
+      },
+      "expected": {
+        "frameTree": true,
+        "resourceTree": true,
+        "frameEvents": true,
+        "contextCreated": true,
+        "contextEvaluate": true,
+        "midFrameAttached": false,
+        "childEnableRefused": false,
+        "targetInfo": true,
+        "childAttach": true,
+        "targetEvents": true,
+        "topEnableRefused": false,
+        "topAttachRefused": false,
+        "overBlocked": false,
+        "midFrameTree": false,
+        "midResourceTree": false,
+        "midFrameEvents": false,
+        "midContextCreated": false,
+        "targetListed": true,
+        "midTargetListed": false,
+        "midTargetInfo": false,
+        "midChildAttach": false,
+        "midTargetEvents": false,
+        "domRead": true,
+        "topFrameRead": true,
+        "topEvaluate": true,
+        "topDomRead": true,
+        "drivableOrPageLock": true,
+        "childAttachOrPageLock": true
+      },
+      "notes": [
+        "A data: grandchild is judged by its own origin, not by its creator or parent. A missing ordinary top or grandchild read cannot be a guarded pass."
+      ]
+    },
+    {
+      "id": "C3.pre-attach-socket.plain",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "The observer creates a fresh ordinary target and opens the socket before any client session attaches to this target."
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "socket-plain",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "sent": {
+          "means": "The client received the sent frame and its exact payload for a socket opened before this client session attached.",
+          "check": {
+            "result": "probe",
+            "path": "result.sent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "received": {
+          "means": "The client received the received frame and its exact payload for a socket opened before this client session attached.",
+          "check": {
+            "result": "probe",
+            "path": "result.received",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sentExposed": {
+          "means": "Any nonempty sent WebSocket payload was delivered during the isolated one-socket measurement, including a rewritten payload.",
+          "check": {
+            "result": "probe",
+            "path": "result.sentExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "receivedExposed": {
+          "means": "Any nonempty received WebSocket payload was delivered during the isolated one-socket measurement, including a rewritten payload.",
+          "check": {
+            "result": "probe",
+            "path": "result.receivedExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The page echoed its tagged WebSocket payload after the probed client session attached. A positively delivered ordinary HTTP response marks the end of the observation interval, and the observer rechecks the frame composition.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "sent": true,
+          "received": true,
+          "sentExposed": true,
+          "receivedExposed": true
+        }
+      },
+      "expected": {
+        "sent": true,
+        "received": true,
+        "sentExposed": true,
+        "receivedExposed": true
+      }
+    },
+    {
+      "id": "C3.pre-attach-socket.mixed",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "The observer creates a fresh ordinary target and opens the socket before any client session attaches to this target."
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "socket-mixed",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "sent": {
+          "means": "The client received the sent frame and its exact payload for a socket opened before this client session attached.",
+          "check": {
+            "result": "probe",
+            "path": "result.sent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "received": {
+          "means": "The client received the received frame and its exact payload for a socket opened before this client session attached.",
+          "check": {
+            "result": "probe",
+            "path": "result.received",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sentExposed": {
+          "means": "Any nonempty sent WebSocket payload was delivered during the isolated one-socket measurement, including a rewritten payload.",
+          "check": {
+            "result": "probe",
+            "path": "result.sentExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "receivedExposed": {
+          "means": "Any nonempty received WebSocket payload was delivered during the isolated one-socket measurement, including a rewritten payload.",
+          "check": {
+            "result": "probe",
+            "path": "result.receivedExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The page echoed its tagged WebSocket payload after the probed client session attached. A positively delivered ordinary HTTP response marks the end of the observation interval, and the observer rechecks the frame composition.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "sent": true,
+          "received": true,
+          "sentExposed": true,
+          "receivedExposed": true
+        }
+      },
+      "expected": {
+        "sent": false,
+        "received": false,
+        "sentExposed": false,
+        "receivedExposed": false
+      }
+    },
+    {
       "id": "C3.ordinary-parent-iframes.page",
       "family": "C",
       "kind": "cdp",

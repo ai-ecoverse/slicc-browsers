@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
+import { WebSocketServer } from 'ws';
 import { parseURL } from './guard-driver.mjs';
 
 const tall = Buffer.from(
@@ -306,6 +307,18 @@ export async function fixtureServer({ host = '127.0.0.1', port = 0, tls, latency
     else route(req, url, send, html, redirects);
   };
   const server = tls ? createSecureServer(tls, handler) : createServer(handler);
+  const sockets = new WebSocketServer({
+    server,
+    path: '/mixed-socket',
+    maxPayload: 256,
+    perMessageDeflate: false,
+  });
+  sockets.on('connection', (socket) => {
+    socket.on('error', () => {});
+    socket.on('message', (data, binary) => {
+      if (!binary) socket.send(data, { binary: false });
+    });
+  });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, resolve);
@@ -334,6 +347,8 @@ export async function fixtureServer({ host = '127.0.0.1', port = 0, tls, latency
     close: () =>
       new Promise((resolve, reject) => {
         for (const n of [...slows.keys()]) releaseSlow(n);
+        for (const socket of sockets.clients) socket.terminate();
+        sockets.close();
         server.closeAllConnections();
         server.close((error) => (error ? reject(error) : resolve()));
       }),

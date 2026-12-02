@@ -701,6 +701,7 @@
                 "page-nested",
                 "page-srcdoc",
                 "page-sandboxed-srcdoc",
+                "page-data",
                 "page-ordinary"
               ]
             },
@@ -824,6 +825,8 @@
                 "input",
                 "fetch",
                 "fetch-navigate",
+                "socket-plain",
+                "socket-mixed",
                 "auth"
               ]
             },

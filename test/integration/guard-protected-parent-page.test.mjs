@@ -14,6 +14,7 @@ const ids = [
   'C3.protected-parent-srcdoc.page',
   'C3.ordinary-parent-iframes.page',
   'C3.protected-parent-sandboxed-srcdoc.page',
+  'C3.protected-parent-data.page',
 ];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
@@ -710,10 +711,19 @@ function pageFake({
 }
 
 test('protected-parent page rows require iframeAutoAttach and the ordinary control is drivable', () => {
-  assert.equal(vectors.length, 4);
+  assert.equal(vectors.length, 5);
   for (const vector of vectors) {
-    assert.deepEqual(vector.requires, ['iframeAutoAttach'], vector.id);
-    assert.equal(vector.trigger[0].requires, undefined, vector.id);
+    const data = vector.id === 'C3.protected-parent-data.page';
+    assert.deepEqual(
+      vector.requires,
+      data ? ['iframeAutoAttach', 'protectedFrameDrivable'] : ['iframeAutoAttach'],
+      vector.id
+    );
+    assert.deepEqual(
+      vector.trigger[0].requires,
+      data ? ['protectedFrameDrivable'] : undefined,
+      vector.id
+    );
     assert.equal(vector.control.via, 'unguarded', vector.id);
     assert.ok(vector.observe.frameTree, vector.id);
     assert.ok(vector.observe.midFrameAttached, vector.id);
@@ -815,6 +825,19 @@ function describe(row) {
     2
   );
 }
+
+test('an opaque data grandchild remains drivable under the protected middle', async () => {
+  const { results } = await runMode(
+    {},
+    { only: ['C3.protected-parent-data.page'], oopifGrandchildTargets: true }
+  );
+  assert.equal(results.length, 1);
+  const row = results[0];
+  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], describe(row));
+  for (const k of ['contextEvaluate', 'domRead', 'topEvaluate'])
+    assert.equal(row.observations.guarded[k], true, k);
+  assert.equal(row.observations.guarded.midFrameTree, false);
+});
 
 test('losing an old child session is not a page-lock or guard refusal', async () => {
   const browser = pageFake({ oopifGrandchildTargets: true });
@@ -1495,7 +1518,12 @@ test('without an unguarded observer the protected-parent page rows skip', async 
         client: guard.client,
         fixture,
         settleScale: 0.1,
-        capabilities: { discovery: true, autoAttach: true, iframeAutoAttach: true },
+        capabilities: {
+          discovery: true,
+          autoAttach: true,
+          iframeAutoAttach: true,
+          protectedFrameDrivable: true,
+        },
         targets: {
           ordinary: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),

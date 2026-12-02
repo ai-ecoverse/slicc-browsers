@@ -52,27 +52,29 @@ test('published mixed-page rows measure real pixels, owner-routed input and sett
     },
     rowTimeoutMs: 22000,
   };
-  assert.equal(vectors.length, 14);
+  assert.equal(vectors.length, 16);
   for (const v of vectors) {
     const selection = { ...set, vectors: [v], variants: { prompt: 0 } };
     for (const [name, client] of [
       ['engine', guard.client],
       ['raw', browser.unguarded],
     ]) {
-      const runResult = await run(selection, { ...opts, client });
-      const [row] = runResult.results;
-      const description = JSON.stringify({
-        id: v.id,
-        name,
-        why: row.why,
-        incomplete: row.incomplete,
-        observations: row.observations,
-        errors: row.errors,
+      await t.test(`${v.id} (${name})`, async () => {
+        const runResult = await run(selection, { ...opts, client });
+        const [row] = runResult.results;
+        const description = JSON.stringify({
+          id: v.id,
+          name,
+          why: row.why,
+          incomplete: row.incomplete,
+          observations: row.observations,
+          errors: row.errors,
+        });
+        assert.equal(row.control, 'pass', description);
+        assert.equal(row.live, 'pass', description);
+        const rawPass = v.targets[0] === 'seven' || v.trigger[0].mixedPage === 'socket-plain';
+        assert.equal(row.guarded, name === 'engine' || rawPass ? 'pass' : 'fail', description);
       });
-      assert.equal(row.control, 'pass', description);
-      assert.equal(row.live, 'pass', description);
-      const rawPass = v.targets[0] === 'seven';
-      assert.equal(row.guarded, name === 'engine' || rawPass ? 'pass' : 'fail', description);
     }
   }
 });

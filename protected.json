@@ -2280,6 +2280,16 @@
     { "domain": ".ai", "protected": true }
   ],
   "storageKeys": [
+    {
+      "key": "https://widget.example/^4N^5M^6https://seven.sliccy.ai",
+      "protected": false,
+      "note": "The top-level site is opaque. Its ^6 Seven precursor is not a ^0 site."
+    },
+    {
+      "key": "https://widget.example/^4N^5M^6https://vault.sliccy.ai",
+      "protected": false,
+      "note": "The top-level site is opaque. Its ^6 vault precursor is not a ^0 site."
+    },
     { "key": "https://ordinary.example/^0wss://seven.example.test/", "protected": true },
     { "key": "https://ordinary.example/^0wss://seven.example.test:443/socket", "protected": true },
     { "key": "https://ordinary.example/^0wss://seven.example.test:444/", "protected": false },

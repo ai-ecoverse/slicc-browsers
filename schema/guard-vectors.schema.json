@@ -812,8 +812,22 @@
           "additionalProperties": false,
           "required": ["mixedPage", "from", "as", "requires"],
           "properties": {
-            "mixedPage": { "enum": ["screenshot", "pdf", "screencast", "input", "fetch", "auth"] },
-            "from": { "const": "{ordinary-same-site}" },
+            "mixedPage": {
+              "enum": [
+                "screenshot",
+                "screenshot-clip",
+                "screenshot-hidpi",
+                "screenshot-cross-site",
+                "pdf",
+                "screencast",
+                "screencast-scaled",
+                "input",
+                "fetch",
+                "fetch-navigate",
+                "auth"
+              ]
+            },
+            "from": { "enum": ["{ordinary-same-site}", "{cross}"] },
             "as": { "$ref": "#/$defs/name" },
             "requires": { "$ref": "#/$defs/requires" }
           }

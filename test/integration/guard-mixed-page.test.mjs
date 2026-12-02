@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PNG } from 'pngjs';
+import { judge } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
 import { mixedPage } from '../../mixed-page.mjs';
-import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
+import { closeMixedPage, maskRaster, mixedPageAdapter } from './mixed-page-emulator.mjs';
 
 const published = set.vectors.filter((v) => v.trigger.some((s) => s.mixedPage));
 const top = 'https://echo.sliccy.ai',
@@ -33,7 +35,9 @@ function fixtureAdapter(origin = vault) {
     missing = false,
     loader = 'L2',
     generation;
+  let other = false;
   const privateCalls = [];
+  const readerCalls = [];
   const frames = () => ({
     frame: { id: 'root', loaderId: 'L1', url: top + '/doc', securityOrigin: top },
     childFrames: [
@@ -46,6 +50,19 @@ function fixtureAdapter(origin = vault) {
           securityOrigin: origin,
         },
       },
+      ...(other
+        ? [
+            {
+              frame: {
+                id: 'another',
+                parentId: 'root',
+                loaderId: 'L3',
+                url: top + '/other',
+                securityOrigin: top,
+              },
+            },
+          ]
+        : []),
     ],
   });
   const browser = {
@@ -63,35 +80,39 @@ function fixtureAdapter(origin = vault) {
     },
     unguarded: {
       send: async (method, p, s) => {
+        readerCalls.push(method);
         switch (method) {
           case 'Target.attachToTarget':
-            return { sessionId: p.targetId === 'processor' ? 'processor-private' : 'private' };
+            return { sessionId: 'private' };
           case 'Target.detachFromTarget':
-          case 'Target.closeTarget':
             return {};
-          case 'Target.createTarget':
-            return { targetId: 'processor' };
+          case 'Target.getTargets':
+            return { targetInfos: [] };
           case 'Page.getFrameTree':
+            if (missing) throw Error('lost partition');
             return { frameTree: frames() };
           case 'Page.createIsolatedWorld':
             return { executionContextId: 4 };
           case 'Runtime.evaluate':
+            return p.expression.includes('devicePixelRatio')
+              ? { result: { value: viewport } }
+              : { result: { objectId: 'focused' } };
+          case 'DOM.getFrameOwner':
+            return { backendNodeId: p.frameId === 'child' ? 5 : 6 };
+          case 'DOM.getNodeForLocation':
+            return { backendNodeId: owner ? 5 : 3, frameId: owner ? 'child' : 'root' };
+          case 'DOM.describeNode':
             return {
-              result: {
-                value:
-                  s === 'processor-private'
-                    ? 'masked'
-                    : p.expression.includes('devicePixelRatio')
-                      ? viewport
-                      : !missing,
+              node: {
+                backendNodeId: owner ? 5 : 3,
+                nodeType: 1,
+                nodeName: owner ? 'IFRAME' : 'BODY',
               },
             };
-          case 'DOM.getFrameOwner':
-            return { backendNodeId: 5 };
           case 'DOM.resolveNode':
             return { object: { objectId: 'owner' } };
           case 'Runtime.callFunctionOn':
-            return { result: { value: { box, selected: owner } } };
+            return { result: { value: box } };
           default:
             throw Error(method);
         }
@@ -99,7 +120,16 @@ function fixtureAdapter(origin = vault) {
     },
   };
   return {
-    adapter: mixedPageAdapter(browser, { protectedFrameDrivable: true }, receipt),
+    adapter: mixedPageAdapter(browser, { protectedFrameDrivable: true }, receipt, (data, rects) =>
+      rects.length ? 'masked' : data
+    ),
+    readerCalls,
+    moreFrames() {
+      other = true;
+    },
+    arrival(ev) {
+      generation?.(ev);
+    },
     browser,
     privateCalls,
     select(v) {
@@ -153,6 +183,20 @@ test('the reference adapter consumes engine capture plans, refuses vault PDFs an
       params: { sessionId: 4, data: 'raw', metadata },
     };
     assert.equal((await a.event(ev)).params.data, masked ? 'masked' : 'raw');
+    assert.equal(f.readerCalls.includes('Target.createTarget'), false);
+    f.moreFrames();
+    f.select(false);
+    await a.command(
+      'Input.dispatchMouseEvent',
+      { x: 30, y: 20, type: 'mouseMoved' },
+      'client',
+      forward
+    );
+    f.select(true);
+    await assert.rejects(
+      a.command('Input.dispatchKeyEvent', { type: 'keyDown' }, 'client', forward),
+      /slicc: refused/
+    );
     f.advance();
     assert.equal(await a.event(ev), null);
     assert.equal(f.privateCalls.at(-1)[0], 'Page.screencastFrameAck');
@@ -171,6 +215,7 @@ test('mixed Fetch events require an ordinary owner and current revision; unplace
         sessionId: 'client',
         params: { frameId: id, requestId: 'q', request: { url: top + '/resource' } },
       };
+      f.arrival(ev);
       const result = await a.event(ev);
       if (id === 'root') assert.deepEqual(result, ev);
       else {
@@ -183,15 +228,111 @@ test('mixed Fetch events require an ordinary owner and current revision; unplace
     }
   }
   f.advance();
-  assert.equal(
-    await a.event({
-      method: 'Fetch.requestPaused',
-      sessionId: 'client',
-      params: { frameId: 'root', requestId: 'q', request: { url: top + '/resource' } },
-    }),
-    null
-  );
+  const post = {
+    method: 'Fetch.requestPaused',
+    sessionId: 'client',
+    params: { frameId: 'root', requestId: 'post', request: { url: top + '/next' } },
+  };
+  f.arrival(post);
+  assert.deepEqual(await a.event(post), post);
+  const stale = { ...post };
+  f.arrival(stale);
+  f.advance();
+  assert.equal(await a.event(stale), null);
+  f.missing();
+  const broken = { ...post };
+  f.arrival(broken);
+  const failed = await a.event(broken);
+  assert.equal(failed.method, 'Slicc.probeIncomplete');
+  assert.match(failed.params.reason, /lost partition/);
+  assert.equal(f.privateCalls.at(-1)[0], 'Fetch.failRequest');
   closeMixedPage(f.browser.client);
+});
+
+test('PNG masking needs no browser target and changes only pixels touched by the plan', () => {
+  const image = new PNG({ width: 5, height: 4 });
+  image.data.fill(37);
+  const raw = PNG.sync.write(image).toString('base64');
+  const masked = PNG.sync.read(
+    Buffer.from(maskRaster(raw, [{ x: 1.5, y: 1, width: 1, height: 2 }]), 'base64')
+  );
+  for (let y = 0; y < 4; y++)
+    for (let x = 0; x < 5; x++)
+      assert.equal(masked.data[4 * (5 * y + x)], y >= 1 && y < 3 && x >= 1 && x < 3 ? 255 : 37);
+  assert.equal(maskRaster(raw, []), raw);
+});
+
+test('rewriting a child pause frame ID or URL fails the guarded row as a leak, not incomplete', async () => {
+  for (const change of ['frameId', 'url']) {
+    let topURL,
+      childURL,
+      clientSession = 's';
+    const events = [];
+    const client = { events, send: async () => ({}) };
+    const reader = {
+      events: [],
+      send: async (method, p) => {
+        if (method === 'Target.attachToTarget') return { sessionId: 'o' };
+        if (method === 'Page.navigate') {
+          topURL = p.url;
+          childURL = new URL(topURL).searchParams.get('url');
+          return { loaderId: 'L' };
+        }
+        if (method === 'Page.getFrameTree')
+          return {
+            frameTree: {
+              frame: { id: 'T', loaderId: 'L', url: topURL, securityOrigin: top },
+              childFrames: [
+                { frame: { id: 'F', loaderId: 'C', url: childURL, securityOrigin: vault } },
+              ],
+            },
+          };
+        if (method === 'Page.createIsolatedWorld') return { executionContextId: 5 };
+        if (method !== 'Runtime.evaluate') return {};
+        const child = p.contextId === 5,
+          expr = p.expression;
+        if (expr.includes('__mixedFetchDone=null')) {
+          const url = JSON.parse(expr.match(/fetch\(("[^"]+")/)[1]);
+          events.push({
+            method: 'Fetch.requestPaused',
+            sessionId: clientSession,
+            params: {
+              frameId: child && change !== 'frameId' ? 'F' : 'T',
+              requestId: 'q',
+              request: { url: child && change === 'url' ? 'https://redacted.test/' : url },
+            },
+          });
+        }
+        return {
+          result: {
+            value: expr === 'globalThis.__mixedFetchDone' ? 'real-mixed-ordinary-' + tag : true,
+          },
+        };
+      },
+    };
+    const observed = await mixedPage({
+      client,
+      reader,
+      session: clientSession,
+      targetId: 'target',
+      top,
+      origin: vault,
+      mode: 'fetch',
+      tag,
+      budget: 100,
+    });
+    assert.equal(observed.incomplete, undefined);
+    assert.equal(observed.childPause, true);
+    assert.equal(observed.private, false);
+    assert.equal(
+      judge(
+        published.find((r) => r.id === 'C3.mixed-page.fetch.vault'),
+        'guarded',
+        observed
+      ).pass,
+      false
+    );
+  }
 });
 
 test('capture rows require a positively observed raw marker; neither a missing observer nor an unanswered raw read passes', async () => {
@@ -211,7 +352,7 @@ test('capture rows require a positively observed raw marker; neither a missing o
 });
 
 test('mixed-page rows are raw and capability gated and distinguish per-surface policies', async () => {
-  assert.equal(published.length, 9);
+  assert.equal(published.length, 14);
   const mock = {
     events: [],
     send: () => {
@@ -234,6 +375,7 @@ test('mixed-page rows are raw and capability gated and distinguish per-surface p
           vault,
           ordinary: 'https://ordinary.example.test',
           'ordinary-same-site': top,
+          cross: 'https://cross.test',
         },
       }
     );

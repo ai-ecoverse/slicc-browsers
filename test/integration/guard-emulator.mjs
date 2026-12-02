@@ -945,7 +945,7 @@ function emulatedGuardPlain(browser, options = {}) {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
         cursor++;
-        const event = mixed ? await mixed.event(raw).catch(() => null) : raw;
+        const event = mixed ? await mixed.event(raw) : raw;
         if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         if (
@@ -2135,7 +2135,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
         cursor++;
-        let event = mixed ? await mixed.event(raw).catch(() => null) : raw;
+        let event = mixed ? await mixed.event(raw) : raw;
         if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         const workerAttach =

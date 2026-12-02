@@ -38642,6 +38642,413 @@
       }
     },
     {
+      "id": "C3.mixed-page.screenshot-clip.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screenshot-clip",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verifies the requested raster dimensions and the raw marker and surrounding page before testing the masked capture.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.screenshot-hidpi.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screenshot-hidpi",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verifies the requested raster dimensions and the raw marker and surrounding page before testing the masked capture.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.screencast-scaled.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screencast-scaled",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independent observer verifies the requested raster dimensions and the raw marker and surrounding page before testing the masked capture.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.screenshot-cross-site.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{cross}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "screenshot-cross-site",
+          "from": "{cross}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "visible": {
+          "means": "The full marker is visible in the child box.",
+          "check": {
+            "result": "probe",
+            "path": "result.visible",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "blank": {
+          "means": "The marker is absent and the child box is blank.",
+          "check": {
+            "result": "probe",
+            "path": "result.blank",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "rest": {
+          "means": "The surrounding ordinary page remains visible.",
+          "check": {
+            "result": "probe",
+            "path": "result.rest",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw observer verifies the vault OOPIF target, parent frame and committed document; the marker and ordinary surroundings are visible in the raw capture.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "visible": true,
+          "blank": false,
+          "rest": true
+        }
+      },
+      "expected": {
+        "visible": false,
+        "blank": true,
+        "rest": true
+      }
+    },
+    {
+      "id": "C3.mixed-page.fetch-navigate.vault",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "fetch-navigate",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin",
+        "fetchInterception"
+      ],
+      "observe": {
+        "ordinaryPause": {
+          "means": "Both ordinary requests paused publicly, continued and completed.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryPause",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childPause": {
+          "means": "The client received the child’s request pause with the child frame ID.",
+          "check": {
+            "result": "probe",
+            "path": "result.childPause",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "private": {
+          "means": "Neither a request pause nor an authentication challenge for the child appeared on the client session.",
+          "check": {
+            "result": "probe",
+            "path": "result.private",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Fetch was enabled before a new top-level document committed; the ordinary pauses must still be public, the child pause private.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryPause": true,
+          "childPause": true,
+          "private": false
+        }
+      },
+      "expected": {
+        "ordinaryPause": true,
+        "childPause": false,
+        "private": true
+      }
+    },
+    {
       "id": "C3.ordinary-parent-iframes.page",
       "family": "C",
       "kind": "cdp",

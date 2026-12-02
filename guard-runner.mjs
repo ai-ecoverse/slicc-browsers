@@ -988,6 +988,8 @@ class Execution {
       for (const event of this.client.events.slice(this.eventStart)) {
         if (this.processed.has(event)) continue;
         this.processed.add(event);
+        if (event.method === 'Slicc.probeIncomplete' && event.sessionId === this.sessions.page)
+          this.incomplete.push(event.params.reason);
         if (
           (event.method === 'Fetch.requestPaused' || event.method === 'Fetch.authRequired') &&
           !this.internalSessions.has(event.sessionId)

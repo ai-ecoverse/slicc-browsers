@@ -1,3 +1,4 @@
+import { PNG } from 'pngjs';
 import { engine } from '../../engine.mjs';
 
 const captures = new Set(['Page.captureScreenshot', 'Page.printToPDF', 'Page.startScreencast']);
@@ -6,23 +7,26 @@ const required = (v) => {
   return v;
 };
 const flatten = (node) => [node.frame, ...(node.childFrames ?? []).flatMap(flatten)];
-async function maskRaster(data, rects) {
-  const image = new Image();
-  image.src = `data:image/png;base64,${data}`;
-  await image.decode();
-  const canvas = document.createElement('canvas');
-  canvas.width = image.width;
-  canvas.height = image.height;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(image, 0, 0);
-  ctx.fillStyle = '#fff';
+export function maskRaster(data, rects) {
+  if (!rects.length) return data;
+  const image = PNG.sync.read(Buffer.from(data, 'base64'));
   for (const r of rects) {
-    const x = Math.floor(r.x),
-      y = Math.floor(r.y);
-    ctx.fillRect(x, y, Math.ceil(r.x + r.width) - x, Math.ceil(r.y + r.height) - y);
+    const left = Math.max(0, Math.floor(r.x)),
+      right = Math.min(image.width, Math.ceil(r.x + r.width));
+    if (right <= left) continue;
+    for (
+      let y = Math.max(0, Math.floor(r.y));
+      y < Math.min(image.height, Math.ceil(r.y + r.height));
+      y++
+    ) {
+      image.data.fill(255, 4 * (y * image.width + left), 4 * (y * image.width + right));
+    }
   }
-  return canvas.toDataURL('image/png').split(',')[1];
+  return PNG.sync.write(image).toString('base64');
 }
+
+const fetchEvent = (ev) =>
+  ev.method === 'Fetch.requestPaused' || ev.method === 'Fetch.authRequired';
 
 const adapters = new WeakMap();
 export function closeMixedPage(client) {
@@ -35,8 +39,17 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const e = engine({ extraOrigins: options.extraOrigins ?? [] });
   const reader = browser.unguarded,
     casts = new Map(),
-    subscriptions = new Map(),
+    subscriptions = new Set(),
+    arrivals = new WeakMap(),
+    failures = new Map(),
     epochs = new Map();
+  const begin = (ev) => {
+    const epoch = epochs.get(ev.sessionId) ?? 0;
+    return observe(ev.sessionId).then(
+      (snapshot) => ({ snapshot, epoch }),
+      (error) => ({ error })
+    );
+  };
   const unsubscribe = browser.client.listen?.((ev) => {
     if (
       [
@@ -48,6 +61,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       ].includes(ev.method)
     )
       epochs.set(ev.sessionId, (epochs.get(ev.sessionId) ?? 0) + 1);
+    if (fetchEvent(ev) && subscriptions.has(ev.sessionId)) arrivals.set(ev, begin(ev));
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
   async function observe(session, measure) {
@@ -87,7 +101,33 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const viewport = await evaluate(
         '({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,scrollOffsetX:scrollX,scrollOffsetY:scrollY,pageScaleFactor:visualViewport.scale,offsetTop:0})'
       );
-      const owners = new Map();
+      const { targetInfos } = await send('Target.getTargets', {});
+      const candidates = targetInfos.filter((t) => t.type === 'iframe');
+      const parentOf = (t) => t.parentFrameId ?? (t.parentId === targetId ? root.id : t.parentId);
+      for (;;) {
+        const info = candidates.find(
+          (t) =>
+            frames.some((f) => f.id === parentOf(t)) && !frames.some((f) => f.id === t.targetId)
+        );
+        if (!info) break;
+        const { sessionId: childSession } = await send('Target.attachToTarget', {
+          targetId: info.targetId,
+          flatten: true,
+        });
+        try {
+          const { frameTree: tree } = await send('Page.getFrameTree', {}, childSession);
+          required(tree.frame.id === info.targetId && tree.frame.loaderId);
+          frames.push(
+            ...flatten(tree).map((f) => ({
+              ...f,
+              parentId: f.id === tree.frame.id ? parentOf(info) : f.parentId,
+            }))
+          );
+        } finally {
+          await send('Target.detachFromTarget', { sessionId: childSession });
+        }
+      }
+      const frameOwners = new Map();
       for (const frame of frames.slice(1)) {
         if (frame.parentId !== root.id) continue;
         const { backendNodeId } = await send(
@@ -100,22 +140,23 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           { backendNodeId, executionContextId },
           privateSession
         );
-        const args =
-          measure === 'focus' ? [] : [{ value: measure?.x ?? 0 }, { value: measure?.y ?? 0 }];
-        const fn = `function(x,y){const {x:left,y:top,width,height}=this.getBoundingClientRect();return {box:{x:left,y:top,width,height},selected:${measure === 'focus' ? 'document.activeElement===this' : 'document.elementFromPoint(x,y)===this'}}}`;
         const r = await send(
           'Runtime.callFunctionOn',
           {
             objectId: object.objectId,
-            arguments: args,
-            functionDeclaration: fn,
+            functionDeclaration:
+              'function(){const {x,y,width,height}=this.getBoundingClientRect();return {x,y,width,height}}',
             returnByValue: true,
           },
           privateSession
         );
-        required(!r.exceptionDetails && r.result.value?.box);
-        frame.box = r.result.value.box;
-        if (r.result.value.selected) owners.set(frame.id, true);
+        frame.box = required(!r.exceptionDetails && r.result.value);
+        frame.documentBox = {
+          ...frame.box,
+          x: frame.box.x + viewport.scrollOffsetX,
+          y: frame.box.y + viewport.scrollOffsetY,
+        };
+        frameOwners.set(backendNodeId, frame);
       }
       const revision = JSON.stringify([epochs.get(session) ?? 0, frames, viewport]);
       const page = { frames, viewport, revision };
@@ -133,48 +174,58 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         frame: receipt(root),
         boundFrames: frames.map((f) => f.id),
       };
-      if (measure && frames.length === 2 && frames[1].box && owners.size <= 1) {
-        const selected = owners.size ? frames[1] : root;
-        if (measure === 'focus') addressed.focus = receipt(selected);
-        else if (
-          owners.size ||
-          (await evaluate(
-            `Boolean(document.elementFromPoint(${JSON.stringify(measure.x)},${JSON.stringify(measure.y)}))`
-          ))
-        )
-          addressed.hit = { ...receipt(selected), ...measure };
+      if (measure === 'focus') {
+        const focused = await send(
+          'Runtime.evaluate',
+          {
+            contextId: executionContextId,
+            expression:
+              '(()=>{let n=document.activeElement;while(n?.shadowRoot?.activeElement)n=n.shadowRoot.activeElement;return n})()',
+          },
+          privateSession
+        );
+        if (focused.result?.objectId) {
+          const { node } = await send(
+            'DOM.describeNode',
+            { objectId: focused.result.objectId, depth: 0 },
+            privateSession
+          );
+          const owner = frameOwners.get(node.backendNodeId);
+          if (owner && !frames.some((f) => f.parentId === owner.id))
+            addressed.focus = receipt(owner);
+          else if (
+            !owner &&
+            node.nodeType === 1 &&
+            !['IFRAME', 'FRAME', 'FENCEDFRAME', 'PORTAL'].includes(node.nodeName)
+          )
+            addressed.focus = receipt(root);
+        }
+      } else if (measure) {
+        const hit = await send(
+          'DOM.getNodeForLocation',
+          { x: Math.floor(measure.x), y: Math.floor(measure.y) },
+          privateSession
+        ).catch(() => null);
+        if (hit?.backendNodeId) {
+          const owner =
+            frameOwners.get(hit.backendNodeId) ?? frames.find((f) => f.id === hit.frameId);
+          if (owner) addressed.hit = { ...receipt(owner), ...measure };
+        }
       }
       return { page, addressed, mixed: e.page(page).mixed, receipt };
     } finally {
       await send('Target.detachFromTarget', { sessionId: privateSession });
     }
   }
-  async function raster(data, rects) {
-    if (!rects.length) return data;
-    const { targetId } = await send('Target.createTarget', {
-      url: 'about:blank',
-      background: true,
-    });
-    try {
-      const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
-      const out = await send(
-        'Runtime.evaluate',
-        {
-          expression: `(${redactor})(${JSON.stringify(data)},${JSON.stringify(rects)})`,
-          returnByValue: true,
-          awaitPromise: true,
-        },
-        sessionId
-      );
-      return required(!out.exceptionDetails && out.result.value);
-    } finally {
-      await send('Target.closeTarget', { targetId });
-    }
-  }
   const reject = (decision) => {
     if (decision.action === 'refuse') throw new Error(e.refusal(decision.reason));
   };
   async function command(method, p, session, forward) {
+    if (failures.has(session)) {
+      const error = failures.get(session);
+      failures.delete(session);
+      throw error;
+    }
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
     if (
@@ -192,7 +243,10 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     const before = await observe(session, measure);
     reject(e.command({ method, params: p, ...before }));
     if (method === 'Page.startScreencast') casts.set(session, { ...before, params: p });
-    if (method === 'Fetch.enable') subscriptions.set(session, before);
+    if (method === 'Fetch.enable') {
+      required(unsubscribe);
+      subscriptions.add(session);
+    }
     const result = await forward();
     if (!captures.has(method)) return result;
     const after = await observe(session);
@@ -203,7 +257,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     const masked = e.reply({ method, params: p, result, page: after.page, observed });
     reject(masked);
     if (method === 'Page.captureScreenshot' && masked.result.rects)
-      return { ...result, data: await raster(result.data, masked.result.rects) };
+      return { ...result, data: await redactor(result.data, masked.result.rects) };
     return result;
   }
   async function event(ev) {
@@ -221,18 +275,26 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       });
       if (decision.action === 'pass') return ev;
       if (decision.action === 'rewrite')
-        return { ...ev, params: { ...p, data: await raster(p.data, decision.params.rects) } };
+        return { ...ev, params: { ...p, data: await redactor(p.data, decision.params.rects) } };
       await browser.client.send('Page.screencastFrameAck', { sessionId: p.sessionId }, s);
       return null;
     }
-    if (!['Fetch.requestPaused', 'Fetch.authRequired'].includes(ev.method) || !subscriptions.has(s))
-      return ev;
-    const before = subscriptions.get(s);
+    if (!fetchEvent(ev) || !subscriptions.has(s)) return ev;
+    const stamp = arrivals.get(ev);
+    required(stamp);
+    const arrival = await stamp;
+    if (arrival.error) throw arrival.error;
+    const before = arrival.snapshot;
     const after = await observe(s);
     const f = before.page.frames.find((f) => f.id === p.frameId);
     const generation = JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
     const owner = before.receipt(f);
-    const observed = { ...owner, generation, mixed: before.mixed };
+    const observed = {
+      ...owner,
+      generation,
+      mixed: before.mixed,
+      revision: arrival.epoch === (epochs.get(s) ?? 0) ? owner.revision : 'changed-before-delivery',
+    };
     const request = {
       ...owner,
       generation,
@@ -263,5 +325,20 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     return null;
   }
   adapters.set(browser.client, () => unsubscribe?.());
-  return { command, event };
+  const failed = async (ev, cause) => {
+    const reason = 'mixed-page observation failed: ' + String(cause?.message ?? cause);
+    failures.set(ev.sessionId, new Error(reason));
+    if (fetchEvent(ev))
+      await browser.client
+        .send(
+          ev.method === 'Fetch.authRequired' ? 'Fetch.continueWithAuth' : 'Fetch.failRequest',
+          ev.method === 'Fetch.authRequired'
+            ? { requestId: ev.params.requestId, authChallengeResponse: { response: 'CancelAuth' } }
+            : { requestId: ev.params.requestId, errorReason: 'Aborted' },
+          ev.sessionId
+        )
+        .catch(() => {});
+    return { method: 'Slicc.probeIncomplete', sessionId: ev.sessionId, params: { reason } };
+  };
+  return { command, event: (ev) => event(ev).catch((error) => failed(ev, error)) };
 }

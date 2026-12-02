@@ -12,7 +12,7 @@ import { emulatedGuard } from './guard-emulator.mjs';
 const vectors = set.vectors.filter((v) => v.trigger.some((step) => step.mixedPage));
 
 test('published mixed-page rows measure real pixels, owner-routed input and settled Fetch events', {
-  timeout: 180000,
+  timeout: 300000,
 }, async (t) => {
   const tls = {
     key: await readFile(new URL('./fixtures/tls-key.pem', import.meta.url)),
@@ -52,7 +52,7 @@ test('published mixed-page rows measure real pixels, owner-routed input and sett
     },
     rowTimeoutMs: 22000,
   };
-  assert.equal(vectors.length, 9);
+  assert.equal(vectors.length, 14);
   for (const v of vectors) {
     const selection = { ...set, vectors: [v], variants: { prompt: 0 } };
     for (const [name, client] of [

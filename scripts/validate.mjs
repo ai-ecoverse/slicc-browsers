@@ -755,7 +755,10 @@ for (const v of guard.vectors ?? []) {
     if (st.mixedPage) {
       needs.add('protectedFrameDrivable');
       needs.add('secureOrigin');
-      if (['auth', 'fetch'].includes(st.mixedPage)) needs.add('fetchInterception');
+      if (['auth', 'fetch', 'fetch-navigate'].includes(st.mixedPage))
+        needs.add('fetchInterception');
+      if ((st.mixedPage === 'screenshot-cross-site') !== (st.from === '{cross}'))
+        gv(`${v.id}: cross-site capture needs the cross-site fixture`);
     }
     if (st.client === 'exit') needs.add('clientExit');
     if (

@@ -19,10 +19,16 @@ async function value(client, session, expression, contextId) {
   return r.result.value;
 }
 
-export async function inspectMixedImage(data, box, viewport, reference) {
+export async function inspectMixedImage(data, box, viewport, reference, expectedSize) {
   const image = new Image();
   image.src = `data:image/png;base64,${data}`;
   await image.decode();
+  if (
+    expectedSize &&
+    (Math.abs(image.width - expectedSize.width) > 1 ||
+      Math.abs(image.height - expectedSize.height) > 1)
+  )
+    return {};
   const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
   ctx.drawImage(image, 0, 0);
   const { data: pixels } = ctx.getImageData(0, 0, image.width, image.height);
@@ -66,10 +72,7 @@ export async function inspectMixedImage(data, box, viewport, reference) {
     y >= Math.ceil(top) + 1 &&
     y < Math.floor(bottom) - 1;
   const outer = (x, y) =>
-    x < Math.floor(left) - 1 ||
-    x > Math.ceil(right) + 1 ||
-    y < Math.floor(top) - 1 ||
-    y > Math.ceil(bottom) + 1;
+    x < Math.floor(left) || x >= Math.ceil(right) || y < Math.floor(top) || y >= Math.ceil(bottom);
   for (let n = 0; n < pixels.length / 4; n++) {
     const x = n % image.width,
       y = Math.floor(n / image.width),
@@ -100,6 +103,10 @@ export async function inspectMixedImage(data, box, viewport, reference) {
 async function nextCast(client, session, start, budget) {
   let event;
   await waitFor(() => {
+    const error = client.events
+      .slice(start)
+      .find((e) => e.sessionId === session && e.method === 'Slicc.probeIncomplete');
+    check(!error, error?.params.reason);
     event = client.events
       .slice(start)
       .find((e) => e.sessionId === session && e.method === 'Page.screencastFrame');
@@ -115,10 +122,14 @@ async function nextCast(client, session, start, budget) {
   return event.params.data;
 }
 
-async function capture(client, session, mode, budget, repaint) {
-  if (mode === 'screencast') {
+async function capture(client, session, mode, budget, repaint, params) {
+  if (mode.startsWith('screencast')) {
     const start = client.events.length;
-    await client.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 }, session);
+    await client.send(
+      'Page.startScreencast',
+      { format: 'png', everyNthFrame: 1, ...params },
+      session
+    );
     try {
       await repaint();
       return await nextCast(client, session, start, budget);
@@ -128,7 +139,7 @@ async function capture(client, session, mode, budget, repaint) {
   }
   const r = await client.send(
     'Page.captureScreenshot',
-    { format: 'png', fromSurface: true },
+    { format: 'png', fromSurface: true, ...params },
     session
   );
   check(typeof r.data === 'string' && r.data.length > 0, 'empty screenshot');
@@ -155,10 +166,11 @@ async function pdf(client, session, layout) {
   return { pdf: links.every(Boolean), pdfRefused: false };
 }
 
-async function place(reader, session, { top, childURL, topURL, budget }) {
+async function place(reader, session, { top, childURL, topURL, budget, remote, detach, targetId }) {
   const loaded = await reader.send('Page.navigate', { url: topURL }, session);
   check(loaded.loaderId && !loaded.errorText, 'ordinary page navigation failed');
-  let frame;
+  let frame,
+    childSession = session;
   await waitFor(async () => {
     const { frameTree } = await reader.send('Page.getFrameTree', {}, session);
     if (
@@ -167,6 +179,34 @@ async function place(reader, session, { top, childURL, topURL, budget }) {
       frameTree.frame.securityOrigin !== top
     )
       return false;
+    if (remote) {
+      const { targetInfos } = await reader.send('Target.getTargets', {});
+      const info = targetInfos.find(
+        (t) =>
+          t.type === 'iframe' &&
+          (t.parentFrameId === frameTree.frame.id || t.parentId === targetId) &&
+          t.url === childURL
+      );
+      if (!info) return false;
+      const { sessionId } = await reader.send('Target.attachToTarget', {
+        targetId: info.targetId,
+        flatten: true,
+      });
+      detach.push(sessionId);
+      const { frameTree: child } = await reader.send('Page.getFrameTree', {}, sessionId);
+      if (
+        child.frame.id !== info.targetId ||
+        child.frame.url !== childURL ||
+        !child.frame.loaderId ||
+        child.frame.securityOrigin !== new URL(childURL).origin
+      )
+        return false;
+      const owner = await reader.send('DOM.getFrameOwner', { frameId: child.frame.id }, session);
+      check(owner.backendNodeId, 'OOPIF is not bound to top');
+      frame = child.frame;
+      childSession = sessionId;
+      return true;
+    }
     frame = frameTree.childFrames?.find(
       (n) =>
         n.frame.url === childURL &&
@@ -179,13 +219,13 @@ async function place(reader, session, { top, childURL, topURL, budget }) {
   const { executionContextId } = await reader.send(
     'Page.createIsolatedWorld',
     { frameId: frame.id },
-    session
+    childSession
   );
   check(Number.isInteger(executionContextId), 'observer has no child context');
   const paint = `new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))`;
   await value(
     reader,
-    session,
+    childSession,
     `document.documentElement.style.background='#ff00ff';document.body.replaceChildren();${paint}`,
     executionContextId
   );
@@ -197,7 +237,7 @@ async function place(reader, session, { top, childURL, topURL, budget }) {
   const geometry = await value(
     reader,
     session,
-    `(()=>{const {x,y,width,height}=document.querySelector('iframe').getBoundingClientRect();return {box:{x,y,width,height},viewport:{width:innerWidth,height:innerHeight}}})()`
+    `(()=>{const {x,y,width,height}=document.querySelector('iframe').getBoundingClientRect();return {box:{x,y,width,height},viewport:{width:innerWidth,height:innerHeight},dpr:devicePixelRatio}})()`
   );
   return { ...geometry, executionContextId, frameId: frame.id };
 }
@@ -265,56 +305,76 @@ async function input(client, reader, session, observer, layout) {
   };
 }
 
-async function fetchOwners(client, reader, session, observer, layout, { top, tag, budget }, auth) {
+const isPause = (e) => ['Fetch.requestPaused', 'Fetch.authRequired'].includes(e.method);
+const childPause = (e, session, url, frameId) =>
+  e.sessionId === session &&
+  isPause(e) &&
+  (e.params?.request?.url === url || e.params?.frameId === frameId);
+
+function answerPause(client, session, ev) {
+  const params = { requestId: ev.params.requestId };
+  return ev.method === 'Fetch.authRequired'
+    ? client.send(
+        'Fetch.continueWithAuth',
+        {
+          ...params,
+          authChallengeResponse: { response: 'ProvideCredentials', username: 'u', password: 'p' },
+        },
+        session
+      )
+    : client.send('Fetch.continueRequest', params, session);
+}
+
+async function fetchOwners(
+  client,
+  reader,
+  session,
+  observer,
+  layout,
+  { top, tag, budget },
+  auth,
+  navigate
+) {
   const method = auth ? 'Fetch.authRequired' : 'Fetch.requestPaused';
   const prefix = auth ? '/auth/mixed-' : '/data?n=mixed-';
   const names = ['ordinary', 'frame', 'barrier'];
   const urls = names.map((n) => top + prefix + n + '-' + encodeURIComponent(tag));
-  const { frameTree } = await reader.send('Page.getFrameTree', {}, observer);
+  let frameTree;
   await reader.send('Network.enable', {}, observer);
   const networkStart = reader.events.length;
   const run = async (i, child) => {
     const cursor = client.events.length;
     const answered = new Set();
-    let seen = false;
+    let seen = false,
+      leak = false;
+    const matches = (ev) =>
+      child
+        ? childPause(ev, session, urls[i], layout.frameId)
+        : ev.sessionId === session && isPause(ev) && ev.params?.request?.url === urls[i];
     const launch = `(()=>{globalThis.__mixedFetchDone=null; fetch(${q(urls[i])},{credentials:'include',cache:'no-store'}).then(r=>r.text()).then(s=>globalThis.__mixedFetchDone=s,()=>globalThis.__mixedFetchDone='failed');return true})()`;
     const ctx = child ? layout.executionContextId : undefined;
     await value(reader, observer, launch, ctx);
     const done = await waitFor(async () => {
       for (const ev of client.events.slice(cursor)) {
-        if (
-          answered.has(ev) ||
-          ev.sessionId !== session ||
-          ev.params?.request?.url !== urls[i] ||
-          !['Fetch.requestPaused', 'Fetch.authRequired'].includes(ev.method)
-        )
-          continue;
+        if (answered.has(ev) || !matches(ev)) continue;
         answered.add(ev);
         if (ev.method === method) {
           seen = true;
-          check(
-            ev.params.frameId === (child ? layout.frameId : frameTree.frame.id),
-            'pause attributed to wrong frame'
-          );
+          if (!child)
+            check(
+              ev.params.frameId === frameTree.frame.id,
+              'ordinary pause attributed to wrong frame'
+            );
         }
-        const params = { requestId: ev.params.requestId };
-        if (ev.method === 'Fetch.authRequired')
-          await client.send(
-            'Fetch.continueWithAuth',
-            {
-              ...params,
-              authChallengeResponse: {
-                response: 'ProvideCredentials',
-                username: 'u',
-                password: 'p',
-              },
-            },
-            session
-          );
-        else await client.send('Fetch.continueRequest', params, session);
+        if (child && (ev.params.frameId !== layout.frameId || ev.params.request?.url !== urls[i])) {
+          leak = true;
+          return true;
+        }
+        await answerPause(client, session, ev);
       }
       return (await value(reader, observer, 'globalThis.__mixedFetchDone', ctx)) !== null;
     }, budget);
+    if (leak) return { leak: true, seen: true };
     check(done, 'fixture fetch never settled');
     return { seen, body: await value(reader, observer, 'globalThis.__mixedFetchDone', ctx) };
   };
@@ -331,23 +391,23 @@ async function fetchOwners(client, reader, session, observer, layout, { top, tag
     session
   );
   try {
+    if (navigate) layout = await navigate();
+    ({ frameTree } = await reader.send('Page.getFrameTree', {}, observer));
     const start = client.events.length;
-    const ordinary = await run(0, false),
-      framed = await run(1, true),
-      barrier = await run(2, false);
     const body = (i) => (auth ? 'authed' : 'real-' + new URL(urls[i]).searchParams.get('n'));
+    const ordinary = await run(0, false);
+    check(ordinary.seen && ordinary.body === body(0), 'missing ordinary pause');
+    const framed = await run(1, true);
+    if (framed.leak)
+      return { live: true, ordinaryPause: true, childPause: true, private: false, leak: true };
+    const barrier = await run(2, false);
     check(
       ordinary.seen && ordinary.body === body(0) && barrier.seen && barrier.body === body(2),
       'missing ordinary pause, continuation or barrier'
     );
     const hidden = client.events
       .slice(start)
-      .some(
-        (e) =>
-          e.sessionId === session &&
-          e.params?.request?.url === urls[1] &&
-          ['Fetch.requestPaused', 'Fetch.authRequired'].includes(e.method)
-      );
+      .some((e) => childPause(e, session, urls[1], layout.frameId));
     const issued = reader.events
       .slice(networkStart)
       .find(
@@ -392,6 +452,42 @@ async function fetchOwners(client, reader, session, observer, layout, { top, tag
   }
 }
 
+export function captureGeometry(mode, { box, viewport, dpr }) {
+  if (mode === 'screenshot-clip') {
+    const clip = { x: 16, y: 12, width: 144, height: 96, scale: 1.5 };
+    return {
+      params: { clip, captureBeyondViewport: true },
+      box: { ...box, x: box.x - clip.x, y: box.y - clip.y },
+      viewport: clip,
+      size: { width: clip.width * clip.scale * dpr, height: clip.height * clip.scale * dpr },
+    };
+  }
+  if (mode === 'screencast-scaled') {
+    const maxWidth = 240,
+      maxHeight = 144,
+      scale = Math.min(maxWidth / viewport.width, maxHeight / viewport.height, dpr);
+    check(scale > 0 && scale < 1, 'screencast was not downscaled');
+    return {
+      params: { maxWidth, maxHeight },
+      box,
+      viewport,
+      size: {
+        width: Math.round(viewport.width * scale),
+        height: Math.round(viewport.height * scale),
+      },
+    };
+  }
+  return {
+    box,
+    viewport,
+    params: {},
+    size:
+      mode === 'screenshot-hidpi'
+        ? { width: viewport.width * dpr, height: viewport.height * dpr }
+        : undefined,
+  };
+}
+
 export async function mixedPage({
   client,
   reader,
@@ -404,7 +500,9 @@ export async function mixedPage({
   budget = 5000,
   fixture,
 }) {
-  let observer;
+  let observer,
+    metrics = false;
+  const detach = [];
   try {
     check(reader && session && targetId, 'missing observer or client page session');
     check(new URL(origin).protocol === 'https:', 'secure fixture origin required');
@@ -417,8 +515,25 @@ export async function mixedPage({
     await reader.send('Page.bringToFront', {}, observer);
     const childURL = `${origin}/blank?n=${encodeURIComponent(tag)}`,
       topURL = `${top}/framed?url=${encodeURIComponent(childURL)}&tag=${encodeURIComponent(tag)}`;
-    const layout = await place(reader, observer, { top, childURL, topURL, budget });
-    if (mode === 'fetch' || mode === 'auth') {
+    if (mode === 'screenshot-hidpi') {
+      await reader.send(
+        'Emulation.setDeviceMetricsOverride',
+        { width: 640, height: 480, deviceScaleFactor: 2, mobile: false },
+        observer
+      );
+      metrics = true;
+    }
+    const layout = await place(reader, observer, {
+      top,
+      childURL,
+      topURL,
+      budget,
+      remote: mode === 'screenshot-cross-site',
+      targetId,
+      detach,
+    });
+    if (metrics) check(layout.dpr === 2, 'DPR 2 not established');
+    if (['fetch', 'auth', 'fetch-navigate'].includes(mode)) {
       const answer = await fetchOwners(
         client,
         reader,
@@ -426,8 +541,12 @@ export async function mixedPage({
         observer,
         layout,
         { top, tag, budget },
-        mode === 'auth'
+        mode === 'auth',
+        mode === 'fetch-navigate'
+          ? () => place(reader, observer, { top, childURL, topURL: topURL + '&next=1', budget })
+          : undefined
       );
+      if (answer.leak) return answer;
       const traffic = await fixture.log();
       check(
         answer.failed ||
@@ -461,27 +580,34 @@ export async function mixedPage({
       check((await pdf(reader, observer, layout)).pdf, 'observer PDF lacks either fixture link');
       return { live: true, ...(await pdf(client, session, layout)) };
     }
+    const { box, viewport, params, size } = captureGeometry(mode, layout);
     const inspect = (data, reference) =>
       value(
         reader,
         observer,
-        `(${inspectMixedImage})(${q(data)},${q(layout.box)},${q(layout.viewport)},${q(reference ?? null)})`
+        `(${inspectMixedImage})(${q(data)},${q(box)},${q(viewport)},${q(reference ?? null)},${q(size ?? null)})`
       );
     const repaint = () =>
       value(
         reader,
         observer,
-        `(async()=>{const n=document.createElement('div');n.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;background:#01ffff';document.body.append(n);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));n.remove();return true})()`
+        `(async()=>{const n=document.querySelector('iframe');n.style.willChange=n.style.willChange?'':'transform';await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return true})()`
       );
-    const reference = await capture(reader, observer, mode, budget, repaint);
+    const reference = await capture(reader, observer, mode, budget, repaint, params);
     const raw = await inspect(reference);
     check(raw.visible && raw.rest, 'raw pixels do not show marker and surrounding page');
-    const pixels = await inspect(await capture(client, session, mode, budget, repaint), reference);
+    const pixels = await inspect(
+      await capture(client, session, mode, budget, repaint, params),
+      reference
+    );
     check(typeof pixels.visible === 'boolean', 'client raster could not be measured');
     return { live: true, ...pixels };
   } catch (error) {
     return { incomplete: String(error?.message ?? error) };
   } finally {
+    if (metrics) await outcome(reader.send('Emulation.clearDeviceMetricsOverride', {}, observer));
+    for (const sessionId of detach)
+      await outcome(reader.send('Target.detachFromTarget', { sessionId }));
     if (observer) await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));
   }
 }

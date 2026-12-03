@@ -15,9 +15,9 @@ import (
 var startupBundle string
 
 var startupGate = sync.OnceValues(func() (string, error) {
-	var gate string
-	err := json.Unmarshal([]byte(startupBundle), &gate)
-	return gate, err
+	var b struct{ Gate, Classifier string }
+	err := json.Unmarshal([]byte(startupBundle), &b)
+	return strings.Replace(b.Gate, "CLASSIFIER(config)", b.Classifier+"(config)", 1), err
 })
 
 type StartupOptions struct {

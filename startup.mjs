@@ -1,4 +1,6 @@
-import gate from './startup-bundle.json' with { type: 'json' };
+import bundle from './startup-bundle.json' with { type: 'json' };
+
+const gate = bundle.gate.replace('CLASSIFIER(config)', () => bundle.classifier + '(config)');
 
 function quote(text) {
   if (typeof text !== 'string' || !text.isWellFormed()) throw new TypeError('invalid startup text');

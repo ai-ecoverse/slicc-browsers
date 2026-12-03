@@ -10,6 +10,12 @@ pub struct StartupOptions {
     pub catalog: String,
 }
 
+#[derive(serde::Deserialize)]
+struct Bundle {
+    gate: String,
+    classifier: String,
+}
+
 fn quote(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.encode_utf16() {
@@ -36,7 +42,15 @@ pub fn startup_script(source: &str, options: &StartupOptions) -> Result<String, 
     }
     let gate = GATE
         .get_or_init(|| {
-            serde_json::from_str(include_str!("../startup-bundle.json")).map_err(|e| e.to_string())
+            serde_json::from_str::<Bundle>(include_str!("../startup-bundle.json"))
+                .map(|b| {
+                    b.gate.replacen(
+                        "CLASSIFIER(config)",
+                        &format!("{}(config)", b.classifier),
+                        1,
+                    )
+                })
+                .map_err(|e| e.to_string())
         })
         .as_ref()
         .map_err(Clone::clone)?;

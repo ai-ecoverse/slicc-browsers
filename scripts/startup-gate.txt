@@ -1,16 +1,7 @@
 ((name, secret, source, extraOrigins, catalog) => {
   'use strict';
   const config = catalog ? { catalog, extraOrigins } : { extraOrigins };
-  let wasm = typeof WebAssembly !== 'undefined';
-  if (wasm) {
-    try {
-      new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
-    } catch (error) {
-      if (!(error instanceof WebAssembly.CompileError)) throw error;
-      wasm = false;
-    }
-  }
-  const engine = CLASSIFIER();
+  const engine = CLASSIFIER(config);
   const url = location.href;
   if (document.documentURI === 'chrome-error://chromewebdata/') return;
   const origin = self.origin;

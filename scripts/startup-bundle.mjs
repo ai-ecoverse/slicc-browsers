@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import catalog from '../catalog.json' with { type: 'json' };
+import { classifierDefaults } from '../classifier-rules.mjs';
 import { features } from './engine-js.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -20,19 +21,7 @@ const js = execFileSync(
   ],
   { encoding: 'utf8' }
 );
-const names = [
-  'anySchemes',
-  'protectedSchemes',
-  'schemeExceptions',
-  'schemes',
-  'hosts',
-  'domains',
-  'zones',
-  'inheriting',
-  'innerSchemes',
-  'aboutScheme',
-];
-const rules = Object.fromEntries(names.map((name) => [name, catalog.protectedOrigins[name]]));
+const rules = classifierDefaults(catalog);
 const sources = {
   js: { contents: js + '\nexport {instantiate};', loader: 'js' },
   wasm: { contents: await readFile(wasm), loader: 'binary' },
@@ -62,10 +51,10 @@ const { outputFiles } = await build({
     },
   ],
 });
-const factory = `(()=>{${outputFiles[0].text}return predicate.classifier(config,wasm)})()`;
+const factory = `(config=>{${outputFiles[0].text}return predicate.classifier(config)})`;
 const gate = await readFile(new URL('./startup-gate.txt', import.meta.url), 'utf8');
-const source = gate.replace('CLASSIFIER()', () => factory);
+const source = gate.replace('CLASSIFIER(config)', () => factory + '(config)');
 if (Buffer.byteLength(source) > 300_000)
   throw new Error(`startup prefix exceeds 300 KB: ${Buffer.byteLength(source)}`);
-await writeFile(output, JSON.stringify(source) + '\n');
+await writeFile(output, JSON.stringify({ classifier: factory, gate }) + '\n');
 console.log(`startup prefix: ${Buffer.byteLength(source)} bytes`);

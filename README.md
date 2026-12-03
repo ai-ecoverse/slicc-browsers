@@ -70,7 +70,8 @@ npm install @ai-ecoverse/slicc-browsers
 | --- | --- |
 | `.`, `./catalog.json`, `./corpus.json`, `./protected.json`, `./guard-vectors.json`, `./debugger-stage1.json` | the data |
 | `./schema/<name>.schema.json` | the schemas |
-| `./protected.mjs` | the protected-origin matcher |
+| `./protected.mjs` | protected-origin matcher |
+| `./classifier` | `classifierSource(rules?, extraOrigins?)`: standalone expression yielding synchronous `classify(url)` |
 | `./seven.mjs` | `isSevenLabel(seven, label)`: whether a `sliccy.ai` host label can be a seven instance |
 | `./guard-runner`, `./guard-driver.mjs` | the guard vector runner and its helpers |
 | `./fixture`, `./fixture-client` | the test server (Node only) and a client for a remote one |

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
+import { classifierSource } from '@ai-ecoverse/slicc-browsers/classifier';
 import { wrapStartupScript } from '@ai-ecoverse/slicc-browsers/startup';
+import catalog from '../../catalog.json' with { type: 'json' };
 import { engine } from '../../engine.mjs';
 import vectors from '../../engine-vectors.json' with { type: 'json' };
 import protectedVectors from '../../protected.json' with { type: 'json' };
-import policyGate from '../../startup-bundle.json' with { type: 'json' };
 
 const { source, options, fnv1a64 } = vectors.startup;
 const wrapped = wrapStartupScript(source, options);
@@ -47,19 +48,57 @@ test('startup ABI matches the fixed UTF-8 digest and fits the standalone JS budg
     assert.throws(() => wrapStartupScript(source, { ...options, ...changes }));
 });
 
-test('both embedded classify-only paths agree with the full engine on every protected URL', () => {
-  const marker = '  const url = location.href;';
-  const prefix = policyGate.slice(0, policyGate.indexOf(marker)) + ' return engine;})';
-  const full = engine({ extraOrigins: protectedVectors.origins });
+test('the public classify-only source agrees with all engine URL roles in standalone and CSP realms', () => {
   assert.equal(vectors.startup.classification, 'protected.json:urls');
-  for (const wasm of [true, false]) {
-    const predicate = vm.runInContext(
-      prefix,
-      realm('https://ordinary.test', 'https://ordinary.test', wasm)
-    )('unused', 'unused', '', protectedVectors.origins, '');
-    for (const row of protectedVectors.urls) {
-      assert.equal(predicate.url(row.url), row.protected, row.url);
-      assert.equal(predicate.url(row.url), full.url(row.url), row.url);
+  const custom = structuredClone(catalog);
+  custom.seven.excludedLabels.push('customer');
+  const labels = [
+    'customer',
+    'seven',
+    'SEVEN',
+    'vault',
+    'vault-preview',
+    'vault-room',
+    'get',
+    'mcpcat',
+    'echo',
+    'lease-pilot',
+    'a.b',
+    '-bad',
+    'bad-',
+    'a'.repeat(63),
+    'a'.repeat(64),
+  ];
+  const urls = [
+    ...protectedVectors.urls.map((r) => r.url),
+    ...labels.flatMap((l) =>
+      ['https://', 'http://', 'blob:https://'].flatMap((s) =>
+        ['.sliccy.ai/', '.sliccy.ai./', '.sliccy.ai:8443/'].map((t) => s + l + t)
+      )
+    ),
+  ];
+  for (const [rules, fullRules] of [
+    [undefined, catalog],
+    [catalog.protectedOrigins, catalog],
+    [custom, custom],
+  ]) {
+    const full = engine({ catalog: fullRules, extraOrigins: protectedVectors.origins });
+    const script = classifierSource(rules, protectedVectors.origins);
+    assert.ok(Buffer.byteLength(script) < 300_000);
+    for (const wasm of [true, false]) {
+      const classify = vm.runInNewContext(
+        script,
+        { URL, TextEncoder },
+        { contextCodeGeneration: { wasm, strings: false } }
+      );
+      for (const u of urls) {
+        const { protected: hidden, role } = full.urlClass(u);
+        assert.deepEqual(
+          { ...classify(u) },
+          { protected: hidden, role, unparseable: full.unparseable(u) },
+          u
+        );
+      }
     }
   }
 });

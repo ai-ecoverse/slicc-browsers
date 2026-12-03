@@ -1,7 +1,12 @@
 import { instantiate } from 'origin:js';
 import defaults from 'origin:rules';
 import bytes from 'origin:wasm';
+import arabic from '@unicode/unicode-17.0.0/Bidi_Class/Arabic_Letter/regex.mjs';
+import ltr from '@unicode/unicode-17.0.0/Bidi_Class/Left_To_Right/regex.mjs';
+
+import rtl from '@unicode/unicode-17.0.0/Bidi_Class/Right_To_Left/regex.mjs';
 import { toUnicode } from 'punycode/punycode.es6.js';
+import { isSevenLabel } from '../seven.mjs';
 
 const cleanHost = (url) => url.hostname.toLowerCase().replace(/\.$/, '');
 const canonicalOrigin = (url) => {
@@ -15,9 +20,11 @@ const parse = (text) => {
     ['https:', 'http:', 'file:', 'ws:', 'wss:', 'ftp:'].includes(url.protocol)
   ) {
     for (const label of url.hostname.split('.')) {
+      if (!label.startsWith('xn--')) continue;
+      const decoded = toUnicode(label);
       if (
-        label.startsWith('xn--') &&
-        new URL('https://' + toUnicode(label) + '.invalid').hostname !== label + '.invalid'
+        ((rtl.test(decoded) || arabic.test(decoded)) && ltr.test(decoded)) ||
+        new URL('https://' + decoded + '.invalid').hostname !== label + '.invalid'
       )
         throw new TypeError('invalid IDN');
     }
@@ -25,8 +32,32 @@ const parse = (text) => {
   return url;
 };
 
-export function classifier(config, wasm) {
-  const r = config.catalog ? JSON.parse(config.catalog).protectedOrigins : defaults;
+function normalize(text, r, inherits) {
+  let u, directHttps;
+  try {
+    if (typeof text !== 'string') return null;
+    u = parse(text);
+    directHttps = u.protocol === 'https:';
+    for (let depth = 0; r.innerSchemes.includes(u.protocol.slice(0, -1)); depth++) {
+      if (depth === 8) return null;
+      u = parse(u.href.slice(u.protocol.length));
+    }
+    if (u.protocol === 'about:' && r.aboutScheme && !inherits(u)) {
+      try {
+        u = parse(r.aboutScheme + '://' + u.href.slice(u.protocol.length));
+      } catch {}
+    }
+  } catch {
+    return null;
+  }
+  return { u, directHttps };
+}
+
+export function classifier(config) {
+  const { protectedOrigins: r, seven = defaults.seven } = config.catalog
+    ? JSON.parse(config.catalog)
+    : defaults;
+  const sevenHost = new RegExp(seven.originHostPattern);
   const extra = [];
   for (const origin of config.extraOrigins) {
     const o = canonicalOrigin(parse(origin));
@@ -34,10 +65,19 @@ export function classifier(config, wasm) {
     extra.push(o);
     if (/^https?:/.test(o)) extra.push(o.replace(/^http/, 'ws'));
   }
+  let wasm = typeof WebAssembly !== 'undefined';
+  if (wasm) {
+    try {
+      new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+    } catch (error) {
+      if (!(error instanceof WebAssembly.CompileError)) throw error;
+      wasm = false;
+    }
+  }
   const core = wasm
     ? new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     : instantiate({});
-  const classify = wasm ? core.protected : core.protected_;
+  const protectedHost = wasm ? core.protected : core.protected_;
   const encoder = new TextEncoder();
   const write = (value) => {
     const input = encoder.encode(JSON.stringify(value));
@@ -48,25 +88,39 @@ export function classifier(config, wasm) {
   if (core.configure() !== 1) throw new TypeError('invalid origin policy');
   const inherits = (u) =>
     u.protocol === 'about:' && r.inheriting.includes('about:' + u.pathname.toLowerCase());
-  function url(text) {
-    if (['', 'null', '://'].includes(text)) return false;
-    let u;
-    try {
-      u = parse(text);
-      for (let depth = 0; r.innerSchemes.includes(u.protocol.slice(0, -1)); depth++) {
-        if (depth === 8) return true;
-        u = parse(u.href.slice(u.protocol.length));
-      }
-      if (u.protocol === 'about:' && r.aboutScheme && !inherits(u)) {
-        try {
-          u = parse(r.aboutScheme + '://' + u.href.slice(u.protocol.length));
-        } catch {}
-      }
-    } catch {
-      return true;
+  function classify(text) {
+    const decision = (role) => ({
+      protected: role !== 'ordinary',
+      role,
+      unparseable: role === 'unparseable',
+    });
+    if (['', 'null', '://'].includes(text)) return decision('ordinary');
+    const parsed = normalize(text, r, inherits);
+    if (!parsed) return decision('unparseable');
+    const { u, directHttps } = parsed;
+    const scheme = u.protocol.slice(0, -1),
+      host = cleanHost(u),
+      origin = canonicalOrigin(u);
+    write([scheme, host, origin]);
+    if (protectedHost() === 0) return decision('ordinary');
+    if (r.anySchemes.includes(scheme) || r.protectedSchemes.includes(scheme))
+      return decision(
+        scheme === 'file'
+          ? 'file'
+          : r.extensionFrames.schemes.includes(scheme)
+            ? 'extension'
+            : 'browser'
+      );
+    if (extra.includes(origin)) {
+      write([scheme, host, '']);
+      if (protectedHost() === 0) return decision('extra');
     }
-    write([u.protocol.slice(0, -1), cleanHost(u), canonicalOrigin(u)]);
-    return classify() !== 0;
+    const label = directHttps && scheme === seven.originScheme && sevenHost.exec(u.hostname)?.[1];
+    return decision(label && isSevenLabel(seven, label) ? 'seven' : 'slicc');
   }
-  return { url, inheriting: (text) => text === '' || inherits(parse(text)) };
+  return {
+    classify,
+    url: (text) => classify(text).protected,
+    inheriting: (text) => text === '' || inherits(parse(text)),
+  };
 }

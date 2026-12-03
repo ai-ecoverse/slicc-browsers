@@ -171,9 +171,9 @@ guard.cookieDomain('.sliccy.ai');
 guard.frame({ url: 'about:blank', securityOrigin: 'https://seven.sliccy.ai' });
 ```
 
-`storageKey(key)` protects malformed keys; `unparseable(text)` tests URLs.
+`storageKey(key)` protects malformed keys; `unparseable(text)` checks URLs.
 
-Sign-in hosts are ordinary. The catalog keeps an empty `credentialOrigins.origins` for compatibility.
+Sign-in hosts are ordinary. `credentialOrigins.origins` is empty for compatibility.
 
 ## Guard vectors
 

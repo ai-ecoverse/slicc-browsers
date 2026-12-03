@@ -35,7 +35,8 @@ function valid(request, result) {
     case 'storageKeyClass':
     case 'urlClass':
       return (
-        (request.op === 'urlClass' || typeof result?.sealed === 'boolean') &&
+        (!includes(['frameClass', 'targetClass'], request.op) ||
+          typeof result?.sealed === 'boolean') &&
         typeof result?.protected === 'boolean' &&
         includes(roles, result.role) &&
         (result.origin === null || typeof result.origin === 'string')

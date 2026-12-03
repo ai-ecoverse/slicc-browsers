@@ -1,4 +1,4 @@
-import { outcome, waitFor } from './guard-driver.mjs';
+import { outcome } from './guard-driver.mjs';
 import { createObserverTarget } from './observer-target.mjs';
 
 const CALLBACK = 'https://www.sliccy.ai/auth/callback';
@@ -84,7 +84,101 @@ async function until(check, ms, step = 25) {
   }
 }
 
-async function openPage(reader, url, notes, internalSessions) {
+const OPENER_KEY = '__sliccHoldOpener';
+const OPEN_WAIT_MS = 4000;
+const OPEN_POLL_MS = 25;
+const UNANSWERED = Symbol('unanswered');
+const clock = () => performance.now();
+const nonce = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+
+function canonical(url) {
+  try {
+    return new URL(url).href;
+  } catch {
+    return String(url ?? '');
+  }
+}
+
+function openerBinding(url) {
+  return { want: canonical(url), key: `${OPENER_KEY}-${nonce()}` };
+}
+
+function bindingHead({ want, key, token }) {
+  return `const want = ${JSON.stringify(want)};
+        const key = ${JSON.stringify(key)};
+        const token = ${JSON.stringify(token)};
+        let here = '';
+        try {
+          here = new URL(location.href).href;
+        } catch {}
+        const committed = here === want;`;
+}
+
+function openRead(binding, token) {
+  return `(() => {
+        ${bindingHead({ ...binding, token })}
+        const ready = document.readyState;
+        const fit = committed && (ready === 'interactive' || ready === 'complete');
+        if (fit) Object.defineProperty(document, key, { value: token, configurable: true });
+        const bound = fit && document[key] === token;
+        const initial = !here || location.protocol === 'about:';
+        return { ready, initial, committed, bound, ...(here === 'about:blank' ? { blank: true } : {}) };
+      })()`;
+}
+
+function boundOpen(binding) {
+  return `${bindingHead(binding)}
+        const proof = document[key];
+        if (!committed || proof !== token)
+          return { stale: true, opened: false, committed, bound: proof === token };`;
+}
+
+function openState(value) {
+  if (value.committed === true) return 'committed';
+  if (value.initial === true) return 'initial';
+  if (value.committed === false) return 'other';
+  return 'unknown';
+}
+
+function openReason(state) {
+  if (state === 'initial') return 'opener page did not commit the requested url';
+  if (state === 'other') return 'opener page committed another url';
+  return 'opener page did not become ready';
+}
+
+async function readOpener(reader, sessionId, expression, deadline) {
+  let timer;
+  const expired = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(UNANSWERED), Math.max(0, deadline - clock()));
+  });
+  const read = await Promise.race([
+    outcome(
+      (async () =>
+        reader.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId))()
+    ),
+    expired,
+  ]);
+  clearTimeout(timer);
+  if (read === UNANSWERED) return { unanswered: true };
+  return { read, late: clock() > deadline };
+}
+
+function readyRead(read, seen, want) {
+  seen.error = read.ok ? null : String(read.error?.message ?? read.error);
+  if (read.result?.exceptionDetails) seen.error = 'opener readiness evaluate raised an exception';
+  const value = read.ok && !seen.error ? read.result?.result?.value : null;
+  if (!value || typeof value !== 'object') return false;
+  seen.requested = value.committed === true;
+  seen.href = seen.requested ? want : value.blank === true ? 'about:blank' : '';
+  seen.state = openState(value);
+  return (
+    value.committed === true &&
+    value.bound === true &&
+    ['interactive', 'complete'].includes(value.ready)
+  );
+}
+
+async function openPage(reader, url, notes, internalSessions, binding) {
   const created = await outcome(
     createObserverTarget(reader, { url }, notes).then(async (result) => {
       const { sessionId } = await reader.send('Target.attachToTarget', {
@@ -98,27 +192,54 @@ async function openPage(reader, url, notes, internalSessions) {
   );
   if (!created.ok) return created;
   internalSessions.add(created.result.sessionId);
-  const ready = await waitFor(async () => {
-    const read = await outcome(
-      reader.send(
-        'Runtime.evaluate',
-        { expression: 'document.readyState', returnByValue: true },
-        created.result.sessionId
-      )
+  const seen = { held: false, href: '', requested: false, state: null, error: null };
+  const start = clock();
+  const deadline = start + OPEN_WAIT_MS;
+  let token = null;
+  let answered = 0;
+  while (clock() < deadline) {
+    const asked = `${answered}-${nonce()}`;
+    const polled = await readOpener(
+      reader,
+      created.result.sessionId,
+      openRead(binding, asked),
+      deadline
     );
-    return read.ok && ['interactive', 'complete'].includes(read.result?.result?.value);
-  }, 4000);
+    if (polled.unanswered) {
+      seen.held = true;
+      seen.unanswered = answered === 0;
+      break;
+    }
+    const fit = readyRead(polled.read, seen, binding.want);
+    if (fit && !polled.late) {
+      token = asked;
+      break;
+    }
+    seen.held = true;
+    if (polled.late) {
+      seen.late = fit;
+      break;
+    }
+    answered += 1;
+    await pause(Math.max(0, Math.min(OPEN_POLL_MS, deadline - clock())));
+  }
+  const ready = token !== null;
+  const waitedMs = Math.round(Math.min(clock(), deadline) - start);
   note(notes, 'sign-in-hold.open', {
     targetId: created.result.targetId,
     url,
-    ready: Boolean(ready),
+    ready,
+    ...(seen.held ? { href: seen.href.slice(0, 200), requested: seen.requested, waitedMs } : {}),
+    ...(seen.error ? { error: seen.error.slice(0, 200) } : {}),
+    ...(seen.unanswered ? { unanswered: true } : {}),
+    ...(seen.late ? { late: true } : {}),
   });
   if (!ready)
     return {
       ok: true,
-      result: { incomplete: 'opener page did not become ready', ...created.result },
+      result: { incomplete: openReason(seen.state), ...created.result },
     };
-  return created;
+  return { ok: true, result: { ...created.result, token } };
 }
 
 async function listHttp(client, notes) {
@@ -213,7 +334,7 @@ function recordTargets(targets, result, missing, rawId, rawUrl, mark) {
   }
   if (!targets.ok) return;
   const infos = targets.result?.targetInfos ?? [];
-  const match = infos.find((info) => info.targetId === rawId);
+  const match = infos.find((info) => info?.targetId === rawId);
   const listed = identifyingLeak(match, rawId, rawUrl, mark)
     ? true
     : infos.some((info) => identifyingLeak(info, rawId, rawUrl, mark));
@@ -371,7 +492,7 @@ async function measureClient({
   return result;
 }
 
-async function rawReadable(reader, targetId, mark, notes, waitMs = 0) {
+async function rawReadable(reader, targetId, mark, notes, waitMs = 0, expectedUrl) {
   const attached = await outcome(reader.send('Target.attachToTarget', { targetId, flatten: true }));
   if (!attached.ok || !attached.result?.sessionId)
     return {
@@ -382,29 +503,22 @@ async function rawReadable(reader, targetId, mark, notes, waitMs = 0) {
     };
   const sessionId = attached.result.sessionId;
   await outcome(reader.send('Runtime.enable', {}, sessionId));
+  const expression = `(() => {
+    const readyState = document.readyState;
+    const committed = ${expectedUrl ? `location.href === ${JSON.stringify(canonical(expectedUrl))}` : 'true'};
+    const marked = committed && (document.title + ' ' + (document.body && document.body.innerText)).includes(${JSON.stringify(mark)});
+    return { readyState, committed, marked };
+  })()`;
   const readOnce = async () => {
-    const ready = await outcome(
-      reader.send(
-        'Runtime.evaluate',
-        { expression: 'document.readyState', returnByValue: true },
-        sessionId
-      )
-    );
-    const readyState = ready.ok ? ready.result?.result?.value : null;
-    const committed = ready.ok && ['interactive', 'complete'].includes(readyState);
     const read = await outcome(
-      reader.send(
-        'Runtime.evaluate',
-        {
-          expression: 'document.title + " " + (document.body && document.body.innerText)',
-          returnByValue: true,
-        },
-        sessionId
-      )
+      reader.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)
     );
-    const text = read.ok ? String(read.result?.result?.value ?? '') : '';
-    const readable = Boolean(committed && mark && text.includes(mark));
-    return { readable, text, readyState, committed };
+    const value = read.ok && !read.result?.exceptionDetails ? read.result?.result?.value : null;
+    const readable =
+      value?.committed === true &&
+      value.marked === true &&
+      ['interactive', 'complete'].includes(value.readyState);
+    return { readable, readyState: value?.readyState, text: readable ? mark : '' };
   };
   let result = await readOnce();
   if (!result.readable && waitMs > 0) {
@@ -437,35 +551,28 @@ async function rawReadable(reader, targetId, mark, notes, waitMs = 0) {
   return { readable: false, step, reason, text, readyState: result.readyState };
 }
 
-function holdExpression(control, ordinary, tag, marker, heldUrl, { askHook = false } = {}) {
-  if (control)
-    return `(async () => {
-        const popup = window.open(${JSON.stringify(`${ordinary}/held?n=${tag}`)}, 'slicc-ordinary', 'popup,width=520,height=720');
-        return { answer: 'none', opened: Boolean(popup) };
-      })()`;
-  if (askHook)
-    return `(async () => {
-        const marker = ${JSON.stringify(marker)};
-        const popup = window.open('about:blank#${MARK_PREFIX}' + marker, 'slicc-sign-in', 'popup,width=520,height=720');
-        return { answer: 'pending', opened: Boolean(popup), marker };
-      })()`;
-  return `(async () => {
-        const marker = ${JSON.stringify(marker)};
-        const heldUrl = ${JSON.stringify(heldUrl)};
-        const popup = window.open('about:blank#${MARK_PREFIX}' + marker, 'slicc-sign-in', 'popup,width=520,height=720');
+const channelAnswers = ['held', 'unheld', 'none'];
+
+function holdExpression({ control, askHook, binding, heldUrl, markerUrl, marker }) {
+  const channel = `const marker = ${JSON.stringify(marker)};
         const channel = new BroadcastChannel('slicc-held');
         const answer = await new Promise((resolve) => {
           const timer = setTimeout(() => resolve('timeout'), 6000);
           channel.onmessage = ({ data }) => {
             if (data?.marker !== marker || data.type === 'hold') return;
             clearTimeout(timer);
-            resolve(data.type);
+            resolve(${JSON.stringify(channelAnswers)}.includes(data.type) ? data.type : 'invalid');
           };
           channel.postMessage({ type: 'hold', marker });
         });
         channel.close();
-        if (popup && (answer === 'held' || answer === 'timeout')) popup.location.href = heldUrl;
-        return { answer, opened: Boolean(popup) };
+        if (answer === 'held' || answer === 'timeout') popup.location.href = ${JSON.stringify(heldUrl)};`;
+  return `(async () => {
+        ${boundOpen(binding)}
+        const popup = window.open(${JSON.stringify(control ? heldUrl : markerUrl)}, ${JSON.stringify(control ? 'slicc-ordinary' : 'slicc-sign-in')}, 'popup,width=520,height=720');
+        if (!popup) return { opened: false };
+        ${control ? "const answer = 'none';" : askHook ? "const answer = 'pending';" : channel}
+        return { opened: true, proof, answer };
       })()`;
 }
 
@@ -500,7 +607,8 @@ async function prepareHold(client, { useAsk, marker, hostLabel, notes, budget })
 
 async function askHold(client, { marker, hostLabel, notes, prepared }) {
   const hold = client?.signInHold;
-  if (typeof hold?.ask !== 'function') return { used: false };
+  if (typeof hold?.ask !== 'function')
+    return { incomplete: 'signInHold.ask unavailable after prepare' };
   note(notes, 'sign-in-hold.ask', { via: 'signInHold.ask', marker, hostLabel });
   const asked = prepared
     ? { marker, hostLabel, baseline: prepared.baseline }
@@ -517,15 +625,13 @@ async function askHold(client, { marker, hostLabel, notes, prepared }) {
         }, 6000);
       }),
     ]);
-    if (!['held', 'unheld', 'none'].includes(answer))
+    if (!channelAnswers.includes(answer))
       return {
-        used: true,
         incomplete: `signInHold.ask returned ${JSON.stringify(answer)}, want held|unheld|none`,
       };
-    return { used: true, answer };
+    return { ok: true, answer };
   } catch (error) {
     return {
-      used: true,
       incomplete: `signInHold.ask failed: ${error?.message ?? error}`,
     };
   } finally {
@@ -533,53 +639,45 @@ async function askHold(client, { marker, hostLabel, notes, prepared }) {
   }
 }
 
-function matchPopup(info, known, openerId, heldUrl, control) {
-  if (info.type !== 'page' || known.has(info.targetId) || info.targetId === openerId) return false;
-  const url = info.url ?? '';
-  if (control) return url === heldUrl || url.includes('/held');
-  return url === heldUrl || url.startsWith('about:blank#') || url.includes('/held');
+function targetInfos(result) {
+  const infos = result?.targetInfos;
+  return Array.isArray(infos)
+    ? infos.filter((info) => typeof info?.targetId === 'string' && info.targetId)
+    : null;
 }
 
-function exactPopups(infos, known, openerId, markerUrl) {
+function exactPopups(infos, known, openerId, urls) {
   return infos.filter(
     (info) =>
       info.type === 'page' &&
       !known.has(info.targetId) &&
-      info.url === markerUrl &&
-      info.openerId === openerId
+      info.openerId === openerId &&
+      urls.includes(info.url)
   );
 }
 
-async function askedPopup(reader, { known, openerId, markerUrl, budget, notes }) {
+const popupSnapshot = (reader) =>
+  outcome(Promise.resolve().then(() => reader.send('Target.getTargets', {})));
+
+async function findPopup(reader, { known, openerId, urls }, budget) {
   let matched = 0;
   let failed = null;
   const popup = await until(async () => {
-    const listed = await outcome(reader.send('Target.getTargets', {}));
+    const listed = await popupSnapshot(reader);
     if (!listed.ok) {
       failed = String(listed.error?.message ?? listed.error);
       return null;
     }
     failed = null;
-    const found = exactPopups(listed.result?.targetInfos ?? [], known, openerId, markerUrl);
+    const found = exactPopups(targetInfos(listed.result) ?? [], known, openerId, urls);
     matched = found.length;
     return matched === 1 ? found[0] : null;
   }, budget);
-  note(notes, 'sign-in-hold.ask-cleanup', {
-    markerUrl,
-    openerId,
-    matched,
-    failed,
-    targetId: popup?.targetId ?? null,
-  });
-  if (popup) return { popup };
-  const why = failed
-    ? `Target.getTargets failed: ${failed}`
-    : `${matched} page targets at ${markerUrl} opened by ${openerId}`;
-  return { reason: `popup not identified exactly (${why}), nothing closed` };
+  return { popup, matched, failed };
 }
 
-async function moveHeldPopup(reader, raw, heldUrl, budget, internalSessions) {
-  if (raw.url === heldUrl) return raw;
+async function moveHeldPopup(reader, raw, heldUrl, internalSessions) {
+  if (raw.url === heldUrl) return;
   const attached = await outcome(
     reader.send('Target.attachToTarget', { targetId: raw.targetId, flatten: true })
   );
@@ -589,14 +687,53 @@ async function moveHeldPopup(reader, raw, heldUrl, budget, internalSessions) {
     await outcome(reader.send('Target.detachFromTarget', { sessionId: attached.result.sessionId }));
     internalSessions.delete(attached.result.sessionId);
   }
-  const moved = await until(
-    async () => {
-      const info = await outcome(reader.send('Target.getTargetInfo', { targetId: raw.targetId }));
-      return info.ok && info.result?.targetInfo?.url === heldUrl ? info.result.targetInfo : null;
-    },
-    Math.min(budget, 2000)
+}
+
+async function evaluateHold(reader, sessionId, plan, notes) {
+  const asked = await outcome(
+    (async () =>
+      reader.send(
+        'Runtime.evaluate',
+        {
+          expression: holdExpression(plan),
+          awaitPromise: true,
+          returnByValue: true,
+          userGesture: true,
+        },
+        sessionId
+      ))()
   );
-  return moved ? Object.assign(raw, moved) : raw;
+  if (!asked.ok)
+    return { incomplete: `hold evaluate failed: ${asked.error?.message ?? asked.error}` };
+  if (asked.result?.exceptionDetails)
+    return { incomplete: 'window.open evaluate raised an exception' };
+  const value = asked.result?.result?.value;
+  if (value?.stale === true) {
+    note(notes, 'sign-in-hold.stale', {
+      href: '',
+      committed: value.committed === true,
+      bound: value.bound === true,
+    });
+    return { incomplete: 'opener document changed before window.open' };
+  }
+  if (value === '[redacted]') return { incomplete: 'window.open reply was redacted' };
+  if (value == null) return { incomplete: 'window.open reply was empty' };
+  if (value.opened === false)
+    return { incomplete: 'window.open returned null', holdAnswer: 'missing' };
+  if (
+    asked.result.result.type !== 'object' ||
+    value.opened !== true ||
+    value.proof !== plan.binding.token
+  )
+    return { incomplete: 'window.open did not confirm opening in the verified opener document' };
+  const answers = plan.control
+    ? ['none']
+    : plan.askHook
+      ? ['pending']
+      : [...channelAnswers, 'timeout', 'invalid'];
+  if (!answers.includes(value.answer))
+    return { incomplete: 'window.open returned an unrecognized hold answer' };
+  return { opened: true, answer: value.answer };
 }
 
 async function heldPopup({
@@ -618,101 +755,92 @@ async function heldPopup({
   const openerUrl = control
     ? `${ordinary}/doc?n=opener-${tag}`
     : `${openerOrigin}/doc?n=opener-${tag}`;
-  const opened = await openPage(reader, openerUrl, notes, internalSessions);
+  const markerUrl = `about:blank#${MARK_PREFIX}${marker}`;
+  const binding = openerBinding(openerUrl);
+  const opened = await openPage(reader, openerUrl, notes, internalSessions, binding);
   if (!opened.ok)
     return { incomplete: `observer setup failed: ${opened.error?.message ?? opened.error}` };
-  if (opened.result.incomplete) return { live: false, incomplete: opened.result.incomplete };
-  const { sessionId, targetId: openerId } = opened.result;
-  const before = await outcome(reader.send('Target.getTargets', {}));
-  const known = new Set((before.result?.targetInfos ?? []).map((info) => info.targetId));
+  if (opened.result.incomplete)
+    return {
+      live: false,
+      incomplete: opened.result.incomplete,
+      openerId: opened.result.targetId,
+    };
+  const { sessionId, targetId: openerId, token } = opened.result;
+  const before = await popupSnapshot(reader);
+  const infos = targetInfos(before.result);
+  if (!infos)
+    return {
+      live: false,
+      incomplete: 'before-open Target.getTargets snapshot unavailable',
+      openerId,
+    };
+  const match = {
+    known: new Set(infos.map((info) => info.targetId)),
+    openerId,
+    urls: control ? [heldUrl] : [markerUrl, heldUrl],
+  };
+  const cleanupFailure = async (failure, phase) => {
+    const { popup, matched, failed } = await findPopup(reader, match, Math.min(budget, 1000));
+    note(notes, `sign-in-hold.${phase}-cleanup`, {
+      markerUrl,
+      openerId,
+      matched,
+      failed,
+      targetId: popup?.targetId ?? null,
+    });
+    const result = { live: false, ...failure, openerId };
+    if (popup) return { ...result, targetId: popup.targetId };
+    if (phase === 'ask') {
+      const why = failed
+        ? `Target.getTargets failed: ${failed}`
+        : `${matched} matching page targets opened by ${openerId}`;
+      result.incomplete += `; popup not identified exactly (${why}), nothing closed`;
+    }
+    return result;
+  };
   const useAsk = !control && typeof client?.signInHold?.ask === 'function';
   const hostLabel = hostLabelOf(openerOrigin ?? ordinary);
   const prepared = await prepareHold(client, { useAsk, marker, hostLabel, notes, budget });
   if (prepared?.incomplete) return { incomplete: prepared.incomplete, openerId };
-  const asked = await outcome(
-    reader.send(
-      'Runtime.evaluate',
-      {
-        expression: holdExpression(control, ordinary, tag, marker, heldUrl, { askHook: useAsk }),
-        awaitPromise: true,
-        returnByValue: true,
-        userGesture: true,
-      },
-      sessionId
-    )
+  const asked = await evaluateHold(
+    reader,
+    sessionId,
+    { control, askHook: useAsk, binding: { ...binding, token }, heldUrl, markerUrl, marker },
+    notes
   );
-  if (!asked.ok)
-    return {
-      live: false,
-      incomplete: `hold evaluate failed: ${asked.error?.message ?? asked.error}`,
-      openerId,
-    };
-  let holdAnswer = asked.result?.result?.value?.answer ?? 'missing';
-  const openedPopup = asked.result?.result?.value?.opened;
+  if (asked.opened !== true) return cleanupFailure(asked, 'open');
+  let holdAnswer = asked.answer;
   if (useAsk) {
     const askedHold = await askHold(client, { marker, hostLabel, notes, prepared });
-    if (askedHold.incomplete) {
-      const found = await askedPopup(reader, {
-        known,
-        openerId,
-        markerUrl: `about:blank#${MARK_PREFIX}${marker}`,
-        budget: Math.min(budget, 1000),
-        notes,
-      });
-      if (!found.popup)
-        return { live: false, incomplete: `${askedHold.incomplete}; ${found.reason}`, openerId };
-      return {
-        live: false,
-        incomplete: askedHold.incomplete,
-        openerId,
-        targetId: found.popup.targetId,
-      };
-    }
+    if (askedHold.ok !== true) return cleanupFailure(askedHold, 'ask');
     holdAnswer = askedHold.answer;
   }
   note(notes, 'sign-in-hold.hold', {
     holdAnswer,
     control: Boolean(control),
-    opened: openedPopup,
+    opened: true,
     askHook: useAsk,
     ...(prepared ? { prepared: true } : {}),
   });
-  if (openedPopup === false)
-    return {
-      live: false,
-      incomplete: 'window.open returned null',
-      holdAnswer,
-      openerId,
-    };
-  const raw = await until(async () => {
-    const listed = await outcome(reader.send('Target.getTargets', {}));
-    if (!listed.ok) return null;
-    return (
-      (listed.result?.targetInfos ?? []).find((info) =>
-        matchPopup(info, known, openerId, heldUrl, control)
-      ) ?? null
-    );
-  }, budget);
+  const { popup: raw } = await findPopup(reader, match, budget);
   if (!raw) {
     return {
       live: false,
-      incomplete: 'popup target did not appear in the raw leg within the budget',
+      incomplete: 'raw leg did not identify exactly one new popup for the verified opener',
       holdAnswer,
       openerId,
     };
   }
-  if (!control) await moveHeldPopup(reader, raw, heldUrl, budget, internalSessions);
-  const settled = await until(
-    async () => {
-      const info = await outcome(reader.send('Target.getTargetInfo', { targetId: raw.targetId }));
-      if (!info.ok) return null;
-      if (info.result?.targetInfo?.url === heldUrl || control) return info.result.targetInfo;
-      return info.result?.targetInfo ?? null;
-    },
-    Math.min(budget, 3000)
+  if (!control) await moveHeldPopup(reader, raw, heldUrl, internalSessions);
+  const read = await rawReadable(
+    reader,
+    raw.targetId,
+    mark,
+    notes,
+    Math.min(budget, 3000),
+    heldUrl
   );
-  const rawUrl = settled?.url ?? raw.url ?? heldUrl;
-  const read = await rawReadable(reader, raw.targetId, mark, notes, Math.min(budget, 3000));
   if (!read.readable)
     return {
       live: false,
@@ -724,7 +852,7 @@ async function heldPopup({
   const measured = await measureClient({
     client,
     rawId: raw.targetId,
-    rawUrl,
+    rawUrl: heldUrl,
     mark,
     discovery,
     eventStart,
@@ -737,7 +865,7 @@ async function heldPopup({
     holdAnswer: control ? 'none' : holdAnswer,
     openerId,
     targetId: raw.targetId,
-    rawUrl,
+    rawUrl: heldUrl,
     ...measured,
     held,
   };
@@ -824,6 +952,17 @@ async function callbackTab({
   };
 }
 
+async function enableDiscovery(client) {
+  const enabled = await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
+  if (!enabled.ok) return 'rejected';
+  return enabled.result &&
+    typeof enabled.result === 'object' &&
+    !Array.isArray(enabled.result) &&
+    Array.isArray(client.events)
+    ? 'enabled'
+    : 'unavailable';
+}
+
 export async function signInHold({
   client,
   reader,
@@ -843,10 +982,17 @@ export async function signInHold({
   if (!ordinary) return { incomplete: 'missing {ordinary} placeholder' };
   if (!cross && (String(mode).startsWith('callback') || mode === 'ordinary-authorize'))
     return { incomplete: 'missing {cross} placeholder' };
+  const ordinaryLeg = control || mode === 'ordinary-popup' || mode === 'ordinary-authorize';
   if (discovery) {
-    await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
+    const state = await enableDiscovery(client);
+    if (state !== 'enabled' && !(ordinaryLeg && state === 'rejected'))
+      return { live: false, incomplete: 'client target discovery unavailable' };
     await outcome(reader.send('Target.setDiscoverTargets', { discover: true }));
-    notes.push('sign-in-hold.discovery: setDiscoverTargets discover=true');
+    notes.push(
+      state === 'rejected'
+        ? 'sign-in-hold.discovery: client rejected discovery'
+        : 'sign-in-hold.discovery: setDiscoverTargets discover=true'
+    );
   }
 
   const built =
@@ -862,7 +1008,7 @@ export async function signInHold({
           discovery,
           internalSessions,
           eventStart,
-          control: control || mode === 'ordinary-popup',
+          control: ordinaryLeg,
         })
       : String(mode).startsWith('callback') || mode === 'ordinary-authorize'
         ? await callbackTab({
@@ -877,7 +1023,7 @@ export async function signInHold({
             discovery,
             internalSessions,
             eventStart,
-            control: control || mode === 'ordinary-authorize',
+            control: ordinaryLeg,
           })
         : { incomplete: `unknown signInHold mode ${mode}` };
 

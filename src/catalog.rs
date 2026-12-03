@@ -257,6 +257,8 @@ pub struct ProtectedOrigins {
 pub struct DocumentLockRule {
     pub commands: String,
     pub withhold_events: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projected_tree_reads: Option<Vec<String>>,
 }
 
 fn default_protected_refusal() -> String {

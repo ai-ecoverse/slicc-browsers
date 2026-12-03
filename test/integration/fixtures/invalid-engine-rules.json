@@ -2,6 +2,11 @@
   { "field": "extensionWorlds.schemes", "value": ["UPPER"], "error": "extensionWorlds.schemes" },
   { "field": "sealedAllowed", "value": ["*.enable"], "error": "sealedAllowed" },
   { "field": "sealedAllowed", "value": ["Runtime.*"], "error": "sealedAllowed" },
+  {
+    "field": "documentLock.projectedTreeReads",
+    "value": ["Runtime.evaluate"],
+    "error": "documentLock.projectedTreeReads"
+  },
   { "field": "sealedContent", "value": ["*.*"], "error": "sealedContent" },
   { "field": "unparseable", "value": "open", "error": "unparseable" },
   { "field": "hosts", "value": ["UPPER.example"], "error": "hosts" },

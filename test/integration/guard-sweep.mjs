@@ -103,6 +103,7 @@ export const liveNeedsGuard = new Map([
   ['C6.deleteCookies', every],
   ['C6.storage-getCookies', every],
   ['C6.clearDataForOrigin', every],
+  ['C8.sealed-attach.trees', ['ordinary']],
   ['C8.sealed-attach.burst', ['ordinary']],
   ['C8.protected-error-page', ['seven']],
   ['C8.protected-error-page.query', ['seven']],

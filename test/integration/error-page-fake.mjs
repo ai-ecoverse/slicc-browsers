@@ -392,6 +392,8 @@ export function chrome({ denyShapes = false } = {}) {
     if (sessionId && method.endsWith('.enable'))
       sessions.get(sessionId).domains.add(method.split('.')[0]);
     if (method === 'Page.getFrameTree') return { frameTree: { frame: tab.frame } };
+    if (method === 'Page.getResourceTree')
+      return { frameTree: { frame: tab.frame, resources: [{ url: tab.url, type: 'Document' }] } };
     if (method === 'Page.getNavigationHistory')
       return {
         currentIndex: tab.index,

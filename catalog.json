@@ -791,13 +791,19 @@
     },
     "unparseable": "protected",
     "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
-    "documentLock": { "commands": "sealedAllowed", "withholdEvents": "sealedEvents" },
+    "documentLock": {
+      "commands": "sealedAllowed",
+      "withholdEvents": "sealedEvents",
+      "projectedTreeReads": ["Page.getFrameTree", "Page.getResourceTree"]
+    },
     "sealedAllowed": [
       "Page.navigate",
       "Page.reload",
       "Page.navigateToHistoryEntry",
       "Page.stopLoading",
       "Page.getNavigationHistory",
+      "Page.getFrameTree",
+      "Page.getResourceTree",
       "Page.close",
       "Page.bringToFront",
       "Page.setLifecycleEventsEnabled",

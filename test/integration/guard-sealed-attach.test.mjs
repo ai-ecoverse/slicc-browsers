@@ -5,10 +5,11 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { waitFor } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
+import { protectedOrigins } from '../../protected.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
 import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
-
+import { sealedTreeReader } from './sealed-tree-reader.mjs';
 import { connectPuppeteer } from './stock-puppeteer.mjs';
 
 for (const workerRules of [false, true])
@@ -49,6 +50,112 @@ for (const workerRules of [false, true])
       }
     }
   );
+
+const treeCase = (worker, shape) => 'sealed metadata fixture: ' + [worker, shape ?? 'projected'];
+for (const [workerRules, rawMethod, originOnly] of [
+  [false, null],
+  [true, null],
+  [false, 'Page.getFrameTree'],
+  [true, 'Page.getResourceTree'],
+  [false, 'Page.getFrameTree', 'raw securityOrigin'],
+])
+  test(treeCase(workerRules, originOnly ?? rawMethod), async () => {
+    const fake = chrome(),
+      reader = fake.connect(),
+      wire = fake.connect();
+    const guard = emulatedGuard(
+      { client: wire, unguarded: reader },
+      { protectedOrigins: catalog.protectedOrigins, workerRules }
+    );
+    try {
+      let injected = false;
+      if (rawMethod) {
+        const send = guard.client.send;
+        guard.client.send = async (method, params, sid) => {
+          const reply = await send(method, params, sid);
+          const frame = fake.tabOf(sid)?.frame;
+          if (method !== rawMethod || !frame?.unreachableUrl) return reply;
+          injected = true;
+          if (originOnly) {
+            const tree = structuredClone(reply);
+            tree.frameTree.frame.securityOrigin = tree.frameTree.frame.url;
+            return tree;
+          }
+          return {
+            frameTree: {
+              frame: { ...frame, name: 'fixture document title' },
+              ...(method === 'Page.getResourceTree'
+                ? { resources: [{ url: frame.unreachableUrl, type: 'Document' }] }
+                : {}),
+            },
+          };
+        };
+      }
+      const {
+        results: [row],
+      } = await run(
+        {
+          ...vectors,
+          vectors: vectors.vectors.filter((v) => v.id === 'C8.sealed-attach.trees'),
+          variants: { prompt: 0 },
+        },
+        {
+          client: guard.client,
+          unguarded: reader,
+          fixture: { log: async () => [] },
+          targets: {
+            ordinary: 'https://ordinary.test',
+            seven: 'https://seven.sliccy.ai',
+            client: 'https://client.test',
+            log: 'https://log.test',
+          },
+          settleScale: 0.1,
+        }
+      );
+      assert.equal(injected, Boolean(rawMethod));
+      assert.deepEqual(
+        [row.control, row.live, row.guarded],
+        ['pass', 'pass', rawMethod ? 'fail' : 'pass'],
+        JSON.stringify(row)
+      );
+      assert.equal(row.observations.guarded.frameTreeProjected, rawMethod !== 'Page.getFrameTree');
+      assert.equal(
+        row.observations.guarded.resourceTreeProjected,
+        rawMethod !== 'Page.getResourceTree'
+      );
+    } finally {
+      await guard.stop();
+    }
+  });
+
+test('sealed tree dispatch requires the engine filter and delivery rechecks the independent loader', async () => {
+  const root = {
+    id: 'f',
+    loaderId: 'first',
+    url: catalog.protectedOrigins.errorPage.url,
+    unreachableUrl: 'https://seven.sliccy.ai/tree-fixture',
+  };
+  const engine = protectedOrigins(catalog.protectedOrigins),
+    frames = new Map([['t', root]]),
+    shields = new Map([['private-observer', { targetId: 't' }]]),
+    sessions = new Map([['client', 't']]);
+  const reader = {
+    send: async (m, p, s) => {
+      assert.equal(m, 'Page.getFrameTree');
+      assert.equal(s, 'private-observer');
+      return { frameTree: { frame: frames.get('t') } };
+    },
+  };
+  const plans = (c) =>
+    sealedTreeReader(c, reader, frames, shields, sessions, () => {}, { facts: (f) => f });
+  await assert.rejects(
+    plans({ ...engine, command: () => ({ action: 'allow' }) })('Page.getFrameTree', {}, 'client'),
+    /slicc: refused/
+  );
+  const release = await plans(engine)('Page.getResourceTree', {}, 'client');
+  frames.set('t', { ...root, loaderId: 'second' });
+  await assert.rejects(release({ frameTree: { frame: root, resources: [] } }), /slicc: refused/);
+});
 
 test('stock tab initialization cannot expose or read an actual protected page', async () => {
   const info = { targetId: 'tab', type: 'tab', url: 'https://seven.sliccy.ai/private' };
@@ -106,6 +213,7 @@ test('stock tab initialization cannot expose or read an actual protected page', 
 });
 
 for (const [mode, mutant] of [
+  ['trees', false],
   ['burst', false],
   ['burst', 'Log.entryAdded'],
   ['burst', 'Audits.issueAdded'],

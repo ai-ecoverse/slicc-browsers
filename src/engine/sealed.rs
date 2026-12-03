@@ -19,6 +19,15 @@ pub(super) fn preload(method: &str, params: &Value, sources: &[String]) -> bool 
             .is_some_and(|s| sources.iter().any(|v| v == s))
 }
 
+pub(super) fn metadata_filter(method: &str) -> Option<&'static str> {
+    match method {
+        "Page.getFrameTree" | "Page.getResourceTree" => Some("frameTree"),
+        "Target.getTargetInfo" => Some("targetInfo"),
+        "Target.getTargets" => Some("targetInfos"),
+        _ => None,
+    }
+}
+
 pub(super) fn ack(method: &str) -> bool {
     method.ends_with(".enable")
         || method.starts_with("Emulation.set")

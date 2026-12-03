@@ -66,8 +66,9 @@ type ProtectedOrigins struct {
 }
 
 type DocumentLockRule struct {
-	Commands       string `json:"commands"`
-	WithholdEvents string `json:"withholdEvents"`
+	Commands           string   `json:"commands"`
+	WithholdEvents     string   `json:"withholdEvents"`
+	ProjectedTreeReads []string `json:"projectedTreeReads,omitempty"`
 }
 
 type ProtectedZone struct {

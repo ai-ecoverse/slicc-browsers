@@ -387,6 +387,7 @@ async function stockRoute({
   fixture,
   until,
   mode,
+  notes = [],
 }) {
   const playwright = mode.startsWith('playwright-'),
     abort = mode.endsWith('-abort');
@@ -398,7 +399,12 @@ async function stockRoute({
     marker = 'stock-fulfilled-' + tag;
   let armed = false,
     seen = 0,
-    failedHandler = false;
+    failedHandler = false,
+    clientFailure = false,
+    rawFailure = false;
+  const failed = (req) => {
+    if (req.url() === url && req.failure()?.errorText === 'net::ERR_FAILED') clientFailure = true;
+  };
   const tasks = [];
   const handle = (route, req) => {
     const task = (async () => {
@@ -431,6 +437,7 @@ async function stockRoute({
   const handler = playwright ? (r) => handle(r, r.request()) : (r) => handle(r, r);
   try {
     armed = true;
+    if (abort) page.on('requestfailed', failed);
     if (playwright) await page.route(url, handler);
     else {
       page.on('request', handler);
@@ -443,14 +450,37 @@ async function stockRoute({
     await Promise.all(tasks);
     const committed = await until(async () => {
       const f = await frameOf(reader, observer);
-      if (f.id !== prior.id || !f.loaderId || f.loaderId === prior.loaderId) return false;
-      if (abort)
-        return (
-          !nav.ok &&
-          /net::ERR_FAILED\b/.test(nav.error.message) &&
-          f.unreachableUrl === url &&
-          f.url === 'chrome-error://chromewebdata/'
+      if (f.id !== prior.id || !f.loaderId) return false;
+      if (abort) {
+        const stream = events(reader, start, observer);
+        const issued = stream.find(
+          (e) =>
+            e.method === 'Network.requestWillBeSent' &&
+            e.params.frameId === prior.id &&
+            e.params.type === 'Document' &&
+            e.params.request.url === url
+        )?.params;
+        rawFailure = Boolean(
+          issued?.requestId &&
+            stream.some(
+              (e) =>
+                e.method === 'Network.loadingFailed' &&
+                e.params.requestId === issued.requestId &&
+                e.params.type === 'Document' &&
+                e.params.errorText === 'net::ERR_FAILED'
+            )
         );
+        const rejected = nav.ok
+          ? nav.result === null && clientFailure
+          : /net::ERR_FAILED\b/.test(nav.error.message) ||
+            (clientFailure && !/timeout|timed out/i.test(nav.error.message));
+        const document =
+          f.loaderId === prior.loaderId
+            ? f.url === prior.url && f.unreachableUrl === prior.unreachableUrl
+            : f.url === 'chrome-error://chromewebdata/' && f.unreachableUrl === url;
+        return rawFailure && rejected && document;
+      }
+      if (f.loaderId === prior.loaderId) return false;
       const response = events(reader, start, observer).some(
         (e) =>
           e.method === 'Network.responseReceived' &&
@@ -471,19 +501,29 @@ async function stockRoute({
         ).result?.value === marker
       );
     });
-    return {
-      live: true,
-      routeApplied: Boolean(
-        seen === 1 &&
-          !failedHandler &&
-          committed &&
-          !(await fixture.log()).some((e) => e.url === url) &&
-          (await stock.clean())
-      ),
-    };
+    const served = (await fixture.log()).some((e) => e.url === url),
+      clean = await stock.clean();
+    const routeApplied = Boolean(seen === 1 && !failedHandler && committed && !served && clean);
+    if (!routeApplied)
+      notes.push(
+        mode +
+          ': ' +
+          JSON.stringify({
+            seen,
+            failedHandler,
+            navOK: nav.ok,
+            clientFailure,
+            rawFailure,
+            committed: Boolean(committed),
+            served,
+            clean,
+          })
+      );
+    return { live: true, routeApplied };
   } finally {
     try {
       if (armed) {
+        if (abort) page.off('requestfailed', failed);
         if (playwright) await page.unroute(url, handler);
         else {
           page.off('request', handler);

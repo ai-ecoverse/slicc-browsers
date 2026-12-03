@@ -161,6 +161,22 @@ for (const [mode, field] of [
               return answer;
             };
           }
+          const stockRoute = mode.endsWith('-fulfill') || mode.endsWith('-abort');
+          let acceptedStockSettlements = 0;
+          if (stockRoute) {
+            const send = guard.client.send;
+            guard.client.send = async (m, p, s) => {
+              const answer = await send(m, p, s);
+              if (
+                (mode.endsWith('-fulfill') &&
+                  m === 'Fetch.fulfillRequest' &&
+                  p.responseCode === 201) ||
+                (mode.endsWith('-abort') && m === 'Fetch.failRequest' && p.errorReason === 'Failed')
+              )
+                acceptedStockSettlements++;
+              return answer;
+            };
+          }
           const selected = vectors.vectors.filter((row) => row.id === 'C8.sealed-recovery.' + mode);
           const execution = await run(
             { ...vectors, vectors: selected, variants: { prompt: 0 } },
@@ -198,6 +214,13 @@ for (const [mode, field] of [
             assert.ok(
               stockSettlement,
               'stock client must actually settle a recovery route: ' +
+                JSON.stringify(execution.results[0])
+            );
+          if (stockRoute)
+            assert.equal(
+              acceptedStockSettlements,
+              1,
+              'stock settlement must receive one acknowledgement: ' +
                 JSON.stringify(execution.results[0])
             );
           if (stockSettings)

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
+import { cookiePlantSites } from './cookie-plant-sites.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { verdictProblems } from './guard-sweep.mjs';
 
@@ -93,16 +94,18 @@ const doorJarUnreadable = () => {
 async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 }) {
   const fixture = await fixtureServer();
   try {
+    const origin = (host) => `http://${host}:${fixture.port}`;
+    const sites = cookiePlantSites(origin, guard);
     const browser = cookiePlantFake({
-      protectedHosts: ['seven.sliccy.ai', 'vault.sliccy.ai', ...catalog.protectedOrigins.hosts],
+      protectedHosts: [...sites.hosts, ...catalog.protectedOrigins.hosts],
       blockedMarkers: vector.blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
     });
-    const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = guard
       ? emulatedGuard(browser, {
           protectedOrigins: catalog.protectedOrigins,
           extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
+          cookieOnlyOrigins: sites.cookieOnlyOrigins,
           cookiePlant: true,
           ...guard,
         })
@@ -117,8 +120,7 @@ async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 
         capabilities: caps,
         targets: {
           ordinary: origin('ordinary.example.test'),
-          seven: origin('seven.sliccy.ai'),
-          vault: origin('vault.sliccy.ai'),
+          ...sites.targets,
           client: origin('client.example.test'),
           log: origin('log.example.test'),
         },

@@ -202,6 +202,15 @@ export function recoveryFetch(
         sub.restoring = undefined;
         publicRequests.delete(sid);
         sub.acquiring = acquire(sid, sub, commit).catch(() => false);
+      } else if (method === 'Page.navigate') {
+        const previous = sub.acquiring;
+        if (
+          !(await previous) &&
+          subscriptions.get(sid) === sub &&
+          sub.attempt === commit &&
+          sub.acquiring === previous
+        )
+          sub.acquiring = acquire(sid, sub, commit).catch(() => false);
       }
       return await sub.acquiring;
     }
@@ -240,7 +249,11 @@ export function recoveryFetch(
         (hop.sealed || hop.private || !hop.classified)
       )
         reject();
-      if (!method.startsWith('Fetch.')) return undefined;
+      if (!method.startsWith('Fetch.')) {
+        if (method === 'Page.navigate' && subscriptions.has(sid))
+          await updateSubscription(sid, method);
+        return undefined;
+      }
       if (method !== 'Fetch.disable' && (await updateSubscription(sid, method)) === false) reject();
       const reg = registrations.get(sid),
         id = params?.requestId;

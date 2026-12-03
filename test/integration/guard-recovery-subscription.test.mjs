@@ -53,12 +53,13 @@ function ordinarySeed() {
     url: 'chrome-error://chromewebdata/',
     unreachableUrl: failed,
   });
-  const commit = async (frame, source = observer) => {
+  const observeCommit = (frame, source = observer) => {
     frames.set(targetId, frame);
     const e = { method: 'Page.frameNavigated', sessionId: source, params: { frame } };
     reader.events.push(e);
-    await policy.committed(e);
+    return e;
   };
+  const commit = (frame, source) => policy.committed(observeCommit(frame, source));
   const pause = (requestId, url = ordinary + '/next') => ({
     method: 'Fetch.requestPaused',
     sessionId: sid,
@@ -80,6 +81,7 @@ function ordinarySeed() {
     scope,
     seal,
     commit,
+    observeCommit,
     pause,
     failed,
     ordinary,
@@ -143,6 +145,37 @@ test('a preconfigured ordinary route acquires distinct authority at each verifie
   await h.commit(h.seal('disabled'));
   assert.equal(h.wire.length, count);
   assert.equal(await h.policy.event(h.pause('after-disable')), null);
+});
+
+test('client navigation consumes an already observed shield commit before the target publishes its pending URL', async () => {
+  const h = ordinarySeed();
+  (await h.scope())({});
+  h.observeCommit(h.seal('committed'));
+  assert.equal(await h.scope('Page.navigate', { url: h.ordinary + '/next' }), undefined);
+  assert.equal(h.wire.at(-1)[0], 'Fetch.enable');
+  assert.equal(h.reads.at(-1), 'Target.getTargetInfo');
+  h.setInfo(h.ordinary + '/next');
+  const projected = await h.policy.event(h.pause('after-commit'));
+  assert.equal(projected.params.request.url, h.ordinary + '/next');
+  assert.deepEqual(projected.params.request.headers, {});
+});
+
+test('a lagging live target can qualify before client navigation, but a pending destination cannot establish a lease', async () => {
+  for (const qualify of [false, true]) {
+    const h = ordinarySeed();
+    (await h.scope())({});
+    h.setInfo(h.open.url);
+    await h.commit(h.seal('new'));
+    assert.equal(h.wire.length, 0);
+    h.setInfo(qualify ? h.failed : h.ordinary + '/next');
+    await h.scope('Page.navigate', { url: h.ordinary + '/next' });
+    assert.equal(
+      h.wire.some(([method]) => method === 'Fetch.enable'),
+      qualify
+    );
+    h.setInfo(h.ordinary + '/next');
+    assert.equal(Boolean(await h.policy.event(h.pause('request'))), qualify);
+  }
 });
 
 test('preconfigured recovery needs a current independent commit, a matching failed target and compatible filters', async () => {

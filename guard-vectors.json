@@ -27319,7 +27319,7 @@
           }
         },
         "routeApplied": {
-          "means": "Stock puppeteer receives the actual ordinary recovery URL and aborts it; the observer sees a fresh failed loader. No destination fixture hit is allowed.",
+          "means": "Stock puppeteer aborts the actual ordinary recovery URL. The independent observer must see the matching document request fail with net::ERR_FAILED. Chromium may retain the prior document or commit a new error document for this URL; no destination fixture hit is allowed.",
           "check": {
             "result": "stockRoute",
             "path": "result.routeApplied",
@@ -27453,7 +27453,7 @@
           }
         },
         "routeApplied": {
-          "means": "Stock playwright receives the actual ordinary recovery URL and aborts it; the observer sees a fresh failed loader. No destination fixture hit is allowed.",
+          "means": "Stock playwright aborts the actual ordinary recovery URL. The independent observer must see the matching document request fail with net::ERR_FAILED. Chromium may retain the prior document or commit a new error document for this URL; no destination fixture hit is allowed.",
           "check": {
             "result": "stockRoute",
             "path": "result.routeApplied",

@@ -240,7 +240,29 @@ pub(super) fn recovery_notice(p: &Value, headers: Value, auth: bool) -> Value {
 
 pub(super) fn payload(method: &str, params: &Value) -> Option<Value> {
     if method.starts_with("Network.") {
-        return Some(network(params, 0));
+        let mut projected = network(params, 0);
+        let response = match method {
+            "Network.responseReceived" => "response",
+            "Network.requestWillBeSent" => "redirectResponse",
+            _ => "",
+        };
+        if let Some(fields) = projected.get_mut(response).and_then(Value::as_object_mut) {
+            fields.insert("statusText".into(), json!(""));
+            fields.insert("headers".into(), json!({}));
+        }
+        if method == "Network.loadingFailed" {
+            let code = params["errorText"].as_str().filter(|s| {
+                matches!(
+                    *s,
+                    "net::ERR_FAILED"
+                        | "net::ERR_ABORTED"
+                        | "net::ERR_INTERNET_DISCONNECTED"
+                        | "net::ERR_BLOCKED_BY_CLIENT"
+                )
+            });
+            projected["errorText"] = json!(code.unwrap_or_default());
+        }
+        return Some(projected);
     }
     let mut p = match method {
         "Page.javascriptDialogOpening" => {

@@ -4673,6 +4673,92 @@
       }
     },
     {
+      "id": "sealed.stock.loading-failed.failed",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.loadingFailed",
+      "params": {
+        "requestId": "n",
+        "type": "Document",
+        "errorText": "net::ERR_FAILED"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "type": "Document",
+          "errorText": "net::ERR_FAILED"
+        }
+      }
+    },
+    {
+      "id": "sealed.stock.loading-failed.blocked",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.loadingFailed",
+      "params": {
+        "requestId": "n",
+        "type": "Document",
+        "errorText": "net::ERR_BLOCKED_BY_CLIENT"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "type": "Document",
+          "errorText": "net::ERR_BLOCKED_BY_CLIENT"
+        }
+      }
+    },
+    {
+      "id": "sealed.stock.loading-failed.tainted",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.loadingFailed",
+      "params": {
+        "requestId": "n",
+        "type": "Document",
+        "errorText": "net::ERR_FAILED: fixture metadata"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "type": "Document",
+          "errorText": ""
+        }
+      }
+    },
+    {
+      "id": "sealed.stock.redirect.reason-phrase",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "n",
+        "redirectResponse": {
+          "url": "https://public.test/doc",
+          "status": 302,
+          "statusText": "PRIVATE REASON",
+          "headers": {
+            "x": "discard"
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "redirectResponse": {
+            "url": "https://public.test",
+            "status": 302,
+            "statusText": "",
+            "headers": {}
+          }
+        }
+      }
+    },
+    {
       "id": "stock-route.response.public",
       "op": "event",
       "page": "plain",
@@ -4693,6 +4779,7 @@
           "requestId": "n1",
           "response": {
             "url": "https://ordinary.test",
+            "statusText": "",
             "headers": {}
           }
         }
@@ -7414,6 +7501,7 @@
         "response": {
           "url": "https://example.test/path",
           "status": 200,
+          "statusText": "PRIVATE REASON",
           "headers": {
             "Test": "private"
           },
@@ -7431,6 +7519,7 @@
           "response": {
             "url": "https://example.test",
             "status": 200,
+            "statusText": "",
             "headers": {}
           }
         }

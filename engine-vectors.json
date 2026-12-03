@@ -1743,6 +1743,9 @@
       "op": "reply",
       "page": "sealedMixed",
       "method": "Runtime.enable",
+      "params": {},
+      "addressed": "sealed-root",
+      "observed": { "mixed": true, "revision": "v1" },
       "result": {},
       "expect": {
         "result": {}
@@ -1753,6 +1756,9 @@
       "op": "reply",
       "page": "sealedMixed",
       "method": "Runtime.enable",
+      "params": {},
+      "addressed": "sealed-root",
+      "observed": { "mixed": true, "revision": "v1" },
       "result": {
         "content": "unexpected"
       },
@@ -2097,6 +2103,348 @@
       "result": {},
       "expect": {
         "result": {}
+      }
+    },
+    {
+      "id": "command.stock-sealed.Runtime.enable",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Runtime.enable",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.stock-sealed.DOM.enable",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "DOM.enable",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.stock-sealed.CSS.enable",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "CSS.enable",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.stock-sealed.Audits.enable",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Audits.enable",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.stock-sealed.Target.setAutoAttach",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Target.setAutoAttach",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.stock-sealed.Emulation.setDeviceMetricsOverride",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Emulation.setDeviceMetricsOverride",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.stock-sealed.Emulation.setEmulatedMedia",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Emulation.setEmulatedMedia",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.sealed-preload.inert",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": {
+        "worldName": "utility",
+        "source": "//# sourceURL=pptr:internal"
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "sealedPreload"
+      }
+    },
+    {
+      "id": "command.sealed-preload.code",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": {
+        "worldName": "utility",
+        "source": "document.title"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "command.sealedMixed.no-proof",
+      "op": "command",
+      "page": "sealedMixed",
+      "method": "Runtime.enable",
+      "params": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "command.sealedMixed.public",
+      "op": "command",
+      "page": "sealedMixed",
+      "method": "Runtime.enable",
+      "params": {},
+      "addressed": "sealed-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "reply.sealedMixed.no-proof",
+      "op": "reply",
+      "page": "sealedMixed",
+      "method": "Runtime.enable",
+      "params": {},
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "event.sealed-prompt",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Page.javascriptDialogOpening",
+      "params": {
+        "frameId": "top",
+        "type": "prompt",
+        "url": "https://example.test/path?q",
+        "message": "private",
+        "defaultPrompt": "private",
+        "hasBrowserHandler": true
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "type": "prompt",
+          "url": "https://example.test",
+          "message": "",
+          "defaultPrompt": "",
+          "hasBrowserHandler": true
+        }
+      }
+    },
+    {
+      "id": "event.sealed-prompt-dismissed",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Page.javascriptDialogClosed",
+      "params": {
+        "frameId": "top",
+        "result": false,
+        "userInput": "private"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "result": false,
+          "userInput": ""
+        }
+      }
+    },
+    {
+      "id": "event.sealed-post",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "q",
+        "frameId": "top",
+        "loaderId": "l",
+        "request": {
+          "url": "https://ordinary.test/path?q#private",
+          "method": "POST",
+          "postData": "private",
+          "headers": {
+            "key": "value"
+          }
+        },
+        "initiator": {
+          "stack": {
+            "description": "private"
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "q",
+          "frameId": "top",
+          "loaderId": "l",
+          "request": {
+            "url": "https://ordinary.test",
+            "method": "POST"
+          }
+        }
+      }
+    },
+    {
+      "id": "event.sealed-late-frame",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.webSocketFrameReceived",
+      "params": {
+        "requestId": "q",
+        "timestamp": 2,
+        "response": {
+          "opcode": 1,
+          "mask": false,
+          "payloadData": "private"
+        }
+      },
+      "context": "retainedSeal",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "q",
+          "timestamp": 2,
+          "response": {
+            "opcode": 1,
+            "mask": false
+          }
+        }
+      }
+    },
+    {
+      "id": "command.recovered.Network.getRequestPostData",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getRequestPostData",
+      "params": {
+        "requestId": "q"
+      },
+      "addressed": "retainedSeal",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "reply.recovered.Network.getRequestPostData",
+      "op": "reply",
+      "page": "plain",
+      "method": "Network.getRequestPostData",
+      "params": {
+        "requestId": "q"
+      },
+      "addressed": "retainedSeal",
+      "result": {
+        "body": "retained"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "command.recovered.Audits.getEncodedResponse",
+      "op": "command",
+      "page": "plain",
+      "method": "Audits.getEncodedResponse",
+      "params": {
+        "requestId": "q",
+        "encoding": "png"
+      },
+      "addressed": "retainedSeal",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "reply.recovered.Audits.getEncodedResponse",
+      "op": "reply",
+      "page": "plain",
+      "method": "Audits.getEncodedResponse",
+      "params": {
+        "requestId": "q",
+        "encoding": "png"
+      },
+      "addressed": "retainedSeal",
+      "result": {
+        "body": "retained"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "command.recovered.Network.getResponseBodyForInterception",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBodyForInterception",
+      "params": {
+        "interceptionId": "i"
+      },
+      "addressed": "retainedSeal",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "reply.recovered.Network.getResponseBodyForInterception",
+      "op": "reply",
+      "page": "plain",
+      "method": "Network.getResponseBodyForInterception",
+      "params": {
+        "interceptionId": "i"
+      },
+      "addressed": "retainedSeal",
+      "result": {
+        "body": "retained"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
       }
     },
     {
@@ -10912,6 +11260,7 @@
     }
   ],
   "proofs": {
+    "retainedSeal": { "request": { "sealed": true, "requestId": "q", "interceptionId": "i" } },
     "sealed-root": {
       "sessionId": "S",
       "revision": "v1",

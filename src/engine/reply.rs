@@ -109,22 +109,6 @@ fn refuse(reason: &str) -> Reply {
     }
 }
 
-fn empty_world_setup(facts: &MeasuredReply, sources: &[String]) -> bool {
-    if facts.method != "Page.addScriptToEvaluateOnNewDocument" {
-        return false;
-    }
-    let Some(p) = facts.params.as_object() else {
-        return false;
-    };
-    p.len() == 2
-        && p.get("worldName")
-            .and_then(Value::as_str)
-            .is_some_and(|name| !name.is_empty())
-        && p.get("source")
-            .and_then(Value::as_str)
-            .is_some_and(|s| sources.iter().any(|v| v == s))
-}
-
 fn nonempty(value: Option<&str>) -> Option<&str> {
     value.filter(|s| !s.is_empty())
 }
@@ -430,8 +414,9 @@ impl Engine {
             facts.method.as_str(),
             "Page.getFrameTree" | "Page.getResourceTree"
         );
-        let preload = empty_world_setup(
-            &facts,
+        let preload = super::sealed::preload(
+            &facts.method,
+            &facts.params,
             self.rules()
                 .sealed_preload_sources
                 .as_deref()
@@ -442,7 +427,8 @@ impl Engine {
                 .addressed
                 .get("visibility")
                 .is_some_and(|v| v != "public")
-            || (!tree && !preload && self.sealed_refusal(&page, &facts.method, &facts.params))
+            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
+            || (!tree && self.sealed_refusal(&page, &facts.method, &facts.params))
         {
             return Ok(refuse("surface.protected"));
         }
@@ -458,7 +444,7 @@ impl Engine {
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
         }
-        if root_sealed && preload {
+        if root_sealed && !mixed && preload {
             let valid = facts.result.as_object().is_some_and(|r| {
                 r.len() == 1 && nonempty(r.get("identifier").and_then(Value::as_str)).is_some()
             });
@@ -470,22 +456,27 @@ impl Engine {
                 refuse("reply.unprojectable")
             });
         }
-        if root_sealed
-            && (facts.method.ends_with(".enable")
-                || facts.method.starts_with("Emulation.set")
-                || matches!(
-                    facts.method.as_str(),
-                    "Page.setLifecycleEventsEnabled"
-                        | "Target.setDiscoverTargets"
-                        | "Target.setAutoAttach"
-                        | "Runtime.runIfWaitingForDebugger"
-                ))
-        {
+        if root_sealed && super::sealed::ack(&facts.method) {
+            let proven = !mixed
+                || (facts.observed.is_some()
+                    && matches!(
+                        super::dispatch::Proof {
+                            engine: self,
+                            page: &page,
+                            facts: &facts.addressed,
+                            revision: &facts.page.revision
+                        }
+                        .admit(&facts.method, &facts.params),
+                        super::Command::Allow {
+                            reply_filter: Some("ack")
+                        }
+                    ));
             return Ok(
-                if facts
-                    .result
-                    .as_object()
-                    .is_some_and(|reply| reply.is_empty())
+                if proven
+                    && facts
+                        .result
+                        .as_object()
+                        .is_some_and(|reply| reply.is_empty())
                 {
                     Reply::Result {
                         result: facts.result,

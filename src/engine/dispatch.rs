@@ -524,6 +524,14 @@ impl Engine {
             || text(params, "frameId")
                 .and_then(|id| page.frames.get(id))
                 .is_some_and(|p| p.class.sealed))
+            && !super::sealed::preload(
+                method,
+                params,
+                self.rules()
+                    .sealed_preload_sources
+                    .as_deref()
+                    .unwrap_or_default(),
+            )
             && !super::has(
                 self.rules().sealed_allowed.as_deref().unwrap_or_default(),
                 method,
@@ -537,6 +545,7 @@ impl Engine {
         }
         if page.protected_root()
             || self.sealed_refusal(&page, &f.method, &f.params)
+            || super::sealed::retained_request(&f.method, &f.params, &f.addressed)
             || f.addressed.get("visibility").is_some_and(|v| v != "public")
         {
             return Ok(Command::Refuse {
@@ -547,7 +556,16 @@ impl Engine {
             return Ok(Command::Refuse { reason });
         }
         if !page.mixed() {
-            return Ok(Command::Allow { reply_filter: None });
+            let reply_filter = if !page.root_sealed() {
+                None
+            } else if super::sealed::ack(&f.method) {
+                Some("ack")
+            } else if f.method == "Page.addScriptToEvaluateOnNewDocument" {
+                Some("sealedPreload")
+            } else {
+                None
+            };
+            return Ok(Command::Allow { reply_filter });
         }
         Ok(Proof {
             engine: self,

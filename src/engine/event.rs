@@ -167,6 +167,11 @@ impl Engine {
             _ => None,
         };
         let delivery = || {
+            if page.root_sealed() || super::sealed::retained_request(&f.method, p, c) {
+                if let Some(params) = super::sealed::payload(&f.method, p) {
+                    return Event::Rewrite { params };
+                }
+            }
             let Some(key) = container else {
                 return Event::Pass;
             };

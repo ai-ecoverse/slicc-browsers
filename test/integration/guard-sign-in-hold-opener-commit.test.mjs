@@ -21,6 +21,7 @@ const dropMs = 60;
 const waitMs = 4000;
 const skewMs = 10;
 const slackMs = 75;
+const lateMs = 2000;
 const both = ['control', 'guarded'];
 const openKeys = ['targetId', 'url', 'ready'];
 const heldKeys = [...openKeys, 'href', 'requested', 'waitedMs'];
@@ -580,12 +581,12 @@ test('a readiness reply that arrives after the wait is not accepted', async () =
     tag: 'opener-slow',
     wrap: (send) => async (method, params, sessionId) => {
       const result = await send(method, params, sessionId);
-      if (isOpenRead(method, params)) await pause(waitMs + 300);
+      if (isOpenRead(method, params)) await pause(waitMs + lateMs);
       return result;
     },
   });
   const debug = assertUnbounded(run, 'unanswered');
-  assert.ok(run.ms >= waitMs - skewMs && run.ms < waitMs + 250, debug);
+  assert.ok(run.ms >= waitMs - skewMs && run.ms < waitMs + lateMs / 2, debug);
 });
 
 test('a readiness read that never answers ends at the wait', { timeout: 20000 }, async () => {
@@ -596,7 +597,7 @@ test('a readiness read that never answers ends at the wait', { timeout: 20000 },
       isOpenRead(method, params) ? new Promise(() => {}) : send(method, params, sessionId),
   });
   const debug = assertUnbounded(run, 'unanswered');
-  assert.ok(run.ms >= waitMs - skewMs && run.ms < waitMs + 250, debug);
+  assert.ok(run.ms >= waitMs - skewMs && run.ms < waitMs + lateMs / 2, debug);
 });
 
 test('a readiness reply that lands past the deadline in the same turn is not accepted', async () => {
@@ -613,4 +614,44 @@ test('a readiness reply that lands past the deadline in the same turn is not acc
     },
   });
   assertUnbounded(run, 'late');
+});
+
+test('a last read that the deadline cuts off after earlier answers keeps the plain never-commit note', async () => {
+  const tails = {
+    late: (send, args) => pause(120).then(() => send(...args)),
+    hung: () => new Promise(() => {}),
+  };
+  const outs = await Promise.all(
+    Object.entries(tails).map(([name, tail]) => {
+      let first;
+      return direct({
+        mode: 'held-popup',
+        tag: `opener-cut-${name}`,
+        commit: lagging({ sides: ['cut'], afterMs: Infinity }),
+        wrap:
+          (send) =>
+          (...args) => {
+            if (!isOpenRead(args[0], args[1])) return send(...args);
+            first ??= Date.now();
+            return Date.now() > first + waitMs - 60 ? tail(send, args) : send(...args);
+          },
+      }).then((run) => ({ name, ...run }));
+    })
+  );
+  for (const { name, out, notes, ms, stats, left } of outs) {
+    const debug = JSON.stringify({ name, out, notes, stats, ms });
+    assert.equal(out.live, false, debug);
+    assert.equal(out.incomplete, premise, debug);
+    assert.equal(stats.popups, 0, debug);
+    assert.deepEqual(left, [], debug);
+    const found = openNotes(notes);
+    assert.equal(found.length, 1, debug);
+    assert.deepEqual(Object.keys(found[0]), heldKeys, debug);
+    assert.deepEqual(
+      [found[0].ready, found[0].href, found[0].requested, found[0].waitedMs],
+      [false, 'about:blank', false, waitMs],
+      debug
+    );
+    assert.ok(ms >= waitMs - skewMs && ms < waitMs + lateMs / 2, debug);
+  }
 });

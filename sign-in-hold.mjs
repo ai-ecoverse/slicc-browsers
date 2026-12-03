@@ -156,8 +156,21 @@ async function readOpener(reader, sessionId, expression, deadline) {
   ]);
   clearTimeout(timer);
   if (read === UNANSWERED) return { unanswered: true };
-  if (Date.now() > deadline) return { late: true };
-  return { read };
+  return { read, late: Date.now() > deadline };
+}
+
+function readyRead(read, seen) {
+  seen.error = read.ok ? null : String(read.error?.message ?? read.error);
+  const value = read.ok ? read.result?.result?.value : null;
+  if (!value || typeof value !== 'object') return false;
+  seen.href = typeof value.href === 'string' ? value.href : '';
+  seen.requested = value.committed === true;
+  seen.state = openState(value);
+  return (
+    value.committed === true &&
+    value.bound === true &&
+    ['interactive', 'complete'].includes(value.ready)
+  );
 }
 
 async function openPage(reader, url, notes, internalSessions, binding) {
@@ -179,27 +192,25 @@ async function openPage(reader, url, notes, internalSessions, binding) {
   const start = Date.now();
   const deadline = start + OPEN_WAIT_MS;
   let ready = false;
-  while (!ready && Date.now() < deadline) {
+  let answered = 0;
+  while (Date.now() < deadline) {
     const polled = await readOpener(reader, created.result.sessionId, expression, deadline);
-    if (!polled.read) {
+    if (polled.unanswered) {
       seen.held = true;
-      Object.assign(seen, polled);
+      seen.unanswered = answered === 0;
       break;
     }
-    const { read } = polled;
-    seen.error = read.ok ? null : String(read.error?.message ?? read.error);
-    const value = read.ok ? read.result?.result?.value : null;
-    if (value && typeof value === 'object') {
-      seen.href = typeof value.href === 'string' ? value.href : '';
-      seen.requested = value.committed === true;
-      seen.state = openState(value);
-      ready =
-        value.committed === true &&
-        value.bound === true &&
-        ['interactive', 'complete'].includes(value.ready);
+    const fit = readyRead(polled.read, seen);
+    if (fit && !polled.late) {
+      ready = true;
+      break;
     }
-    if (ready) break;
     seen.held = true;
+    if (polled.late) {
+      seen.late = fit;
+      break;
+    }
+    answered += 1;
     await pause(Math.max(0, Math.min(OPEN_POLL_MS, deadline - Date.now())));
   }
   const waitedMs = Math.min(Date.now(), deadline) - start;

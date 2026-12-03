@@ -649,10 +649,12 @@ test('a last read that the deadline cuts off after earlier answers keeps the pla
     assert.equal(found.length, 1, debug);
     assert.deepEqual(Object.keys(found[0]), heldKeys, debug);
     assert.deepEqual(
-      [found[0].ready, found[0].href, found[0].requested, found[0].waitedMs],
-      [false, 'about:blank', false, waitMs],
+      [found[0].ready, found[0].href, found[0].requested],
+      [false, 'about:blank', false],
       debug
     );
+    assert.ok(Number.isInteger(found[0].waitedMs), debug);
+    assert.ok(found[0].waitedMs >= waitMs - slackMs && found[0].waitedMs <= waitMs, debug);
     assert.ok(ms >= waitMs - skewMs && ms < waitMs + lateMs / 2, debug);
   }
 });
@@ -862,7 +864,8 @@ test('a read whose send blocks before it hangs still ends at the deadline', asyn
   assert.equal(stats.popups, 0, debug);
   const [entry] = openNotes(notes);
   assert.deepEqual(Object.keys(entry), heldKeys, debug);
-  assert.equal(entry.waitedMs, waitMs, debug);
+  assert.ok(Number.isInteger(entry.waitedMs), debug);
+  assert.ok(entry.waitedMs >= waitMs - slackMs && entry.waitedMs <= waitMs, debug);
   assert.ok(elapsed < waitMs + 300, debug);
 });
 

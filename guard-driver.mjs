@@ -503,7 +503,7 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
   return `skip with a reason the runner never gives: ${reason}`;
 }
 
-function observationWhy(vector, row, declared) {
+function observationWhy(vector, row, declared, lacks) {
   const skipped = new Set(row.notSupported ?? []);
   if (row.observations?.guarded?.persistentEventsWithheld === 'not-supported')
     skipped.add('persistentEventsWithheld');
@@ -534,11 +534,12 @@ function observationWhy(vector, row, declared) {
     const missing = (observation.requires ?? []).some((cap) => !declared.includes(cap));
     const unless = (observation.unless ?? []).some((cap) => declared.includes(cap));
     if (missing || unless) return [];
+    if ((observation.requires ?? []).some((cap) => lacks.includes(cap))) return [];
     return [`not-supported:${name} while the observation should run`];
   });
 }
 
-function forgeries(set, results, guard, capabilitiesList) {
+function forgeries(set, results, guard, capabilitiesList, browserLacks) {
   const vectors = new Map(set.vectors.map((v) => [v.id, v]));
   const declared = declaredCapabilities(capabilitiesList);
   const known = new Set([
@@ -556,7 +557,8 @@ function forgeries(set, results, guard, capabilitiesList) {
       why.push('not-run on a vector that is not kind text');
     if (legs.includes('skip'))
       why.push(skipWhy(vector, row, known, guard, declared, capabilitiesList));
-    why.push(...observationWhy(vector, row, declared));
+    const lacks = typeof browserLacks === 'function' ? browserLacks(row) : [];
+    why.push(...observationWhy(vector, row, declared, Array.isArray(lacks) ? lacks : []));
     const found = why.filter(Boolean);
     if (!found.length) return [];
     const { id, target, variant, transport } = row;
@@ -564,7 +566,7 @@ function forgeries(set, results, guard, capabilitiesList) {
   });
 }
 
-export function summary({ guard, sha, set, results, capabilities: runCapabilities }) {
+export function summary({ guard, sha, set, results, capabilities: runCapabilities, browserLacks }) {
   const uniq = (k) => [...new Set(results.map((r) => r[k]))].sort();
   const variants = [...new Set([...Object.keys(set.variants ?? {}), ...uniq('variant')])].sort();
   const has = new Set(results.map((r) => q([r.id, r.target, r.variant, r.transport])));
@@ -574,7 +576,7 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     .flatMap((row) => variants.map((variant) => ({ ...row, variant })))
     .flatMap((row) => uniq('transport').map((transport) => ({ ...row, transport })))
     .filter((r) => !has.has(q([r.id, r.target, r.variant, r.transport])));
-  const forged = forgeries(set, results, guard, runCapabilities);
+  const forged = forgeries(set, results, guard, runCapabilities, browserLacks);
   const valid =
     results.length > 0 && missing.length === 0 && forged.length === 0 && results.every(passed);
   const optedOut = runCapabilities?.rawCdp === false;

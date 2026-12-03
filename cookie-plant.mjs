@@ -43,6 +43,21 @@ function refused(out) {
   return /^slicc: refused:/.test(String(out.error?.message ?? out.error ?? ''));
 }
 
+const methodMissing = (out) => !out.ok && out.code === -32601;
+
+async function coded(promise) {
+  try {
+    return { ok: true, result: await promise };
+  } catch (error) {
+    const code = error?.cdp?.code ?? error?.code;
+    return {
+      ok: false,
+      error: error?.cdp ?? { message: String(error?.message ?? error) },
+      ...(Number.isInteger(code) ? { code } : {}),
+    };
+  }
+}
+
 function sessionCut(out) {
   return refused(out);
 }
@@ -4066,15 +4081,23 @@ async function enableClientTransport(client, pageSession, notes) {
   return { transport, legacyReady, fetchEnable, legacySetup };
 }
 
-async function readerLegacySetup(reader, sessionId) {
-  const setup = await capped(enableLegacy(reader, sessionId), 800, 'control-legacy');
+async function readerLegacySetup(reader, sessionId, notes, client) {
+  const setup = await capped(
+    coded(
+      reader.send('Network.setRequestInterception', { patterns: [{ urlPattern: '*' }] }, sessionId)
+    ),
+    800,
+    'control-legacy'
+  );
   if (setup.ok)
     await capped(
       outcome(reader.send('Network.setRequestInterception', { patterns: [] }, sessionId)),
       800,
       'control-legacy-off'
     );
-  return refused(setup);
+  const unsupported = reader !== client && methodMissing(setup);
+  if (unsupported) note(notes, 'cookie-plant.legacyReader', 'browser-unsupported');
+  return { refused: refused(setup), unsupported };
 }
 
 function legacySetupValue(setup, notes) {
@@ -4365,8 +4388,11 @@ export async function cookiePlant({
   if (probe.done) return probe.done;
   const transport = probe.enabled.transport;
   const legacyReady = probe.enabled.legacyReady;
-  const legacySetupRefused = control
-    ? await readerLegacySetup(reader, probe.readerSession)
+  const readerSetup = control
+    ? await readerLegacySetup(reader, probe.readerSession, notes, client)
+    : null;
+  const legacySetupRefused = readerSetup
+    ? readerSetup.refused
     : legacySetupValue(probe.enabled.legacySetup, notes);
   await capped(disableInterception(client, probe.pageSession, transport), 800, 'probe-disable');
   await capped(
@@ -4436,6 +4462,7 @@ export async function cookiePlant({
     fetch: Boolean(transport.fetch),
     legacy: Boolean(legacyReady),
     legacySetupRefused,
+    legacyUnsupported: readerSetup?.unsupported === true,
     evidenceIncomplete,
     results,
   });
@@ -4453,6 +4480,7 @@ function finishCookiePlant({
   fetch,
   legacy,
   legacySetupRefused = 'not-supported',
+  legacyUnsupported = false,
   evidenceIncomplete,
   results,
 }) {
@@ -4464,6 +4492,7 @@ function finishCookiePlant({
       fetch,
       legacy,
       legacySetupRefused,
+      ...(legacyUnsupported ? { legacyUnsupported: true } : {}),
       ...(evidenceIncomplete && !control
         ? { incomplete: 'protected plant evidence incomplete' }
         : {}),

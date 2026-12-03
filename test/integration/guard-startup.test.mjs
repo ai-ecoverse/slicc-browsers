@@ -22,6 +22,11 @@ function realm(url, origin, wasm = true, strings = true) {
   return vm.createContext(
     {
       location,
+      window: {
+        get originAgentCluster() {
+          return true;
+        },
+      },
       self: { origin },
       document: new Document(),
       Document,
@@ -118,6 +123,24 @@ test('a private CSP release can take source only with an authenticated opaque-or
   assert.equal(ctx[name](options.secret, true, true), source);
   assert.equal(ctx[name](options.secret, true, true), undefined);
   assert.equal(ctx.fixture, undefined);
+});
+
+test('a site-keyed or unmeasurable realm cannot receive a release hook', () => {
+  for (const window of [
+    {
+      get originAgentCluster() {
+        return false;
+      },
+    },
+    {},
+    { originAgentCluster: true },
+  ]) {
+    const ctx = realm('https://ordinary.example', 'https://ordinary.example');
+    ctx.window = window;
+    vm.runInContext(wrapped, ctx);
+    assert.equal(ctx[name], undefined);
+    assert.equal(ctx.fixture, undefined);
+  }
 });
 
 test('failed reads and engine faults fail closed; no fallback for a runtime fault', () => {

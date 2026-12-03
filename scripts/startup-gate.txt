@@ -2,6 +2,13 @@
   'use strict';
   const config = catalog ? { catalog, extraOrigins } : { extraOrigins };
   const engine = CLASSIFIER(config);
+  let holder = window;
+  let cluster;
+  while (holder && !cluster) {
+    cluster = Object.getOwnPropertyDescriptor(holder,'originAgentCluster');
+    holder = Object.getPrototypeOf(holder);
+  }
+  if (!cluster?.get || cluster.get.call(window) !== true) return;
   const url = location.href;
   if (document.documentURI === 'chrome-error://chromewebdata/') return;
   const origin = self.origin;

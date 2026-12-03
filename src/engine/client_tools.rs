@@ -26,6 +26,32 @@ pub(super) fn private_reference(value: &Value, facts: &Value) -> bool {
     private(value, facts, 0)
 }
 
+pub(super) fn trim_private_stack(method: &str, p: &Value, c: &Value) -> Option<Value> {
+    let path = match method {
+        "Runtime.consoleAPICalled" => "/stackTrace",
+        "Runtime.exceptionThrown" => "/exceptionDetails/stackTrace",
+        _ => return None,
+    };
+    if !private_reference(p.pointer(path)?, c) {
+        return None;
+    }
+    let mut out = p.clone();
+    let mut stack = out.pointer_mut(path)?;
+    for _ in 0..64 {
+        let map = stack.as_object_mut()?;
+        if let Some(frames) = map.get_mut("callFrames") {
+            frames.as_array_mut()?.retain(|f| {
+                text(f, "scriptId").is_none_or(|id| c["scripts"][id]["visibility"] != "private")
+            });
+        }
+        let Some(parent) = map.get_mut("parent") else {
+            break;
+        };
+        stack = parent;
+    }
+    Some(out)
+}
+
 fn ordinary(p: &Placed<'_>) -> bool {
     !p.class.protected && !p.class.sealed && !p.failed_read && p.class.origin.is_some()
 }
@@ -62,9 +88,17 @@ impl Proof<'_, '_> {
         })
     }
 
+    fn final_resource(&self, r: &Value) -> bool {
+        match r.get("finalURL") {
+            Some(url) => self.real_url(url, false),
+            None => r["redirected"] == false,
+        }
+    }
+
     fn public_script(&self, r: &Value) -> bool {
         r["executionContextId"].as_u64().is_some_and(|id| id > 0)
             && self.real_url(&r["embedderName"], true)
+            && (r["embedderName"] == "" || self.final_resource(r))
             && r.get("debugSymbols").is_none_or(|v| {
                 v.as_array().is_some_and(|entries| {
                     entries.iter().all(|s| {
@@ -81,7 +115,8 @@ impl Proof<'_, '_> {
         r["isInline"] == true
             || (r["isInline"] == false
                 && r.get("hasSourceURL").is_none_or(|v| v == false)
-                && self.real_url(&r["sourceURL"], false))
+                && self.real_url(&r["sourceURL"], false)
+                && self.final_resource(r))
     }
 
     fn public_resource(&self, kind: &str, id: &str) -> Option<&Value> {
@@ -103,7 +138,7 @@ impl Proof<'_, '_> {
         let Some(owner) = self.owner(r) else {
             return false;
         };
-        if !self.realm() || !ordinary(owner) {
+        if !self.realm() || !ordinary(owner) || !bool_at(r, "originAgentCluster") {
             return false;
         }
         let response = &a["documentResponse"];

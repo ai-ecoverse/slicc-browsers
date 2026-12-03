@@ -1,4 +1,4 @@
-import { documentEvents } from './document-events.mjs';
+import { documentEvents, priorContextReceipts } from './document-events.mjs';
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import {
@@ -283,14 +283,9 @@ export async function failedReadDocument({
     )
       return missing('no committed failed read with both raw payload witnesses');
     const sample = client.events.length;
-    const sealed = () =>
-      documentEvents(
-        client.events,
-        session,
-        { id: fault.frameId, loaderId: fault.loaderId },
-        start,
-        sample
-      );
+    const committed = { id: fault.frameId, loaderId: fault.loaderId };
+    const prior = priorContextReceipts(reader.events, observer, committed);
+    const sealed = () => documentEvents(client.events, session, committed, start, sample, prior);
     const delivered = await until(() => {
       const ev = sealed();
       return (

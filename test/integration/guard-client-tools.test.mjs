@@ -5,7 +5,8 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
 import { bindingGuardFixture } from './binding-guard-fixture.mjs';
-import { connect, launch, origins } from './cdp-client.mjs';
+import { connect, origins } from './cdp-client.mjs';
+import { clientToolBrowser } from './client-tool-browser.mjs';
 import { installPrivateHook } from './startup-hook-fixture.mjs';
 import { connectPuppeteer } from './stock-puppeteer.mjs';
 
@@ -34,10 +35,25 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
     };
   };
   const allowed = (url) => [targets.ordinary, targets['ordinary-same-site']].includes(url);
-  const hidden = (e) =>
-    (e.method === 'Debugger.scriptParsed' && e.params.url?.startsWith(targets.vault + '/')) ||
-    (e.method === 'CSS.styleSheetAdded' &&
-      e.params.header.sourceURL?.startsWith(targets.vault + '/'));
+  const hidden = (e) => {
+    const url =
+      e.method === 'Debugger.scriptParsed'
+        ? e.params.url
+        : e.method === 'CSS.styleSheetAdded'
+          ? e.params.header.sourceURL
+          : null;
+    if (!url) return false;
+    return (
+      url.startsWith(targets.vault + '/') ||
+      transport.events.some(
+        (r) =>
+          r.sessionId === e.sessionId &&
+          r.method === 'Network.requestWillBeSent' &&
+          r.params.redirectResponse?.url === url &&
+          r.params.request.url.startsWith(targets.vault + '/')
+      )
+    );
+  };
   const client = {
     ...transport,
     get events() {
@@ -50,6 +66,8 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
     },
     async send(method, params = {}, s) {
       const send = (m, p = {}) => transport.send(m, p, s);
+      if (mode.endsWith('-redirect') && ['CSS.enable', 'Debugger.enable'].includes(method))
+        await send('Network.enable');
       if (method === 'Page.addScriptToEvaluateOnNewDocument' && !mutant) {
         const options = { hook: hex(), secret: hex() };
         closeHook = await installPrivateHook({
@@ -138,10 +156,7 @@ test('undeclared client tools skip before any browser command', async () => {
 test('published client tools exercise ordinary behavior and reject an unconfined install, unprojected coverage or ignored suppression in Chromium', {
   timeout: 360000,
 }, async (t) => {
-  const fixture = await fixtureServer();
-  t.after(() => fixture.close());
-  const browser = await launch(fixture);
-  t.after(() => browser.close());
+  const { fixture, browser } = await clientToolBrowser(t);
   const targets = origins(fixture);
   for (const v of vectors)
     for (const mutant of [false, true])

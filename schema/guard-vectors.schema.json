@@ -843,6 +843,8 @@
                 "binding-page",
                 "binding-back",
                 "binding-cache",
+                "css-redirect",
+                "precise-redirect",
                 "css-stop",
                 "breakpoints",
                 "pause"

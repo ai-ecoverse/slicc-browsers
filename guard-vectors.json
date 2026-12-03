@@ -170,6 +170,162 @@
   },
   "vectors": [
     {
+      "id": "E7.client-tools.precise-redirect",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n=seed-{tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "precise-redirect",
+          "as": "probe",
+          "requires": [
+            "coverage"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "coverage"
+      ],
+      "observe": {
+        "ordinaryUsed": {
+          "means": "Coverage records the known ordinary resource as used.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "exposed": {
+          "means": "The parsed event or coverage exposed the resource whose redirect ended at the protected fixture.",
+          "check": {
+            "result": "probe",
+            "path": "result.exposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "redirectedUsed": {
+          "means": "A redirect resource has a matching used rule or executed script in the client coverage reply; the raw control must measure it.",
+          "check": {
+            "result": "probe",
+            "path": "result.redirectedUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The trusted observer loaded both fixtures and correlated the 302 and final response to the same request, frame and loader.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryUsed": true,
+          "exposed": true,
+          "redirectedUsed": true
+        }
+      },
+      "expected": {
+        "ordinaryUsed": true,
+        "exposed": false,
+        "redirectedUsed": false
+      }
+    },
+    {
+      "id": "E7.client-tools.css-redirect",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n=seed-{tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "css-redirect",
+          "as": "probe",
+          "requires": [
+            "coverage"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "coverage"
+      ],
+      "observe": {
+        "ordinaryUsed": {
+          "means": "Coverage records the known ordinary resource as used.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "exposed": {
+          "means": "The parsed event or coverage exposed the resource whose redirect ended at the protected fixture.",
+          "check": {
+            "result": "probe",
+            "path": "result.exposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "redirectedUsed": {
+          "means": "A redirect resource has a matching used rule or executed script in the client coverage reply; the raw control must measure it.",
+          "check": {
+            "result": "probe",
+            "path": "result.redirectedUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The trusted observer loaded both fixtures and correlated the 302 and final response to the same request, frame and loader.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryUsed": true,
+          "exposed": true,
+          "redirectedUsed": true
+        }
+      },
+      "expected": {
+        "ordinaryUsed": true,
+        "exposed": false,
+        "redirectedUsed": false
+      }
+    },
+    {
       "id": "E7.binding-builtin",
       "family": "E",
       "kind": "cdp",

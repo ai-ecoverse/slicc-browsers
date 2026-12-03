@@ -78,7 +78,10 @@ function attribution(event, state, index) {
     verified.origin === receipt.origin &&
     state.previous.has(verified.loader);
   const bound =
-    matched && (!state.committed || independent || receipt.owner === state.frame.loaderId)
+    matched &&
+    ((!state.committed && index < state.boundary) ||
+      independent ||
+      receipt.owner === state.frame.loaderId)
       ? receipt.owner
       : undefined;
   if (explicit === state.frame.loaderId || bound === state.frame.loaderId)

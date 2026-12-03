@@ -80,6 +80,12 @@ export async function installPrivateHook({
         frame.unreachableUrl
       )
         return;
+      const keyed = await send('Runtime.evaluate', {
+        uniqueContextId: ctx.uniqueId,
+        expression: 'window.originAgentCluster',
+        returnByValue: true,
+      });
+      if (keyed.result?.value !== true) return;
       const r = await send('Runtime.callFunctionOn', {
         objectId,
         functionDeclaration: 'function(key){this(key)}',

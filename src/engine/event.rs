@@ -129,7 +129,8 @@ impl Engine {
                 || bool_at(&f.context["observed"], "documentLocked"),
         )?;
         let c = &f.context;
-        let p = &f.params;
+        let cleaned = super::client_tools::trim_private_stack(&f.method, &f.params, c);
+        let p = cleaned.as_ref().unwrap_or(&f.params);
         let pause = matches!(
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
@@ -200,7 +201,11 @@ impl Engine {
                 }
             }
             let Some(key) = container else {
-                return Event::Pass;
+                return cleaned
+                    .as_ref()
+                    .map_or(Event::Pass, |params| Event::Rewrite {
+                        params: params.clone(),
+                    });
             };
             let bound = |raw: &Value| {
                 let id = if key == "frame" {

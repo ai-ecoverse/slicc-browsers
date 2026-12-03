@@ -430,7 +430,7 @@
         "visibility": { "enum": ["public", "private", "quarantined", "tombstone"] },
         "startupRelease": {
           "type": "boolean",
-          "description": "A guard-owned per-document release check, not registration. Recheck class and lock at delivery. A protected-zone ordinary origin requires observed main-resource headers bound to the current loader and unique realm; Origin-Agent-Cluster ?0 denies release on all origins."
+          "description": "A guard-owned per-document release check, not registration. Require realm.originAgentCluster === true as measured natively for this exact unique context, not inferred from headers. Recheck class and lock at delivery. A protected-zone ordinary origin requires observed main-resource headers bound to the current loader and unique realm; Origin-Agent-Cluster ?0 denies release on all origins."
         },
         "documentResponse": {
           "type": "object",
@@ -463,11 +463,11 @@
         },
         "scripts": {
           "type": "object",
-          "description": "Guard-observed scriptId receipts bind sessionId, revision, frameId, loaderId, executionContextId, display url, real embedderName, debugSymbols if present, and visibility. An empty embedderName is realm-owned code; an absent embedderName is unknown. Only explicit public is visible. Never mark internal installations or release scripts public."
+          "description": "Guard-observed scriptId receipts bind sessionId, revision, frameId, loaderId, executionContextId, display url, real embedderName, debugSymbols if present, and visibility. Fetched scripts need a correlated finalURL or redirected:false backed by measured absence of redirects. An empty embedderName is realm-owned code; an absent embedderName is unknown. Only explicit public is visible. Never mark internal installations or release scripts public."
         },
         "styleSheets": {
           "type": "object",
-          "description": "Guard-observed styleSheetId receipts bind sessionId, revision, frameId, loaderId, visibility and the original header fields sourceURL, origin, isInline and optional hasSourceURL. Guard-owned clientOwned identifies a client inspector/injected sheet."
+          "description": "Guard-observed styleSheetId receipts bind sessionId, revision, frameId, loaderId, visibility and the original header fields sourceURL, origin, isInline and optional hasSourceURL. A linked sheet also requires finalURL or a measured redirected:false: CDP sourceURL is not proof of the final response URL. Guard-owned clientOwned identifies a client inspector/injected sheet."
         },
         "privateObjects": {
           "type": "object",

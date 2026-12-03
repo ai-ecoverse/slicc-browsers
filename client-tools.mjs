@@ -1,5 +1,6 @@
 import { bindingLifecycle } from './binding-lifecycle.mjs';
 import { bindingTools } from './binding-order.mjs';
+import { redirectedCoverage } from './coverage-redirect.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 
 const requireFact = (value, message) => {
@@ -272,6 +273,7 @@ export async function clientTools({ client, reader, session, targetId, ...args }
       return await bindingTools({ ...options, client });
     if (args.mode.startsWith('binding-')) return await bindingLifecycle(options);
     if (['pause', 'breakpoints'].includes(args.mode)) return await pause(options);
+    if (args.mode.endsWith('-redirect')) return await redirectedCoverage(options);
     if (['css', 'css-stop', 'precise'].includes(args.mode)) return await coverage(options);
     return await startup(options);
   } finally {

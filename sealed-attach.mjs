@@ -1,4 +1,4 @@
-import { documentEvents } from './document-events.mjs';
+import { documentEvents, priorContextReceipts } from './document-events.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import {
   armPersistent,
@@ -458,10 +458,11 @@ export async function sealedAttach({
         if (reason) return missing(reason);
       }
       await scope.release(side === 'control', notes);
+      const prior = priorContextReceipts(reader.events, observer, frame);
       const persistentHidden = () =>
         persistentWithheld(
           armed.states,
-          documentEvents(client.events, session, frame, before, start),
+          documentEvents(client.events, session, frame, before, start, prior),
           session,
           0
         );

@@ -2,20 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { classifierSource } from '@ai-ecoverse/slicc-browsers/classifier';
 import { engine } from '../../engine.mjs';
-import { fixtureServer } from '../../fixture-server.mjs';
 import { waitFor } from '../../guard-driver.mjs';
 import vectors from '../../protected.json' with { type: 'json' };
 import { wrapStartupScript } from '../../startup.mjs';
-import { launch, origins } from './cdp-client.mjs';
+import { origins } from './cdp-client.mjs';
 import { classifierCases } from './classifier-cases.mjs';
+import { clientToolBrowser } from './client-tool-browser.mjs';
 
 test('Chromium classifier roles and unreleased ordinary, inherited and opaque startup realms', {
   timeout: 60000,
 }, async (t) => {
-  const fixture = await fixtureServer();
-  t.after(() => fixture.close());
-  const browser = await launch(fixture, { isolation: false });
-  t.after(() => browser.close());
+  const { fixture, browser } = await clientToolBrowser(t, { isolation: false });
   const raw = browser.unguarded;
   const { targetId } = await raw.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await raw.send('Target.attachToTarget', { targetId, flatten: true });
@@ -40,7 +37,10 @@ test('Chromium classifier roles and unreleased ordinary, inherited and opaque st
   });
   for (const fallback of [false, true]) {
     const expression = `(()=>{const saved=globalThis.WebAssembly;try{if(${fallback})globalThis.WebAssembly=undefined;const classify=${predicate};return ${JSON.stringify(classifierCases)}.map(classify)}finally{globalThis.WebAssembly=saved}})()`;
-    assert.deepEqual(await evaluate(expression), expected);
+    const actual = await evaluate(expression);
+    assert.equal(actual.length, expected.length);
+    for (const [i, want] of expected.entries())
+      assert.deepEqual(actual[i], want, `${classifierCases[i]} (fallback=${fallback})`);
   }
   const options = { hook: '1'.repeat(32), secret: '2'.repeat(32) };
   await send('Page.addScriptToEvaluateOnNewDocument', {

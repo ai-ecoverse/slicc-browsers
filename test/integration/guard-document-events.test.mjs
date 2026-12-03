@@ -38,10 +38,16 @@ const receipt = {
 };
 test('observer sees the error commit while ordinary context teardown is still in flight', async () => {
   const session = 'client';
-  const client = { events: [commit('ordinary'), created(42, 'old-world')] };
+  const origin = 'https://ordinary.example';
+  const seed = event('Page.frameNavigated', {
+    frame: { ...frame, loaderId: 'ordinary', securityOrigin: origin },
+  });
+  const old = created(42, 'old-world');
+  old.params.context.origin = origin;
+  const client = { events: [seed, old] };
   const marker = 'slicc-sealed-event-witness-sealed';
   const reader = {
-    events: [],
+    events: [seed, old, commit('sealed')].map((e) => ({ ...e, sessionId: 'observer' })),
     send(method) {
       if (method === 'Page.createIsolatedWorld')
         this.events.push(
@@ -112,7 +118,13 @@ test('a delayed context creation is ordinary only with the observer’s precedin
   assert.deepEqual(measure(old, false, priorContextReceipts(log, 'wrong-session', frame)), [old]);
 });
 
-test('ordinary teardown racing the independently observed error commit is not sealed content', () => {
+test('post-sample content on an unconfirmed context is still sealed when the client never sees the commit', () => {
+  const dialog = event('Page.javascriptDialogOpening', { message: 'fixture' });
+  const ev = [commit('ordinary'), created(43, 'ambiguous'), consoleCall(43), dialog];
+  assert.deepEqual(documentEvents(ev, 'client', frame, 0, 2), ev.slice(2));
+});
+
+test('a teardown before the client commit is distinct from later sealed events', () => {
   const ev = [commit('ordinary'), created(42, 'old-world')];
   const sample = ev.length;
   ev.push(destroyed(42, 'old-world'), commit('sealed'));

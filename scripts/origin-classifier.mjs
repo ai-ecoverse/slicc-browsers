@@ -23,6 +23,9 @@ const parse = (text) => {
       if (!label.startsWith('xn--')) continue;
       const decoded = toUnicode(label);
       if (
+        decoded === '\u200c' ||
+        decoded === '\u200d' ||
+        [...decoded].some((c) => c.codePointAt(0) <= 159 && c.codePointAt(0) >= 127) ||
         ((rtl.test(decoded) || arabic.test(decoded)) && ltr.test(decoded)) ||
         new URL('https://' + decoded + '.invalid').hostname !== label + '.invalid'
       )

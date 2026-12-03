@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
-import { fixtureServer } from '../../fixture-server.mjs';
 import { wrapStartupScript } from '../../startup.mjs';
-import { launch, origins } from './cdp-client.mjs';
+import { origins } from './cdp-client.mjs';
+import { clientToolBrowser } from './client-tool-browser.mjs';
 
 const options = { hook: '0123456789abcdef0123456789abcdef', secret: 'abcd'.repeat(8) };
 const before = `globalThis.startupCost={compiled:0,blocked:0};WebAssembly.Module=new Proxy(WebAssembly.Module,{construct(target,args){try{const mod=Reflect.construct(target,args);startupCost.compiled++;return mod}catch(error){if(error instanceof WebAssembly.CompileError)startupCost.blocked++;throw error}}});startupCost.start=performance.now();`;
@@ -65,10 +65,7 @@ async function measure(client, origin, scenario, enabled) {
 test('measure first-load and median startup cost in ordinary, ten-frame and strict-CSP documents', {
   timeout: 120000,
 }, async (t) => {
-  const fixture = await fixtureServer();
-  t.after(() => fixture.close());
-  const browser = await launch(fixture);
-  t.after(() => browser.close());
+  const { fixture, browser } = await clientToolBrowser(t);
   for (const scenario of ['ordinary', 'frames', 'csp']) {
     const baseline = await measure(browser.client, origins(fixture).ordinary, scenario, false);
     const wrapped = await measure(browser.client, origins(fixture).ordinary, scenario, true);

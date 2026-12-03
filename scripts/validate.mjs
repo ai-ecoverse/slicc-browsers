@@ -775,7 +775,15 @@ for (const v of guard.vectors ?? []) {
       want.push('browserContexts');
     if (st.clientTools) {
       needs.add(
-        ['precise', 'css', 'css-stop', 'pause', 'breakpoints'].includes(st.clientTools)
+        [
+          'precise',
+          'css',
+          'css-stop',
+          'css-redirect',
+          'precise-redirect',
+          'pause',
+          'breakpoints',
+        ].includes(st.clientTools)
           ? 'coverage'
           : 'clientStartupScripts'
       );

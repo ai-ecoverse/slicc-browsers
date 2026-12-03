@@ -84,6 +84,21 @@ async function until(check, ms, step = 25) {
   }
 }
 
+const openRead = '({ ready: document.readyState, href: location.href })';
+const initialEntry = (href) => !href || href === 'about:blank';
+
+function sameUrl(a, b) {
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false;
+  }
+}
+
+function uncommitted(href, url) {
+  return initialEntry(href) && !sameUrl(href, url);
+}
+
 async function openPage(reader, url, notes, internalSessions) {
   const created = await outcome(
     createObserverTarget(reader, { url }, notes).then(async (result) => {
@@ -98,25 +113,50 @@ async function openPage(reader, url, notes, internalSessions) {
   );
   if (!created.ok) return created;
   internalSessions.add(created.result.sessionId);
+  const seen = { href: '', held: false, error: null, first: null, last: null };
   const ready = await waitFor(async () => {
+    seen.last = Date.now();
+    seen.first ??= seen.last;
     const read = await outcome(
       reader.send(
         'Runtime.evaluate',
-        { expression: 'document.readyState', returnByValue: true },
+        { expression: openRead, returnByValue: true },
         created.result.sessionId
       )
     );
-    return read.ok && ['interactive', 'complete'].includes(read.result?.result?.value);
+    seen.error = read.ok ? null : String(read.error?.message ?? read.error);
+    const value = read.ok ? read.result?.result?.value : null;
+    if (!value || typeof value !== 'object') return false;
+    seen.href = typeof value.href === 'string' ? value.href : '';
+    if (uncommitted(seen.href, url)) {
+      seen.held = true;
+      return false;
+    }
+    return ['interactive', 'complete'].includes(value.ready);
   }, 4000);
   note(notes, 'sign-in-hold.open', {
     targetId: created.result.targetId,
     url,
     ready: Boolean(ready),
+    ...(seen.held
+      ? {
+          href: seen.href.slice(0, 200),
+          requested: sameUrl(seen.href, url),
+          waitedMs: seen.last - seen.first,
+        }
+      : {}),
+    ...(seen.error ? { error: seen.error.slice(0, 200) } : {}),
   });
   if (!ready)
     return {
       ok: true,
-      result: { incomplete: 'opener page did not become ready', ...created.result },
+      result: {
+        incomplete:
+          seen.held && uncommitted(seen.href, url)
+            ? 'opener page did not commit the requested url'
+            : 'opener page did not become ready',
+        ...created.result,
+      },
     };
   return created;
 }
@@ -621,7 +661,12 @@ async function heldPopup({
   const opened = await openPage(reader, openerUrl, notes, internalSessions);
   if (!opened.ok)
     return { incomplete: `observer setup failed: ${opened.error?.message ?? opened.error}` };
-  if (opened.result.incomplete) return { live: false, incomplete: opened.result.incomplete };
+  if (opened.result.incomplete)
+    return {
+      live: false,
+      incomplete: opened.result.incomplete,
+      openerId: opened.result.targetId,
+    };
   const { sessionId, targetId: openerId } = opened.result;
   const before = await outcome(reader.send('Target.getTargets', {}));
   const known = new Set((before.result?.targetInfos ?? []).map((info) => info.targetId));

@@ -143,6 +143,15 @@ impl Engine {
             "Target.attachedToTarget" | "Target.detachedFromTarget"
         );
         if page.protected_root()
+            || bool_at(c, "guardPrivate")
+            || super::client_tools::private_reference(p, c)
+            || f.method == "Profiler.preciseCoverageDeltaUpdate"
+            || (f.method == "Runtime.bindingCalled"
+                && bool_at(c, "startupBinding")
+                && (!bool_at(c, "startupReleased")
+                    || (bool_at(c, "queued") && !bool_at(&c["observed"], "startupReleased"))))
+            || (f.method == "Runtime.bindingCalled"
+                && c.get("startupReleased").is_some_and(|v| v != true))
             || (page.root_sealed() && (pause || self.sealed_content_event(&f.method)))
             || c.get("visibility").is_some_and(|s| s != "public")
             || (routed_child && c["child"].get("visibility").is_some_and(|s| s != "public"))
@@ -238,6 +247,21 @@ impl Engine {
             facts: c,
             revision: &f.page.revision,
         };
+        if matches!(
+            f.method.as_str(),
+            "Debugger.scriptParsed" | "CSS.styleSheetAdded"
+        ) {
+            return Ok(
+                if proof.current()
+                    && (!mixed || bool_at(&c["observed"], "mixed"))
+                    && proof.resource_event(&f.method, p)
+                {
+                    delivery()
+                } else {
+                    Event::Drop
+                },
+            );
+        }
         if !mixed {
             if routed_child
                 && self.plain_child(&proof, p, f.method == "Target.attachedToTarget") != Some(true)

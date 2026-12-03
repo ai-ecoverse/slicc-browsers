@@ -1,0 +1,206 @@
+use super::dispatch::{bool_at, keys, same, text, Proof};
+use super::page::Placed;
+use super::{Command, Engine};
+use serde_json::{json, Value};
+
+pub(super) fn private_reference(value: &Value, facts: &Value) -> bool {
+    if facts.get("scripts").is_none() && facts.get("privateObjects").is_none() {
+        return false;
+    }
+    fn private(v: &Value, a: &Value, depth: usize) -> bool {
+        if depth > 64 {
+            return true;
+        }
+        match v {
+            Value::Object(map) => {
+                text(v, "objectId")
+                    .is_some_and(|id| a["privateObjects"].get(id) == Some(&Value::Bool(true)))
+                    || text(v, "scriptId")
+                        .is_some_and(|id| a["scripts"][id]["visibility"] == "private")
+                    || map.values().any(|item| private(item, a, depth + 1))
+            }
+            Value::Array(items) => items.iter().any(|item| private(item, a, depth + 1)),
+            _ => false,
+        }
+    }
+    private(value, facts, 0)
+}
+
+fn ordinary(p: &Placed<'_>) -> bool {
+    !p.class.protected && !p.class.sealed && !p.failed_read && p.class.origin.is_some()
+}
+
+fn stock_source(p: &Value) -> bool {
+    p["source"].as_str().is_some_and(|s| {
+        s.split('\n').all(|line| {
+            let rest = line.trim_start_matches([' ', '\t']);
+            rest.is_empty()
+                || (rest.starts_with("//") && !rest.contains(['\r', '\u{2028}', '\u{2029}']))
+        })
+    })
+}
+
+impl Engine {
+    pub(super) fn client_tool(&self, method: &str, params: &Value) -> bool {
+        let r = self.rules();
+        r.coverage
+            .as_ref()
+            .is_some_and(|c| super::has(&c.methods, method))
+            || r.client_startup_scripts.as_ref().is_some_and(|s| {
+                super::has(&s.methods, method)
+                    && !(method == "Page.addScriptToEvaluateOnNewDocument" && stock_source(params))
+            })
+    }
+}
+
+impl Proof<'_, '_> {
+    fn public_resource(&self, kind: &str, id: &str) -> Option<&Value> {
+        let resource = self.facts[kind].get(id)?;
+        (resource["visibility"] == "public"
+            && !bool_at(resource, "documentLocked")
+            && ordinary(self.owner(resource)?)
+            && !self.engine.url(resource["url"].as_str()?))
+        .then_some(resource)
+    }
+
+    pub(super) fn resource_event(&self, method: &str, p: &Value) -> bool {
+        match method {
+            "Debugger.scriptParsed" => text(p, "scriptId")
+                .and_then(|id| self.public_resource("scripts", id))
+                .is_some_and(|r| {
+                    r["executionContextId"].as_u64().is_some_and(|id| id > 0)
+                        && r["executionContextId"] == p["executionContextId"]
+                        && r["url"] == p["url"]
+                }),
+            "CSS.styleSheetAdded" => {
+                let h = &p["header"];
+                text(h, "styleSheetId")
+                    .and_then(|id| self.public_resource("styleSheets", id))
+                    .is_some_and(|r| same(r, h, "frameId") && r["url"] == h["sourceURL"])
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn client_command(&self, method: &str, p: &Value) -> Command {
+        let a = self.facts;
+        let r = &a["realm"];
+        let deny = Command::Refuse {
+            reason: "surface.protected",
+        };
+        if !self.current()
+            || a["level"] == "browser"
+            || !self.root()
+            || !self.owner(&a["frame"]).is_some_and(ordinary)
+            || self.page.missing_placement()
+        {
+            return deny;
+        }
+        let filter = match method {
+            "Page.addScriptToEvaluateOnNewDocument"
+                if matches!(text(a, "startupMode"), Some("guardInstalled" | "prefixed"))
+                    && keys(
+                        p,
+                        "source worldName? runImmediately? includeCommandLineAPI?",
+                    )
+                    && p["source"].is_string()
+                    && p.get("runImmediately").is_none_or(|v| v == false)
+                    && p.get("includeCommandLineAPI").is_none_or(|v| v == false)
+                    && text(a, "clientScriptIdentifier").is_some() =>
+            {
+                "clientScriptIdentifier"
+            }
+            "Runtime.addBinding"
+                if keys(p, "name executionContextId? executionContextName?")
+                    && text(p, "name").is_some()
+                    && self.realm()
+                    && self.owner(r).is_some_and(ordinary)
+                    && ((p.get("executionContextName").is_none()
+                        && p["executionContextId"] == r["id"])
+                        || (p.get("executionContextId").is_none()
+                            && bool_at(a, "bindingScoped")
+                            && p.get("executionContextName").is_none_or(|n| {
+                                n.as_str().is_some_and(|s| !s.is_empty() && r["name"] == s)
+                            }))) =>
+            {
+                "ack"
+            }
+            "Debugger.getScriptSource"
+                if keys(p, "scriptId")
+                    && text(p, "scriptId")
+                        .and_then(|id| self.public_resource("scripts", id))
+                        .is_some() =>
+            {
+                "publicScriptSource"
+            }
+            "Debugger.setSkipAllPauses" if keys(p, "skip") && p["skip"] == true => "ack",
+            "Debugger.setBreakpointsActive" if keys(p, "active") && p["active"] == false => "ack",
+            "Profiler.startPreciseCoverage"
+                if keys(p, "callCount? detailed? allowTriggeredUpdates?")
+                    && p.as_object()
+                        .is_some_and(|o| o.values().all(Value::is_boolean)) =>
+            {
+                "coverageStart"
+            }
+            "Profiler.stopPreciseCoverage" | "CSS.startRuleUsageTracking" if keys(p, "") => "ack",
+            "Profiler.takePreciseCoverage" if keys(p, "") => "scripts",
+            "CSS.takeCoverageDelta" | "CSS.stopRuleUsageTracking" if keys(p, "") => "styleSheets",
+            _ => return deny,
+        };
+        Command::Allow {
+            reply_filter: Some(filter),
+        }
+    }
+
+    pub(super) fn client_reply(&self, method: &str, params: &Value, v: &Value) -> Option<Value> {
+        let Command::Allow {
+            reply_filter: Some(filter),
+        } = self.client_command(method, params)
+        else {
+            return None;
+        };
+        Some(match filter {
+            "clientScriptIdentifier" => {
+                json!({"identifier":text(self.facts,"clientScriptIdentifier")?})
+            }
+            "ack" => json!({}),
+            "publicScriptSource" => {
+                let mut out = json!({"scriptSource":v["scriptSource"].as_str()?});
+                if let Some(bytes) = v.get("bytecode") {
+                    out["bytecode"] = json!(bytes.as_str()?);
+                }
+                out
+            }
+            "coverageStart" => {
+                v["timestamp"].as_f64()?;
+                json!({"timestamp": v["timestamp"]})
+            }
+            _ => {
+                let (list, key) = match method {
+                    "Profiler.takePreciseCoverage" => ("result", "scriptId"),
+                    "CSS.takeCoverageDelta" => ("coverage", "styleSheetId"),
+                    "CSS.stopRuleUsageTracking" => ("ruleUsage", "styleSheetId"),
+                    _ => return None,
+                };
+                let mut out = json!({});
+                if list != "ruleUsage" {
+                    v["timestamp"].as_f64()?;
+                    out["timestamp"] = v["timestamp"].clone();
+                }
+                out[list] = Value::Array(
+                    v[list]
+                        .as_array()?
+                        .iter()
+                        .filter(|row| {
+                            text(row, key)
+                                .and_then(|id| self.public_resource(filter, id))
+                                .is_some_and(|r| key != "scriptId" || row["url"] == r["url"])
+                        })
+                        .cloned()
+                        .collect(),
+                );
+                out
+            }
+        })
+    }
+}

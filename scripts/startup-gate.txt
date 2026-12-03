@@ -1,0 +1,41 @@
+((name, secret, source, extraOrigins, catalog) => {
+  'use strict';
+  const config = catalog ? { catalog, extraOrigins } : { extraOrigins };
+  let wasm = typeof WebAssembly !== 'undefined';
+  if (wasm) {
+    try {
+      new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
+    } catch (error) {
+      if (!(error instanceof WebAssembly.CompileError)) throw error;
+      wasm = false;
+    }
+  }
+  const engine = wasm ? ENGINE_WASM() : ENGINE_JS();
+  const url = location.href;
+  if (document.documentURI === 'chrome-error://chromewebdata/') return;
+  const origin = self.origin;
+  const doc = document;
+  const opaque = origin === 'null';
+  const web = (text) => /^https?:\/\//i.test(text);
+  if (!(web(url) || engine.inheriting(url) || location.protocol === 'blob:')) return;
+  if (!opaque && !(typeof origin === 'string' && web(origin))) return;
+  const frame = engine.frameClass({ url, securityOrigin: origin, originRead: 'ok' });
+  if (frame.protected || frame.sealed || (!opaque && engine.url(origin))) return;
+  const getDomain = Object.getOwnPropertyDescriptor(Document.prototype, 'domain').get;
+  const readDomain = Function.prototype.call.bind(getDomain);
+  const domain = readDomain(doc);
+  if (domain && (!opaque || web(url))) {
+    const scheme = new URL(opaque ? url : origin).protocol;
+    if (engine.url(scheme + '//' + domain)) return;
+  }
+  const evaluate = globalThis.eval;
+  let pending = true;
+  Object.defineProperty(globalThis, name, {
+    value(candidate, verifiedOpaque, takeSource) {
+      if (!pending || candidate !== secret || (opaque && verifiedOpaque !== true) || document !== doc || readDomain(doc) !== domain) return;
+      pending = false;
+      if (takeSource === true) return source;
+      evaluate(source);
+    },
+  });
+})

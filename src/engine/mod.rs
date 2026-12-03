@@ -1,5 +1,6 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod client_tools;
 mod delivery;
 mod dispatch;
 mod documents;

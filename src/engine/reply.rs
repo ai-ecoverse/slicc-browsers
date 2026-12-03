@@ -449,6 +449,10 @@ impl Engine {
         }
         let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
         if page.protected_root()
+            || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
+            || self.client_tool(&facts.method, &facts.params)
+            || super::client_tools::private_reference(&facts.params, &facts.addressed)
+            || super::client_tools::private_reference(&error, &facts.addressed)
             || page.root_sealed()
             || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.mixed()
@@ -503,6 +507,10 @@ impl Engine {
                 .unwrap_or_default(),
         );
         if page.protected_root()
+            || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
+            || super::client_tools::private_reference(&facts.params, &facts.addressed)
+            || (!self.client_tool(&facts.method, &facts.params)
+                && super::client_tools::private_reference(&facts.result, &facts.addressed))
             || facts
                 .addressed
                 .get("visibility")
@@ -532,6 +540,29 @@ impl Engine {
         }
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
+        }
+        if self.client_tool(&facts.method, &facts.params) {
+            let projected = facts
+                .observed
+                .as_ref()
+                .filter(|o| {
+                    o.mixed == mixed
+                        && !o.revision.is_empty()
+                        && Some(&o.revision) == facts.page.revision.as_ref()
+                })
+                .and_then(|_| {
+                    super::dispatch::Proof {
+                        engine: self,
+                        page: &page,
+                        facts: &facts.addressed,
+                        revision: &facts.page.revision,
+                    }
+                    .client_reply(&facts.method, &facts.params, &facts.result)
+                });
+            return Ok(projected.map_or_else(
+                || refuse("reply.unprojectable"),
+                |result| Reply::Result { result },
+            ));
         }
         if root_sealed && !mixed && preload {
             let valid = facts.result.as_object().is_some_and(|r| {

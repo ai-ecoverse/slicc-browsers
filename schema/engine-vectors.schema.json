@@ -7,6 +7,26 @@
   "required": ["schema", "pages", "rows"],
   "properties": {
     "schema": { "const": 1 },
+    "startup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "options", "fnv1a64"],
+      "properties": {
+        "source": { "type": "string" },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["hook", "secret"],
+          "properties": {
+            "hook": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+            "secret": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+            "catalog": { "type": "string" },
+            "extraOrigins": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "fnv1a64": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
+      }
+    },
     "pages": { "type": "object", "additionalProperties": { "$ref": "#/$defs/page" } },
     "rows": {
       "type": "array",
@@ -407,6 +427,40 @@
       "properties": {
         "level": { "enum": ["browser", "page", "child"] },
         "visibility": { "enum": ["public", "private", "quarantined", "tombstone"] },
+        "startupMode": {
+          "enum": ["prefixed", "guardInstalled"],
+          "description": "Guard-owned implementation guarantee, never a raw-forward permission."
+        },
+        "clientScriptIdentifier": { "type": "string", "minLength": 1 },
+        "bindingScoped": {
+          "type": "boolean",
+          "description": "Guard privately scopes this name-based or unaddressed binding to the proved realm; never forward it unchanged across documents."
+        },
+        "startupBinding": {
+          "type": "boolean",
+          "description": "Guard identifies the event as originating at a registered startup binding. Missing release evidence withholds it."
+        },
+        "startupReleased": {
+          "type": "boolean",
+          "description": "For calls of startup bindings, supply false until the document is independently verified and released, including queued calls observed before release."
+        },
+        "scripts": {
+          "type": "object",
+          "description": "Guard-observed scriptId receipts. Each binds sessionId, revision, frameId, loaderId, executionContextId, url and visibility. Only explicit public is visible. Never mark internal installations or release scripts public."
+        },
+        "styleSheets": {
+          "type": "object",
+          "description": "Guard-observed styleSheetId receipts with sessionId, revision, frameId, loaderId, url and visibility."
+        },
+        "privateObjects": {
+          "type": "object",
+          "additionalProperties": { "const": true },
+          "description": "Guard-owned object IDs including bootstrap and release scope objects, never admitted or published on this session."
+        },
+        "guardPrivate": {
+          "type": "boolean",
+          "description": "Set for any guard-private command, reply or event, including indirect stack or scope references to private scripts or objects."
+        },
         "documentLocked": {
           "type": "boolean",
           "description": "Guard-owned current content lock on this top-level document, independent of URL classification. Supply at dispatch and delivery, and retain in context.observed for queued events; do not trust client input. Subscriptions remain open under the sealed allowlist. A true protected URL is still refused."

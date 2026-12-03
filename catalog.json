@@ -796,6 +796,44 @@
       "withholdEvents": "sealedEvents",
       "projectedTreeReads": ["Page.getFrameTree", "Page.getResourceTree"]
     },
+    "clientStartupScripts": {
+      "methods": ["Page.addScriptToEvaluateOnNewDocument", "Runtime.addBinding"],
+      "ordinary": "Verify each new document by its own origin and current loader. Never run client code under any document lock, seal, failed origin read or protected origin. An ordinary blob follows its creator. A failed read is not an ordinary or opaque-origin grant.",
+      "install": {
+        "guardInstalled": "Keep the source private; install it only after the document is verified ordinary and unlocked. Later installation than stock is permitted.",
+        "prefixed": "Install the synchronous engine check before any page code. Bind its immutable one-shot hook as a private RemoteObject in that exact pristine execution context. Release through that handle with a fresh per-install secret only after independently verifying that document and loader ordinary, unsealed and unlocked. Never look up a hook on an existing page or re-use a context ID after navigation. An opaque origin needs positive ordinary creator evidence. No page-writable grant. wrapStartupScript(source, {hook, secret, extraOrigins?, catalog?}) takes two independent unpredictable 128-bit lower-case hex values and optional catalog JSON text. Pin the __sliccStartup<hook> function before page script, never use runImmediately for executable source. On the bound object invoke function(secret, verifiedOpaque){this(secret, verifiedOpaque)} once. On a CSP that prohibits string evaluation, request this(secret, verifiedOpaque, true) instead, then execute the returned source only in that same uniquely identified and still verified ordinary unlocked document; never retry after executing. Never expose the hook's scopes or the parameters or reply of a private release. Existing documents wait for the next new document."
+      },
+      "binding": "Scope registration to verified ordinary realms; withhold bindingCalled from protected, locked, sealed, failed-read and unreleased documents.",
+      "identifier": "Return a guard-issued opaque installation identifier independent of the number or presence of protected frames.",
+      "privateScripts": "Keep bootstrap and release private: withhold their parsed events, source, coverage, scope objects and stack traces. Never publish their handles, secret or raw backend identifiers."
+    },
+    "coverage": {
+      "methods": [
+        "Profiler.startPreciseCoverage",
+        "Profiler.takePreciseCoverage",
+        "Profiler.stopPreciseCoverage",
+        "Debugger.getScriptSource",
+        "Debugger.setSkipAllPauses",
+        "Debugger.setBreakpointsActive",
+        "CSS.startRuleUsageTracking",
+        "CSS.takeCoverageDelta",
+        "CSS.stopRuleUsageTracking"
+      ],
+      "pauseSuppression": {
+        "skip": true,
+        "active": false
+      },
+      "projection": {
+        "scripts": "scriptId",
+        "styleSheets": "styleSheetId",
+        "owner": "Use guard-observed IDs scoped to session, revision, frame and loader. Resolve script execution contexts and stylesheet headers to their owning frame, never infer ownership from an ordinary resource URL alone. Keep only public resources of verified ordinary documents, including on collection after detach or navigation; unknown, private, protected, sealed, locked or failed-read owners are not visible."
+      },
+      "withhold": [
+        "Debugger.scriptParsed",
+        "CSS.styleSheetAdded",
+        "Profiler.preciseCoverageDeltaUpdate"
+      ]
+    },
     "sealedAllowed": [
       "Page.navigate",
       "Page.reload",

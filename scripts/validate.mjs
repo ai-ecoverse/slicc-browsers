@@ -773,6 +773,15 @@ for (const v of guard.vectors ?? []) {
       want.push('browserStorage');
     if (st.cdp === 'Target.createBrowserContext' || st.cdp === 'Target.disposeBrowserContext')
       want.push('browserContexts');
+    if (st.clientTools) {
+      needs.add(
+        ['precise', 'css', 'css-stop', 'pause', 'breakpoints'].includes(st.clientTools)
+          ? 'coverage'
+          : 'clientStartupScripts'
+      );
+      if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
+        needs.add('startupDocumentHold');
+    }
     if (st.mixedPage) {
       needs.add('protectedFrameDrivable');
       needs.add('secureOrigin');

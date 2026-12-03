@@ -16,6 +16,30 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
+func TestStartupScript(t *testing.T) {
+	var v struct {
+		Startup struct {
+			Options         browsers.StartupOptions
+			Source, Fnv1a64 string
+		}
+	}
+	if err := json.Unmarshal(browsers.EngineVectorsJSON(), &v); err != nil {
+		t.Fatal(err)
+	}
+	text, err := browsers.StartupScript(v.Startup.Source, v.Startup.Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := fnv.New64a()
+	h.Write([]byte(text))
+	if fmt.Sprintf("%016x", h.Sum64()) != v.Startup.Fnv1a64 {
+		t.Fatal("startup digest differs")
+	}
+	if _, err = browsers.StartupScript("", browsers.StartupOptions{}); err == nil {
+		t.Fatal("missing installation credentials accepted")
+	}
+}
+
 func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	t.Helper()
 	var v browsers.ProtectedVectors

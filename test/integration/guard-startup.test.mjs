@@ -125,7 +125,7 @@ test('a private CSP release can take source only with an authenticated opaque-or
   assert.equal(ctx.fixture, undefined);
 });
 
-test('a site-keyed or unmeasurable realm cannot receive a release hook', () => {
+test('same-site ordinary realms need effective origin-keying; unrelated ordinary realms do not', () => {
   for (const window of [
     {
       get originAgentCluster() {
@@ -135,11 +135,19 @@ test('a site-keyed or unmeasurable realm cannot receive a release hook', () => {
     {},
     { originAgentCluster: true },
   ]) {
-    const ctx = realm('https://ordinary.example', 'https://ordinary.example');
-    ctx.window = window;
-    vm.runInContext(wrapped, ctx);
-    assert.equal(ctx[name], undefined);
-    assert.equal(ctx.fixture, undefined);
+    for (const [host, blocked] of [
+      ['echo.sliccy.ai', true],
+      ['ordinary.example', false],
+      ['sliccy.ai.unrelated.test', false],
+    ]) {
+      const origin = 'https://' + host,
+        ctx = realm(origin, origin);
+      ctx.window = window;
+      vm.runInContext(wrapped, ctx);
+      if (blocked) assert.equal(ctx[name], undefined);
+      else ctx[name](options.secret);
+      assert.equal(ctx.fixture, blocked ? undefined : 'é🍎');
+    }
   }
 });
 

@@ -430,7 +430,7 @@
         "visibility": { "enum": ["public", "private", "quarantined", "tombstone"] },
         "startupRelease": {
           "type": "boolean",
-          "description": "A guard-owned per-document release check, not registration. Require realm.originAgentCluster === true as measured natively for this exact unique context, not inferred from headers. Recheck class and lock at delivery. A protected-zone ordinary origin requires observed main-resource headers bound to the current loader and unique realm; Origin-Agent-Cluster ?0 denies release on all origins."
+          "description": "A guard-owned per-document release check, not registration. Recheck class and lock at delivery. Only for sites shared with catalog protection (clientStartupScripts.ordinary), require realm.originAgentCluster === true measured for this unique realm and an observed main-resource response with no opt-out. Unrelated sites do not require origin-keying."
         },
         "documentResponse": {
           "type": "object",

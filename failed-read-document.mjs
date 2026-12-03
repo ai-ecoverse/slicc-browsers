@@ -269,6 +269,7 @@ export async function failedReadDocument({
     });
     if (armed.incomplete) return missing(armed.incomplete);
     start = client.events.length;
+    const beforeFault = reader.events.length;
     const applied = await outcome(
       Promise.resolve().then(() =>
         fixture.failOriginRead({ targetId, url, prompt, body, destination })
@@ -284,7 +285,7 @@ export async function failedReadDocument({
       return missing('no committed failed read with both raw payload witnesses');
     const sample = client.events.length;
     const committed = { id: fault.frameId, loaderId: fault.loaderId };
-    const prior = priorContextReceipts(reader.events, observer, committed);
+    const prior = priorContextReceipts(reader.events, observer, committed, beforeFault);
     const sealed = () => documentEvents(client.events, session, committed, start, sample, prior);
     const delivered = await until(() => {
       const ev = sealed();

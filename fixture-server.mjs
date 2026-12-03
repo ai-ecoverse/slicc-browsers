@@ -115,6 +115,7 @@ function route(req, url, send, html, redirects) {
     },
     '/blank': () => html('blank', `<p>blank ${escape(p.get('n') ?? '')}</p>`),
     '/startup-cost': () => startupCostPage(p.get('shape'), html),
+    '/startup-opt-out': () => html('startup-opt-out', '', { 'Origin-Agent-Cluster': '?0' }),
     '/startup-error': () => req.socket.destroy(),
     '/tool.css': () => send(200, 'body{color:rgb(13,17,23)}', 'text/css'),
     '/tool-doc': () => {

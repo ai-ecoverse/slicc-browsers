@@ -9,7 +9,7 @@
       "catalog": ""
     },
     "source": "globalThis.fixture=\"é🍎\";",
-    "fnv1a64": "04496ac244720636"
+    "fnv1a64": "7b5e23098cec34bb"
   },
   "pages": {
     "failed-plain": {
@@ -1443,6 +1443,15 @@
   },
   "rows": [
     {
+      "id": "release.zone-explicit-opt-out",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "zone-plain",
+      "addressed": "zone-opt-out",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
       "id": "resource.redirect-hidden.parsed",
       "op": "event",
       "page": "plain",
@@ -1547,7 +1556,7 @@
       "params": {
         "scriptId": "ordinary",
         "executionContextId": 4,
-        "url": "https://vault.sliccy.ai/response",
+        "url": "https://vault.sliccy.ai/resource",
         "embedderName": "https://vault.sliccy.ai/response"
       },
       "expect": { "action": "drop" }
@@ -1657,7 +1666,7 @@
       "params": { "source": "void 1" },
       "page": "plain",
       "addressed": "release-opt-out",
-      "expect": { "action": "refuse", "reason": "surface.protected" }
+      "expect": { "action": "allow", "replyFilter": "clientScriptIdentifier" }
     },
     {
       "id": "release.zone-missing-headers",
@@ -16132,6 +16141,39 @@
     }
   ],
   "proofs": {
+    "zone-opt-out": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://echo.sliccy.ai",
+        "originAgentCluster": true
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true,
+      "documentResponse": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "headers": { "Origin-Agent-Cluster": "?0" }
+      }
+    },
     "redirect-owners": {
       "sessionId": "S",
       "revision": "r1",
@@ -16442,7 +16484,7 @@
         "isDefault": true,
         "published": true,
         "origin": "https://example.test",
-        "originAgentCluster": true
+        "originAgentCluster": false
       },
       "startupMode": "prefixed",
       "clientScriptIdentifier": "i",

@@ -138,37 +138,47 @@ impl Proof<'_, '_> {
         let Some(owner) = self.owner(r) else {
             return false;
         };
-        if !self.realm() || !ordinary(owner) || !bool_at(r, "originAgentCluster") {
+        if !self.realm() || !ordinary(owner) {
             return false;
         }
-        let response = &a["documentResponse"];
-        if ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
-            .iter()
-            .all(|k| same(r, response, k))
-        {
-            if let Some(headers) = response["headers"].as_object() {
-                return headers.iter().all(|(k, v)| {
-                    !k.eq_ignore_ascii_case("Origin-Agent-Cluster")
-                        || v.as_str().is_some_and(|s| s.trim() == "?1")
-                });
-            }
-        }
-        let Some(origin) = owner
+        let Some(host) = owner
             .class
             .origin
             .as_deref()
-            .and_then(|o| url::Url::parse(o).ok())
+            .and_then(|s| url::Url::parse(s).ok())
+            .and_then(|u| u.host_str().map(str::to_owned))
         else {
             return false;
         };
-        origin.host_str().is_some_and(|host| {
-            !self
-                .engine
-                .rules()
-                .zones
-                .iter()
-                .any(|z| super::under(host, &z.domain))
-        })
+        let rules = self.engine.rules();
+        let sensitive = rules.zones.iter().any(|z| super::under(&host, &z.domain))
+            || rules.domains.iter().any(|d| super::under(&host, d))
+            || rules.hosts.iter().any(|h| {
+                let parent = h
+                    .split_once('.')
+                    .map(|(_, p)| p)
+                    .filter(|p| {
+                        p.contains('.') && !h.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    })
+                    .unwrap_or(h);
+                super::under(&host, parent)
+            });
+        if !sensitive {
+            return true;
+        }
+        if !bool_at(r, "originAgentCluster") {
+            return false;
+        }
+        let response = &a["documentResponse"];
+        ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
+            .iter()
+            .all(|k| same(r, response, k))
+            && response["headers"].as_object().is_some_and(|headers| {
+                headers.iter().all(|(k, v)| {
+                    !k.eq_ignore_ascii_case("Origin-Agent-Cluster")
+                        || v.as_str().is_some_and(|s| s.trim() == "?1")
+                })
+            })
     }
 
     fn binding_name_available(&self, params: &Value) -> bool {

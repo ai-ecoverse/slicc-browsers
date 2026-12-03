@@ -46,6 +46,29 @@ test('Chromium classifier roles and unreleased ordinary, inherited and opaque st
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: wrapStartupScript('globalThis.clientRan=true', options),
   });
+  for (const [origin, permitted] of [
+    [origins(fixture).ordinary, true],
+    [origins(fixture)['ordinary-same-site'], false],
+  ]) {
+    const opt = origin + '/startup-opt-out';
+    await send('Page.navigate', { url: opt });
+    assert.ok(
+      await waitFor(
+        async () =>
+          (await send('Page.getFrameTree')).frameTree.frame.url === opt &&
+          (await evaluate('document.readyState === "complete"')),
+        3000
+      )
+    );
+    assert.equal(await evaluate('window.originAgentCluster'), false, opt);
+    const installed = await evaluate(`typeof window.__sliccStartup${options.hook}==='function'`);
+    assert.equal(installed, permitted, opt);
+    if (permitted)
+      await evaluate(
+        `window.__sliccStartup${options.hook}(${JSON.stringify(options.secret)});true`
+      );
+    assert.equal(await evaluate('globalThis.clientRan===true'), permitted, opt);
+  }
   const url = origins(fixture).vault + '/doc?n=opaque';
   await send('Page.navigate', { url });
   assert.ok(

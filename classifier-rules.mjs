@@ -11,6 +11,20 @@ const keys = [
   'aboutScheme',
 ];
 
+export function protectedStartupSite(r, hostname) {
+  const host = hostname.toLowerCase().replace(/\.$/, '');
+  const under = (domain) => host === domain || host.endsWith('.' + domain);
+  const parent = (h) => {
+    const p = h.slice(h.indexOf('.') + 1);
+    return p.includes('.') && !/^[0-9.]+$/.test(h) ? p : h;
+  };
+  return (
+    r.zones.some((z) => under(z.domain)) ||
+    r.domains.some(under) ||
+    r.hosts.some((h) => under(parent(h)))
+  );
+}
+
 function compactOrigins(r) {
   const rules = Object.fromEntries(keys.map((key) => [key, r[key]]));
   rules.extensionFrames = { schemes: r.extensionFrames.schemes };

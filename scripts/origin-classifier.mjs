@@ -6,6 +6,7 @@ import ltr from '@unicode/unicode-17.0.0/Bidi_Class/Left_To_Right/regex.mjs';
 
 import rtl from '@unicode/unicode-17.0.0/Bidi_Class/Right_To_Left/regex.mjs';
 import { toUnicode } from 'punycode/punycode.es6.js';
+import { protectedStartupSite } from '../classifier-rules.mjs';
 import { isSevenLabel } from '../seven.mjs';
 
 const cleanHost = (url) => url.hostname.toLowerCase().replace(/\.$/, '');
@@ -15,10 +16,14 @@ const canonicalOrigin = (url) => {
 };
 const parse = (text) => {
   const url = new URL(text);
+  if (!['https:', 'http:', 'file:', 'ws:', 'wss:', 'ftp:'].includes(url.protocol)) return url;
   if (
-    url.hostname.includes('xn--') &&
-    ['https:', 'http:', 'file:', 'ws:', 'wss:', 'ftp:'].includes(url.protocol)
-  ) {
+    Array.from(url.hostname).some(
+      (c) => c.charCodeAt(0) <= 32 || c.charCodeAt(0) === 127 || '%#<>?@^|'.includes(c)
+    )
+  )
+    throw new TypeError('invalid domain');
+  if (url.hostname.includes('xn--')) {
     for (const label of url.hostname.split('.')) {
       if (!label.startsWith('xn--')) continue;
       const decoded = toUnicode(label);
@@ -123,6 +128,7 @@ export function classifier(config) {
   }
   return {
     classify,
+    protectedSite: (origin) => protectedStartupSite(r, parse(origin).hostname),
     url: (text) => classify(text).protected,
     inheriting: (text) => text === '' || inherits(parse(text)),
   };

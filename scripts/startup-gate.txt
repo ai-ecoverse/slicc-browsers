@@ -2,13 +2,6 @@
   'use strict';
   const config = catalog ? { catalog, extraOrigins } : { extraOrigins };
   const engine = CLASSIFIER(config);
-  let holder = window;
-  let cluster;
-  while (holder && !cluster) {
-    cluster = Object.getOwnPropertyDescriptor(holder,'originAgentCluster');
-    holder = Object.getPrototypeOf(holder);
-  }
-  if (!cluster?.get || cluster.get.call(window) !== true) return;
   const url = location.href;
   if (document.documentURI === 'chrome-error://chromewebdata/') return;
   const origin = self.origin;
@@ -19,6 +12,15 @@
   if (!opaque && !(typeof origin === 'string' && web(origin))) return;
   const opaqueWebBlob = opaque && location.protocol === 'blob:' && url.startsWith('blob:null/');
   if ((!opaqueWebBlob && engine.url(url)) || (!opaque && engine.url(origin))) return;
+  if ((!opaque && engine.protectedSite(origin)) || (opaque && web(url) && engine.protectedSite(url))) {
+    let holder = window;
+    let cluster;
+    while (holder && !cluster) {
+      cluster = Object.getOwnPropertyDescriptor(holder,'originAgentCluster');
+      holder = Object.getPrototypeOf(holder);
+    }
+    if (!cluster?.get || cluster.get.call(window) !== true) return;
+  }
   const getDomain = Object.getOwnPropertyDescriptor(Document.prototype, 'domain').get;
   const readDomain = Function.prototype.call.bind(getDomain);
   const domain = readDomain(doc);

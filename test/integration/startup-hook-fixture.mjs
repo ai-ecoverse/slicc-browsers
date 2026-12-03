@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import catalog from '../../catalog.json' with { type: 'json' };
+import { protectedStartupSite } from '../../classifier-rules.mjs';
 import { outcome, waitFor } from '../../guard-driver.mjs';
 import { wrapStartupScript } from '../../startup.mjs';
 
@@ -50,8 +52,13 @@ export async function installPrivateHook({
         e.params.frameId === committed.id &&
         e.params.loaderId === committed.loaderId
     )?.params.response;
-    if (!response?.headers && new URL(ctx.origin).hostname.endsWith('.sliccy.ai')) return;
+    const needsCluster = protectedStartupSite(
+      catalog.protectedOrigins,
+      new URL(ctx.origin).hostname
+    );
+    if (needsCluster && !response?.headers) return;
     if (
+      needsCluster &&
       Object.entries(response?.headers ?? {}).some(
         ([key, val]) => key.toLowerCase() === 'origin-agent-cluster' && val.trim() !== '?1'
       )
@@ -80,12 +87,14 @@ export async function installPrivateHook({
         frame.unreachableUrl
       )
         return;
-      const keyed = await send('Runtime.evaluate', {
-        uniqueContextId: ctx.uniqueId,
-        expression: 'window.originAgentCluster',
-        returnByValue: true,
-      });
-      if (keyed.result?.value !== true) return;
+      if (needsCluster) {
+        const keyed = await send('Runtime.evaluate', {
+          uniqueContextId: ctx.uniqueId,
+          expression: 'window.originAgentCluster',
+          returnByValue: true,
+        });
+        if (keyed.result?.value !== true) return;
+      }
       const r = await send('Runtime.callFunctionOn', {
         objectId,
         functionDeclaration: 'function(key){this(key)}',

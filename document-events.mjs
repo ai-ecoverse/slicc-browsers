@@ -1,16 +1,22 @@
 const created = 'Runtime.executionContextCreated';
 const destroyed = 'Runtime.executionContextDestroyed';
 
-export function priorContextReceipts(events, session, frame) {
+export function priorContextReceipts(events, session, frame, beforeNavigation = events.length) {
   const receipts = new Map();
   let previous;
-  for (const e of events) {
+  for (const [index, e] of events.entries()) {
     if (e.sessionId !== session) continue;
     if (e.method === 'Page.frameNavigated' && e.params.frame.id === frame.id) {
       if (e.params.frame.loaderId === frame.loaderId) return receipts;
       previous = e.params.frame;
     }
-    if (e.method !== created || !previous?.loaderId || previous.unreachableUrl) continue;
+    if (
+      index >= beforeNavigation ||
+      e.method !== created ||
+      !previous?.loaderId ||
+      previous.unreachableUrl
+    )
+      continue;
     const ctx = e.params.context;
     if (
       !ctx?.uniqueId ||

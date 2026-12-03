@@ -118,6 +118,30 @@ test('a delayed context creation is ordinary only with the observer’s precedin
   assert.deepEqual(measure(old, false, priorContextReceipts(log, 'wrong-session', frame)), [old]);
 });
 
+test('an inherited failed-read realm cannot be receipted as the seed before its observer commit', () => {
+  const origin = 'https://ordinary.example';
+  const nav = (loaderId, url) =>
+    event('Page.frameNavigated', { frame: { ...frame, loaderId, securityOrigin: origin, url } });
+  const ctx = (id, uniqueId) =>
+    event('Runtime.executionContextCreated', {
+      context: { id, uniqueId, origin, auxData: { frameId: frame.id } },
+    });
+  const seed = nav('seed', origin + '/blank'),
+    old = ctx(5, 'seed-world'),
+    failed = ctx(9, 'failed-world');
+  for (const url of ['about:blank', 'about:srcdoc', '']) {
+    const end = nav('sealed', url);
+    const raw = [seed, old, failed, end].map((e) => ({ ...e, sessionId: 'observer' }));
+    const beforeFault = 2;
+    const prior = priorContextReceipts(raw, 'observer', frame, beforeFault);
+    assert.deepEqual([...prior.keys()], ['seed-world']);
+    const unbounded = priorContextReceipts(raw, 'observer', frame);
+    assert.ok(unbounded.has('failed-world'));
+    const client = [seed, old, failed, end, consoleCall(9), destroyed(5, 'seed-world')];
+    assert.deepEqual(documentEvents(client, 'client', frame, 0, 2, prior), [failed, client[4]]);
+  }
+});
+
 test('post-sample content on an unconfirmed context is still sealed when the client never sees the commit', () => {
   const dialog = event('Page.javascriptDialogOpening', { message: 'fixture' });
   const ev = [commit('ordinary'), created(43, 'ambiguous'), consoleCall(43), dialog];

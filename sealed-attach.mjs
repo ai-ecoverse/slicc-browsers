@@ -416,6 +416,7 @@ export async function sealedAttach({
         : null;
     if (armed?.incomplete) return missing(armed.incomplete);
     const before = client.events.length;
+    const beforeNavigation = reader.events.length;
     const failed = `${seven}/sealed-attach/${tag}`;
     if (
       !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
@@ -458,7 +459,7 @@ export async function sealedAttach({
         if (reason) return missing(reason);
       }
       await scope.release(side === 'control', notes);
-      const prior = priorContextReceipts(reader.events, observer, frame);
+      const prior = priorContextReceipts(reader.events, observer, frame, beforeNavigation);
       const persistentHidden = () =>
         persistentWithheld(
           armed.states,

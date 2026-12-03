@@ -15,7 +15,7 @@ func TestMixedPageVectors(t *testing.T) {
 	var v struct {
 		InvalidPages []struct {
 			ID, Error string
-			Page      engine.ReadPageFacts
+			Page      engine.MeasuredPage
 		}
 		Proofs map[string]json.RawMessage
 		Pages  map[string]json.RawMessage
@@ -40,11 +40,11 @@ func TestMixedPageVectors(t *testing.T) {
 		e := engine.New(cfg)
 		for _, r := range v.InvalidPages {
 			t.Run(r.ID, func(t *testing.T) {
-				got, err := e.PageRead(r.Page)
+				got, err := e.PageMeasured(r.Page)
 				if err == nil || !got.Mixed || !strings.Contains(err.Error(), r.Error) {
 					t.Fatal(got, err)
 				}
-				reply, err := e.ReplyRead(engine.ReadReplyFacts{Method: "Page.getFrameTree", Page: r.Page, Result: json.RawMessage("{}")})
+				reply, err := e.ReplyMeasured(engine.MeasuredReply{Method: "Page.getFrameTree", Page: r.Page, Result: json.RawMessage("{}")})
 				if err == nil || reply.Action != "refuse" || !strings.Contains(err.Error(), r.Error) {
 					t.Fatal(reply, err)
 				}

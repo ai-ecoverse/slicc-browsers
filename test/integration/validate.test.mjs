@@ -70,6 +70,16 @@ test('engine vector IDs are unique and each named partition exists', async () =>
   assert.match(run.stderr, /engine-vectors.json: unknown proof missing/);
 });
 
+test('a retained positive requires an explicit nonzero page generation', async () => {
+  const run = await validateMutation(({ pages }) => {
+    delete pages['positive-frameTree'].protectedGeneration;
+    pages['positive-resourceTree'].protectedGeneration = 0;
+  }, 'engine-vectors.json');
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /positive-frameTree.*required property 'protectedGeneration'/);
+  assert.match(run.stderr, /positive-resourceTree\/protectedGeneration.*must be >= 1/);
+});
+
 test('validate checks both missing and spurious unparseable URL flags', async () => {
   const run = await validateMutation((rows) => {
     const spurious = rows.urls.find((row) => !row.unparseable);

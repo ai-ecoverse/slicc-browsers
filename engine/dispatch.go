@@ -72,7 +72,7 @@ func (e *Engine) ReplyMeasured(facts MeasuredReply) (ReplyDecision, error) {
 	v, err := callJSON(e, struct {
 		Op string `json:"op"`
 		MeasuredReply
-	}{"reply", facts}, false, decodeReply)
+	}{"reply", facts}, false, func(data json.RawMessage) (ReplyDecision, error) { return decodeReplyFor(data, facts.BackendError) })
 	if err != nil {
 		return ReplyDecision{Action: "refuse", Reason: "engine.failure"}, err
 	}

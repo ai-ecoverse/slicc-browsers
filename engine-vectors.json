@@ -1,6 +1,142 @@
 {
   "schema": 1,
   "pages": {
+    "retired-frame-entry": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L2",
+          "url": "https://example.test/page"
+        }
+      ],
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "protected": true,
+          "source": "resourceTree",
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2,
+      "revision": "r1"
+    },
+    "same-loader-two-frames": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://example.test/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:blank"
+        },
+        {
+          "id": "other",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:blank"
+        }
+      ],
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "protected": true,
+          "source": "resourceTree",
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2,
+      "revision": "r1"
+    },
+    "misflagged-initial": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://example.test/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "",
+          "url": "about:blank",
+          "initialDocument": true
+        }
+      ],
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "protected": true,
+          "source": "resourceTree",
+          "origin": "https://vault.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2,
+      "revision": "r1"
+    },
+    "vault-with-seven-positive": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://example.test/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://vault.sliccy.ai/frame"
+        }
+      ],
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "protected": true,
+          "source": "resourceTree",
+          "origin": "https://seven.sliccy.ai",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2,
+      "revision": "r1"
+    },
+    "unplaced-extension-positive": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://example.test/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "",
+          "url": "about:blank"
+        }
+      ],
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "protected": true,
+          "source": "resourceTree",
+          "origin": "chrome-extension://other/frame",
+          "generation": 2
+        }
+      ],
+      "protectedGeneration": 2,
+      "revision": "r1"
+    },
     "sealed-error-envelope": {
       "frames": [{ "id": "top", "loaderId": "L1", "url": "about:blank", "originRead": "failed" }],
       "revision": "r1"
@@ -1041,6 +1177,7 @@
         }
       ],
       "revision": "r1",
+      "protectedGeneration": 1,
       "evidence": [
         { "frameId": "child", "loaderId": "L2", "source": "resourceTree", "protected": true }
       ]
@@ -12468,6 +12605,319 @@
       "expect": { "action": "refuse", "reason": "reply.unprojectable" }
     },
     {
+      "id": "evidence.detached-frame-does-not-taint-root",
+      "op": "page",
+      "page": "retired-frame-entry",
+      "expect": {
+        "mixed": false,
+        "frames": {
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "sealed": false,
+            "capture": "allow"
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.detached-frame-root-command",
+      "op": "command",
+      "page": "retired-frame-entry",
+      "method": "Runtime.evaluate",
+      "params": {
+        "expression": "0"
+      },
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "evidence.detached-frame-current-release",
+      "op": "reply",
+      "page": "retired-frame-entry",
+      "method": "DOM.getDocument",
+      "result": {
+        "root": {
+          "nodeType": 9,
+          "nodeId": 1,
+          "nodeName": "#document"
+        }
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "observedGeneration": 2,
+      "expect": {
+        "result": {
+          "root": {
+            "nodeType": 9,
+            "nodeId": 1,
+            "nodeName": "#document"
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.shared-loader-only-own-frame",
+      "op": "page",
+      "page": "same-loader-two-frames",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "sealed": false,
+            "capture": "allow"
+          },
+          "child": {
+            "role": "slicc",
+            "protected": true,
+            "sealed": false,
+            "capture": "blank"
+          },
+          "other": {
+            "role": "ordinary",
+            "protected": false,
+            "sealed": false,
+            "capture": "allow"
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.named-positive-contradicts-initial",
+      "op": "page",
+      "page": "misflagged-initial",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "sealed": false,
+            "capture": "allow"
+          },
+          "child": {
+            "role": "slicc",
+            "protected": true,
+            "sealed": false,
+            "capture": "blank"
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.contradicted-initial-has-no-placement",
+      "op": "command",
+      "page": "misflagged-initial",
+      "method": "DOM.getDocument",
+      "params": {},
+      "addressed": "public",
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.seven-positive-cannot-downgrade-vault",
+      "op": "page",
+      "page": "vault-with-seven-positive",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": {
+            "role": "ordinary",
+            "protected": false,
+            "sealed": false,
+            "capture": "allow"
+          },
+          "child": {
+            "role": "slicc",
+            "protected": true,
+            "sealed": false,
+            "capture": "blank"
+          }
+        }
+      }
+    },
+    {
+      "id": "evidence.stale-pause-settled",
+      "op": "event",
+      "page": "positive-interval-ended",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "frameId": "top",
+        "requestId": "q",
+        "request": {
+          "url": "https://example.test/a"
+        }
+      },
+      "context": "ev-queued-stale",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "evidence.stale-auth-settled",
+      "op": "event",
+      "page": "positive-interval-ended",
+      "method": "Fetch.authRequired",
+      "params": {
+        "frameId": "top",
+        "requestId": "q",
+        "request": {
+          "url": "https://example.test/a"
+        }
+      },
+      "context": "ev-queued-stale",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "evidence.current-pause-passes",
+      "op": "event",
+      "page": "positive-interval-ended",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "frameId": "top",
+        "requestId": "q",
+        "request": {
+          "url": "https://example.test/a"
+        }
+      },
+      "context": "ev-queued-current",
+      "expect": {
+        "action": "pass"
+      }
+    },
+    {
+      "id": "evidence.reply-above-lowered-watermark",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "DOM.getDocument",
+      "result": {
+        "root": {
+          "nodeType": 9,
+          "nodeId": 1,
+          "nodeName": "#document"
+        }
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "observedGeneration": 3,
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.reply-unstamped-after-compaction",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "DOM.getDocument",
+      "result": {
+        "root": {
+          "nodeType": 9,
+          "nodeId": 1,
+          "nodeName": "#document"
+        }
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.backend-error.unstamped-after-compaction",
+      "op": "reply",
+      "page": "positive-interval-ended",
+      "method": "DOM.getDocument",
+      "backendError": {
+        "code": -32000,
+        "message": "fixture error"
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.backend-error.mixed-at-release",
+      "op": "reply",
+      "page": "positive-backendError",
+      "method": "DOM.getDocument",
+      "backendError": {
+        "code": -32000,
+        "message": "fixture error"
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "observedGeneration": 2,
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.backend-error.unplaced-on-nonmixed-partition",
+      "op": "reply",
+      "page": "unplaced-extension-positive",
+      "method": "DOM.getDocument",
+      "backendError": {
+        "code": -32000,
+        "message": "fixture error"
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "observedGeneration": 2,
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "evidence.whole-page-reply-with-lost-identity",
+      "op": "reply",
+      "page": "loader-missing",
+      "method": "DOM.getDocument",
+      "params": {},
+      "result": {
+        "root": {
+          "nodeType": 9,
+          "nodeId": 1,
+          "nodeName": "#document"
+        }
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": true
+      },
+      "observedGeneration": 2,
+      "addressed": "public",
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
       "id": "evidence.retired-interval.runtime",
       "op": "reply",
       "page": "positive-interval-ended",
@@ -12564,6 +13014,25 @@
             "sealed": true
           }
         }
+      }
+    },
+    {
+      "id": "evidence.backend-error.document-locked",
+      "op": "reply",
+      "page": "plain",
+      "method": "Page.enable",
+      "addressed": "document-lock",
+      "backendError": {
+        "code": -32000,
+        "message": "private backend detail"
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
       }
     },
     {
@@ -12686,6 +13155,161 @@
     }
   ],
   "invalidPages": [
+    {
+      "id": "evidence-not-positive",
+      "page": {
+        "frames": [
+          {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page"
+          }
+        ],
+        "evidence": [
+          {
+            "frameId": "child",
+            "loaderId": "L2",
+            "protected": false,
+            "source": "resourceTree",
+            "origin": "https://vault.sliccy.ai",
+            "generation": 2
+          }
+        ],
+        "protectedGeneration": 2
+      },
+      "error": "invalid document evidence"
+    },
+    {
+      "id": "evidence-without-frame",
+      "page": {
+        "frames": [
+          {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page"
+          }
+        ],
+        "evidence": [
+          {
+            "frameId": "",
+            "loaderId": "L2",
+            "protected": true,
+            "source": "resourceTree",
+            "origin": "https://vault.sliccy.ai",
+            "generation": 2
+          }
+        ],
+        "protectedGeneration": 2
+      },
+      "error": "invalid document evidence"
+    },
+    {
+      "id": "zero-entry-generation",
+      "page": {
+        "frames": [
+          {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page"
+          }
+        ],
+        "evidence": [
+          {
+            "frameId": "child",
+            "loaderId": "L2",
+            "protected": true,
+            "source": "resourceTree",
+            "origin": "https://vault.sliccy.ai",
+            "generation": 0
+          }
+        ],
+        "protectedGeneration": 2
+      },
+      "error": "invalid document evidence"
+    },
+    {
+      "id": "entry-exceeds-high-water",
+      "page": {
+        "frames": [
+          {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page"
+          }
+        ],
+        "evidence": [
+          {
+            "frameId": "child",
+            "loaderId": "L2",
+            "protected": true,
+            "source": "resourceTree",
+            "origin": "https://vault.sliccy.ai",
+            "generation": 2
+          }
+        ],
+        "protectedGeneration": 1
+      },
+      "error": "invalid evidence generation"
+    },
+    {
+      "id": "positive-without-high-water",
+      "page": {
+        "frames": [
+          {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page"
+          }
+        ],
+        "evidence": [
+          {
+            "frameId": "child",
+            "loaderId": "L2",
+            "protected": true,
+            "source": "resourceTree",
+            "origin": "https://vault.sliccy.ai"
+          }
+        ]
+      },
+      "error": "invalid evidence generation"
+    },
+    {
+      "id": "positive-with-zero-high-water",
+      "page": {
+        "frames": [
+          {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page"
+          }
+        ],
+        "evidence": [
+          {
+            "frameId": "child",
+            "loaderId": "L2",
+            "protected": true,
+            "source": "resourceTree",
+            "origin": "https://vault.sliccy.ai"
+          }
+        ],
+        "protectedGeneration": 0
+      },
+      "error": "invalid evidence generation"
+    },
+    {
+      "id": "initial-with-named-loader",
+      "page": {
+        "frames": [
+          {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://example.test/page",
+            "initialDocument": true
+          }
+        ]
+      },
+      "error": "initial document with named loader"
+    },
     { "id": "missing-id", "page": { "frames": [{}] }, "error": "missing or duplicate frame id" },
     {
       "id": "duplicate-id",
@@ -12731,6 +13355,28 @@
       "observed": { "mixed": false, "sessionId": "seed", "revision": "r1", "documentLocked": false }
     },
     "released-lock": { "documentLocked": false },
+    "ev-queued-stale": {
+      "queued": true,
+      "sessionId": "S",
+      "revision": "r1",
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "mixed": false,
+        "protectedGeneration": 1
+      }
+    },
+    "ev-queued-current": {
+      "queued": true,
+      "sessionId": "S",
+      "revision": "r1",
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "mixed": false,
+        "protectedGeneration": 2
+      }
+    },
     "sealed-error-receipt": { "request": { "requestId": "sealed-hop", "sealed": true } },
     "retainedSeal": { "request": { "sealed": true, "requestId": "q", "interceptionId": "i" } },
     "sealed-root": {

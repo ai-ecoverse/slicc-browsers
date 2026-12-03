@@ -41,25 +41,19 @@ impl Engine {
         page: &MeasuredPage,
         view: &mut Partition<'_>,
     ) -> Result<(), String> {
-        let mut latest = page.protected_generation.unwrap_or_default();
+        let high_water = page.protected_generation.unwrap_or_default();
         for fact in &page.evidence {
             if !fact.protected || fact.frame_id.is_empty() || fact.generation == Some(0) {
                 return Err("invalid document evidence".into());
             }
-            let generation = fact.generation.or(page.protected_generation).unwrap_or(1);
-            if generation == 0
-                || page
-                    .protected_generation
-                    .is_some_and(|last| last < generation)
-            {
+            if high_water == 0 || fact.generation.is_some_and(|g| g > high_water) {
                 return Err("invalid evidence generation".into());
             }
-            latest = latest.max(generation);
             let Some(p) = view.frames.get_mut(fact.frame_id.as_str()) else {
                 continue;
             };
             let loader = p.facts.loader_id.as_deref().unwrap_or_default();
-            if loader.is_empty() && !p.initial_document {
+            if loader.is_empty() && (!p.initial_document || !fact.loader_id.is_empty()) {
                 p.unplaced_positive = true;
             } else if loader != fact.loader_id {
                 continue;
@@ -84,7 +78,7 @@ impl Engine {
                         .is_some_and(|o| self.extension_frame(o));
             }
         }
-        view.protected_generation = latest;
+        view.protected_generation = high_water;
         Ok(())
     }
 }

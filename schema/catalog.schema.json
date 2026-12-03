@@ -320,7 +320,13 @@
           "additionalProperties": false,
           "required": ["methods", "ordinary", "install", "binding", "identifier", "privateScripts"],
           "properties": {
-            "methods": { "const": ["Page.addScriptToEvaluateOnNewDocument", "Runtime.addBinding"] },
+            "methods": {
+              "const": [
+                "Page.addScriptToEvaluateOnNewDocument",
+                "Runtime.addBinding",
+                "Runtime.removeBinding"
+              ]
+            },
             "ordinary": { "$ref": "#/$defs/name" },
             "install": {
               "type": "object",
@@ -331,7 +337,10 @@
                 "prefixed": { "$ref": "#/$defs/name" }
               }
             },
-            "binding": { "$ref": "#/$defs/name" },
+            "binding": {
+              "$ref": "#/$defs/name",
+              "description": "Target-wide registration is emulated, never forwarded. Before release install by executionContextId only. Remove every installed copy and restore any shadowed global."
+            },
             "identifier": { "$ref": "#/$defs/name" },
             "privateScripts": { "$ref": "#/$defs/name" }
           }

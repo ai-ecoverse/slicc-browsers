@@ -433,13 +433,17 @@
           "description": "Guard-owned implementation guarantee, never a raw-forward permission."
         },
         "clientScriptIdentifier": { "type": "string", "minLength": 1 },
+        "installedBindings": {
+          "type": "object",
+          "description": "Current guard-owned binding receipts keyed by registered name; each binds sessionId, revision, frameId, loaderId and uniqueId for the event realm. A queued event also needs the matching observed bindingGeneration."
+        },
         "bindingScoped": {
           "type": "boolean",
-          "description": "Guard privately scopes this name-based or unaddressed binding to the proved realm; never forward it unchanged across documents."
+          "description": "The guard implements private registration/removal. emulateBinding and removeBinding decisions are synthetic acknowledgements only: never forward the original command. Install by explicit context ID before releasing code. Without this guarantee the engine refuses."
         },
         "startupBinding": {
           "type": "boolean",
-          "description": "Guard identifies the event as originating at a registered startup binding. Missing release evidence withholds it."
+          "description": "Guard identifies the event as originating at a managed binding (including retired or unknown names in a managed session); supply true for every bindingCalled in such a session. Missing release evidence withholds it."
         },
         "startupReleased": {
           "type": "boolean",

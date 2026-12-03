@@ -37,6 +37,7 @@ export function classifier(config, wasm) {
   const core = wasm
     ? new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
     : instantiate({});
+  const classify = wasm ? core.protected : core.protected_;
   const encoder = new TextEncoder();
   const write = (value) => {
     const input = encoder.encode(JSON.stringify(value));
@@ -65,7 +66,7 @@ export function classifier(config, wasm) {
       return true;
     }
     write([u.protocol.slice(0, -1), cleanHost(u), canonicalOrigin(u)]);
-    return core.protected() !== 0;
+    return classify() !== 0;
   }
   return { url, inheriting: (text) => text === '' || inherits(parse(text)) };
 }

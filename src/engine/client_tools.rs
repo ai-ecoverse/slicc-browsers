@@ -43,9 +43,11 @@ fn stock_source(p: &Value) -> bool {
 impl Engine {
     pub(super) fn client_tool(&self, method: &str, params: &Value) -> bool {
         let r = self.rules();
-        r.coverage
-            .as_ref()
-            .is_some_and(|c| super::has(&c.methods, method))
+        method == "Runtime.addBinding"
+            || method == "Runtime.removeBinding"
+            || r.coverage
+                .as_ref()
+                .is_some_and(|c| super::has(&c.methods, method))
             || r.client_startup_scripts.as_ref().is_some_and(|s| {
                 super::has(&s.methods, method)
                     && !(method == "Page.addScriptToEvaluateOnNewDocument" && stock_source(params))
@@ -61,6 +63,27 @@ impl Proof<'_, '_> {
             && ordinary(self.owner(resource)?)
             && !self.engine.url(resource["url"].as_str()?))
         .then_some(resource)
+    }
+
+    pub(super) fn binding_event(&self, p: &Value) -> bool {
+        let r = &self.facts["realm"];
+        let Some(name) = text(p, "name") else {
+            return false;
+        };
+        let binding = &self.facts["installedBindings"][name];
+        self.current()
+            && self.realm()
+            && self.owner(r).is_some_and(ordinary)
+            && p["executionContextId"] == r["id"]
+            && bool_at(r, "published")
+            && bool_at(self.facts, "startupReleased")
+            && ["sessionId", "frameId", "loaderId", "uniqueId", "revision"]
+                .iter()
+                .all(|key| same(r, binding, key))
+            && (!bool_at(self.facts, "queued")
+                || same(r, &self.facts["observed"], "uniqueId")
+                    && bool_at(&self.facts["observed"], "startupReleased")
+                    && same(binding, &self.facts["observed"], "bindingGeneration"))
     }
 
     pub(super) fn resource_event(&self, method: &str, p: &Value) -> bool {
@@ -111,17 +134,29 @@ impl Proof<'_, '_> {
                 "clientScriptIdentifier"
             }
             "Runtime.addBinding"
-                if keys(p, "name executionContextId? executionContextName?")
+                if keys(p, "name") && text(p, "name").is_some() && bool_at(a, "bindingScoped") =>
+            {
+                "emulateBinding"
+            }
+            "Runtime.addBinding"
+                if keys(p, "name executionContextName")
+                    && text(p, "name").is_some()
+                    && text(p, "executionContextName").is_some()
+                    && bool_at(a, "bindingScoped") =>
+            {
+                "emulateBinding"
+            }
+            "Runtime.removeBinding"
+                if keys(p, "name") && text(p, "name").is_some() && bool_at(a, "bindingScoped") =>
+            {
+                "removeBinding"
+            }
+            "Runtime.addBinding"
+                if keys(p, "name executionContextId")
                     && text(p, "name").is_some()
                     && self.realm()
                     && self.owner(r).is_some_and(ordinary)
-                    && ((p.get("executionContextName").is_none()
-                        && p["executionContextId"] == r["id"])
-                        || (p.get("executionContextId").is_none()
-                            && bool_at(a, "bindingScoped")
-                            && p.get("executionContextName").is_none_or(|n| {
-                                n.as_str().is_some_and(|s| !s.is_empty() && r["name"] == s)
-                            }))) =>
+                    && p["executionContextId"] == r["id"] =>
             {
                 "ack"
             }
@@ -163,7 +198,7 @@ impl Proof<'_, '_> {
             "clientScriptIdentifier" => {
                 json!({"identifier":text(self.facts,"clientScriptIdentifier")?})
             }
-            "ack" => json!({}),
+            "ack" | "emulateBinding" | "removeBinding" => json!({}),
             "publicScriptSource" => {
                 let mut out = json!({"scriptSource":v["scriptSource"].as_str()?});
                 if let Some(bytes) = v.get("bytecode") {

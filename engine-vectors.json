@@ -9,7 +9,7 @@
       "catalog": ""
     },
     "source": "globalThis.fixture=\"é🍎\";",
-    "fnv1a64": "e36b204682361b74"
+    "fnv1a64": "96fde23c9ac474e1"
   },
   "pages": {
     "sealedTreeUnknown": {
@@ -1427,6 +1427,132 @@
     }
   },
   "rows": [
+    {
+      "id": "binding.registration.0",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "allow", "replyFilter": "emulateBinding" }
+    },
+    {
+      "id": "binding.registration.1",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "allow", "replyFilter": "removeBinding" }
+    },
+    {
+      "id": "binding.registration.2",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "utility" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "allow", "replyFilter": "emulateBinding" }
+    },
+    {
+      "id": "binding.registration.3",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 7 },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.delivery.4",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "executionContextId": 4, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-record",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "binding.delivery.5",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "other", "executionContextId": 4, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-record",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "binding.delivery.6",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "executionContextId": 7, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-record",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "binding.delivery.7",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "executionContextId": 4, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-removed",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "binding.protectedTop.Runtime.addBinding",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "protectedTop",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.protectedTop.Runtime.removeBinding",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "protectedTop",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.failedOriginRead.Runtime.addBinding",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "failedOriginRead",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.failedOriginRead.Runtime.removeBinding",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "failedOriginRead",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.sealedSeven.Runtime.addBinding",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "sealedSeven",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.sealedSeven.Runtime.removeBinding",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "sealedSeven",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
     {
       "id": "tools.private.scope-inspect",
       "op": "command",
@@ -15190,6 +15316,61 @@
     }
   ],
   "proofs": {
+    "binding-record": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1"
+        }
+      }
+    },
+    "binding-removed": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {}
+    },
     "startup-private-ids": {
       "guardPrivate": false,
       "privateObjects": { "private-scope": true },

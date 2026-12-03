@@ -1,3 +1,4 @@
+import { bindingLifecycle } from './binding-lifecycle.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 
 const requireFact = (value, message) => {
@@ -262,6 +263,7 @@ export async function clientTools({ client, reader, session, targetId, ...args }
     await raw('Page.enable');
     await raw('Runtime.enable');
     const options = { ...args, targetId, call, raw, events, rawEvents };
+    if (args.mode.startsWith('binding-')) return await bindingLifecycle(options);
     if (['pause', 'breakpoints'].includes(args.mode)) return await pause(options);
     if (['css', 'css-stop', 'precise'].includes(args.mode)) return await coverage(options);
     return await startup(options);

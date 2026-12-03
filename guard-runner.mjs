@@ -1610,6 +1610,7 @@ class Execution {
           session,
           targetId: this.pageTarget,
           mode: step.clientTools,
+          control: this.side === 'control',
           top: this.vars['ordinary-same-site'],
           destination:
             step.clientTools === 'sealed' ||

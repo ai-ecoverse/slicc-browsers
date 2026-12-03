@@ -838,6 +838,9 @@
                 "unlock",
                 "precise",
                 "css",
+                "binding-page",
+                "binding-back",
+                "binding-cache",
                 "css-stop",
                 "breakpoints",
                 "pause"

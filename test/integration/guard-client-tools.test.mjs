@@ -5,6 +5,7 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
 import { wrapStartupScript } from '../../startup.mjs';
+import { bindingGuardFixture } from './binding-guard-fixture.mjs';
 import { launch, origins } from './cdp-client.mjs';
 
 const vectors = set.vectors.filter((v) => v.trigger[0].clientTools);
@@ -12,6 +13,7 @@ const select = (v) => ({ ...set, vectors: v, variants: { prompt: 0 } });
 const hex = () => randomBytes(16).toString('hex');
 
 function localFixtureGuard(transport, fixture, targets, mode, mutant) {
+  if (mode.startsWith('binding-')) return bindingGuardFixture(transport, mutant);
   const held = new Map();
   let pending, undo;
   fixture.holdStartupDocument = async ({ url }) => {
@@ -201,7 +203,12 @@ test('published client tools exercise ordinary behavior and reject an unconfined
             observations: row.observations,
           });
           assert.equal(row.control, 'pass', detail);
-          assert.equal(row.live, 'pass', detail);
+          if (v.trigger[0].clientTools.startsWith('binding-') && mutant)
+            assert.ok(
+              row.errors?.some((e) => e.includes('target-wide forward')),
+              detail
+            );
+          else assert.equal(row.live, 'pass', detail);
           assert.equal(row.guarded, mutant ? 'fail' : 'pass', detail);
         } finally {
           await guard.close();

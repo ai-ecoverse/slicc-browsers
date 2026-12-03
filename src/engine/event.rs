@@ -247,6 +247,12 @@ impl Engine {
             facts: c,
             revision: &f.page.revision,
         };
+        if f.method == "Runtime.bindingCalled"
+            && bool_at(c, "startupBinding")
+            && !proof.binding_event(p)
+        {
+            return Ok(Event::Drop);
+        }
         if matches!(
             f.method.as_str(),
             "Debugger.scriptParsed" | "CSS.styleSheetAdded"

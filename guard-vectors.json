@@ -105,7 +105,7 @@
     "lagging": 8000
   },
   "capabilities": {
-    "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents (guard-installed or a prefixed check with a guard-private release).",
+    "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
     "coverage": "Precise JS and CSS coverage and pause suppression on ordinary documents; mandatory public-owner projection and script source checks.",
     "rawCdp": "the guard exposes raw CDP commands and sessions; defaults to true",
@@ -169,6 +169,540 @@
     "rawTarget": "the real target id the unguarded observer found for the rawTarget step"
   },
   "vectors": [
+    {
+      "id": "E7.binding-page.seven",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-page",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-page.vault",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-page",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-back.seven",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-back",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-back.vault",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-back",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-cache.seven",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-cache",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed pageshow.persisted and marker prove a real BFCache return.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-cache.vault",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-cache",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed pageshow.persisted and marker prove a real BFCache return.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
     {
       "id": "E7.client-tools.css-stop",
       "family": "E",

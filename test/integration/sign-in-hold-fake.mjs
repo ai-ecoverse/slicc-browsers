@@ -1,5 +1,5 @@
 import { createContext, runInContext } from 'node:vm';
-import { SIGN_IN_HOLD_BODY, SIGN_IN_HOLD_MARK } from '../../sign-in-hold.mjs';
+import { SIGN_IN_HOLD_BODY } from '../../sign-in-hold.mjs';
 
 export const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
@@ -8,6 +8,7 @@ export function signInFake({
   markReadyMs = 0,
   markNever = false,
   commit = null,
+  blockPopup = false,
 } = {}) {
   const tabs = new Map();
   const sessions = new Map();
@@ -23,13 +24,11 @@ export function signInFake({
   };
   let next = 0;
   const docState = new WeakMap();
-  const opened = Symbol('window.open');
   const freshDoc = (state) => {
     const doc = {};
     docState.set(doc, { state });
     return doc;
   };
-  const bindingOf = (expression) => /const key = "[^"]*";/.test(expression);
   const infoOf = (tab) => ({
     targetId: tab.targetId,
     type: tab.type,
@@ -64,23 +63,51 @@ export function signInFake({
     try {
       protocol = new URL(tab.url).protocol;
     } catch {}
+    const marked = authorizeLike(tab.url) && markReady(tab);
+    doc.title = marked ? `${SIGN_IN_HOLD_BODY}-title` : authorizeLike(tab.url) ? '' : tab.title;
+    doc.body = { innerText: marked ? SIGN_IN_HOLD_BODY : '' };
     const context = createContext({
       document: doc,
       location: { href: tab.url ?? '', protocol },
       URL,
       window: {
-        open() {
-          throw opened;
+        open(url) {
+          if (blockPopup) return null;
+          commitStats.popups += 1;
+          const popup = addTab({
+            targetId: `T${++next}`,
+            type: 'page',
+            url,
+            title: url,
+            openerId: tab.targetId,
+          });
+          return {
+            location: {
+              set href(nextUrl) {
+                popup.url = nextUrl;
+                popup.title = nextUrl;
+                discover('Target.targetInfoChanged', popup);
+              },
+            },
+          };
         },
       },
+      BroadcastChannel: class {
+        postMessage({ marker }) {
+          if (holdAnswer !== 'timeout') this.onmessage({ data: { marker, type: holdAnswer } });
+        }
+        close() {}
+      },
+      setTimeout: (fn) => setTimeout(fn, 0),
+      clearTimeout,
     });
-    try {
-      const value = await runInContext(expression, context);
-      return { value: value === undefined ? undefined : JSON.parse(JSON.stringify(value)) };
-    } catch (error) {
-      if (error === opened) return { opened: true };
-      throw error;
-    }
+    const value = await runInContext(expression, context);
+    return {
+      result: {
+        type: typeof value,
+        value: value === undefined ? value : JSON.parse(JSON.stringify(value)),
+      },
+    };
   };
   const lostContext = () => {
     const error = new Error('Cannot find context with specified id');
@@ -115,20 +142,6 @@ export function signInFake({
     discover('Target.targetInfoChanged', stamped);
     return stamped;
   };
-  const markerOf = (expression) => {
-    const match = /slicc-sign-in-' \+ marker|slicc-sign-in-\$\{|#slicc-sign-in-/.exec(expression);
-    const named = /const marker = "([^"]+)"/.exec(expression);
-    return named?.[1] ?? (match ? 'x' : null);
-  };
-  const heldUrlOf = (expression) => {
-    const match = /const heldUrl = ("[^"]+")/.exec(expression);
-    return match ? JSON.parse(match[1]) : null;
-  };
-  const openUrlOf = (expression) => {
-    const match = /window\.open\(("[^"]+")/.exec(expression);
-    return match ? JSON.parse(match[1]) : null;
-  };
-
   async function handle(conn, method, params = {}, sessionId) {
     await tick();
     if (commit) settleCommits();
@@ -228,96 +241,12 @@ export function signInFake({
         commitTab(current, Date.now());
         throw lostContext();
       }
-      const bound = Boolean(current) && bindingOf(expression);
-      if (bound && !expression.includes('window.open')) {
-        if (current.pending) commitStats.blankReads += 1;
-        const { value } = await runPage(current, expression);
-        return { result: { type: typeof value, value } };
-      }
-      if (expression.includes('document.readyState') && expression.includes('location.href')) {
-        if (current?.pending) commitStats.blankReads += 1;
-        return {
-          result: { type: 'object', value: { ready: readyOf(current), href: current?.url ?? '' } },
-        };
-      }
-      if (expression === 'document.readyState')
-        return { result: { type: 'string', value: readyOf(current) } };
-      if (expression.includes('document.title')) {
-        const targetId = sessions.get(sessionId);
-        const tab = tabs.get(targetId);
-        const ready = markReady(tab);
-        const title =
-          authorizeLike(tab?.url) && ready
-            ? `${SIGN_IN_HOLD_BODY}-title`
-            : authorizeLike(tab?.url)
-              ? ''
-              : (tab?.title ?? '');
-        const body = authorizeLike(tab?.url) ? (ready ? SIGN_IN_HOLD_BODY : '') : 'ordinary';
-        return { result: { type: 'string', value: `${title} ${body}` } };
-      }
-      if (bound && expression.includes('window.open')) {
-        const page = await runPage(current, expression);
-        if (!page.opened) {
-          commitStats.staleOpens += 1;
-          return { result: { type: typeof page.value, value: page.value } };
-        }
-      }
-      if (expression.includes('window.open')) {
-        commitStats.popups += 1;
-        const openerId = sessions.get(sessionId);
-        const marker = markerOf(expression);
-        const heldUrl = heldUrlOf(expression);
-        const openUrl = openUrlOf(expression);
-        let tab;
-        if (expression.includes('slicc-held') && marker) {
-          tab = addTab({
-            targetId: `T${++next}`,
-            type: 'page',
-            url: `about:blank#${SIGN_IN_HOLD_MARK}${marker}`,
-            title: 'about:blank',
-            openerId,
-          });
-          if ((holdAnswer === 'held' || holdAnswer === 'timeout') && heldUrl) {
-            tab.url = heldUrl;
-            tab.title = `${SIGN_IN_HOLD_BODY}-title`;
-            discover('Target.targetInfoChanged', tab);
-          }
-          return {
-            result: {
-              type: 'object',
-              value: { answer: holdAnswer, opened: true },
-            },
-          };
-        }
-        if (expression.includes(SIGN_IN_HOLD_MARK) && marker) {
-          tab = addTab({
-            targetId: `T${++next}`,
-            type: 'page',
-            url: `about:blank#${SIGN_IN_HOLD_MARK}${marker}`,
-            title: 'about:blank',
-            openerId,
-          });
-          return {
-            result: {
-              type: 'object',
-              value: { answer: 'pending', opened: true, marker },
-            },
-          };
-        }
-        const url = openUrl ?? heldUrl ?? 'about:blank';
-        tab = addTab({
-          targetId: `T${++next}`,
-          type: 'page',
-          url,
-          title: url.includes('/held') ? `${SIGN_IN_HOLD_BODY}-title` : url,
-          openerId,
-        });
-        return {
-          result: {
-            type: 'object',
-            value: { answer: 'none', opened: true },
-          },
-        };
+      if (current && (expression.includes('window.open') || expression.includes('document.'))) {
+        if (current.pending && expression.includes('document.readyState'))
+          commitStats.blankReads += 1;
+        const result = await runPage(current, expression);
+        if (result.result.value?.stale === true) commitStats.staleOpens += 1;
+        return result;
       }
       return { result: { type: 'undefined' } };
     }

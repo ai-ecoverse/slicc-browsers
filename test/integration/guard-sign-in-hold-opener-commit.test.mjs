@@ -41,7 +41,8 @@ const isOpenRead = (method, params) => {
     method === 'Runtime.evaluate' &&
     expression.includes('document.readyState') &&
     expression.includes('location.href') &&
-    !expression.includes('window.open')
+    !expression.includes('window.open') &&
+    !expression.includes('document.body')
   );
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -118,8 +119,12 @@ function direct({
   tag,
   budget = 500,
   wrap = (send) => send,
+  hooks,
+  discovery = false,
+  configureClient = () => {},
+  fake = {},
 } = {}) {
-  const browser = signInFake({ commit });
+  const browser = signInFake({ commit, ...fake });
   const sent = [];
   const send = wrap(
     (method, params, sessionId) => browser.unguarded.send(method, params, sessionId),
@@ -134,14 +139,17 @@ function direct({
   const clientSent = [];
   const client = {
     ...browser.client,
+    signInHold: hooks,
     send(method, params, sessionId) {
       clientSent.push({ method, expression: params?.expression });
       return browser.client.send(method, params, sessionId);
     },
   };
+  configureClient(client);
   const notes = [];
   const startedAt = Date.now();
   return signInHold({
+    discovery,
     client,
     reader,
     mode,
@@ -352,11 +360,7 @@ test('an opener that commits another url than the requested one is incomplete on
     assert.deepEqual(Object.keys(entry), heldKeys, dump(row));
     assert.equal(entry.ready, false, dump(row));
     assert.equal(entry.requested, false, dump(row));
-    assert.equal(
-      entry.href,
-      id === 'C7.sign-in-hold.held-popup' ? 'about:blank#stale' : nextPort(entry.url),
-      dump(row)
-    );
+    assert.equal(entry.href, '', dump(row));
   }
   assert.equal(out.stats.opens, ids.length, JSON.stringify(out.stats));
   assert.equal(out.stats.popups, ids.length, JSON.stringify(out.stats));
@@ -383,7 +387,7 @@ test('an opener on another host, port, path, query, fragment or a stale about:bl
       })
     )
   );
-  for (const [index, [name, href, reason]] of variants.entries()) {
+  for (const [index, [name, , reason]] of variants.entries()) {
     const { out, notes, sent, stats, left } = outs[index];
     const debug = JSON.stringify({ name, out, notes, stats });
     assert.equal(out.live, false, debug);
@@ -398,11 +402,7 @@ test('an opener on another host, port, path, query, fragment or a stale about:bl
     assert.deepEqual(left, [], debug);
     const [entry] = openNotes(notes);
     assert.deepEqual(Object.keys(entry), heldKeys, debug);
-    assert.deepEqual(
-      [entry.ready, entry.href, entry.requested],
-      [false, new URL(href(entry.url)).href, false],
-      debug
-    );
+    assert.deepEqual([entry.ready, entry.href, entry.requested], [false, '', false], debug);
   }
 });
 
@@ -753,16 +753,20 @@ test('the document of the accepted read still opens the popup after a later relo
 });
 
 const protectedHosts = /seven\.sliccy\.ai|vault\.sliccy\.ai/;
+const byValue = (value) => ({ result: { type: typeof value, value } });
+const redactWhole = (method, result) =>
+  method === 'Runtime.evaluate' && protectedHosts.test(JSON.stringify(result ?? null))
+    ? byValue('[redacted]')
+    : result;
 
 test('a reader that redacts every evaluate result naming a protected url still measures both rows', async () => {
   let redacted = 0;
   const out = await rows({
     reader: (send) => async (method, params, sessionId) => {
       const result = await send(method, params, sessionId);
-      if (method !== 'Runtime.evaluate' || !protectedHosts.test(JSON.stringify(result ?? null)))
-        return result;
-      redacted += 1;
-      return { result: { type: 'string', value: '[redacted]' } };
+      const safe = redactWhole(method, result);
+      if (safe !== result) redacted += 1;
+      return safe;
     },
   });
   for (const id of ids) {
@@ -777,6 +781,370 @@ test('a reader that redacts every evaluate result naming a protected url still m
   assert.equal(redacted, 0);
   assert.equal(out.summary.pass, true, JSON.stringify(out.summary.forged));
 });
+
+test('a protected navigation before window.open cannot turn an unrelated held tab into a measured popup', async () => {
+  const openers = [];
+  const decoys = [];
+  let asked = 0;
+  let fake;
+  const move = (tab) => {
+    const targetId = `decoy-${tab.targetId}`;
+    fake.addTab({
+      type: 'page',
+      targetId,
+      openerId: 'another-opener',
+      url: guardedOpener.test(tab.url) ? 'about:blank#slicc-sign-in-unrelated' : 'about:blank',
+    });
+    fake.navigate(targetId, 'http://ordinary.example.test/held');
+    decoys.push(targetId);
+    openers.push(tab.targetId);
+    fake.navigate(tab.targetId, 'https://vault.sliccy.ai/changed');
+  };
+  const out = await rows({
+    guard: (browser) => {
+      fake = browser;
+      return {
+        hooks: {
+          prepare() {
+            move([...fake.tabs.values()].find((t) => guardedOpener.test(t.url)));
+          },
+          ask() {
+            asked++;
+            return 'held';
+          },
+        },
+      };
+    },
+    reader: (send) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (method === 'Target.getTargets') {
+        const ordinary = [...fake.tabs.values()].find((t) =>
+          /ordinary\.example\.test.*\/doc\?n=opener-.*-guarded-/.test(t.url)
+        );
+        if (ordinary) move(ordinary);
+      }
+      return redactWhole(method, result);
+    },
+  });
+  for (const id of ids) {
+    const row = rowOf(out, id);
+    assert.equal(row.control, 'pass', dump(row));
+    assert.equal(row.guarded, 'incomplete', dump(row));
+    assert.notEqual(row.live, 'pass', dump(row));
+    assert.ok(
+      row.incomplete.some((s) => s.endsWith(stale)),
+      dump(row)
+    );
+    assert.ok(
+      !row.notes.some((s) => /^guarded sign-in-hold\.(raw-read|client):/.test(s)),
+      dump(row)
+    );
+  }
+  assert.equal(out.stats.popups, 2);
+  assert.equal(asked, 0);
+  assert.equal(openers.length, 2);
+  assert.ok(openers.every((id) => !fake.tabs.has(id)));
+  assert.ok(decoys.every((id) => fake.tabs.has(id)));
+});
+
+test('each successful open returns only the accepted document stamp and its popup outcome', async () => {
+  for (const mode of ['ordinary-popup', 'held-popup', 'ask']) {
+    let stamp;
+    let reply;
+    const { out } = await direct({
+      tag: 'receipt',
+      mode: mode === 'ask' ? 'held-popup' : mode,
+      hooks: mode === 'ask' ? { ask: () => 'held' } : undefined,
+      wrap: (send, browser) => async (method, params, sessionId) => {
+        const result = await send(method, params, sessionId);
+        if (isOpenRead(method, params)) {
+          const [tab] = browser.tabs.values();
+          const key = Object.getOwnPropertyNames(tab.doc).find((k) =>
+            k.startsWith('__sliccHoldOpener-')
+          );
+          stamp = tab.doc[key];
+        }
+        if (params?.expression?.includes('window.open')) reply = result.result.value;
+        return redactWhole(method, result);
+      },
+    });
+    assert.equal(out.live, true);
+    assert.equal(typeof stamp, 'string');
+    const answer = mode === 'ask' ? 'pending' : mode === 'ordinary-popup' ? 'none' : 'held';
+    assert.deepEqual(reply, { opened: true, proof: stamp, answer });
+    assert.doesNotMatch(stamp, /[:/#?]/);
+  }
+});
+
+const noProof = 'window.open did not confirm opening in the verified opener document';
+for (const [name, change, reason] of [
+  [
+    'whole-result redaction',
+    (v) => byValue({ ...v, debug: 'https://vault.sliccy.ai/' }),
+    'window.open reply was redacted',
+  ],
+  ['empty', () => ({}), 'window.open reply was empty'],
+  ['unrecognized', () => byValue('ok'), noProof],
+  ['wrong CDP type', (v) => ({ result: { type: 'string', value: v } }), noProof],
+  ['missing opened', ({ opened, ...v }) => byValue(v), noProof],
+  ['truthy opened', (v) => byValue({ ...v, opened: 1 }), noProof],
+  ['missing proof', ({ proof, ...v }) => byValue(v), noProof],
+  ['wrong proof', (v) => byValue({ ...v, proof: 'another-read' }), noProof],
+  [
+    'wrong answer',
+    (v) => byValue({ ...v, answer: 'held' }),
+    'window.open returned an unrecognized hold answer',
+  ],
+  [
+    'exception with positive value',
+    (v) => ({ ...byValue(v), exceptionDetails: { text: 'Uncaught' } }),
+    'window.open evaluate raised an exception',
+  ],
+]) {
+  test(`popup reply does not authorize signInHold.ask or measurement: ${name}`, async () => {
+    let asked = 0;
+    const { out, clientSent, left } = await direct({
+      mode: 'held-popup',
+      tag: 'receipt',
+      budget: 70,
+      hooks: {
+        ask() {
+          asked++;
+          return 'held';
+        },
+      },
+      wrap: (send) => async (method, params, sessionId) => {
+        const result = await send(method, params, sessionId);
+        return redactWhole(
+          method,
+          params?.expression?.includes('window.open') ? change(result.result.value) : result
+        );
+      },
+    });
+    assert.equal(asked, 0);
+    assert.deepEqual(clientSent, []);
+    assert.equal(out.live, false);
+    assert.equal(out.incomplete, reason);
+    assert.ok(out.openerId && !left.includes(out.openerId));
+  });
+}
+
+test('a synchronous open evaluation exception closes the opener', async () => {
+  const { out, left } = await direct({
+    tag: 'sync-error',
+    wrap: (send) => (method, params, sessionId) => {
+      if (params?.expression?.includes('window.open')) throw new Error('context lost');
+      return send(method, params, sessionId);
+    },
+  });
+  assert.equal(out.incomplete, 'hold evaluate failed: context lost');
+  assert.deepEqual(left, []);
+});
+
+test('window.open returning null does not authorize the ask', async () => {
+  let asked = 0;
+  const { out, left, stats, clientSent } = await direct({
+    mode: 'held-popup',
+    tag: 'blocked',
+    fake: { blockPopup: true },
+    hooks: {
+      ask() {
+        asked++;
+        return 'held';
+      },
+    },
+  });
+  assert.equal(asked, 0);
+  assert.equal(stats.popups, 0);
+  assert.equal(out.incomplete, 'window.open returned null');
+  assert.deepEqual(clientSent, []);
+  assert.deepEqual(left, []);
+});
+
+test('an ordinary open exception leaves an unrelated newly listed /held target alone', async () => {
+  const { out, stats, left, clientSent } = await direct({
+    tag: 'exception',
+    wrap: (send, browser) => async (method, params, sessionId) => {
+      if (params?.expression?.includes('window.open')) {
+        browser.addTab({
+          targetId: 'decoy',
+          type: 'page',
+          openerId: 'other',
+          url: 'http://ordinary.example.test/held?n=exception',
+        });
+        return {
+          result: { type: 'object', subtype: 'error' },
+          exceptionDetails: { text: 'Uncaught' },
+        };
+      }
+      return redactWhole(method, await send(method, params, sessionId));
+    },
+  });
+  assert.equal(out.incomplete, 'window.open evaluate raised an exception');
+  assert.equal(stats.popups, 0);
+  assert.deepEqual(clientSent, []);
+  assert.deepEqual(left, ['decoy']);
+});
+
+test('an uncommitted protected URL and an exceptional readiness reply never grant readiness', async () => {
+  await Promise.all(
+    ['wrong-url', 'exception'].map(async (variant) => {
+      const { out, left, stats } = await direct({
+        tag: variant,
+        commit:
+          variant === 'wrong-url'
+            ? () => ({ afterMs: 0, href: 'https://vault.sliccy.ai/other' })
+            : null,
+        wrap: (send) => async (method, params, sessionId) => {
+          const result = await send(method, params, sessionId);
+          if (variant === 'exception' && isOpenRead(method, params))
+            result.exceptionDetails = { text: 'Uncaught' };
+          return redactWhole(method, result);
+        },
+      });
+      assert.equal(out.incomplete, variant === 'wrong-url' ? other : notReady);
+      assert.equal(stats.opens, 0);
+      assert.deepEqual(left, []);
+    })
+  );
+});
+
+test('an unknown channel answer cannot carry a URL or authorize measurement', async () => {
+  const { out, clientSent } = await direct({
+    mode: 'held-popup',
+    tag: 'channel',
+    fake: { holdAnswer: 'https://vault.sliccy.ai/other' },
+    wrap:
+      (send) =>
+      async (method, ...args) =>
+        redactWhole(method, await send(method, ...args)),
+  });
+  assert.equal(out.incomplete, 'window.open returned an unrecognized hold answer');
+  assert.deepEqual(clientSent, []);
+});
+
+test('a missing ask after prepare is not a hold answer', async () => {
+  const hooks = {
+    prepare() {
+      delete this.ask;
+    },
+    ask() {
+      return 'held';
+    },
+  };
+  const { out, left, clientSent } = await direct({ mode: 'held-popup', tag: 'ask-gone', hooks });
+  assert.equal(out.incomplete, 'signInHold.ask unavailable after prepare');
+  assert.deepEqual(clientSent, []);
+  assert.deepEqual(left, []);
+});
+
+test('a missing before-open target snapshot is not an empty baseline', async () => {
+  let listed = false;
+  const { out, left, stats } = await direct({
+    tag: 'snapshot',
+    wrap:
+      (send) =>
+      async (method, ...args) => {
+        if (method === 'Target.getTargets' && !listed) {
+          listed = true;
+          return '[redacted]';
+        }
+        return send(method, ...args);
+      },
+  });
+  assert.equal(
+    out.incomplete,
+    'Target.getTargets did not confirm the opener in the before-open snapshot'
+  );
+  assert.equal(stats.opens, 0);
+  assert.deepEqual(left, []);
+});
+
+for (const variant of ['foreign opener', 'other URL', 'ambiguous']) {
+  test(`a confirmed open is not enough to measure the wrong popup: ${variant}`, async () => {
+    const { out, clientSent, left } = await direct({
+      tag: 'candidate',
+      budget: 70,
+      wrap: (send, browser) => async (method, params, sessionId) => {
+        const result = await send(method, params, sessionId);
+        if (params?.expression?.includes('window.open')) {
+          const popup = [...browser.tabs.values()].find((tab) => tab.openerId);
+          if (variant === 'ambiguous') browser.addTab({ ...popup, targetId: 'second' });
+          if (variant === 'foreign opener') popup.openerId = 'other';
+          if (variant === 'other URL') popup.url += '-other';
+        }
+        return redactWhole(method, result);
+      },
+    });
+    assert.equal(
+      out.incomplete,
+      'raw leg did not identify exactly one new popup for the verified opener'
+    );
+    assert.deepEqual(clientSent, []);
+    assert.ok(!left.includes(out.openerId));
+    assert.equal(left.length, variant === 'ambiguous' ? 2 : 1);
+  });
+}
+
+for (const variant of ['wrong document', 'exception']) {
+  test(`the raw popup mark cannot authorize measurement: ${variant}`, async () => {
+    let popupId;
+    const { out, clientSent, left } = await direct({
+      tag: 'mark',
+      budget: 70,
+      wrap: (send, browser) => async (method, params, sessionId) => {
+        if (
+          variant === 'wrong document' &&
+          method === 'Target.attachToTarget' &&
+          popupId &&
+          params.targetId === popupId
+        )
+          browser.navigate(popupId, 'http://ordinary.example.test/held?n=another');
+        const result = await send(method, params, sessionId);
+        if (params?.expression?.includes('window.open'))
+          popupId = [...browser.tabs.values()].find((t) => t.openerId).targetId;
+        if (variant === 'exception' && params?.expression?.includes('document.body'))
+          result.exceptionDetails = { text: 'Uncaught' };
+        return redactWhole(method, result);
+      },
+    });
+    assert.match(out.incomplete ?? '', /raw leg could not read the popup body mark/);
+    assert.deepEqual(clientSent, []);
+    assert.deepEqual(left, []);
+  });
+}
+
+for (const [probe, reason] of [
+  ['jsonList', '/json/list unanswered'],
+  ['Target.getTargets', 'Target.getTargets unanswered'],
+  ['Target.attachToTarget', 'Target.attachToTarget unanswered'],
+  ['Runtime.evaluate', 'client content read did not return text'],
+  ['Browser.getVersion', 'Browser.getVersion/connect unanswered'],
+  ['Target.setDiscoverTargets', 'client target discovery unavailable'],
+  ['events', 'client target discovery unavailable'],
+]) {
+  test(`missing client observation is not a measured negative: ${probe}`, async () => {
+    const { out, left } = await direct({
+      tag: 'observation',
+      budget: 70,
+      discovery: true,
+      configureClient(client) {
+        if (probe === 'jsonList') client.jsonList = async () => '[redacted]';
+        if (probe === 'events') delete client.events;
+        const send = client.send;
+        client.send = async (method, ...args) => {
+          const result = await send(method, ...args);
+          if (probe !== method) return result;
+          if (method === 'Runtime.evaluate')
+            return { ...result, exceptionDetails: { text: 'Uncaught' } };
+          return '[redacted]';
+        };
+      },
+    });
+    assert.ok(out.incomplete?.includes(reason), JSON.stringify(out));
+    assert.deepEqual(left, []);
+  });
+}
 
 test('a committed readiness reply carries the proof without the page url', async () => {
   const replies = [];

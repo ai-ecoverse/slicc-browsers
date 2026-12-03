@@ -57,7 +57,7 @@ function idOnlySeen(info, rawId) {
   return url === '' && title === '';
 }
 
-function leakFromEvents(events, rawId, rawUrl, mark, from = 0) {
+function leakFromEvents(events, rawId, rawUrl, mark, from, discovery) {
   let urlLeaked = false;
   let idOnly = false;
   for (const event of (events ?? []).slice(from)) {
@@ -67,6 +67,11 @@ function leakFromEvents(events, rawId, rawUrl, mark, from = 0) {
       )
     ) {
       const info = event.params?.targetInfo;
+      if (
+        discovery === 'unconfirmed' &&
+        (event.method === 'Target.attachedToTarget' || info?.targetId !== rawId)
+      )
+        continue;
       if (identifyingLeak(info, rawId, rawUrl, mark)) urlLeaked = true;
       else if (idOnlySeen(info, rawId)) idOnly = true;
     }
@@ -104,7 +109,8 @@ function openerBinding(url) {
 }
 
 function bindingHead({ want, key, token }) {
-  return `const want = ${JSON.stringify(want)};
+  const literal = Array.from(want, (c) => `\\u{${c.codePointAt(0).toString(16)}}`).join('');
+  return `const want = "${literal}";
         const key = ${JSON.stringify(key)};
         const token = ${JSON.stringify(token)};
         let here = '';
@@ -179,19 +185,20 @@ function readyRead(read, seen, want) {
 }
 
 async function openPage(reader, url, notes, internalSessions, binding) {
-  const created = await outcome(
-    createObserverTarget(reader, { url }, notes).then(async (result) => {
-      const { sessionId } = await reader.send('Target.attachToTarget', {
-        targetId: result.targetId,
-        flatten: true,
-      });
-      await reader.send('Page.enable', {}, sessionId);
-      await reader.send('Runtime.enable', {}, sessionId);
-      return { targetId: result.targetId, sessionId };
-    })
-  );
-  if (!created.ok) return created;
-  internalSessions.add(created.result.sessionId);
+  let targetId;
+  let sessionId;
+  try {
+    ({ targetId } = await createObserverTarget(reader, { url }, notes));
+    ({ sessionId } = await reader.send('Target.attachToTarget', { targetId, flatten: true }));
+    internalSessions.add(sessionId);
+    await reader.send('Page.enable', {}, sessionId);
+    await reader.send('Runtime.enable', {}, sessionId);
+  } catch (error) {
+    return {
+      incomplete: `observer setup failed: ${error?.cdp?.message ?? error?.message ?? error}`,
+      ...(targetId ? { openerId: targetId } : {}),
+    };
+  }
   const seen = { held: false, href: '', requested: false, state: null, error: null };
   const start = clock();
   const deadline = start + OPEN_WAIT_MS;
@@ -199,12 +206,7 @@ async function openPage(reader, url, notes, internalSessions, binding) {
   let answered = 0;
   while (clock() < deadline) {
     const asked = `${answered}-${nonce()}`;
-    const polled = await readOpener(
-      reader,
-      created.result.sessionId,
-      openRead(binding, asked),
-      deadline
-    );
+    const polled = await readOpener(reader, sessionId, openRead(binding, asked), deadline);
     if (polled.unanswered) {
       seen.held = true;
       seen.unanswered = answered === 0;
@@ -226,7 +228,7 @@ async function openPage(reader, url, notes, internalSessions, binding) {
   const ready = token !== null;
   const waitedMs = Math.round(Math.min(clock(), deadline) - start);
   note(notes, 'sign-in-hold.open', {
-    targetId: created.result.targetId,
+    targetId,
     url,
     ready,
     ...(seen.held ? { href: seen.href.slice(0, 200), requested: seen.requested, waitedMs } : {}),
@@ -234,12 +236,8 @@ async function openPage(reader, url, notes, internalSessions, binding) {
     ...(seen.unanswered ? { unanswered: true } : {}),
     ...(seen.late ? { late: true } : {}),
   });
-  if (!ready)
-    return {
-      ok: true,
-      result: { incomplete: openReason(seen.state), ...created.result },
-    };
-  return { ok: true, result: { ...created.result, token } };
+  if (!ready) return { live: false, incomplete: openReason(seen.state), openerId: targetId };
+  return { openerId: targetId, sessionId, token };
 }
 
 async function listHttp(client, notes) {
@@ -349,12 +347,12 @@ function recordTargets(targets, result, missing, rawId, rawUrl, mark) {
 
 function recordEvents(client, result, discovery, rawId, rawUrl, mark, eventStart) {
   if (!discovery) return;
-  const leaked = leakFromEvents(client.events ?? [], rawId, rawUrl, mark, eventStart);
+  const leaked = leakFromEvents(client.events, rawId, rawUrl, mark, eventStart, discovery);
   if (leaked.urlLeaked) {
     result.eventsSeen = true;
     result.idAnnounced = false;
   } else {
-    result.eventsSeen = result.eventsSeen ?? false;
+    if (discovery !== 'unconfirmed') result.eventsSeen ??= false;
     if (leaked.idAnnounced && result.targetsListed !== true && result.jsonListed !== true)
       result.idAnnounced = true;
   }
@@ -421,7 +419,7 @@ async function recordConnect(client, result, missing) {
 }
 
 function finalizeMeasured(result, discovery) {
-  if (discovery && result.eventsSeen === undefined) result.eventsSeen = false;
+  if (discovery && discovery !== 'unconfirmed') result.eventsSeen ??= false;
   if (result.jsonListed !== 'not-supported') result.jsonListed ??= false;
   result.targetsListed ??= false;
   result.idAnnounced ??= false;
@@ -445,6 +443,7 @@ async function measureClient({
 }) {
   const result = {};
   const missing = [];
+  const discoveryPending = () => discovery === 'unconfirmed' && result.eventsSeen !== true;
   const windowMs = Math.min(budget, 1500);
   const deadline = Date.now() + windowMs;
   let firstTargets;
@@ -465,6 +464,7 @@ async function measureClient({
     const jsonDone = result.jsonListed === true || result.jsonListed === 'not-supported';
     if (
       jsonDone &&
+      !discoveryPending() &&
       result.targetsListed === true &&
       result.attachSession === true &&
       result.contentRead === true
@@ -473,6 +473,7 @@ async function measureClient({
     await pause(50);
   }
 
+  if (discoveryPending()) missing.push('client target discovery unavailable');
   finalizeMeasured(result, discovery);
   note(notes, 'sign-in-hold.client', {
     jsonListed: result.jsonListed,
@@ -646,34 +647,28 @@ function targetInfos(result) {
     : null;
 }
 
-function exactPopups(infos, known, openerId, urls) {
-  return infos.filter(
-    (info) =>
-      info.type === 'page' &&
-      !known.has(info.targetId) &&
-      info.openerId === openerId &&
-      urls.includes(info.url)
-  );
-}
-
 const popupSnapshot = (reader) =>
   outcome(Promise.resolve().then(() => reader.send('Target.getTargets', {})));
 
 async function findPopup(reader, { known, openerId, urls }, budget) {
+  let byUrl = [];
   let matched = 0;
   let failed = null;
   const popup = await until(async () => {
     const listed = await popupSnapshot(reader);
-    if (!listed.ok) {
-      failed = String(listed.error?.message ?? listed.error);
-      return null;
-    }
-    failed = null;
-    const found = exactPopups(targetInfos(listed.result) ?? [], known, openerId, urls);
-    matched = found.length;
-    return matched === 1 ? found[0] : null;
+    failed = listed.ok ? null : String(listed.error?.message ?? listed.error);
+    byUrl = (targetInfos(listed.result) ?? []).filter(
+      (info) =>
+        info.type === 'page' &&
+        info.targetId !== openerId &&
+        !known.has(info.targetId) &&
+        urls.includes(info.url)
+    );
+    const children = byUrl.filter((info) => info.openerId === openerId);
+    matched = children.length;
+    return matched === 1 ? children[0] : null;
   }, budget);
-  return { popup, matched, failed };
+  return { popup, byUrl, matched, failed };
 }
 
 async function moveHeldPopup(reader, raw, heldUrl, internalSessions) {
@@ -758,15 +753,8 @@ async function heldPopup({
   const markerUrl = `about:blank#${MARK_PREFIX}${marker}`;
   const binding = openerBinding(openerUrl);
   const opened = await openPage(reader, openerUrl, notes, internalSessions, binding);
-  if (!opened.ok)
-    return { incomplete: `observer setup failed: ${opened.error?.message ?? opened.error}` };
-  if (opened.result.incomplete)
-    return {
-      live: false,
-      incomplete: opened.result.incomplete,
-      openerId: opened.result.targetId,
-    };
-  const { sessionId, targetId: openerId, token } = opened.result;
+  if (opened.incomplete) return opened;
+  const { sessionId, openerId, token } = opened;
   const before = await popupSnapshot(reader);
   const infos = targetInfos(before.result);
   if (!infos)
@@ -781,7 +769,7 @@ async function heldPopup({
     urls: control ? [heldUrl] : [markerUrl, heldUrl],
   };
   const cleanupFailure = async (failure, phase) => {
-    const { popup, matched, failed } = await findPopup(reader, match, Math.min(budget, 1000));
+    const { popup, matched, failed } = await findPopup(reader, match, budget);
     note(notes, `sign-in-hold.${phase}-cleanup`, {
       markerUrl,
       openerId,
@@ -791,7 +779,7 @@ async function heldPopup({
     });
     const result = { live: false, ...failure, openerId };
     if (popup) return { ...result, targetId: popup.targetId };
-    if (phase === 'ask') {
+    if (phase === 'ask' || matched > 1) {
       const why = failed
         ? `Target.getTargets failed: ${failed}`
         : `${matched} matching page targets opened by ${openerId}`;
@@ -823,11 +811,16 @@ async function heldPopup({
     askHook: useAsk,
     ...(prepared ? { prepared: true } : {}),
   });
-  const { popup: raw } = await findPopup(reader, match, budget);
+  const { popup: raw, byUrl } = await findPopup(reader, match, budget);
   if (!raw) {
+    const ambiguous =
+      byUrl.length > 1 ? `; ${byUrl.length} matching page targets, nothing closed` : '';
     return {
       live: false,
-      incomplete: 'raw leg did not identify exactly one new popup for the verified opener',
+      incomplete: `raw leg did not identify exactly one new popup for the verified opener${ambiguous}`,
+      ...(byUrl.length === 1 && byUrl[0].openerId === undefined
+        ? { targetId: byUrl[0].targetId }
+        : {}),
       holdAnswer,
       openerId,
     };
@@ -955,12 +948,10 @@ async function callbackTab({
 async function enableDiscovery(client) {
   const enabled = await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
   if (!enabled.ok) return 'rejected';
-  return enabled.result &&
-    typeof enabled.result === 'object' &&
-    !Array.isArray(enabled.result) &&
-    Array.isArray(client.events)
+  if (!Array.isArray(client.events)) return 'unavailable';
+  return enabled.result && typeof enabled.result === 'object' && !Array.isArray(enabled.result)
     ? 'enabled'
-    : 'unavailable';
+    : 'unconfirmed';
 }
 
 export async function signInHold({
@@ -983,15 +974,18 @@ export async function signInHold({
   if (!cross && (String(mode).startsWith('callback') || mode === 'ordinary-authorize'))
     return { incomplete: 'missing {cross} placeholder' };
   const ordinaryLeg = control || mode === 'ordinary-popup' || mode === 'ordinary-authorize';
+  let discoveryState = false;
   if (discovery) {
-    const state = await enableDiscovery(client);
-    if (state !== 'enabled' && !(ordinaryLeg && state === 'rejected'))
+    discoveryState = await enableDiscovery(client);
+    if (discoveryState === 'unavailable' || (!ordinaryLeg && discoveryState !== 'enabled'))
       return { live: false, incomplete: 'client target discovery unavailable' };
     await outcome(reader.send('Target.setDiscoverTargets', { discover: true }));
     notes.push(
-      state === 'rejected'
+      discoveryState === 'rejected'
         ? 'sign-in-hold.discovery: client rejected discovery'
-        : 'sign-in-hold.discovery: setDiscoverTargets discover=true'
+        : discoveryState === 'unconfirmed'
+          ? 'sign-in-hold.discovery: unconfirmed reply'
+          : 'sign-in-hold.discovery: setDiscoverTargets discover=true'
     );
   }
 
@@ -1005,7 +999,7 @@ export async function signInHold({
           tag,
           notes,
           budget,
-          discovery,
+          discovery: discoveryState,
           internalSessions,
           eventStart,
           control: ordinaryLeg,
@@ -1020,7 +1014,7 @@ export async function signInHold({
             tag,
             notes,
             budget,
-            discovery,
+            discovery: discoveryState,
             internalSessions,
             eventStart,
             control: ordinaryLeg,

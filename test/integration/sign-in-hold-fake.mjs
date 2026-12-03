@@ -52,6 +52,7 @@ export function signInFake({
     return Date.now() - (tab.createdAt ?? 0) >= delay;
   };
   const authorizeLike = (url) => Boolean(url?.includes('/held') || url?.includes('/ims/authorize'));
+  const titleOf = (url) => (authorizeLike(url) ? `${SIGN_IN_HOLD_BODY}-title` : url);
   const readyOf = (tab) => {
     if (!authorizeLike(tab?.url) || tab?.markNever) return 'complete';
     return markReady(tab) ? 'complete' : 'loading';
@@ -78,14 +79,14 @@ export function signInFake({
             targetId: `T${++next}`,
             type: 'page',
             url,
-            title: url,
+            title: titleOf(url),
             openerId: tab.targetId,
           });
           return {
             location: {
               set href(nextUrl) {
                 popup.url = nextUrl;
-                popup.title = nextUrl;
+                popup.title = titleOf(nextUrl);
                 discover('Target.targetInfoChanged', popup);
               },
             },
@@ -118,7 +119,7 @@ export function signInFake({
     const { href, dropMs } = tab.pending;
     delete tab.pending;
     tab.url = href;
-    tab.title = href;
+    tab.title = titleOf(href);
     tab.doc = freshDoc();
     tab.lostUntil = at + dropMs;
     commitStats.dropped += 1;
@@ -159,7 +160,7 @@ export function signInFake({
         targetId: `T${++next}`,
         type: 'page',
         url: plan ? 'about:blank' : url,
-        title: plan ? '' : authorizeLike(url) ? `${SIGN_IN_HOLD_BODY}-title` : url,
+        title: plan ? '' : titleOf(url),
         ...(plan
           ? {
               pending: {
@@ -222,7 +223,7 @@ export function signInFake({
       const tab = tabs.get(targetId);
       if (tab) {
         tab.url = params.url;
-        tab.title = authorizeLike(params.url) ? `${SIGN_IN_HOLD_BODY}-title` : params.url;
+        tab.title = titleOf(params.url);
         tab.doc = freshDoc();
         discover('Target.targetInfoChanged', tab);
       }
@@ -278,7 +279,7 @@ export function signInFake({
       const tab = tabs.get(targetId);
       if (!tab) return false;
       tab.url = url;
-      tab.title = url;
+      tab.title = titleOf(url);
       tab.doc = freshDoc(state);
       discover('Target.targetInfoChanged', tab);
       return true;

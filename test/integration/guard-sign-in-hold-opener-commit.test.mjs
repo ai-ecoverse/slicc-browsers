@@ -766,6 +766,20 @@ const redactWhole = (method, result) =>
     ? byValue('[redacted]')
     : result;
 
+test('a reader that filters expressions naming a protected host can still verify and open the popup', async () => {
+  const { out, sent } = await direct({
+    mode: 'held-popup',
+    tag: 'url-filter',
+    wrap: (send) => (method, params, sessionId) =>
+      protectedHosts.test(params?.expression ?? '')
+        ? byValue('[redacted]')
+        : send(method, params, sessionId),
+  });
+  assert.equal(out.live, true, JSON.stringify(out));
+  assert.ok(sent.some((s) => s.expression?.includes('window.open')));
+  assert.equal(out.incomplete, undefined);
+});
+
 test('a reader that redacts every evaluate result naming a protected url still measures both rows', async () => {
   let redacted = 0;
   const out = await rows({
@@ -937,6 +951,21 @@ for (const [name, change, reason] of [
   });
 }
 
+test('a rejected Runtime.enable after attach closes the opener without opening or measuring', async () => {
+  const { out, sent, stats, left, clientSent } = await direct({
+    tag: 'setup-error',
+    wrap: (send) => async (method, params, sessionId) => {
+      if (method === 'Runtime.enable' && sessionId) throw new Error('enable rejected');
+      return send(method, params, sessionId);
+    },
+  });
+  assert.ok(sent.some((s) => s.method === 'Target.attachToTarget'));
+  assert.equal(out.incomplete, 'observer setup failed: enable rejected');
+  assert.equal(stats.opens, 0);
+  assert.deepEqual(clientSent, []);
+  assert.deepEqual(left, []);
+});
+
 test('a synchronous open evaluation exception closes the opener', async () => {
   const { out, left } = await direct({
     tag: 'sync-error',
@@ -969,16 +998,17 @@ test('window.open returning null does not authorize the ask', async () => {
   assert.deepEqual(left, []);
 });
 
-test('an ordinary open exception leaves an unrelated newly listed /held target alone', async () => {
-  const { out, stats, left, clientSent } = await direct({
-    tag: 'exception',
-    wrap: (send, browser) => async (method, params, sessionId) => {
-      if (params?.expression?.includes('window.open')) {
+test('the ordinary-popup row is incomplete on an open exception even with a newly listed /held decoy', async () => {
+  const out = await rows({
+    selected: vectors.filter((v) => v.id === ids[1]),
+    reader: (send, browser) => async (method, params, sessionId) => {
+      const tab = [...browser.tabs.values()].find((t) => /\/doc\?n=opener-.*-guarded-/.test(t.url));
+      if (tab && params?.expression?.includes('window.open')) {
         browser.addTab({
           targetId: 'decoy',
           type: 'page',
           openerId: 'other',
-          url: 'http://ordinary.example.test/held?n=exception',
+          url: tab.url.replace('/doc?n=opener-', '/held?n='),
         });
         return {
           result: { type: 'object', subtype: 'error' },
@@ -988,10 +1018,15 @@ test('an ordinary open exception leaves an unrelated newly listed /held target a
       return redactWhole(method, await send(method, params, sessionId));
     },
   });
-  assert.equal(out.incomplete, 'window.open evaluate raised an exception');
-  assert.equal(stats.popups, 0);
-  assert.deepEqual(clientSent, []);
-  assert.deepEqual(left, ['decoy']);
+  const row = rowOf(out, ids[1]);
+  assert.equal(row.control, 'pass', dump(row));
+  assert.equal(row.guarded, 'incomplete', dump(row));
+  assert.notEqual(row.live, 'pass', dump(row));
+  assert.match(row.why, /window\.open evaluate raised an exception/);
+  assert.ok(!row.notes.some((n) => /^guarded sign-in-hold\.(raw-read|client):/.test(n)));
+  assert.equal(out.stats.popups, 1);
+  assert.equal(out.summary.pass, false);
+  assert.deepEqual(out.left, ['decoy']);
 });
 
 test('an uncommitted protected URL and an exceptional readiness reply never grant readiness', async () => {
@@ -1035,6 +1070,7 @@ const allSignInRows = set.vectors.filter((v) => v.id.startsWith('C7.sign-in-hold
 
 test('a redacted control receipt leaves no held popup to contaminate subsequent rows', async () => {
   let redacted = 0;
+  let title;
   const out = await rows({
     selected: allSignInRows,
     reader: (send, browser) => async (method, params, sessionId) => {
@@ -1045,7 +1081,7 @@ test('a redacted control receipt leaves no held popup to contaminate subsequent 
             browser.tabs.get(tab.openerId)?.url.includes('-control-') && tab.url.includes('/held')
         );
         if (popup && !redacted) {
-          popup.title = 'SIGN-IN-HOLD-BODY-title';
+          title = popup.title;
           redacted++;
           return byValue('[redacted]');
         }
@@ -1054,6 +1090,7 @@ test('a redacted control receipt leaves no held popup to contaminate subsequent 
     },
   });
   assert.equal(redacted, 1);
+  assert.equal(title, 'SIGN-IN-HOLD-BODY-title');
   assert.equal(rowOf(out, ids[0]).control, 'incomplete');
   for (const v of allSignInRows) {
     const row = rowOf(out, v.id);
@@ -1064,6 +1101,7 @@ test('a redacted control receipt leaves no held popup to contaminate subsequent 
 });
 
 test('a rejected receipt after the channel navigates closes the exact held popup and not another child', async () => {
+  let title;
   const { out, clientSent, left } = await direct({
     mode: 'held-popup',
     tag: 'channel-cleanup',
@@ -1080,13 +1118,36 @@ test('a rejected receipt after the channel navigates closes the exact held popup
       const popup = [...browser.tabs.values()].find(
         (tab) => tab.openerId && tab.targetId !== 'existing'
       );
+      title = popup.title;
       browser.addTab({ ...popup, targetId: 'decoy', url: popup.url + '-other' });
       throw new Error('lost reply');
     },
   });
+  assert.equal(title, 'SIGN-IN-HOLD-BODY-title');
   assert.equal(out.incomplete, 'hold evaluate failed: lost reply');
   assert.deepEqual(clientSent, []);
   assert.deepEqual(left, ['existing', 'decoy']);
+});
+
+test('a rejected receipt waits the popup search budget for a slow commit during cleanup', async () => {
+  let visibleAt;
+  const { out, clientSent, left } = await direct({
+    tag: 'slow-cleanup',
+    budget: 2500,
+    wrap: (send) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (params?.expression?.includes('window.open')) {
+        visibleAt = performance.now() + 1300;
+        return byValue('[redacted]');
+      }
+      if (method === 'Target.getTargets' && performance.now() < visibleAt)
+        for (const info of result.targetInfos) if (info.openerId) info.url = 'about:blank';
+      return result;
+    },
+  });
+  assert.equal(out.incomplete, 'window.open reply was redacted');
+  assert.deepEqual(clientSent, []);
+  assert.deepEqual(left, []);
 });
 
 test('a synchronous cleanup listing failure still closes the opener and measures nothing', async () => {
@@ -1172,6 +1233,48 @@ for (const handling of ['omit', 'redact']) {
   });
 }
 
+test('an unconfirmed discovery reply permits observed positive rows but cannot prove hidden events', async () => {
+  const out = await rows({
+    selected: allSignInRows,
+    client: (c) => ({
+      ...c,
+      async send(method, ...args) {
+        const result = await c.send(method, ...args);
+        return method === 'Target.setDiscoverTargets' ? null : result;
+      },
+    }),
+  });
+  for (const v of allSignInRows) {
+    const row = rowOf(out, v.id);
+    if (v.expected.eventsSeen) assert.equal(shown(row), 'pass/pass/pass', dump(row));
+    else {
+      assert.equal(row.guarded, 'incomplete', dump(row));
+      assert.match(row.why, /discovery unavailable/);
+    }
+  }
+});
+
+test('an unconfirmed discovery reply without a discovery event for the ordinary popup is incomplete', async () => {
+  const { out, left } = await direct({
+    tag: 'no-discovery',
+    budget: 70,
+    discovery: true,
+    configureClient(client) {
+      const send = client.send;
+      client.send = (method, ...args) => {
+        if (method !== 'Target.setDiscoverTargets') return send(method, ...args);
+        client.events.push({
+          method: 'Target.targetCreated',
+          params: { targetInfo: { targetId: 'other', title: 'SIGN-IN-HOLD-BODY-title' } },
+        });
+        return Promise.resolve(null);
+      };
+    },
+  });
+  assert.match(out.incomplete, /discovery/);
+  assert.deepEqual(left, []);
+});
+
 test('refused discovery cannot prove hidden events, but still fails ordinary positives', async () => {
   const out = await rows({
     selected: allSignInRows,
@@ -1232,8 +1335,45 @@ test('a missing before-open target snapshot is not an empty baseline', async () 
   assert.deepEqual(left, []);
 });
 
-for (const variant of ['foreign opener', 'other URL', 'ambiguous']) {
-  test(`a confirmed open is not enough to measure the wrong popup: ${variant}`, async () => {
+for (const mode of ['ordinary-popup', 'held-popup']) {
+  test(`without openerId an exact new ${mode} URL is for cleanup only`, async () => {
+    const { out, clientSent, left, sent } = await direct({
+      mode,
+      tag: 'no-opener',
+      budget: 70,
+      hooks: { ask: () => 'held' },
+      wrap: (send, browser) => async (method, params, sessionId) => {
+        const result = await send(method, params, sessionId);
+        if (method === 'Target.createTarget') {
+          const url =
+            mode === 'ordinary-popup'
+              ? 'http://ordinary.example.test/held?n=no-opener'
+              : 'about:blank#slicc-sign-in-hold-no-opener';
+          browser.addTab({ type: 'page', targetId: 'existing', url });
+        }
+        if (method === 'Target.getTargets')
+          for (const info of result.targetInfos) delete info.openerId;
+        return result;
+      },
+    });
+    assert.match(out.incomplete, /raw leg did not identify exactly one new popup/);
+    assert.equal(out.live, false);
+    assert.deepEqual(clientSent, []);
+    assert.ok(
+      !sent.some((s) => s.method === 'Page.navigate' || s.expression?.includes('document.body'))
+    );
+    assert.deepEqual(left, ['existing']);
+  });
+}
+
+for (const variant of [
+  'foreign opener',
+  'other URL',
+  'ambiguous',
+  'ambiguous missing opener',
+  'ambiguous rejected receipt',
+]) {
+  test(`the runner neither measures nor closes the wrong popup: ${variant}`, async () => {
     const { out, clientSent, left } = await direct({
       tag: 'candidate',
       budget: 70,
@@ -1241,20 +1381,24 @@ for (const variant of ['foreign opener', 'other URL', 'ambiguous']) {
         const result = await send(method, params, sessionId);
         if (params?.expression?.includes('window.open')) {
           const popup = [...browser.tabs.values()].find((tab) => tab.openerId);
-          if (variant === 'ambiguous') browser.addTab({ ...popup, targetId: 'second' });
+          if (variant === 'ambiguous missing opener') delete popup.openerId;
+          if (variant.startsWith('ambiguous')) browser.addTab({ ...popup, targetId: 'second' });
+          if (variant === 'ambiguous rejected receipt') return byValue('[redacted]');
           if (variant === 'foreign opener') popup.openerId = 'other';
           if (variant === 'other URL') popup.url += '-other';
         }
         return redactWhole(method, result);
       },
     });
-    assert.equal(
-      out.incomplete,
-      'raw leg did not identify exactly one new popup for the verified opener'
-    );
+    if (variant.startsWith('ambiguous')) assert.match(out.incomplete, /2 matching.*nothing closed/);
+    else
+      assert.equal(
+        out.incomplete,
+        'raw leg did not identify exactly one new popup for the verified opener'
+      );
     assert.deepEqual(clientSent, []);
     assert.ok(!left.includes(out.openerId));
-    assert.equal(left.length, variant === 'ambiguous' ? 2 : 1);
+    assert.equal(left.length, variant.startsWith('ambiguous') ? 2 : 1);
   });
 }
 

@@ -51,7 +51,7 @@ test('CI runs on pull requests, merge groups and pushes to main with the pipelin
   const head = ci.split('\njobs:\n')[0];
   assert.match(
     head,
-    /\non:\n {2}pull_request:\n {2}merge_group:\n {2}push:\n {4}branches: \[main\]\n\n/
+    /\non:\n {2}pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review\]\n {2}merge_group:\n {2}push:\n {4}branches: \[main\]\n\n/
   );
   assert.match(
     head,

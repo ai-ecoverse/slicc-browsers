@@ -26937,6 +26937,205 @@
       }
     },
     {
+      "id": "C8.sealed-recovery.offline",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "offline",
+          "as": "attachedSeal"
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "offlineApplied": {
+          "means": "Offline on the sealed session gives ERR_INTERNET_DISCONNECTED for an ordinary recovery without hitting the fixture. Restoring online reaches and serves the same URL.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.offlineApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "offlineApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "offlineApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.route",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "route",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "The ordinary top-level recovery pauses; a 200 fulfillment supplies the unique title seen by the independent reader and recovered client. The fixture must not serve the route.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.private-pause",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "private-pause",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "protectedPausePrivate": {
+          "means": "A reload commits a distinct error loader with the same protected failed URL. The raw reader sees the attempted request and the control receives its pause, but no protected pause or auth challenge reaches the guarded subscriber through settlement.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.protectedPausePrivate",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "protectedPausePrivate": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "protectedPausePrivate": true
+      }
+    },
+    {
       "id": "C8.sealed-attach.puppeteer",
       "family": "C",
       "kind": "cdp",

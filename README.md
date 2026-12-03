@@ -86,20 +86,20 @@ An inheriting document’s origin is its default execution context’s `contextO
 ## The catalog
 
 - **Browsers.** Chrome, Edge, Brave, Opera, Vivaldi, Arc, Atlas, Dia and their pre-release channels, Chrome for Testing and Chromium, **in priority order**.
-- **Electron apps**: known apps by bundle id, and the ones that block remote debugging.
+- **Electron apps**: bundle IDs and remote-debugging restrictions.
 - **Ranking**: endpoints with a seven tab come first, then other running endpoints, then installed Chrome, other installed Chromium browsers, Electron apps, and SLICC six's profile last. Browsers older than Chromium 116 are left out.
 - **Discovery**: `DevToolsActivePort` files, the ports to probe, the process scan, and how endpoints are named, normalized and merged.
 - **Seven**: which `sliccy.ai` hosts are seven instances, and the switches, disabled features and profile prefs a launch for seven needs.
-- **Profiles and platforms**: where SLICC keeps its browser profiles, and the config dirs and registry keys per OS.
+- **Profiles and platforms**: SLICC profile paths, config dirs and registry keys by OS.
 - **Protected origins**: see [below](#protected-origins).
 
-Construct catalog and vector types by field name (Go) or with `..Default::default()` (Rust). Schema 1 grows additively; changing or removing fields requires schema 2 and a major. slicc-cli has no browser tables: change `catalog.json`, release and bump the dependency.
+Use named fields (Go) or `..Default::default()` (Rust) for catalog and vector types. Schema 1 only adds fields; other changes require schema 2 and a major release. Update slicc-cli’s browser data by releasing `catalog.json` and bumping its dependency.
 
 ## Discovery
 
-Discovery ranks browsers from known user-data dirs’ `DevToolsActivePort` files, `--cdp` URLs, a port probe and the process list, and lists installed browsers it can launch. Output follows [`schema/browsers.schema.json`](schema/browsers.schema.json). Seven tabs expose only their origin, never a path, query or title.
+Discovery ranks endpoints from known profiles’ `DevToolsActivePort` files, `--cdp` URLs, port probes and the process list, plus launchable installed browsers. Output follows [`schema/browsers.schema.json`](schema/browsers.schema.json). Seven tabs expose only their origin, never a path, query or title.
 
-The process scan finds other programs’ `--remote-debugging-port` browsers; see `discovery.process` and the `process-*` corpus cases.
+`discovery.process` and `process-*` cases cover other programs’ `--remote-debugging-port` browsers.
 
 ### SLICC six's profiles
 
@@ -109,7 +109,7 @@ SLICC six launches Chrome in its own profile (`profiles.six` lists the roots per
 
 `corpus/<case>/` models a machine: home, `DevToolsActivePort` files, `/json/version` and `/json/list` replies, process list, `--cdp` URLs and installed browsers. `expected.json` gives the ranking. Skip a case if the program lacks a capability listed in its `needs` in `case.json`.
 
-For each case, a test harness:
+For each case:
 1. writes the case's files into a temporary home;
 2. points discovery at that home and the case's environment only;
 3. feeds it the fake process list, and routes every HTTP request and TCP dial to the fakes;
@@ -153,7 +153,7 @@ Never navigate to, open, attach to, or read cookies or storage of:
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Under any document lock, guards forward stock subscriptions and emulation writes but withhold content, including replay, until unlock. Failed URL metadata and Page/Network events show only origins. After failed origin reads, dialogs dismiss without text; Network keeps origins, not headers or payloads. Request and response bodies stay unreadable. Refusal: `slicc: refused: target is on seven's origin`.
+Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Under any document lock, guards forward stock subscriptions and emulation writes but withhold content, including replay, until unlock. Verified error pages honor offline mode and ordinary routes; protected Fetch pauses stay private. Failed URL metadata and Page/Network events show only origins. After failed origin reads, dialogs dismiss without text; Network keeps origins, not headers or payloads. Request and response bodies stay unreadable. Refusal: `slicc: refused: target is on seven's origin`.
 
 Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 

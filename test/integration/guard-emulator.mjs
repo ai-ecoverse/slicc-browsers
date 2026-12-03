@@ -6,10 +6,25 @@ import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
 import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
+import { recoveryFetch } from './sealed-fetch.mjs';
 import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
-import { applySignInHold } from './sign-in-hold-emulator.mjs';
+import { applySignInHold, createSignInHoldState, isSignInHeld } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function listingDecision(check) {
+  try {
+    return await check();
+  } catch (error) {
+    if (
+      /^(?:No target with given id found|No target with given id|Target closed)\.?$/.test(
+        error?.cdp?.message ?? error.message
+      )
+    )
+      return true;
+    throw error;
+  }
+}
 
 function protectedOrigin(catalog, origin) {
   return typeof origin === 'string' && catalog?.url(origin, { readOnly: true });
@@ -695,6 +710,16 @@ function emulatedGuardPlain(browser, options = {}) {
     learnFrames();
     return projectTargetInfo(info, catalog, frames.get(info.targetId));
   };
+  const recovery = recoveryFetch(
+    catalog,
+    client,
+    unguarded,
+    frames,
+    sessions,
+    learnFrames,
+    options.signInHeld,
+    options.admitProtectedNavigation
+  );
   const decision = async (targetId, inspectSealed = false) => {
     const { targetInfo } = await unguarded.send('Target.getTargetInfo', { targetId });
     if (
@@ -1067,13 +1092,16 @@ function emulatedGuardPlain(browser, options = {}) {
           }
         }
         if (await withhold(event, sessions.get(event.sessionId))) continue;
+        const fetchEvent = await recovery.event(event);
+        if (fetchEvent === null) continue;
         const exposed = sanitize(
           event.params?.targetInfo && catalog
             ? {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic)
+            : (fetchEvent ??
+                redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic))
         );
         const admitPause =
           options.admitProtectedNavigation &&
@@ -1320,7 +1348,9 @@ function emulatedGuardPlain(browser, options = {}) {
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
     let projectSealed;
-    if (sessionId) {
+    const fetchReply = await recovery.command(method, params, sessionId);
+    if (fetchReply) projectSealed = fetchReply;
+    else if (sessionId) {
       learnFrames();
       projectSealed = checkSealed(
         catalog,
@@ -1583,7 +1613,7 @@ function emulatedGuardPlain(browser, options = {}) {
       throw refusal('cookies in a context slicc did not create');
     options.trace?.push({ at: Date.now(), method, params, sessionId });
     if (options.swallow?.(method, params ?? {}, children.has(sessionId))) return {};
-    let forward = params;
+    let forward = fetchReply?.forward ?? params;
     if (options.stripUniversalAccess && method === 'Page.createIsolatedWorld' && params) {
       forward = { ...params };
       delete forward.grantUniveralAccess;
@@ -1758,7 +1788,7 @@ function emulatedGuardPlain(browser, options = {}) {
         if (
           !mentions(info) &&
           !(options.hideTypes ?? []).includes(info.type) &&
-          (!catalog || !(await decision(info.targetId, true)))
+          (!catalog || !(await listingDecision(() => decision(info.targetId, true))))
         )
           visible.push(info);
       }
@@ -1935,6 +1965,16 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   let listHoldStart = 0;
   const workerType = (info) => ['worker', 'shared_worker', 'service_worker'].includes(info?.type);
   const workerDecision = workerOrigins(unguarded, client, catalog);
+  const recovery = recoveryFetch(
+    catalog,
+    client,
+    unguarded,
+    frames,
+    sessions,
+    learnFrames,
+    options.signInHeld,
+    options.admitProtectedNavigation
+  );
   const decision = async (targetId, reported, inspectSealed = false) => {
     const targetInfo =
       reported ??
@@ -2285,13 +2325,16 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
           }
         }
         if (await withhold(event, sessions.get(event.sessionId))) continue;
+        const fetchEvent = await recovery.event(event);
+        if (fetchEvent === null) continue;
         const exposed = sanitize(
           event.params?.targetInfo && catalog
             ? {
                 ...event,
                 params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
               }
-            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic)
+            : (fetchEvent ??
+                redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic))
         );
         const admitPause =
           options.admitProtectedNavigation &&
@@ -2552,7 +2595,9 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
     let projectSealed;
-    if (sessionId) {
+    const fetchReply = await recovery.command(method, params, sessionId);
+    if (fetchReply) projectSealed = fetchReply;
+    else if (sessionId) {
       learnFrames();
       projectSealed = checkSealed(
         catalog,
@@ -2812,7 +2857,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       throw refusal('cookies in a context slicc did not create');
     options.trace?.push({ at: Date.now(), method, params, sessionId });
     if (options.swallow?.(method, params ?? {}, children.has(sessionId))) return {};
-    let forward = params;
+    let forward = fetchReply?.forward ?? params;
     if (options.stripUniversalAccess && method === 'Page.createIsolatedWorld' && params) {
       forward = { ...params };
       delete forward.grantUniveralAccess;
@@ -2922,7 +2967,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         }
         if (blockedIframe) continue;
         const worker = workerType(info);
-        const blocked = catalog && (await decision(info.targetId, info, true));
+        const blocked =
+          catalog && (await listingDecision(() => decision(info.targetId, info, true)));
         if (
           blocked &&
           worker &&
@@ -2983,7 +3029,13 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
 
 export function emulatedGuard(browser, options = {}) {
   if (options.explicitAttach) return explicitAttachGuard(browser, options);
-  options = { ...options, originReads: originReadEvidence(browser.originReadFor) };
+  const holdState = options.signInHold ? createSignInHoldState(options) : undefined;
+  options = {
+    ...options,
+    holdState,
+    signInHeld: (id) => isSignInHeld(holdState, id),
+    originReads: originReadEvidence(browser.originReadFor),
+  };
   const guard = options.workerRules
     ? emulatedGuardWithWorkerRules(browser, options)
     : emulatedGuardPlain(browser, options);

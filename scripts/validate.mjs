@@ -105,6 +105,7 @@ check('catalog', catalog, 'catalog.json');
     'Target.setDiscoverTargets',
     'Runtime.enable',
     'Network.enable',
+    'Network.emulateNetworkConditions',
     'Log.enable',
     'DOM.enable',
     'CSS.enable',

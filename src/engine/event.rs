@@ -138,12 +138,31 @@ impl Engine {
         if f.method.is_empty() || !p.is_object() {
             return Err("invalid event facts".into());
         }
+        let proof = Proof {
+            engine: self,
+            page: &page,
+            facts: c,
+            revision: &f.page.revision,
+        };
+        let private_destination = |u: &Value| {
+            u.as_str()
+                .is_some_and(|url| !url.is_empty() && self.url(url))
+        };
+        if pause
+            && (private_destination(&p["request"]["url"])
+                || private_destination(&p["authChallenge"]["origin"])
+                || private_destination(&c["request"]["url"]))
+        {
+            return Ok(Event::Internal);
+        }
+        let recovery_pause = page.root_sealed() && pause && proof.recovery_pause(&f.method, p);
         let routed_child = matches!(
             f.method.as_str(),
             "Target.attachedToTarget" | "Target.detachedFromTarget"
         );
         if page.protected_root()
-            || (page.root_sealed() && (pause || self.sealed_content_event(&f.method)))
+            || (page.root_sealed()
+                && ((pause && !recovery_pause) || self.sealed_content_event(&f.method)))
             || c.get("visibility").is_some_and(|s| s != "public")
             || (routed_child && c["child"].get("visibility").is_some_and(|s| s != "public"))
         {
@@ -232,13 +251,12 @@ impl Engine {
                 Event::Pass
             }
         };
-        let proof = Proof {
-            engine: self,
-            page: &page,
-            facts: c,
-            revision: &f.page.revision,
-        };
         if !mixed {
+            if recovery_pause {
+                return Ok(Event::Rewrite {
+                    params: super::sealed::recovery_notice(p),
+                });
+            }
             if routed_child
                 && self.plain_child(&proof, p, f.method == "Target.attachedToTarget") != Some(true)
             {
@@ -403,6 +421,14 @@ impl Engine {
             }
             _ => false,
         };
-        Ok(if attributed { delivery() } else { withhold() })
+        Ok(if attributed && recovery_pause {
+            Event::Rewrite {
+                params: super::sealed::recovery_notice(p),
+            }
+        } else if attributed {
+            delivery()
+        } else {
+            withhold()
+        })
     }
 }

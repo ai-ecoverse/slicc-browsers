@@ -488,7 +488,14 @@ impl Engine {
                 .get("visibility")
                 .is_some_and(|v| v != "public")
             || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
-            || (!tree && self.sealed_refusal(&page, &facts.method, &facts.params))
+            || (!tree
+                && self.sealed_refusal(
+                    &page,
+                    &facts.method,
+                    &facts.params,
+                    &facts.addressed,
+                    &facts.page.revision,
+                ))
         {
             return Ok(refuse("surface.protected"));
         }

@@ -647,9 +647,17 @@
           "additionalProperties": false,
           "required": ["sealedAttach", "as"],
           "properties": {
-            "sealedAttach": { "enum": ["burst", "puppeteer", "child"] },
+            "sealedAttach": {
+              "enum": ["burst", "puppeteer", "child", "offline", "route", "private-pause"]
+            },
             "as": { "$ref": "#/$defs/name" },
-            "requires": { "enum": [["stockPuppeteer"], ["iframeAutoAttach"]] }
+            "requires": {
+              "enum": [
+                ["stockPuppeteer"],
+                ["iframeAutoAttach"],
+                ["requestInterception", "fetchInterception"]
+              ]
+            }
           }
         },
         {

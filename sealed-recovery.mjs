@@ -1,0 +1,195 @@
+import { outcome } from './guard-driver.mjs';
+
+const missing = (reason) => ({ incomplete: `sealed recovery: ${reason}` });
+const profile = (offline) => ({
+  offline,
+  latency: 0,
+  downloadThroughput: -1,
+  uploadThroughput: -1,
+});
+const events = (c, start, sid) => c.events.slice(start).filter((e) => e.sessionId === sid);
+const pattern = (url = '*') => ({
+  patterns: [{ urlPattern: url }],
+  handleAuthRequests: true,
+});
+const frameOf = async (reader, sid) =>
+  (await reader.send('Page.getFrameTree', {}, sid)).frameTree.frame;
+const safe = (c, m, p, s) => outcome(c.send(m, p, s));
+
+async function offlineRecovery({
+  client,
+  reader,
+  session,
+  observer,
+  ordinary,
+  tag,
+  fixture,
+  until,
+}) {
+  const url = `${ordinary}/doc?n=offline-${tag}`;
+  const served = async () => (await fixture.log()).some((e) => e.url === url);
+  try {
+    await client.send('Network.emulateNetworkConditions', profile(true), session);
+    const nav = await safe(client, 'Page.navigate', { url }, session);
+    const offline =
+      /net::ERR_INTERNET_DISCONNECTED/.test(nav.result?.errorText ?? nav.error?.message ?? '') &&
+      (await until(async () => {
+        const f = await frameOf(reader, observer);
+        return f.url === 'chrome-error://chromewebdata/' && f.unreachableUrl === url;
+      }));
+    const offlineApplied = Boolean(offline && !(await served()));
+    await client.send('Network.emulateNetworkConditions', profile(false), session);
+    await client.send('Page.navigate', { url }, session);
+    if (
+      !(await until(async () => (await frameOf(reader, observer)).url === url && (await served())))
+    )
+      return missing('no served online control after resetting the setting');
+    return { live: true, offlineApplied };
+  } finally {
+    await safe(client, 'Network.emulateNetworkConditions', profile(false), session);
+  }
+}
+
+async function routedRecovery({
+  client,
+  reader,
+  session,
+  observer,
+  ordinary,
+  tag,
+  fixture,
+  until,
+}) {
+  const url = `${ordinary}/doc?n=route-${tag}`,
+    marker = `fulfilled-${tag}`;
+  await client.send('Fetch.enable', pattern(url), session);
+  try {
+    const before = client.events.length;
+    const navigating = safe(client, 'Page.navigate', { url }, session);
+    const paused = () =>
+      events(client, before, session).find(
+        (e) =>
+          e.method === 'Fetch.requestPaused' &&
+          e.params.resourceType === 'Document' &&
+          [url, new URL(url).origin].includes(e.params.request?.url)
+      );
+    if (!(await until(paused))) return { live: true, routeApplied: false };
+    const receipt = paused().params;
+    const body = btoa(
+      `<!doctype html><meta charset=utf-8><title>${marker}</title><p>${marker}</p>`
+    );
+    const fulfilled = await safe(
+      client,
+      'Fetch.fulfillRequest',
+      { requestId: receipt.requestId, responseCode: 200, body },
+      session
+    );
+    if (!fulfilled.ok) {
+      await safe(reader, 'Page.stopLoading', {}, observer);
+      return { live: true, routeApplied: false };
+    }
+    const nav = await navigating;
+    const read = async () =>
+      (
+        await reader.send(
+          'Runtime.evaluate',
+          { expression: 'document.title', returnByValue: true },
+          observer
+        )
+      ).result.value;
+    const routed =
+      nav.ok &&
+      !nav.result.errorText &&
+      (await until(
+        async () => (await frameOf(reader, observer)).url === url && (await read()) === marker
+      ));
+    const own = await safe(
+      client,
+      'Runtime.evaluate',
+      { expression: 'document.title', returnByValue: true },
+      session
+    );
+    return {
+      live: true,
+      routeApplied: Boolean(
+        routed &&
+          own.result?.result?.value === marker &&
+          !(await fixture.log()).some((e) => e.url === url)
+      ),
+    };
+  } finally {
+    await safe(client, 'Fetch.disable', {}, session);
+  }
+}
+
+async function privateRecovery({ client, reader, session, observer, side, failed, until, budget }) {
+  const beforeFrame = await frameOf(reader, observer);
+  await client.send('Fetch.enable', pattern(), session);
+  try {
+    const start = client.events.length,
+      rawStart = reader.events.length;
+    await reader.send('Network.enable', {}, observer);
+    const reload = safe(client, 'Page.reload', {}, session);
+    const disclosures = () =>
+      events(client, start, session).filter(
+        (e) => e.method === 'Fetch.requestPaused' || e.method === 'Fetch.authRequired'
+      );
+    const answered = new Set();
+    const committed = await until(async () => {
+      for (const event of disclosures()) {
+        const { requestId } = event.params;
+        if (answered.has(requestId + event.method)) continue;
+        answered.add(requestId + event.method);
+        if (event.method === 'Fetch.authRequired')
+          await safe(
+            client,
+            'Fetch.continueWithAuth',
+            { requestId, authChallengeResponse: { response: 'Default' } },
+            session
+          );
+        else
+          await safe(
+            client,
+            'Fetch.failRequest',
+            { requestId, errorReason: 'BlockedByClient' },
+            session
+          );
+      }
+      const f = await frameOf(reader, observer);
+      return (
+        f.loaderId &&
+        f.loaderId !== beforeFrame.loaderId &&
+        f.url === 'chrome-error://chromewebdata/' &&
+        f.unreachableUrl === failed
+      );
+    });
+    if (!committed || !(await reload).ok)
+      return side === 'control'
+        ? missing('no completed failing reload on the raw leg')
+        : { live: true, protectedPausePrivate: false };
+    const requestSeen = events(reader, rawStart, observer).some(
+      (e) =>
+        e.method === 'Network.requestWillBeSent' &&
+        e.params.type === 'Document' &&
+        e.params.request.url === failed
+    );
+    if (!requestSeen) return missing('no independent protected document request');
+    if (
+      side === 'control' &&
+      !disclosures().some(
+        (e) => e.method === 'Fetch.requestPaused' && e.params.request.url === failed
+      )
+    )
+      return missing('no raw protected pause');
+    if (side === 'guarded') await new Promise((resolve) => setTimeout(resolve, budget));
+    return { live: true, protectedPausePrivate: disclosures().length === 0 };
+  } finally {
+    await safe(client, 'Fetch.disable', {}, session);
+  }
+}
+
+export function sealedRecovery(options) {
+  if (options.mode === 'offline') return offlineRecovery(options);
+  if (options.mode === 'route') return routedRecovery(options);
+  return privateRecovery(options);
+}

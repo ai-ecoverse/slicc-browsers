@@ -24,7 +24,11 @@ pub(super) fn ack(method: &str) -> bool {
         || method.starts_with("Emulation.set")
         || matches!(
             method,
-            "Page.setLifecycleEventsEnabled"
+            "Network.emulateNetworkConditions"
+                | "Fetch.disable"
+                | "Fetch.continueRequest"
+                | "Fetch.fulfillRequest"
+                | "Page.setLifecycleEventsEnabled"
                 | "Target.setDiscoverTargets"
                 | "Target.setAutoAttach"
                 | "Runtime.runIfWaitingForDebugger"
@@ -113,6 +117,13 @@ fn network(value: &Value, depth: u8) -> Value {
         }
     }
     Value::Object(out)
+}
+
+pub(super) fn recovery_notice(p: &Value) -> Value {
+    let mut notice = network(p, 0);
+    notice["resourceType"] = json!("Document");
+    notice["request"]["headers"] = json!({});
+    notice
 }
 
 pub(super) fn payload(method: &str, params: &Value) -> Option<Value> {

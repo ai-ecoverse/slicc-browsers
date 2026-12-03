@@ -365,6 +365,16 @@ impl Proof<'_, '_> {
             "focus" if rw("focus") => "ack",
             "ack" if rw("frame") => "ack",
             "top" if self.root() => "ack",
+            "conditions"
+                if self.root()
+                    && p["offline"].is_boolean()
+                    && ["latency", "downloadThroughput", "uploadThroughput"]
+                        .iter()
+                        .all(|key| p[*key].is_number()) =>
+            {
+                "ack"
+            }
+            "fulfill" if self.recovery_command(method, p) => "ack",
             "dialog"
                 if rw("dialog")
                     && bool_at(&a["dialog"], "published")
@@ -500,6 +510,7 @@ impl Proof<'_, '_> {
                 reply_filter: Some(filter),
             },
             None => deny(match class {
+                "fulfill" => "request.pause",
                 "hit" | "focus" | "touch" => "input.protected",
                 "world" | "eval" | "call" | "props" | "node" => "world.unavailable",
                 "pause" | "auth" | "pauseBody" => "request.pause",
@@ -518,7 +529,31 @@ impl Engine {
         page: &Partition<'_>,
         method: &str,
         params: &Value,
+        addressed: &Value,
+        revision: &Option<String>,
     ) -> bool {
+        if method.starts_with("Fetch.")
+            && (page.root_sealed()
+                || text(params, "frameId")
+                    .and_then(|id| page.frames.get(id))
+                    .is_some_and(|p| p.class.sealed))
+        {
+            if matches!(method, "Fetch.enable" | "Fetch.disable")
+                && !super::has(
+                    self.rules().sealed_allowed.as_deref().unwrap_or_default(),
+                    method,
+                )
+            {
+                return true;
+            }
+            return !Proof {
+                engine: self,
+                page,
+                facts: addressed,
+                revision,
+            }
+            .recovery_command(method, params);
+        }
         (page.root_sealed()
             || text(params, "frameId")
                 .and_then(|id| page.frames.get(id))
@@ -543,7 +578,7 @@ impl Engine {
             return Err("invalid command facts".into());
         }
         if page.protected_root()
-            || self.sealed_refusal(&page, &f.method, &f.params)
+            || self.sealed_refusal(&page, &f.method, &f.params, &f.addressed, &f.page.revision)
             || super::sealed::retained_request(&f.method, &f.params, &f.addressed)
             || f.addressed.get("visibility").is_some_and(|v| v != "public")
         {

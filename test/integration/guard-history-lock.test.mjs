@@ -33,7 +33,18 @@ async function fixtureGuard(browser, protectedOrigin, { mutant, held = true, sto
         if (!event.params.frame?.parentId)
           set(event.sessionId, event.params.frame?.url ?? event.params.url);
       }
+      const info = event.params?.targetInfo;
+      if (info?.url.startsWith(protectedOrigin + '/')) {
+        info.url = protectedOrigin;
+        info.title = '';
+      }
       const state = states.get(event.sessionId);
+      if (
+        state === 'protected' &&
+        /^(?:Page|Network)\./.test(event.method) &&
+        mutant !== 'back-metadata'
+      )
+        return;
       if (
         event.method &&
         sealedContentEvent(event.method) &&
@@ -51,6 +62,16 @@ async function fixtureGuard(browser, protectedOrigin, { mutant, held = true, sto
   const send = wire.send;
   wire.send = async (method, params = {}, sid) => {
     const state = states.get(sid);
+    if (params.targetId && ['Target.attachToTarget', 'Target.getTargetInfo'].includes(method)) {
+      const { targetInfo } = await browser.unguarded.send('Target.getTargetInfo', {
+        targetId: params.targetId,
+      });
+      if (targetInfo.url.startsWith(protectedOrigin + '/')) {
+        if (method === 'Target.getTargetInfo')
+          return { targetInfo: { ...targetInfo, url: protectedOrigin, title: '' } };
+        throw Error('slicc: refused: protected target');
+      }
+    }
     if (stock && mutant === 'stock' && method === 'Runtime.enable')
       throw Error('slicc: refused: stock subscription');
     if (
@@ -83,6 +104,11 @@ for (const mode of ['stock', 'seed', 'back', 'unlock'])
       { timeout: 100000 },
       async () => check(mode, mutant, true)
     );
+test(
+  'Back rejects a guard that forwards protected Page and Network metadata',
+  { timeout: 100000 },
+  async () => check('back', 'back-metadata', true)
+);
 test('history rows allow an ordinary seed without a lock', { timeout: 180000 }, async () =>
   check(null, false, false)
 );

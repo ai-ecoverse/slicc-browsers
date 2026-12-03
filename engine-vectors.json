@@ -1838,6 +1838,15 @@
       }
     },
     {
+      "id": "document-lock.queued-ordinary-event",
+      "op": "event",
+      "page": "plain",
+      "method": "Runtime.consoleAPICalled",
+      "params": {},
+      "context": "queued-ordinary",
+      "expect": { "action": "pass" }
+    },
+    {
       "id": "document-lock.queued-seed-event",
       "op": "event",
       "page": "plain",
@@ -11600,7 +11609,20 @@
   ],
   "proofs": {
     "document-lock": { "documentLocked": true },
-    "queued-document-lock": { "documentLocked": false, "observed": { "documentLocked": true } },
+    "queued-document-lock": {
+      "queued": true,
+      "sessionId": "seed",
+      "revision": "r1",
+      "documentLocked": false,
+      "observed": { "mixed": false, "sessionId": "seed", "revision": "r1", "documentLocked": true }
+    },
+    "queued-ordinary": {
+      "queued": true,
+      "sessionId": "seed",
+      "revision": "r1",
+      "documentLocked": false,
+      "observed": { "mixed": false, "sessionId": "seed", "revision": "r1", "documentLocked": false }
+    },
     "released-lock": { "documentLocked": false },
     "retainedSeal": { "request": { "sealed": true, "requestId": "q", "interceptionId": "i" } },
     "sealed-root": {

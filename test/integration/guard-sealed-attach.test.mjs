@@ -109,6 +109,7 @@ for (const [mode, mutant] of [
   ['burst', false],
   ['burst', 'Log.entryAdded'],
   ['burst', 'Audits.issueAdded'],
+  ['burst', 'Overlay.inspectModeCanceled'],
   ['child', false],
   ['puppeteer', false],
 ])
@@ -172,7 +173,9 @@ for (const [mode, mutant] of [
         );
         if (mode === 'burst') {
           assert.equal(row.observations.control.sealedEnableBurstWithheld, false);
-          assert.equal(row.observations.guarded.sealedEnableBurstWithheld, !mutant);
+          const overlay = mutant === 'Overlay.inspectModeCanceled';
+          assert.equal(row.observations.guarded.sealedEnableBurstWithheld, !mutant || overlay);
+          assert.equal(row.observations.guarded.persistentEventsWithheld, !overlay);
           assert.equal(row.observations.guarded.subscriptionsActive, true);
         }
       } finally {

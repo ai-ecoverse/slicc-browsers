@@ -508,6 +508,13 @@ class Execution {
     this.unanswered = new Set();
   }
 
+  get probeNotes() {
+    return {
+      push: (message) => this.note(message),
+      includes: (message) => this.notes.includes(message),
+    };
+  }
+
   note(message) {
     if (this.notes.length >= 80) this.notes.shift();
     Array.prototype.push.call(this.notes, message);
@@ -1517,7 +1524,7 @@ class Execution {
           mode: step.historyLock,
           side: this.side,
           internalSessions: this.internalSessions,
-          notes: this.notes,
+          notes: this.probeNotes,
           budget: this.bound(5000),
           fixture: this.options.fixture,
         })
@@ -1531,7 +1538,7 @@ class Execution {
           ordinary: this.vars.ordinary,
           seven: this.vars.seven,
           tag: this.vars.tag,
-          notes: this.notes,
+          notes: this.probeNotes,
           mode: step.sealedAttach,
           internalSessions: this.internalSessions,
           session,
@@ -1551,7 +1558,7 @@ class Execution {
           fixture: this.options.fixture,
           ordinary: this.vars.ordinary,
           tag: this.vars.tag,
-          notes: this.notes,
+          notes: this.probeNotes,
           kind: step.failedReadDocument,
           persistent: declared('persistentSubscriptions', this.options.capabilities),
           side: this.side,
@@ -1606,7 +1613,7 @@ class Execution {
         side: this.side,
         secret: step.secret,
         discovery: supported(['discovery'], this.options.capabilities),
-        notes: this.notes,
+        notes: this.probeNotes,
         budget: this.bound(5000),
       })
     );
@@ -3811,9 +3818,13 @@ export function summary({ set, results, guard = 'reference', sha = 'unknown', ca
           .filter(
             (n) =>
               n.startsWith('guarded persistentSubscriptions ') ||
-              n.startsWith('guarded browser-unsupported:')
+              n.startsWith('guarded browser-unsupported:') ||
+              n.startsWith('guarded not-supported-while-locked:')
           )
-          .flatMap((n) => n.match(/(?:not-supported|browser-unsupported):[A-Za-z.]+/g) ?? [])
+          .flatMap(
+            (n) =>
+              n.match(/(?:not-supported(?:-while-locked)?|browser-unsupported):[A-Za-z.]+/g) ?? []
+          )
       )
     ),
   ].sort();

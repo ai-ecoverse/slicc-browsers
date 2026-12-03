@@ -1,6 +1,7 @@
-import { outcome } from './guard-driver.mjs';
+import { outcome, persistentKeys } from './guard-driver.mjs';
+import { requiredLockEnable, sealedEventDomains } from './sealed-events.mjs';
 
-const domains = ['Debugger', 'Console', 'Overlay', 'LayerTree', 'Animation', 'Media'];
+const domains = persistentKeys.filter((key) => key !== 'Runtime.addBinding');
 const binding = 'Runtime.addBinding';
 export const sealedBinding = Object.freeze({
   name: 'sliccSealedWitness',
@@ -20,16 +21,53 @@ export async function rawUnsupported(out, reader, observer, method, params, note
   return true;
 }
 
-async function subscribe(client, session, reader, observer, method, params, side, declared) {
+export const seedDomains = [...new Set(['Page', ...sealedEventDomains, 'Network'])].filter(
+  (d) => !persistentEvent(d + '.enable')
+);
+export function optionalLocked(locked, method, out) {
+  return (
+    locked &&
+    (method.endsWith('.enable') || method === binding) &&
+    !requiredLockEnable(method) &&
+    refused(out)
+  );
+}
+export function skipLocked(method, notes, unsupported) {
+  const domain = method.replace(/\.enable$/, '');
+  unsupported.add(domain);
+  notes.push('not-supported-while-locked:' + domain);
+}
+async function subscribe(
+  client,
+  session,
+  reader,
+  observer,
+  method,
+  params,
+  side,
+  declared,
+  locked
+) {
   const raw = await outcome(reader.send(method, params, observer));
   const actual = await outcome(client.send(method, params, session));
   if (!raw.ok && !notFound(raw)) return { incomplete: `raw ${method}: ${raw.error.message}` };
   if (notFound(actual) && notFound(raw)) return { status: 'browser-unsupported' };
   if (!actual.ok) {
+    if (side === 'guarded' && optionalLocked(locked, method, actual))
+      return { status: 'not-supported-while-locked' };
     if (side === 'guarded' && !declared && refused(actual)) return { status: 'refused' };
     return { error: `${method} failed: ${actual.error.message}` };
   }
   if (!raw.ok) return { incomplete: `${method} admitted without raw browser support` };
+  if (method === 'Overlay.enable') {
+    const inspect = await outcome(
+      client.send('Overlay.setInspectMode', { mode: 'searchForNode', highlightConfig: {} }, session)
+    );
+    if (!inspect.ok)
+      return {
+        incomplete: 'admitted Overlay has no client inspect-mode witness: ' + inspect.error.message,
+      };
+  }
   return { status: 'admitted' };
 }
 
@@ -42,6 +80,7 @@ export async function armPersistent({
   declared,
   notes,
   coreReady = false,
+  locked = false,
   unsupported = new Set(),
 }) {
   const states = {};
@@ -50,7 +89,8 @@ export async function armPersistent({
     await reader.send(domain + '.enable', {}, observer);
     if (!coreReady) await client.send(domain + '.enable', {}, session);
   }
-  for (const key of [...domains, binding]) {
+  let first;
+  for (const key of persistentKeys) {
     const result = await subscribe(
       client,
       session,
@@ -59,12 +99,17 @@ export async function armPersistent({
       key === binding ? key : key + '.enable',
       key === binding ? sealedBinding : {},
       side,
-      declared
+      declared,
+      locked
     );
-    if (result.incomplete) return { incomplete: result.incomplete };
-    if (result.error) {
-      if (side === 'control') return { incomplete: result.error };
-      throw new Error(result.error);
+    if (result.error || result.incomplete) {
+      first ??= result;
+      continue;
+    }
+    if (result.status === 'not-supported-while-locked') {
+      skipLocked(key, notes, unsupported);
+      states[key] = 'refused';
+      continue;
     }
     states[key] = result.status;
     if (result.status !== 'admitted')
@@ -72,7 +117,8 @@ export async function armPersistent({
         `persistentSubscriptions ${key}: ${result.status} (${result.status === 'browser-unsupported' ? 'browser-unsupported' : 'not-supported'}:${key})`
       );
   }
-  return { states };
+  if (first?.error && side === 'guarded') throw new Error(first.error);
+  return first ? { incomplete: first.error ?? first.incomplete } : { states };
 }
 
 const stimulus = (marker) => `(() => {
@@ -134,19 +180,29 @@ export async function persistentWitness({
     observer
   );
   if (admitted('Overlay')) {
-    await witness.send(
-      'Overlay.setInspectMode',
-      { mode: 'searchForNode', highlightConfig: {} },
-      session
-    );
-    try {
-      await reader.send(
+    const escape = () =>
+      reader.send(
         'Input.dispatchKeyEvent',
         { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
         observer
       );
-    } finally {
-      await witness.send('Overlay.setInspectMode', { mode: 'none' }, session);
+    await reader.send('Page.bringToFront', {}, observer);
+    await escape();
+    if (witness === reader && session === observer) {
+      await witness.send(
+        'Overlay.setInspectMode',
+        { mode: 'searchForNode', highlightConfig: {} },
+        session
+      );
+      try {
+        await escape();
+      } finally {
+        await witness.send(
+          'Overlay.setInspectMode',
+          { mode: 'none', highlightConfig: {} },
+          session
+        );
+      }
     }
   }
   const required = [

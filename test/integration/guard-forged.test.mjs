@@ -39,6 +39,28 @@ const genuine = async () => {
   return execution;
 };
 
+test('a declared persistent witness cannot be forged as optional', () => {
+  const vector = full.vectors.find((v) => v.id === 'C8.protected-error-page');
+  const row = {
+    id: vector.id,
+    target: 'seven',
+    variant: 'prompt',
+    transport: 'cdp',
+    control: 'pass',
+    guarded: 'pass',
+    live: 'pass',
+    observations: { guarded: { persistentEventsWithheld: 'not-supported' } },
+  };
+  const report = driverSummary({
+    guard: 'reference',
+    sha: 'fixture',
+    set: { ...full, vectors: [vector], variants: { prompt: 0 } },
+    results: [row],
+    capabilities: { persistentSubscriptions: true },
+  });
+  assert.equal(report.pass, false);
+  assert.match(report.forged[0].why, /without independent exemptions/);
+});
 test('a genuine run of text and skipped rows still passes', async () => {
   const execution = await genuine();
   const statuses = new Set(execution.results.flatMap((r) => [r.control, r.guarded, r.live]));

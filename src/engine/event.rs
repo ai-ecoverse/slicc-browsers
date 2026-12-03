@@ -123,10 +123,11 @@ impl Engine {
     }
 
     pub fn event(&self, f: &DispatchFacts) -> Result<Event, String> {
-        let page = self.partition(&f.page)?.with_document_lock(
+        let page = self.partition(
+            &f.page,
             bool_at(&f.context, "documentLocked")
                 || bool_at(&f.context["observed"], "documentLocked"),
-        );
+        )?;
         let c = &f.context;
         let p = &f.params;
         let pause = matches!(

@@ -1,5 +1,6 @@
 import { keptDocument } from '../../close-protected-shape.mjs';
 import { engine } from '../../engine.mjs';
+import { sealedContentEvent } from '../../sealed-events.mjs';
 import { failedReadFixture } from './failed-read-fixture.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { sealedTraffic } from './sealed-traffic.mjs';
@@ -202,6 +203,16 @@ export function chrome({ denyShapes = false } = {}) {
     return created;
   };
   const evaluate = (tab, expression) => {
+    if (expression.startsWith('document.open();document.write(')) {
+      const mark = expression.match(/console\.log\('([^']+)'\)/)?.[1];
+      if (mark) {
+        publish(tab, 'Runtime.consoleAPICalled', { args: [{ value: mark }] });
+        publish(tab, 'DOM.documentUpdated', {});
+        return { result: { value: mark } };
+      }
+    }
+    if (expression.startsWith('(() => { const b = document.createElement('))
+      return { result: { objectId: 'seed-button' } };
     if (expression.includes('element.animate(')) {
       const marker = /console\.log\('([^']+)'\)/.exec(expression)[1];
       publish(tab, 'Runtime.consoleAPICalled', { args: [{ value: marker }] });
@@ -314,8 +325,16 @@ export function chrome({ denyShapes = false } = {}) {
       await navigate(tab, tab.url, true);
       return {};
     }
-    if (method === 'Input.dispatchKeyEvent' && params.key === 'Escape')
-      publish(tab, 'Overlay.inspectModeCanceled', {});
+    if (method === 'Overlay.setInspectMode') {
+      if (!params.highlightConfig) throw new Error('highlight configuration parameter is missing');
+      sessions.get(sessionId).inspecting = params.mode === 'searchForNode';
+      return {};
+    }
+    if (method === 'Input.dispatchKeyEvent' && params.key === 'Escape') {
+      for (const [id, s] of sessions)
+        if (s.targetId === tab.targetId && s.inspecting)
+          emit(s.conn, 'Overlay.inspectModeCanceled', {}, id);
+    }
     if (method === 'Runtime.addBinding') {
       sessions.get(sessionId).binding = params;
       return {};
@@ -431,6 +450,7 @@ export function quarantining(
     pageEvent,
     discovery,
     evaluate = false,
+    historyLock = false,
     block = true,
     closeProtected = false,
     refuseClose = false,
@@ -452,13 +472,17 @@ export function quarantining(
     return { ...targetInfo, url: originOf(targetInfo.url), title: originOf(targetInfo.url) };
   };
   const conn = browser.connect(redact);
+  const seedLocked = (tab) =>
+    historyLock && tab?.url.startsWith('data:') && tab.entries.some((e) => protectedHost(e.url));
   const withhold = sealedEventFilter(judge);
   conn.pageEvent = (event) => {
     raw.push(event);
     const frame = traffic.facts(browser.tabOf(event.sessionId)?.frame);
-    const clean = withhold(event, () => frame)
-      ? []
-      : redactPageEvent(event, judge, {}, frame, traffic);
+    const clean =
+      (seedLocked(browser.tabOf(event.sessionId)) && sealedContentEvent(event.method)) ||
+      withhold(event, () => frame)
+        ? []
+        : redactPageEvent(event, judge, {}, frame, traffic);
     return pageEvent ? pageEvent(clean, event) : clean;
   };
   const quarantined = (tab) =>
@@ -519,7 +543,7 @@ export function quarantining(
       method === 'Runtime.evaluate' &&
       tab &&
       !evaluate &&
-      (locked.get(tab.targetId) || (closeProtected && keepClosed(tab)))
+      (seedLocked(tab) || locked.get(tab.targetId) || (closeProtected && keepClosed(tab)))
     )
       refuse('protected document');
     if (method === 'Page.navigate' && protectedHost(params.url)) refuse('protected URL');

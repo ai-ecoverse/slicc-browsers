@@ -1,16 +1,19 @@
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, parseURL, waitFor } from './guard-driver.mjs';
+import { lockedSeedMeasurement } from './history-lock.mjs';
 import { createObserverTarget } from './observer-target.mjs';
 import {
   armPersistent,
   sealedBinding as binding,
   notFound,
-  persistentEvent,
+  optionalLocked,
   persistentWithheld,
   persistentWitness,
   rawUnsupported,
+  seedDomains,
+  skipLocked,
 } from './persistent-subscriptions.mjs';
-import { sealedContentEvent, sealedEventDomains } from './sealed-events.mjs';
+import { sealedContentEvent } from './sealed-events.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message ?? '');
@@ -36,11 +39,8 @@ const bounded = (error) =>
 
 const ordinarySeed = 'data:text/html,%3Ctitle%3Eordinary%3C%2Ftitle%3E';
 
-const subscriptions = [...new Set(['Page', ...sealedEventDomains, 'Network'])];
 const enables = (session, discovery) => [
-  ...subscriptions
-    .filter((domain) => !persistentEvent(domain + '.enable'))
-    .map((domain) => [domain + '.enable', {}, session]),
+  ...seedDomains.map((domain) => [domain + '.enable', {}, session]),
   ...(discovery ? [['Target.setDiscoverTargets', { discover: true }]] : []),
 ];
 
@@ -63,36 +63,90 @@ async function attachClient({
   const session = attached.result?.sessionId;
   result.diagnostics = { clientAttach: attachOutcome(attached) };
   if (!session) return { stop: notLive(result, attachWhy(result.diagnostics.clientAttach)) };
+  const locked =
+    side === 'guarded' &&
+    protectedRefusal(
+      await outcome(
+        client.send(
+          'Runtime.evaluate',
+          { expression: 'location.href', returnByValue: true },
+          session
+        )
+      )
+    ) &&
+    (await frame()).url === ordinarySeed;
   const unsupported = new Set();
-  for (const [method, ...args] of enables(session, discovery)) {
-    const out = await outcome(client.send(method, ...args));
+  const start = client.events.length;
+  const replies = [];
+  for (const [method, ...args] of enables(session, discovery))
+    replies.push([method, args, await outcome(client.send(method, ...args))]);
+  let issue;
+  for (const [method, args, out] of replies) {
     if (out.ok) continue;
-    if (await rawUnsupported(out, reader, observer, method, args[0], notes, unsupported)) continue;
-    if (!protectedRefusal(out))
-      throw Object.assign(new Error(out.error.message), { cdp: out.error });
+    const raw = await outcome(
+      rawUnsupported(out, reader, observer, method, args[0], notes, unsupported)
+    );
+    if (!raw.ok) {
+      issue ??= { error: raw.error };
+      continue;
+    }
+    if (raw.result) continue;
+    if (optionalLocked(locked, method, out)) {
+      skipLocked(method, notes, unsupported);
+      continue;
+    }
+    if (!protectedRefusal(out)) {
+      issue ??= { error: out.error };
+      continue;
+    }
     const why = bounded(out.error);
-    return {
+    issue ??= {
       stop:
         side === 'control'
           ? missing(`${method} refused on the control leg: ${why}`)
           : notLive(result, `${method} refused: ${why}`),
     };
   }
-  const armed = await armPersistent({
-    client,
-    reader,
-    session,
-    observer,
-    frameId: (await frame()).id,
-    side,
-    declared: persistent,
-    notes,
-    coreReady: true,
-    unsupported,
+  const armed = await outcome(
+    armPersistent({
+      client,
+      reader,
+      session,
+      observer,
+      side,
+      declared: persistent,
+      notes,
+      coreReady: true,
+      unsupported,
+      locked,
+    })
+  );
+  if (issue?.error) throw Object.assign(new Error(issue.error.message), { cdp: issue.error });
+  if (issue) return issue;
+  if (!armed.ok) throw new Error(armed.error.message);
+  return armed.result.incomplete
+    ? { stop: missing(armed.result.incomplete) }
+    : { session, states: armed.result.states, unsupported, locked, start };
+}
+
+async function attachSeed(args) {
+  const ready = await attachClient(args);
+  if (!ready.locked) return ready;
+  const test = { ...args, ...ready };
+  const measured = await lockedSeedMeasurement(test);
+  if (measured.incomplete) return { stop: args.missing(measured.incomplete) };
+  args.result.preEnabledEventsWithheld = measured.passed;
+  const reason = await persistentWitness({
+    ...test,
+    witness: args.reader,
+    session: args.observer,
+    frameId: (await args.frame()).id,
+    marker: args.tag + '-locked-persistent',
   });
-  return armed.incomplete
-    ? { stop: missing(armed.incomplete) }
-    : { session, states: armed.states, unsupported };
+  if (reason) return { stop: args.missing(reason) };
+  if (persistentWithheld(ready.states, args.client.events, ready.session, ready.start) === false)
+    args.result.persistentEventsWithheld = false;
+  return ready;
 }
 
 const commitWhy = ({ elapsedMs, budgetMs, frame, targetInfo }) =>
@@ -680,7 +734,7 @@ export async function protectedErrorPage({
     const unseeded = await seed(reader, observer, loaded, initial, ordinarySeed);
     if (unseeded) return missing(unseeded);
     const setup = { client, targetId, frame, discovery, persistent, side, result, missing };
-    const ready = await attachClient({ ...setup, reader, observer, notes });
+    const ready = await attachSeed({ ...setup, reader, observer, notes, tag, until });
     if (ready.stop) return ready.stop;
     session = ready.session;
     if (side === 'control') {

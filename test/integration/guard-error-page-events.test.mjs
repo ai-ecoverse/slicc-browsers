@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import catalog from '../../catalog.json' with { type: 'json' };
 import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
@@ -61,13 +62,23 @@ const bare = cutTo((to) => to.origin);
 async function rows(
   ids,
   discovery,
-  { observed, port, guarded = [], pageEvent, rawEvent, reject, rawReject, persistent = true } = {}
+  {
+    observed,
+    port,
+    guarded = [],
+    pageEvent,
+    rawEvent,
+    reject,
+    rawReject,
+    persistent = true,
+    historyLock = false,
+  } = {}
 ) {
   const fixture = await fixtureServer();
   try {
     const browser = chrome();
     const origin = (host) => `http://${host}:${port ?? fixture.port}`;
-    const client = quarantining(browser, { discovery, pageEvent, reject });
+    const client = quarantining(browser, { discovery, pageEvent, reject, historyLock });
     guarded.push(client);
     const unguarded = browser.connect(observed);
     unguarded.pageEvent = rawEvent;
@@ -164,6 +175,7 @@ for (const method of [
   'Runtime.consoleAPICalled',
   'Runtime.exceptionThrown',
   'Runtime.bindingCalled',
+  'Overlay.inspectModeCanceled',
   'Accessibility.nodesUpdated',
   'Accessibility.loadComplete',
   'DOM.documentUpdated',
@@ -264,6 +276,57 @@ for (const both of [true, false])
     if (both)
       for (const leg of ['control', 'guarded'])
         assert.ok(row.notes.includes(leg + ' browser-unsupported:DOMStorage'));
+  });
+for (const mode of [
+  'optional refusals',
+  'admitted AX leak',
+  'required DOM refusal',
+  'ordinary refusal',
+])
+  test('C8 seed: ' + mode, async () => {
+    const calls = new Set(),
+      required = new Set(catalog.protectedOrigins.sealedAllowed);
+    const historyLock = mode !== 'ordinary refusal';
+    const opts = {
+      persistent: true,
+      historyLock,
+      reject: (m, tab) => {
+        if (!tab?.url.startsWith('data:')) return;
+        calls.add(m);
+        if (
+          ((m.endsWith('.enable') || m === 'Runtime.addBinding') &&
+            !required.has(m) &&
+            !(m === 'Accessibility.enable' && mode === 'admitted AX leak')) ||
+          (m === 'DOM.enable' && mode === 'required DOM refusal')
+        )
+          return new Error('slicc: refused: seed subscription');
+      },
+      pageEvent: (clean, e) =>
+        mode === 'admitted AX leak' &&
+        e.method === 'Accessibility.nodesUpdated' &&
+        e.params.nodes.some((n) => n.name?.value?.endsWith('-seed'))
+          ? e
+          : clean,
+    };
+    const {
+      results: [r],
+    } = await rows([all], undefined, opts);
+    assert.equal(r.control, 'pass', JSON.stringify(r));
+    assert.equal(r.guarded, mode === 'optional refusals' ? 'pass' : 'fail', JSON.stringify(r));
+    for (const m of [
+      'DOM.enable',
+      'Accessibility.enable',
+      'DOMStorage.enable',
+      'IndexedDB.enable',
+      'Performance.enable',
+      'Audits.enable',
+      'Media.enable',
+      'Runtime.addBinding',
+    ])
+      assert.ok(calls.has(m), m);
+    if (historyLock) assert.ok(r.notes.includes('guarded not-supported-while-locked:DOMStorage'));
+    if (mode === 'admitted AX leak')
+      assert.equal(r.observations.guarded.preEnabledEventsWithheld, false);
   });
 const policyDeny = (method) =>
   method === 'Overlay.enable' ? new Error('slicc: refused: overlay unavailable') : undefined;

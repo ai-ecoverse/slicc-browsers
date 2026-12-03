@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
 import globals from 'globals';
+import { bindingTools } from '../../binding-order.mjs';
 import catalog from '../../catalog.json' with { type: 'json' };
 import { bindingGuardFixture } from './binding-guard-fixture.mjs';
 
@@ -18,6 +19,41 @@ test('the fixed binding denylist includes fresh browser and worker globals and E
   ].sort();
   assert.deepEqual(catalog.protectedOrigins.clientStartupScripts.reservedBindingNames, expected);
 });
+test('the stock round trip waits for a guard-installed function but never credits a missing one', async () => {
+  for (const install of [true, false]) {
+    let checks = 0,
+      calls = 0,
+      closed = false;
+    const page = {
+      exposeFunction: async () => {},
+      goto: async () => {},
+      evaluate: async (_fn, _key, arg) => {
+        if (arg === undefined) return ++checks >= 2 && install;
+        calls++;
+        return arg + '-received';
+      },
+    };
+    const result = await bindingTools({
+      mode: 'binding-expose',
+      tag: 'tag',
+      top: 'https://ordinary.test',
+      budget: 100,
+      fixture: {
+        connectPuppeteer: async () => ({
+          page,
+          clean: () => true,
+          close: () => {
+            closed = true;
+          },
+        }),
+      },
+    });
+    assert.equal(result.roundTrip, install);
+    assert.equal(calls, Number(install));
+    assert.equal(closed, true);
+  }
+});
+
 async function ordering(mode, change) {
   const ack = Promise.withResolvers(),
     pending = Promise.withResolvers();

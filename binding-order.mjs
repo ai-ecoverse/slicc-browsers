@@ -1,4 +1,4 @@
-import { outcome } from './guard-driver.mjs';
+import { outcome, waitFor } from './guard-driver.mjs';
 
 export async function bindingTools({
   mode,
@@ -10,6 +10,7 @@ export async function bindingTools({
   top,
   tag,
   control,
+  budget = 3500,
 }) {
   if (mode === 'binding-expose') {
     const connection = await fixture.connectPuppeteer({
@@ -21,9 +22,14 @@ export async function bindingTools({
       const name = 'sliccExpose' + tag.replaceAll('-', '');
       await connection.page.exposeFunction(name, (s) => s + '-received');
       await connection.page.goto(top + '/doc?n=expose-' + tag);
+      const installed = await waitFor(
+        () => connection.page.evaluate((key) => typeof globalThis[key] === 'function', name),
+        budget
+      );
       const roundTrip =
+        installed &&
         (await connection.page.evaluate((key, arg) => globalThis[key](arg), name, tag)) ===
-        tag + '-received';
+          tag + '-received';
       return { live: await connection.clean(), roundTrip };
     } finally {
       await connection.close();

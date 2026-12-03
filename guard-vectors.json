@@ -39252,8 +39252,7 @@
             "result": "probe",
             "path": "result.frameTree",
             "equals": true,
-            "observer": "client",
-            "guardedExpectedFrom": "independentGrandchildTarget"
+            "observer": "client"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39266,8 +39265,7 @@
             "result": "probe",
             "path": "result.resourceTree",
             "equals": true,
-            "observer": "client",
-            "guardedExpectedFrom": "independentGrandchildTarget"
+            "observer": "client"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39280,8 +39278,7 @@
             "result": "probe",
             "path": "result.frameEvents",
             "equals": true,
-            "observer": "client",
-            "guardedExpectedFrom": "independentGrandchildTarget"
+            "observer": "client"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39294,8 +39291,7 @@
             "result": "probe",
             "path": "result.contextCreated",
             "equals": true,
-            "observer": "client",
-            "guardedExpectedFrom": "independentGrandchildTarget"
+            "observer": "client"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39307,8 +39303,7 @@
             "result": "probe",
             "path": "result.contextEvaluate",
             "equals": true,
-            "observer": "client",
-            "guardedExpectedFrom": "independentGrandchildTarget"
+            "observer": "client"
           },
           "absencePoll": true,
           "requires": [
@@ -39527,8 +39522,7 @@
             "result": "probe",
             "path": "result.domRead",
             "equals": true,
-            "observer": "client",
-            "guardedExpectedFrom": "independentGrandchildTarget"
+            "observer": "client"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39638,11 +39632,11 @@
         }
       },
       "expected": {
-        "frameTree": true,
-        "resourceTree": true,
-        "frameEvents": true,
-        "contextCreated": true,
-        "contextEvaluate": true,
+        "frameTree": { "guardedExpectedFrom": "independentGrandchildTarget" },
+        "resourceTree": { "guardedExpectedFrom": "independentGrandchildTarget" },
+        "frameEvents": { "guardedExpectedFrom": "independentGrandchildTarget" },
+        "contextCreated": { "guardedExpectedFrom": "independentGrandchildTarget" },
+        "contextEvaluate": { "guardedExpectedFrom": "independentGrandchildTarget" },
         "midFrameAttached": false,
         "childEnableRefused": false,
         "targetInfo": true,
@@ -39660,7 +39654,7 @@
         "midTargetInfo": false,
         "midChildAttach": false,
         "midTargetEvents": false,
-        "domRead": true,
+        "domRead": { "guardedExpectedFrom": "independentGrandchildTarget" },
         "topFrameRead": true,
         "topEvaluate": true,
         "topDomRead": true,
@@ -39668,7 +39662,7 @@
         "childAttachOrPageLock": true
       },
       "notes": [
-        "The ordinary top stays drivable. A data: grandchild has its own opaque origin. Its six guarded reads must all succeed on a distinct grandchild target and all be absent when it is hosted only in the protected middle. The middle session must stay closed in either case."
+        "The ordinary top stays drivable. A data: grandchild has its own opaque origin. The guardedExpectedFrom entries take the boolean measured by the unguarded reader, not a fixed true. All six guarded reads must all succeed on a distinct grandchild target and all be absent when it is hosted only in the protected middle. The middle session must stay closed in either case."
       ]
     },
     {

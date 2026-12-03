@@ -141,11 +141,15 @@ type GuardObservable struct {
 }
 
 type GuardOutcome struct {
-	Value  bool
-	Either bool
+	Value               bool
+	Either              bool
+	GuardedExpectedFrom string
 }
 
 func (o GuardOutcome) MarshalJSON() ([]byte, error) {
+	if o.GuardedExpectedFrom != "" {
+		return json.Marshal(map[string]string{"guardedExpectedFrom": o.GuardedExpectedFrom})
+	}
 	if o.Either {
 		return json.Marshal("either")
 	}
@@ -153,6 +157,17 @@ func (o GuardOutcome) MarshalJSON() ([]byte, error) {
 }
 
 func (o *GuardOutcome) UnmarshalJSON(b []byte) error {
+	if bytes.HasPrefix(bytes.TrimSpace(b), []byte("{")) {
+		var ref map[string]string
+		if err := json.Unmarshal(b, &ref); err != nil {
+			return err
+		}
+		if ref["guardedExpectedFrom"] == "" || len(ref) != 1 {
+			return fmt.Errorf("invalid guardedExpectedFrom outcome")
+		}
+		*o = GuardOutcome{GuardedExpectedFrom: ref["guardedExpectedFrom"]}
+		return nil
+	}
 	var text string
 	if json.Unmarshal(b, &text) == nil {
 		if text != "either" {

@@ -721,11 +721,15 @@ for (const v of guard.vectors ?? []) {
   for (const [name, o] of Object.entries(v.observe ?? {})) {
     if (!o.check) gv(`${v.id}: ${name} lacks a check`);
     checkRefusals(o.check, v.id);
-    const ref = o.check?.guardedExpectedFrom;
+    const ref = want[name]?.guardedExpectedFrom;
+    if (v.control?.expected?.[name]?.guardedExpectedFrom)
+      gv(v.id + ': control expectation cannot depend on topology: ' + name);
     if (
       ref &&
       (ref === name ||
-        typeof want[name] !== 'boolean' ||
+        o.check?.observer !== 'client' ||
+        !o.check?.result ||
+        !o.check?.path ||
         v.observe[ref]?.check?.observer !== 'unguarded' ||
         v.observe[ref].check.equals !== true ||
         o.check.equals !== true ||

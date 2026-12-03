@@ -184,6 +184,13 @@ pub struct Observable {
 pub enum Outcome {
     Is(bool),
     Either(Either),
+    FromObservation(FromObservation),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FromObservation {
+    pub guarded_expected_from: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

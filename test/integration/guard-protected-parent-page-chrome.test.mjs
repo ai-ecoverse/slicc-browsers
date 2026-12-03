@@ -148,7 +148,7 @@ test('protected-parent page rows distinguish each frame across the top and visib
         'topEnableRefused',
         'topAttachRefused',
       ]) {
-        const source = vector.observe[key].check.guardedExpectedFrom;
+        const source = expected[key]?.guardedExpectedFrom;
         const want = source ? row.observations.guarded[source] : expected[key];
         assert.equal(row.observations.guarded[key], want, row.id + ': ' + key);
       }

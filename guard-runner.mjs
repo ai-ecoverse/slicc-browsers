@@ -466,8 +466,8 @@ class Execution {
   constructor(vector, side, options, clients, vars, delay) {
     Object.assign(this, { vector, side, options, clients, vars, delay });
     this.booleanReceipts = new Set(
-      Object.entries(vector.observe ?? {}).flatMap(([name, o]) =>
-        o.check?.guardedExpectedFrom ? [name, o.check.guardedExpectedFrom] : []
+      Object.entries(vector.expected ?? {}).flatMap(([name, expected]) =>
+        expected?.guardedExpectedFrom ? [name, expected.guardedExpectedFrom] : []
       )
     );
     this.client =

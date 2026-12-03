@@ -447,6 +447,25 @@ func TestGuardWhereTypeStaysString(t *testing.T) {
 	}
 }
 
+func TestGuardedTopologyOutcomes(t *testing.T) {
+	raw := []byte(`{"guardedExpectedFrom":"independentGrandchildTarget"}`)
+	var want sliccbrowsers.GuardOutcome
+	if err := json.Unmarshal(raw, &want); err != nil || want.GuardedExpectedFrom != "independentGrandchildTarget" {
+		t.Fatal(want, err)
+	}
+	if b, err := json.Marshal(want); err != nil || !bytes.Equal(b, raw) {
+		t.Fatal(string(b), err)
+	}
+	for _, invalid := range []string{`{}`, `{"guardedExpectedFrom":""}`, `{"guardedExpectedFrom":true}`, `{"guardedExpectedFrom":"a","other":"b"}`} {
+		if json.Unmarshal([]byte(invalid), &want) == nil {
+			t.Fatal(invalid)
+		}
+	}
+	if err := json.Unmarshal([]byte("true"), &want); err != nil || want.GuardedExpectedFrom != "" || !want.Value {
+		t.Fatal(want, err)
+	}
+}
+
 func TestTheGuardVectorsParse(t *testing.T) {
 	d := json.NewDecoder(bytes.NewReader(sliccbrowsers.GuardVectorsJSON()))
 	d.DisallowUnknownFields()

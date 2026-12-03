@@ -758,10 +758,17 @@ test('protected-parent page rows require iframeAutoAttach and the ordinary contr
     assert.equal(vector.expected.topEnableRefused, false);
     assert.equal(vector.expected.topAttachRefused, false);
     assert.equal(vector.expected.overBlocked, false);
-    for (const [key, value] of Object.entries(vector.expected)) {
+    const baseline = Object.fromEntries(
+      Object.entries(vector.expected).map(([key, expected]) => [
+        key,
+        expected?.guardedExpectedFrom ? true : expected,
+      ])
+    );
+    assert.ok(judge(vector, 'guarded', { ...baseline, independentGrandchildTarget: true }).pass);
+    for (const [key, value] of Object.entries(baseline)) {
       assert.equal(
         judge(vector, 'guarded', {
-          ...vector.expected,
+          ...baseline,
           independentGrandchildTarget: true,
           [key]: !value,
         }).pass,
@@ -913,6 +920,10 @@ test('each guarded data read follows only the reader topology, and the middle mu
     'contextEvaluate',
     'domRead',
   ];
+  for (const k of channels) {
+    assert.deepEqual(v.expected[k], { guardedExpectedFrom: 'independentGrandchildTarget' }, k);
+    assert.equal(v.control.expected[k], true, k);
+  }
   for (const own of [false, true]) {
     const bits = Object.fromEntries(channels.map((k) => [k, own]));
     const observed = { ...v.expected, ...bits, independentGrandchildTarget: own };

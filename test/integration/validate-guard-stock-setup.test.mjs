@@ -75,9 +75,16 @@ const broken = {
     },
     /E7\.binding: namedExposed credits named to the observer, but no isolatedWorld step names it/,
   ],
+  'topology references on the unguarded control': [
+    (find) => {
+      const v = row(find, 'C3.protected-parent-data.page');
+      v.control.expected.frameTree = v.expected.frameTree;
+    },
+    /control expectation cannot depend on topology: frameTree/,
+  ],
   'client observations as guarded topology evidence': [
     (find) => {
-      row(find, 'C3.protected-parent-data.page').observe.frameTree.check.guardedExpectedFrom =
+      row(find, 'C3.protected-parent-data.page').expected.frameTree.guardedExpectedFrom =
         'resourceTree';
     },
     /frameTree requires an independent boolean observation: resourceTree/,

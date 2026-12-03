@@ -265,8 +265,7 @@ export function judge(vector, side, observed) {
     const mismatches = observed === true ? [] : [want];
     return { pass: mismatches.length === 0, refused, skipped: [], mismatches };
   }
-  const reference = (key) =>
-    side === 'guarded' && vector.observe?.[key]?.check?.guardedExpectedFrom;
+  const reference = (key) => side === 'guarded' && want[key]?.guardedExpectedFrom;
   const skipped = Object.keys(want).filter(
     (k) =>
       !reference(k) &&

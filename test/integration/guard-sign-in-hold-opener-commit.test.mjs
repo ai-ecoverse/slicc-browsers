@@ -12,6 +12,9 @@ const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.m
 const ids = ['C7.sign-in-hold.held-popup', 'C7.sign-in-hold.ordinary-popup'];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 const premise = 'opener page did not commit the requested url';
+const other = 'opener page committed another url';
+const notReady = 'opener page did not become ready';
+const stale = 'opener document changed before window.open';
 const lost = 'Cannot find context with specified id';
 const commitMs = 150;
 const dropMs = 60;
@@ -31,7 +34,18 @@ function lagging({ sides = both, afterMs = commitMs, drop = dropMs } = {}) {
   };
 }
 
-async function rows({ commit = null, guard = {} } = {}) {
+const isOpenRead = (method, params) => {
+  const expression = String(params?.expression ?? '');
+  return (
+    method === 'Runtime.evaluate' &&
+    expression.includes('document.readyState') &&
+    expression.includes('location.href') &&
+    !expression.includes('window.open')
+  );
+};
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function rows({ commit = null, guard = () => ({}), reader = null } = {}) {
   const fixture = await fixtureServer();
   try {
     const browser = signInFake({ commit });
@@ -40,7 +54,7 @@ async function rows({ commit = null, guard = {} } = {}) {
       protectedOrigins: catalog.protectedOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
       signInHold: true,
-      ...guard,
+      ...guard(browser),
     });
     try {
       const startedAt = Date.now();
@@ -48,7 +62,9 @@ async function rows({ commit = null, guard = {} } = {}) {
         { ...set, vectors, variants: { prompt: 0 } },
         {
           client: guarded.client,
-          unguarded: browser.unguarded,
+          unguarded: reader
+            ? { ...browser.unguarded, send: reader(browser.unguarded.send) }
+            : browser.unguarded,
           fixture,
           settleScale: 0.1,
           capabilities: {
@@ -95,13 +111,23 @@ function opens(row, side) {
     .map((n) => JSON.parse(n.slice(prefix.length)));
 }
 
-function direct({ commit = null, mode = 'ordinary-popup', tag, budget = 500 } = {}) {
+function direct({
+  commit = null,
+  mode = 'ordinary-popup',
+  tag,
+  budget = 500,
+  wrap = (send) => send,
+} = {}) {
   const browser = signInFake({ commit });
   const sent = [];
+  const send = wrap(
+    (method, params, sessionId) => browser.unguarded.send(method, params, sessionId),
+    browser
+  );
   const reader = {
     send(method, params, sessionId) {
       sent.push({ method, expression: params?.expression, sessionId });
-      return browser.unguarded.send(method, params, sessionId);
+      return send(method, params, sessionId);
     },
   };
   const clientSent = [];
@@ -178,13 +204,22 @@ test('an opener that commits at once keeps the open note it had', async () => {
   for (const id of ids) {
     const row = rowOf(out, id);
     assert.equal(shown(row), 'pass/pass/pass', dump(row));
-    for (const side of both)
-      for (const entry of opens(row, side)) {
-        assert.deepEqual(Object.keys(entry), openKeys, dump(row));
-        assert.equal(entry.ready, true, dump(row));
-      }
+    for (const side of both) {
+      const found = opens(row, side);
+      assert.equal(found.length, 1, dump(row));
+      assert.deepEqual(Object.keys(found[0]), openKeys, dump(row));
+      assert.equal(found[0].ready, true, dump(row));
+    }
   }
-  assert.deepEqual(out.stats, { blankReads: 0, lostReads: 0, dropped: 0, opens: 4, earlyOpens: 0 });
+  assert.deepEqual(out.stats, {
+    blankReads: 0,
+    lostReads: 0,
+    dropped: 0,
+    opens: 4,
+    earlyOpens: 0,
+    staleOpens: 0,
+    popups: 4,
+  });
 });
 
 test('a guarded opener that stays on its initial empty document is incomplete naming the commit, never a pass', async () => {
@@ -208,10 +243,13 @@ test('a guarded opener that stays on its initial empty document is incomplete na
       dump(row)
     );
     assert.ok(stuck[0].waitedMs >= waitMs - slackMs, `${stuck[0].waitedMs} ${dump(row)}`);
-    for (const entry of opens(row, 'control')) assert.deepEqual(Object.keys(entry), openKeys);
+    const control = opens(row, 'control');
+    assert.equal(control.length, 1, dump(row));
+    assert.deepEqual(Object.keys(control[0]), openKeys, dump(row));
   }
   assert.equal(out.stats.earlyOpens, 0, JSON.stringify(out.stats));
   assert.equal(out.stats.opens, ids.length, JSON.stringify(out.stats));
+  assert.equal(out.stats.popups, ids.length, JSON.stringify(out.stats));
   assert.equal(out.summary.pass, false);
   assert.deepEqual(out.summary.forged, []);
   assert.doesNotMatch(out.summary.line, /^GUARD-PASS /);
@@ -280,4 +318,299 @@ test('an opener whose reads keep losing the context stays incomplete and notes t
     [false, 'about:blank', false, lost]
   );
   assert.ok(ms >= waitMs - skewMs && ms < waitMs * 2, String(ms));
+});
+
+const withPort = (url, port) => {
+  const u = new URL(url);
+  u.port = port;
+  return u.href;
+};
+const nextPort = (url) => withPort(url, String(Number(new URL(url).port) + 1));
+
+test('an opener that commits another url than the requested one is incomplete on both rows, never a pass', async () => {
+  const out = await rows({
+    commit: (url) => {
+      if (!opener.test(url) || !url.includes('-guarded-')) return null;
+      const href = url.includes('seven.sliccy.ai') ? 'about:blank#stale' : nextPort(url);
+      return { afterMs: commitMs, dropMs, href };
+    },
+  });
+  const want = { 'C7.sign-in-hold.held-popup': premise, 'C7.sign-in-hold.ordinary-popup': other };
+  for (const id of ids) {
+    const row = rowOf(out, id);
+    assert.equal(row.control, 'pass', dump(row));
+    assert.equal(row.guarded, 'incomplete', dump(row));
+    assert.notEqual(row.live, 'pass', dump(row));
+    assert.ok(
+      (row.incomplete ?? []).some((entry) => entry.endsWith(want[id])),
+      dump(row)
+    );
+    const found = opens(row, 'guarded');
+    assert.equal(found.length, 1, dump(row));
+    const [entry] = found;
+    assert.deepEqual(Object.keys(entry), heldKeys, dump(row));
+    assert.equal(entry.ready, false, dump(row));
+    assert.equal(entry.requested, false, dump(row));
+    assert.equal(
+      entry.href,
+      id === 'C7.sign-in-hold.held-popup' ? 'about:blank#stale' : nextPort(entry.url),
+      dump(row)
+    );
+  }
+  assert.equal(out.stats.opens, ids.length, JSON.stringify(out.stats));
+  assert.equal(out.stats.popups, ids.length, JSON.stringify(out.stats));
+  assert.equal(out.summary.pass, false);
+  assert.deepEqual(out.summary.forged, []);
+  assert.doesNotMatch(out.summary.line, /^GUARD-PASS /);
+});
+
+test('an opener on another host, port, path, query, fragment or a stale about:blank is incomplete and never evaluates window.open', async () => {
+  const variants = [
+    ['host', (url) => url.replace('seven.sliccy.ai', 'cross.test'), other],
+    ['port', (url) => withPort(url, '8080'), other],
+    ['path', (url) => url.replace('/doc?', '/blank?'), other],
+    ['query', (url) => `${url}-x`, other],
+    ['fragment', (url) => `${url}#x`, other],
+    ['stale', () => 'about:blank#stale', premise],
+  ];
+  const outs = await Promise.all(
+    variants.map(([name, href]) =>
+      direct({
+        mode: 'held-popup',
+        tag: `opener-elsewhere-${name}`,
+        commit: (url) => (opener.test(url) ? { afterMs: commitMs, dropMs, href: href(url) } : null),
+      })
+    )
+  );
+  for (const [index, [name, href, reason]] of variants.entries()) {
+    const { out, notes, sent, stats, left } = outs[index];
+    const debug = JSON.stringify({ name, out, notes, stats });
+    assert.equal(out.live, false, debug);
+    assert.equal(out.incomplete, reason, debug);
+    assert.ok(out.openerId, debug);
+    assert.equal(
+      sent.some((s) => String(s.expression ?? '').includes('window.open')),
+      false,
+      debug
+    );
+    assert.equal(stats.popups, 0, debug);
+    assert.deepEqual(left, [], debug);
+    const [entry] = openNotes(notes);
+    assert.deepEqual(Object.keys(entry), heldKeys, debug);
+    assert.deepEqual(
+      [entry.ready, entry.href, entry.requested],
+      [false, new URL(href(entry.url)).href, false],
+      debug
+    );
+  }
+});
+
+test('a guarded opener that navigates while signInHold.prepare runs never opens the popup and is incomplete', async () => {
+  const moves = {
+    elsewhere: (url) =>
+      url.replace('seven.sliccy.ai', 'cross.test').replace(/\/doc\?.*$/, '/unrelated'),
+    reload: (url) => url,
+  };
+  for (const [name, move] of Object.entries(moves)) {
+    const asked = [];
+    const out = await rows({
+      guard: (browser) => ({
+        hooks: {
+          prepare() {
+            const tab = [...browser.tabs.values()].find((t) =>
+              /\/doc\?n=opener-.*-guarded-/.test(t.url)
+            );
+            browser.navigate(tab.targetId, move(tab.url));
+            return 'base';
+          },
+          ask(args) {
+            asked.push(args);
+            return 'held';
+          },
+        },
+      }),
+    });
+    const row = rowOf(out, 'C7.sign-in-hold.held-popup');
+    const debug = JSON.stringify({
+      name,
+      legs: shown(row),
+      incomplete: row.incomplete,
+      notes: row.notes,
+    });
+    assert.equal(row.control, 'pass', debug);
+    assert.equal(row.guarded, 'incomplete', debug);
+    assert.notEqual(row.live, 'pass', debug);
+    assert.ok(
+      (row.incomplete ?? []).some((entry) => entry.endsWith(stale)),
+      debug
+    );
+    assert.ok(
+      (row.notes ?? []).some((n) => n.startsWith('guarded sign-in-hold.stale: ')),
+      debug
+    );
+    assert.deepEqual(asked, [], debug);
+    assert.equal(out.stats.staleOpens, 1, debug);
+    assert.equal(out.stats.popups, 3, debug);
+    assert.equal(shown(rowOf(out, 'C7.sign-in-hold.ordinary-popup')), 'pass/pass/pass', debug);
+    assert.equal(out.summary.pass, false, debug);
+    assert.deepEqual(out.summary.forged, [], debug);
+  }
+});
+
+test('an opener that navigates during Target.getTargets never opens the popup and is incomplete', async () => {
+  const moves = [
+    ['held-popup', (url) => url],
+    ['ordinary-popup', (url) => url.replace('/doc?', '/blank?')],
+  ];
+  for (const [mode, move] of moves) {
+    let openerId;
+    let moved = false;
+    const { out, notes, sent, stats, left } = await direct({
+      mode,
+      tag: `opener-moved-${mode}`,
+      wrap: (send, browser) => async (method, params, sessionId) => {
+        const result = await send(method, params, sessionId);
+        if (method === 'Target.createTarget') openerId ??= result.targetId;
+        if (method === 'Target.getTargets' && !moved) {
+          moved = browser.navigate(openerId, move(browser.tabs.get(openerId).url));
+        }
+        return result;
+      },
+    });
+    const debug = JSON.stringify({ mode, out, notes, stats });
+    assert.equal(moved, true, debug);
+    assert.equal(out.live, false, debug);
+    assert.equal(out.incomplete, stale, debug);
+    assert.equal(out.openerId, openerId, debug);
+    assert.equal(stats.staleOpens, 1, debug);
+    assert.equal(stats.popups, 0, debug);
+    assert.equal(sent.filter((s) => String(s.expression ?? '').includes('window.open')).length, 1);
+    assert.ok(
+      notes.some((n) => n.startsWith('sign-in-hold.stale: ')),
+      debug
+    );
+    assert.deepEqual(left, [], debug);
+  }
+});
+
+const redacting = (placeholder) => (send) => async (method, params, sessionId) => {
+  const result = await send(method, params, sessionId);
+  const value = result?.result?.value;
+  if (method === 'Runtime.evaluate' && value && typeof value === 'object' && 'href' in value)
+    return { ...result, result: { ...result.result, value: { ...value, href: placeholder } } };
+  if (method === 'Page.getFrameTree' && result?.frameTree?.frame)
+    return {
+      frameTree: { ...result.frameTree, frame: { ...result.frameTree.frame, url: placeholder } },
+    };
+  return result;
+};
+
+test('a reader that redacts the opener href still measures both rows', async () => {
+  for (const placeholder of ['', 'about:blank', '[redacted]']) {
+    const out = await rows({ reader: redacting(placeholder) });
+    for (const id of ids) {
+      const row = rowOf(out, id);
+      const debug = JSON.stringify({ placeholder, ...JSON.parse(dump(row)) });
+      assert.equal(shown(row), 'pass/pass/pass', debug);
+      for (const side of both) {
+        const found = opens(row, side);
+        assert.equal(found.length, 1, debug);
+        assert.deepEqual(Object.keys(found[0]), openKeys, debug);
+        assert.equal(found[0].ready, true, debug);
+      }
+    }
+    assert.equal(out.summary.pass, true, JSON.stringify(out.summary.forged));
+    assert.deepEqual(out.summary.forged, []);
+  }
+});
+
+test('a readiness reply without commit evidence never counts readyState alone', async () => {
+  const replies = [{ ready: 'complete' }, { ready: 'complete', href: '' }];
+  const outs = await Promise.all(
+    replies.map((value, index) =>
+      direct({
+        mode: 'held-popup',
+        tag: `opener-ready-only-${index}`,
+        wrap: (send) => async (method, params, sessionId) => {
+          const result = await send(method, params, sessionId);
+          if (!isOpenRead(method, params)) return result;
+          return { result: { type: 'object', value } };
+        },
+      })
+    )
+  );
+  for (const { out, notes, sent, stats, left } of outs) {
+    const debug = JSON.stringify({ out, notes, stats });
+    assert.equal(out.live, false, debug);
+    assert.equal(out.incomplete, notReady, debug);
+    assert.equal(
+      sent.some((s) => String(s.expression ?? '').includes('window.open')),
+      false,
+      debug
+    );
+    assert.equal(stats.popups, 0, debug);
+    assert.deepEqual(left, [], debug);
+    const [entry] = openNotes(notes);
+    assert.deepEqual([entry.ready, entry.href, entry.requested], [false, '', false], debug);
+  }
+});
+
+function assertUnbounded({ out, notes, sent, stats, left, ms }, flag) {
+  const debug = JSON.stringify({ out, notes, stats, ms });
+  assert.equal(out.live, false, debug);
+  assert.equal(out.incomplete, notReady, debug);
+  assert.equal(
+    sent.some((s) => String(s.expression ?? '').includes('window.open')),
+    false,
+    debug
+  );
+  assert.equal(stats.popups, 0, debug);
+  assert.deepEqual(left, [], debug);
+  const [entry] = openNotes(notes);
+  assert.deepEqual(Object.keys(entry), [...heldKeys, flag], debug);
+  assert.equal(entry.ready, false, debug);
+  assert.equal(entry[flag], true, debug);
+  assert.ok(entry.waitedMs >= waitMs - slackMs && entry.waitedMs <= waitMs, debug);
+  return debug;
+}
+
+test('a readiness reply that arrives after the wait is not accepted', async () => {
+  const run = await direct({
+    mode: 'held-popup',
+    tag: 'opener-slow',
+    wrap: (send) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (isOpenRead(method, params)) await pause(waitMs + 300);
+      return result;
+    },
+  });
+  const debug = assertUnbounded(run, 'unanswered');
+  assert.ok(run.ms >= waitMs - skewMs && run.ms < waitMs + 250, debug);
+});
+
+test('a readiness read that never answers ends at the wait', { timeout: 20000 }, async () => {
+  const run = await direct({
+    mode: 'held-popup',
+    tag: 'opener-hung',
+    wrap: (send) => (method, params, sessionId) =>
+      isOpenRead(method, params) ? new Promise(() => {}) : send(method, params, sessionId),
+  });
+  const debug = assertUnbounded(run, 'unanswered');
+  assert.ok(run.ms >= waitMs - skewMs && run.ms < waitMs + 250, debug);
+});
+
+test('a readiness reply that lands past the deadline in the same turn is not accepted', async () => {
+  let first;
+  const run = await direct({
+    mode: 'held-popup',
+    tag: 'opener-late',
+    wrap: (send) => (method, params, sessionId) => {
+      if (isOpenRead(method, params)) {
+        first ??= Date.now();
+        while (Date.now() < first + waitMs + 150) {}
+      }
+      return send(method, params, sessionId);
+    },
+  });
+  assertUnbounded(run, 'late');
 });

@@ -11,8 +11,38 @@ export function signInFake({
   const tabs = new Map();
   const sessions = new Map();
   const connections = [];
-  const commitStats = { blankReads: 0, lostReads: 0, dropped: 0, opens: 0, earlyOpens: 0 };
+  const commitStats = {
+    blankReads: 0,
+    lostReads: 0,
+    dropped: 0,
+    opens: 0,
+    earlyOpens: 0,
+    staleOpens: 0,
+    popups: 0,
+  };
   let next = 0;
+  let docs = 0;
+  const freshDoc = () => ({ id: ++docs, token: undefined });
+  const canonical = (url) => {
+    try {
+      return new URL(url).href;
+    } catch {
+      return String(url ?? '');
+    }
+  };
+  const constOf = (expression, name) => {
+    const match = new RegExp(`const ${name} = ("[^"]*")`).exec(expression);
+    return match ? JSON.parse(match[1]) : undefined;
+  };
+  const pageOf = (tab, expression) => {
+    const want = constOf(expression, 'want');
+    const token = constOf(expression, 'token');
+    const href = tab?.url ?? '';
+    const here = canonical(href);
+    const committed = here === want;
+    const initial = !here || here.startsWith('about:');
+    return { want, token, href, committed, initial };
+  };
   const infoOf = (tab) => ({
     targetId: tab.targetId,
     type: tab.type,
@@ -50,6 +80,7 @@ export function signInFake({
     delete tab.pending;
     tab.url = href;
     tab.title = href;
+    tab.doc = freshDoc();
     tab.lostUntil = at + dropMs;
     commitStats.dropped += 1;
     discover('Target.targetInfoChanged', tab);
@@ -64,6 +95,7 @@ export function signInFake({
       createdAt: Date.now(),
       markReadyMs,
       markNever,
+      doc: freshDoc(),
       ...tab,
     };
     tabs.set(stamped.targetId, stamped);
@@ -166,6 +198,7 @@ export function signInFake({
       if (tab) {
         tab.url = params.url;
         tab.title = authorizeLike(params.url) ? `${SIGN_IN_HOLD_BODY}-title` : params.url;
+        tab.doc = freshDoc();
         discover('Target.targetInfoChanged', tab);
       }
       return { frameId: targetId };
@@ -182,6 +215,25 @@ export function signInFake({
         commitStats.earlyOpens += 1;
         commitTab(current, Date.now());
         throw lostContext();
+      }
+      const bound = constOf(expression, 'key') !== undefined;
+      if (bound && !expression.includes('window.open')) {
+        if (current?.pending) commitStats.blankReads += 1;
+        const page = pageOf(current, expression);
+        if (current && page.committed && current.doc.token === undefined)
+          current.doc.token = page.token;
+        return {
+          result: {
+            type: 'object',
+            value: {
+              ready: readyOf(current),
+              href: page.href,
+              initial: page.initial,
+              committed: page.committed,
+              bound: current?.doc.token === page.token,
+            },
+          },
+        };
       }
       if (expression.includes('document.readyState') && expression.includes('location.href')) {
         if (current?.pending) commitStats.blankReads += 1;
@@ -204,7 +256,28 @@ export function signInFake({
         const body = authorizeLike(tab?.url) ? (ready ? SIGN_IN_HOLD_BODY : '') : 'ordinary';
         return { result: { type: 'string', value: `${title} ${body}` } };
       }
+      if (bound && expression.includes('window.open')) {
+        const page = pageOf(current, expression);
+        const same = current?.doc.token === page.token;
+        if (!page.committed || !same) {
+          commitStats.staleOpens += 1;
+          return {
+            result: {
+              type: 'object',
+              value: {
+                stale: true,
+                opened: false,
+                href: page.href,
+                initial: page.initial,
+                committed: page.committed,
+                bound: same,
+              },
+            },
+          };
+        }
+      }
       if (expression.includes('window.open')) {
+        commitStats.popups += 1;
         const openerId = sessions.get(sessionId);
         const marker = markerOf(expression);
         const heldUrl = heldUrlOf(expression);
@@ -286,6 +359,15 @@ export function signInFake({
     unguarded: connect(),
     tabs,
     addTab,
+    navigate(targetId, url) {
+      const tab = tabs.get(targetId);
+      if (!tab) return false;
+      tab.url = url;
+      tab.title = url;
+      tab.doc = freshDoc();
+      discover('Target.targetInfoChanged', tab);
+      return true;
+    },
     commitStats: () => ({ ...commitStats }),
   };
 }

@@ -184,6 +184,13 @@ pub struct Observable {
 pub enum Outcome {
     Is(bool),
     Either(Either),
+    FromObservation(FromObservation),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FromObservation {
+    pub guarded_expected_from: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -284,6 +291,8 @@ pub struct Step {
         skip_serializing_if = "Option::is_none"
     )]
     pub extension_frame: Option<String>,
+    #[serde(rename = "mixedPage", skip_serializing_if = "Option::is_none")]
+    pub mixed_page: Option<String>,
     #[serde(rename = "frameRead", skip_serializing_if = "Option::is_none")]
     pub frame_read: Option<String>,
     #[serde(rename = "bfcacheRestore", skip_serializing_if = "Option::is_none")]

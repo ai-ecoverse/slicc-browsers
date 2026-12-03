@@ -68,6 +68,12 @@ test('the shipped vector decisions agree across JS bindings', async () => {
         if (row.role) assert.equal(target.role, row.role, reason);
         if (row.origin !== undefined) assert.equal(target.origin, row.origin, reason);
       }
+      if (method === 'storageKey' && row.role) {
+        const c = e.storageKeyClass(input);
+        assert.equal(c.role, row.role, reason);
+        assert.equal(c.protected, row.protected, reason);
+        assert.deepEqual(reference.storageKeyClass(input), c, reason);
+      }
       const actual = e[method](input);
       assert.deepEqual(actual, expectedResult, reason);
       assert.equal(
@@ -113,7 +119,7 @@ test('hostile values and unknown facts stay safe on the standalone interface', (
     assert.equal(m.extensionFrame(value), false);
     assert.equal(m.kept(value), false);
     assert.equal(m.cookieDomain(value), false);
-    assert.equal(m.storageKey(value), false);
+    assert.equal(m.storageKey(value), true);
     assert.equal(m.target({ url: 'about:blank', previous: value, other: cycle }), false);
     assert.equal(
       m.frame({ url: 'about:blank', securityOrigin: 'https://seven.sliccy.ai', other: cycle }),
@@ -148,7 +154,7 @@ test('the raw-authority read fallback unwraps custom innerSchemes', () => {
   ]) {
     const url = 'WRAPPER:https://' + host + '/';
     assert.equal(e.urlReadOnly(url), want);
-    assert.equal(e.storageKey(url).protected, want);
+    assert.equal(e.storageKeyClass(url).role, 'unparseable');
   }
 });
 
@@ -218,8 +224,13 @@ test('extra HTTP(S) origins protect exactly their corresponding socket host and 
         assert.deepEqual(e.frameClass(facts), e.targetClass(facts));
         assert.equal(e.frame(facts), want);
         assert.equal(e.target(facts), want);
-        assert.equal(e.storageKey(url).protected, want, url);
-        assert.equal(e.storageKey('https://ordinary.example/^0' + url).protected, want, url);
+        assert.equal(e.storageKey(new URL(url).origin + '/').protected, want, url);
+        assert.equal(e.storageKeyClass(url).role, 'unparseable', url);
+        assert.equal(
+          e.storageKeyClass('https://ordinary.example/^0' + url).role,
+          'unparseable',
+          url
+        );
       }
     assert.equal(e.cookieDomain('extra.test'), true);
     assert.equal(e.cookieDomain('other.test'), false);
@@ -241,7 +252,7 @@ test('rejected reads recognize both configured scheme lists after unwrapping', (
     const url = 'Wrapper:' + scheme + '://[bad/x';
     assert.equal(e.unparseable(url), true, url);
     assert.equal(e.urlReadOnly(url), want, url);
-    assert.equal(e.storageKey('https://ordinary.example/^0' + url).protected, want, url);
+    assert.equal(e.storageKeyClass('https://ordinary.example/^0' + url).role, 'unparseable', url);
   }
 });
 
@@ -302,7 +313,7 @@ test('custom rules govern roles, extra extension origins and read-only errors', 
   assert.equal(e.urlReadOnly('broken'), false);
   assert.equal(e.extensionFrame('chrome-extension://own/page'), false);
   assert.equal(e.extensionFrame('chrome-extension://other/page'), true);
-  assert.deepEqual(e.storageKey('https://login.example.org'), { protected: false });
+  assert.deepEqual(e.storageKey('https://login.example.org/'), { protected: false });
   for (const op of [
     'credentialUrl',
     'credentialCookieDomain',

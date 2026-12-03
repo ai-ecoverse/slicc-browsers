@@ -253,6 +253,10 @@ type StorageKey struct {
 	Protected bool `json:"protected"`
 }
 
+func (e *Engine) StorageKeyClass(key string) (URLClass, error) {
+	return classify(e, map[string]string{"op": "storageKeyClass", "key": key})
+}
+
 func (e *Engine) StorageKey(key string) (StorageKey, error) {
 	request := map[string]string{"op": "storageKey", "key": key}
 	v, err := callJSON(e, request, true, func(data json.RawMessage) (StorageKey, error) {

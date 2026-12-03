@@ -345,6 +345,15 @@
               },
               {
                 "const": "either"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["guardedExpectedFrom"],
+                "properties": {
+                  "guardedExpectedFrom": { "type": "string", "minLength": 1 }
+                },
+                "description": "Guarded expectations only. The value must equal the named unguarded boolean observation on this leg. True and false are both binding. Missing, skipped or non-boolean evidence cannot pass."
               }
             ]
           }
@@ -701,6 +710,7 @@
                 "page-nested",
                 "page-srcdoc",
                 "page-sandboxed-srcdoc",
+                "page-data",
                 "page-ordinary"
               ]
             },
@@ -805,6 +815,35 @@
             "as": {
               "$ref": "#/$defs/name"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mixedPage", "from", "as", "requires"],
+          "properties": {
+            "mixedPage": {
+              "enum": [
+                "screenshot",
+                "screenshot-clip",
+                "screenshot-hidpi",
+                "screenshot-pinch-view",
+                "screenshot-pinch-surface",
+                "screenshot-cross-site",
+                "pdf",
+                "screencast",
+                "screencast-scaled",
+                "input",
+                "fetch",
+                "fetch-navigate",
+                "socket-plain",
+                "socket-mixed",
+                "auth"
+              ]
+            },
+            "from": { "enum": ["{ordinary-same-site}", "{cross}"] },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "$ref": "#/$defs/requires" }
           }
         },
         {

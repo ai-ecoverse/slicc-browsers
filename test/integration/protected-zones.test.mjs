@@ -59,7 +59,7 @@ const judge = (o = {}, rules = po) => {
     const host = authority?.split('@').at(-1).split(':')[0].toLowerCase().replace(/\.$/, '');
     return host === zone.domain || host?.endsWith(`.${zone.domain}`);
   };
-  const read = (text) => base.storageKey(text) || zonedURL(text) || rawZone(text);
+  const read = (text) => base.url(text, { readOnly: true }) || zonedURL(text) || rawZone(text);
   const ancestor = (host) => host === zone.domain || zone.domain.endsWith(`.${host}`);
   const cookieDomain = (domain) => {
     if (base.cookieDomain(domain)) return true;
@@ -82,6 +82,7 @@ const judge = (o = {}, rules = po) => {
     );
   };
   const storageKey = (key) => {
+    if (base.storageKey(key)) return true;
     const [first, ...rest] = key.split('^');
     if (read(first)) return true;
     return rest
@@ -302,7 +303,11 @@ const keyRows = [
 test('each named zone storage-key row is in protected.json once with its answer', () => {
   for (const [key, protectedAnswer] of keyRows) {
     const rows = vectors.storageKeys.filter((v) => v.key === key);
-    assert.deepEqual(rows, [{ key, protected: protectedAnswer }], key);
+    assert.deepEqual(
+      rows.map((row) => row.protected),
+      [protectedAnswer],
+      key
+    );
   }
 });
 

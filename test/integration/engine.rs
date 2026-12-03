@@ -51,6 +51,13 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
         assert_eq!(e.cookie_domain(&row.domain), row.protected, "{row:?}");
     }
     for row in vectors.storage_keys {
+        if let Some(role) = &row.role {
+            assert_eq!(
+                json!(e.storage_key_class(&row.key).role),
+                json!(role),
+                "{row:?}"
+            );
+        }
         assert_eq!(e.storage_key(&row.key).protected, row.protected, "{row:?}");
     }
     for row in vectors.kept {

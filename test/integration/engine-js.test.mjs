@@ -111,6 +111,7 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     inheriting: args(vectors.inheritingUrls, 'url'),
     cookieDomain: args(vectors.cookieDomains, 'domain'),
     storageKey: args(vectors.storageKeys, 'key'),
+    storageKeyClass: args(vectors.storageKeys, 'key'),
     refusal: Object.keys(catalog.refusals).map((k) => [k]),
     info: [[]],
     page: mixed('page'),

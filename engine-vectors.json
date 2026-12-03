@@ -11484,6 +11484,126 @@
       "expect": { "action": "drop" }
     },
     {
+      "op": "command",
+      "id": "storage-key.plain.command.invalid-tag",
+      "page": "plain",
+      "method": "Storage.clearDataForStorageKey",
+      "params": { "storageKey": "https://example.test/^9other", "storageTypes": "local_storage" },
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "storage.unscoped" }
+    },
+    {
+      "id": "storage-key.plain.event.invalid-tag",
+      "op": "event",
+      "method": "DOMStorage.domStorageItemAdded",
+      "page": "plain",
+      "params": {
+        "storageId": { "storageKey": "https://example.test/^9other", "isLocalStorage": true },
+        "key": "k",
+        "newValue": "v"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "op": "command",
+      "id": "storage-key.mixed.command.invalid-tag",
+      "page": "mixed",
+      "method": "Storage.clearDataForStorageKey",
+      "params": { "storageKey": "https://example.test/^9other", "storageTypes": "local_storage" },
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "storage.unscoped" }
+    },
+    {
+      "id": "storage-key.mixed.event.invalid-tag",
+      "op": "event",
+      "method": "DOMStorage.domStorageItemAdded",
+      "page": "mixed",
+      "params": {
+        "storageId": { "storageKey": "https://example.test/^9other", "isLocalStorage": true },
+        "key": "k",
+        "newValue": "v"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "op": "command",
+      "id": "storage-key.plain.command.opaque-precursor",
+      "page": "plain",
+      "method": "Storage.clearDataForStorageKey",
+      "params": {
+        "storageKey": "https://example.test/^41^52^6https://seven.sliccy.ai",
+        "storageTypes": "local_storage"
+      },
+      "addressed": "public",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "storage-key.plain.event.opaque-precursor",
+      "op": "event",
+      "method": "DOMStorage.domStorageItemAdded",
+      "page": "plain",
+      "params": {
+        "storageId": {
+          "storageKey": "https://example.test/^41^52^6https://seven.sliccy.ai",
+          "isLocalStorage": true
+        },
+        "key": "k",
+        "newValue": "v"
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "op": "command",
+      "id": "storage-key.plain.command.protected-origin",
+      "page": "plain",
+      "method": "Storage.clearDataForStorageKey",
+      "params": { "storageKey": "https://vault.sliccy.ai/", "storageTypes": "local_storage" },
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "storage.unscoped" }
+    },
+    {
+      "id": "storage-key.plain.event.protected-origin",
+      "op": "event",
+      "method": "DOMStorage.domStorageItemAdded",
+      "page": "plain",
+      "params": {
+        "storageId": { "storageKey": "https://vault.sliccy.ai/", "isLocalStorage": true },
+        "key": "k",
+        "newValue": "v"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "op": "command",
+      "id": "storage-key.mixed.command.protected-origin",
+      "page": "mixed",
+      "method": "Storage.clearDataForStorageKey",
+      "params": { "storageKey": "https://vault.sliccy.ai/", "storageTypes": "local_storage" },
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "storage.unscoped" }
+    },
+    {
+      "id": "storage-key.mixed.event.protected-origin",
+      "op": "event",
+      "method": "DOMStorage.domStorageItemAdded",
+      "page": "mixed",
+      "params": {
+        "storageId": { "storageKey": "https://vault.sliccy.ai/", "isLocalStorage": true },
+        "key": "k",
+        "newValue": "v"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "storage-key.plain.reply.malformed",
+      "op": "reply",
+      "page": "plain",
+      "method": "Storage.getStorageKeyForFrame",
+      "params": { "frameId": "top" },
+      "result": { "storageKey": "https://example.test/^0https://other.test^31" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
       "id": "outgoing-default.Log.entryAdded",
       "op": "event",
       "method": "Log.entryAdded",

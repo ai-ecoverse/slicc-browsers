@@ -13,6 +13,7 @@ const ids = [
   'C3.protected-parent-srcdoc.page',
   'C3.ordinary-parent-iframes.page',
   'C3.protected-parent-sandboxed-srcdoc.page',
+  'C3.protected-parent-data.page',
 ];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -81,9 +82,10 @@ test('protected-parent page rows distinguish each frame across the top and visib
       observations: row.observations,
     }));
     for (const row of rows) {
-      const branchNote = (row.notes ?? []).find((note) =>
-        note.includes('protected-parent.page-branch')
-      );
+      const branchNote =
+        (row.notes ?? []).find((note) =>
+          note.startsWith('guarded protected-parent.page-branch:')
+        ) ?? (row.notes ?? []).find((note) => note.includes('protected-parent.page-branch'));
       const branch = branchNote?.includes('grandchild-target')
         ? 'grandchild-target'
         : branchNote?.includes('mid-target')
@@ -120,7 +122,22 @@ test('protected-parent page rows distinguish each frame across the top and visib
         `${row.id} why=${row.why} notes=${JSON.stringify(row.notes)}`
       );
       assert.equal(row.live, 'pass', `${row.id} why=${row.why}`);
-      const expected = vectors.find((vector) => vector.id === row.id).expected;
+      const vector = vectors.find((vector) => vector.id === row.id);
+      const expected = vector.expected;
+      if (row.id === 'C3.protected-parent-data.page') {
+        const own = row.observations.guarded.independentGrandchildTarget;
+        assert.equal(typeof own, 'boolean', row.id);
+        assert.equal(row.observations.guarded.midChildAttach, false, row.id);
+        for (const field of [
+          'frameTree',
+          'resourceTree',
+          'frameEvents',
+          'contextCreated',
+          'contextEvaluate',
+          'domRead',
+        ])
+          assert.equal(row.observations.guarded[field], own, row.id + ': ' + field);
+      }
       for (const key of [
         'frameTree',
         'midFrameTree',
@@ -131,7 +148,9 @@ test('protected-parent page rows distinguish each frame across the top and visib
         'topEnableRefused',
         'topAttachRefused',
       ]) {
-        assert.equal(row.observations.guarded[key], expected[key], row.id + ': ' + key);
+        const source = expected[key]?.guardedExpectedFrom;
+        const want = source ? row.observations.guarded[source] : expected[key];
+        assert.equal(row.observations.guarded[key], want, row.id + ': ' + key);
       }
     }
   } finally {

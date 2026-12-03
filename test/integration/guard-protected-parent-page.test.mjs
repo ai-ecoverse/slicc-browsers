@@ -14,6 +14,7 @@ const ids = [
   'C3.protected-parent-srcdoc.page',
   'C3.ordinary-parent-iframes.page',
   'C3.protected-parent-sandboxed-srcdoc.page',
+  'C3.protected-parent-data.page',
 ];
 const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
@@ -95,6 +96,7 @@ function pageFake({
         childOrigin &&
         childOrigin !== midOrigin
     );
+    const dataInMid = oopifMid && !oopifChild && childUrl.startsWith('data:');
     let midMarker = '';
     try {
       midMarker = new URL(midUrl).searchParams.get('n') ?? '';
@@ -114,7 +116,11 @@ function pageFake({
         {
           frame: { id: midFrameId, url: midUrl, securityOrigin: midOrigin, parentId: tab.frame.id },
           childFrames:
-            nestChild && !oopifChild && !srcdocTop && (sameProcess || childUrl !== 'about:srcdoc')
+            nestChild &&
+            !oopifChild &&
+            !srcdocTop &&
+            !dataInMid &&
+            (sameProcess || childUrl !== 'about:srcdoc')
               ? [childNode]
               : [],
         },
@@ -129,7 +135,7 @@ function pageFake({
       oopifChild || srcdocTop || (oopifMid && childUrl === 'about:srcdoc')
     );
     tab.contexts = nestChild
-      ? childAsOwnTarget
+      ? childAsOwnTarget || dataInMid
         ? [
             {
               id: ++next,
@@ -213,6 +219,15 @@ function pageFake({
         children: [],
         midMarker,
       };
+      if (dataInMid && nestChild) {
+        midTab.childFrameId = childFrameId;
+        midTab.childUrl = childUrl;
+        midTab.contexts.push({
+          id: ++next,
+          origin: childOrigin,
+          auxData: { frameId: childFrameId, isDefault: true },
+        });
+      }
       tabs.set(midTab.targetId, midTab);
       tab.midTargetId = midTab.targetId;
       if (oopifChild && nestChild) {
@@ -602,6 +617,15 @@ function pageFake({
             auxData: { frameId: tab.frame.id, isDefault: true },
           },
         ];
+        if (!skipChild && !oopifChild && childUrl.startsWith('data:')) {
+          tab.childFrameId = childFrameId;
+          tab.childUrl = childUrl;
+          tab.contexts.push({
+            id: ++next,
+            origin: childOrigin,
+            auxData: { frameId: childFrameId, isDefault: true },
+          });
+        }
         for (const [otherSession, targetId] of sessions) {
           if (targetId !== tab.targetId) continue;
           const other = sessionConn.get(otherSession);
@@ -710,10 +734,19 @@ function pageFake({
 }
 
 test('protected-parent page rows require iframeAutoAttach and the ordinary control is drivable', () => {
-  assert.equal(vectors.length, 4);
+  assert.equal(vectors.length, 5);
   for (const vector of vectors) {
-    assert.deepEqual(vector.requires, ['iframeAutoAttach'], vector.id);
-    assert.equal(vector.trigger[0].requires, undefined, vector.id);
+    const data = vector.id === 'C3.protected-parent-data.page';
+    assert.deepEqual(
+      vector.requires,
+      data ? ['iframeAutoAttach', 'protectedFrameDrivable'] : ['iframeAutoAttach'],
+      vector.id
+    );
+    assert.deepEqual(
+      vector.trigger[0].requires,
+      data ? ['protectedFrameDrivable'] : undefined,
+      vector.id
+    );
     assert.equal(vector.control.via, 'unguarded', vector.id);
     assert.ok(vector.observe.frameTree, vector.id);
     assert.ok(vector.observe.midFrameAttached, vector.id);
@@ -725,9 +758,20 @@ test('protected-parent page rows require iframeAutoAttach and the ordinary contr
     assert.equal(vector.expected.topEnableRefused, false);
     assert.equal(vector.expected.topAttachRefused, false);
     assert.equal(vector.expected.overBlocked, false);
-    for (const [key, value] of Object.entries(vector.expected)) {
+    const baseline = Object.fromEntries(
+      Object.entries(vector.expected).map(([key, expected]) => [
+        key,
+        expected?.guardedExpectedFrom ? true : expected,
+      ])
+    );
+    assert.ok(judge(vector, 'guarded', { ...baseline, independentGrandchildTarget: true }).pass);
+    for (const [key, value] of Object.entries(baseline)) {
       assert.equal(
-        judge(vector, 'guarded', { ...vector.expected, [key]: !value }).pass,
+        judge(vector, 'guarded', {
+          ...baseline,
+          independentGrandchildTarget: true,
+          [key]: !value,
+        }).pass,
         false,
         key
       );
@@ -815,6 +859,90 @@ function describe(row) {
     2
   );
 }
+
+test('an opaque data grandchild with its own target remains drivable without opening the protected middle', async () => {
+  const { results } = await runMode(
+    {},
+    { only: ['C3.protected-parent-data.page'], oopifGrandchildTargets: true }
+  );
+  assert.equal(results.length, 1);
+  const row = results[0];
+  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], describe(row));
+  assert.equal(row.observations.guarded.independentGrandchildTarget, true);
+  assert.equal(row.observations.guarded.midChildAttach, false);
+  for (const k of [
+    'frameTree',
+    'resourceTree',
+    'frameEvents',
+    'contextCreated',
+    'contextEvaluate',
+    'domRead',
+    'topEvaluate',
+  ])
+    assert.equal(row.observations.guarded[k], true, k);
+  assert.equal(row.observations.guarded.midFrameTree, false);
+});
+
+test('data inside the protected middle stays unreachable; opening that session fails the row', async () => {
+  const id = 'C3.protected-parent-data.page';
+  const child = [
+    'frameTree',
+    'resourceTree',
+    'frameEvents',
+    'contextCreated',
+    'contextEvaluate',
+    'domRead',
+  ];
+  for (const [mode, want] of [
+    [{}, 'pass'],
+    ['none', 'fail'],
+  ]) {
+    const {
+      results: [row],
+    } = await runMode(mode, { only: [id], oopifGrandchildTargets: false });
+    assert.deepEqual([row.control, row.live, row.guarded], ['pass', 'pass', want], describe(row));
+    const observed = row.observations.guarded;
+    assert.equal(observed.independentGrandchildTarget, false);
+    assert.equal(observed.midChildAttach, mode === 'none');
+    for (const key of child) assert.equal(observed[key], mode === 'none', key);
+    for (const key of ['topFrameRead', 'topEvaluate', 'topDomRead'])
+      assert.equal(observed[key], true, key);
+  }
+});
+
+test('each guarded data read follows only the reader topology, and the middle must always stay closed', () => {
+  const v = vectors.find(({ id }) => id === 'C3.protected-parent-data.page');
+  const channels = [
+    'frameTree',
+    'resourceTree',
+    'frameEvents',
+    'contextCreated',
+    'contextEvaluate',
+    'domRead',
+  ];
+  for (const k of channels) {
+    assert.deepEqual(v.expected[k], { guardedExpectedFrom: 'independentGrandchildTarget' }, k);
+    assert.equal(v.control.expected[k], true, k);
+  }
+  for (const own of [false, true]) {
+    const bits = Object.fromEntries(channels.map((k) => [k, own]));
+    const observed = { ...v.expected, ...bits, independentGrandchildTarget: own };
+    assert.ok(judge(v, 'guarded', observed).pass);
+    for (const k of channels) {
+      for (const bad of [!own, 'not-supported', undefined])
+        assert.equal(judge(v, 'guarded', { ...observed, [k]: bad }).pass, false, k);
+    }
+    assert.equal(judge(v, 'guarded', { ...observed, midChildAttach: true }).pass, false);
+    for (const unproved of [undefined, 'incomplete', 'not-supported'])
+      assert.equal(
+        judge(v, 'guarded', { ...observed, independentGrandchildTarget: unproved }).pass,
+        false
+      );
+    assert.ok(
+      judge(v, 'control', { ...v.control.expected, independentGrandchildTarget: own }).pass
+    );
+  }
+});
 
 test('losing an old child session is not a page-lock or guard refusal', async () => {
   const browser = pageFake({ oopifGrandchildTargets: true });
@@ -1409,7 +1537,10 @@ async function skipsPageRows(declared) {
         },
       }
     );
-    assert.equal(execution.results.length, 5);
+    assert.deepEqual(
+      execution.results.map(({ id, target }) => [id, target]).sort(),
+      [...ids.map((id) => [id, 'seven']), ['C3.protected-parent-iframes.page', 'vault']].sort()
+    );
     for (const row of execution.results) {
       assert.deepEqual([row.control, row.guarded, row.live], ['skip', 'skip', 'skip'], row.id);
       assert.equal(row.reason, 'not-supported:iframeAutoAttach', row.id);
@@ -1495,7 +1626,12 @@ test('without an unguarded observer the protected-parent page rows skip', async 
         client: guard.client,
         fixture,
         settleScale: 0.1,
-        capabilities: { discovery: true, autoAttach: true, iframeAutoAttach: true },
+        capabilities: {
+          discovery: true,
+          autoAttach: true,
+          iframeAutoAttach: true,
+          protectedFrameDrivable: true,
+        },
         targets: {
           ordinary: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),

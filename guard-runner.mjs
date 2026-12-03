@@ -38,6 +38,7 @@ import {
   waitFor,
 } from './guard-driver.mjs';
 import { historyLock } from './history-lock.mjs';
+import { mixedPage } from './mixed-page.mjs';
 import { createObserverTarget, discoveryViolation } from './observer-target.mjs';
 import { protectedErrorPage } from './protected-error-page.mjs';
 import { protectedParentIframes } from './protected-parent-iframes.mjs';
@@ -464,6 +465,11 @@ function pageExpression(step, url) {
 class Execution {
   constructor(vector, side, options, clients, vars, delay) {
     Object.assign(this, { vector, side, options, clients, vars, delay });
+    this.booleanReceipts = new Set(
+      Object.entries(vector.expected ?? {}).flatMap(([name, expected]) =>
+        expected?.guardedExpectedFrom ? [name, expected.guardedExpectedFrom] : []
+      )
+    );
     this.client =
       side === 'control' && vector.control.via === 'unguarded' ? clients.unguarded : clients.client;
     this.reader = clients.unguarded;
@@ -987,6 +993,8 @@ class Execution {
       for (const event of this.client.events.slice(this.eventStart)) {
         if (this.processed.has(event)) continue;
         this.processed.add(event);
+        if (event.method === 'Slicc.probeIncomplete' && event.sessionId === this.sessions.page)
+          this.incomplete.push(event.params.reason);
         if (
           (event.method === 'Fetch.requestPaused' || event.method === 'Fetch.authRequired') &&
           !this.internalSessions.has(event.sessionId)
@@ -1228,6 +1236,7 @@ class Execution {
       'extensionWorld',
       'extensionFrame',
       'frameRead',
+      'mixedPage',
       'bfcacheRestore',
     ].find((key) => step[key]);
     if (probe && !out.ok) this.probeFailed(step, probe, out, refused);
@@ -1245,6 +1254,7 @@ class Execution {
         'redirectSecret',
         'extensionFrame',
         'frameRead',
+        'mixedPage',
         'bfcacheRestore',
       ].includes(probe) &&
       out.ok &&
@@ -1361,6 +1371,7 @@ class Execution {
       step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
+      step.mixedPage ||
       step.signInHold ||
       step.cookiePlant ||
       step.spawnWorker ||
@@ -1512,6 +1523,28 @@ class Execution {
     }
   }
 
+  async runMixedPage(step, session) {
+    this.internalSessions.add(session);
+    try {
+      return await outcome(
+        mixedPage({
+          client: this.client,
+          reader: this.reader,
+          session,
+          targetId: this.pageTarget,
+          mode: step.mixedPage,
+          origin: this.vars.protectedTarget,
+          top: step.from,
+          tag: this.vars.tag,
+          budget: this.bound(5000),
+          fixture: this.options.fixture,
+        })
+      );
+    } finally {
+      this.internalSessions.delete(session);
+    }
+  }
+
   stepProbe(step, session) {
     if (step.historyLock)
       return outcome(
@@ -1565,6 +1598,7 @@ class Execution {
           budget: this.bound(5000),
         })
       );
+    if (step.mixedPage) return this.runMixedPage(step, session);
     if (step.redirectSecret || step.errorPage) return this.originProbe(step, session);
     if (step.closeProtectedShape) return this.runCloseProtectedShape(step);
     if (step.protectedParentIframes) return this.runProtectedParentIframes(step);
@@ -2374,6 +2408,10 @@ class Execution {
     if (!check?.result) return undefined;
     const out = this.calls[check.result];
     const value = at(out, check.path);
+    if (this.booleanReceipts.has(name) && typeof value !== 'boolean') {
+      this.incomplete.push(name + ': no boolean frame observation');
+      return 'incomplete';
+    }
     if (value === 'not-supported') {
       if (name === 'jsonListed' && declared('jsonList', this.options.capabilities)) {
         const reason = 'jsonListed: jsonList declared but listing unavailable';
@@ -3104,6 +3142,7 @@ const needsObserver = (vector) =>
     (step) =>
       step.isolatedWorld ||
       step.observer ||
+      step.mixedPage ||
       step.spawnWorker ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||

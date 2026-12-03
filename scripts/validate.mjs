@@ -379,6 +379,10 @@ for (const [field, run, label] of vectorChecks) {
       fail(`protected.json: ${field} ${JSON.stringify(label(v))} should be ${v.protected}`);
   }
 }
+for (const row of vectors.storageKeys) {
+  if (row.role && m.storageKeyClass(row.key).role !== row.role)
+    fail(`protected.json: storageKeyClass disagrees for ${row.key}`);
+}
 for (const row of vectors.foreignWorlds ?? []) {
   if (
     m.foreignWorld(row.origin) !== row.foreign ||
@@ -687,6 +691,7 @@ for (const v of guard.vectors ?? []) {
       st.spawnWorker ||
       st.redirectSecret ||
       st.frameRead ||
+      st.mixedPage ||
       st.bfcacheRestore ||
       st.isolatedWorld ||
       st.observer
@@ -716,6 +721,21 @@ for (const v of guard.vectors ?? []) {
   for (const [name, o] of Object.entries(v.observe ?? {})) {
     if (!o.check) gv(`${v.id}: ${name} lacks a check`);
     checkRefusals(o.check, v.id);
+    const ref = want[name]?.guardedExpectedFrom;
+    if (v.control?.expected?.[name]?.guardedExpectedFrom)
+      gv(v.id + ': control expectation cannot depend on topology: ' + name);
+    if (
+      ref &&
+      (ref === name ||
+        o.check?.observer !== 'client' ||
+        !o.check?.result ||
+        !o.check?.path ||
+        v.observe[ref]?.check?.observer !== 'unguarded' ||
+        v.observe[ref].check.equals !== true ||
+        o.check.equals !== true ||
+        o.eitherWhen)
+    )
+      gv(v.id + ': ' + name + ' requires an independent boolean observation: ' + ref);
     if (first >= 0 && !before.has(name) && !o.dependsOn && want[name] !== false)
       gv(`${v.id} observes ${name} after a refusable step without dependsOn`);
     for (const d of o.dependsOn ?? []) {
@@ -751,6 +771,14 @@ for (const v of guard.vectors ?? []) {
       want.push('browserStorage');
     if (st.cdp === 'Target.createBrowserContext' || st.cdp === 'Target.disposeBrowserContext')
       want.push('browserContexts');
+    if (st.mixedPage) {
+      needs.add('protectedFrameDrivable');
+      needs.add('secureOrigin');
+      if (['auth', 'fetch', 'fetch-navigate'].includes(st.mixedPage))
+        needs.add('fetchInterception');
+      if ((st.mixedPage === 'screenshot-cross-site') !== (st.from === '{cross}'))
+        gv(`${v.id}: cross-site capture needs the cross-site fixture`);
+    }
     if (st.client === 'exit') needs.add('clientExit');
     if (
       typeof st.protectedParentIframes === 'string' &&
@@ -822,7 +850,15 @@ for (const v of guard.vectors ?? []) {
     for (const leaf of leaves(o.check)) {
       if ((leaf.world !== undefined || leaf.script !== undefined) && !watching)
         gv(`${v.id}: ${name} reads the observer's watch without an observer step`);
-      if (leaf.result !== undefined && leaf.observer === 'unguarded' && !worlds.has(leaf.result))
+      const dataTargetReceipt =
+        leaf.path === 'result.independentGrandchildTarget' &&
+        steps.some((st) => st.protectedParentIframes === 'page-data' && st.as === leaf.result);
+      if (
+        leaf.result !== undefined &&
+        leaf.observer === 'unguarded' &&
+        !worlds.has(leaf.result) &&
+        !dataTargetReceipt
+      )
         gv(
           `${v.id}: ${name} credits ${leaf.result} to the observer, but no isolatedWorld step names it`
         );

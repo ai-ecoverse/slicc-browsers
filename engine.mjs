@@ -32,9 +32,11 @@ function valid(request, result) {
   switch (request.op) {
     case 'targetClass':
     case 'frameClass':
+    case 'storageKeyClass':
     case 'urlClass':
       return (
-        (request.op === 'urlClass' || typeof result?.sealed === 'boolean') &&
+        (!includes(['frameClass', 'targetClass'], request.op) ||
+          typeof result?.sealed === 'boolean') &&
         typeof result?.protected === 'boolean' &&
         includes(roles, result.role) &&
         (result.origin === null || typeof result.origin === 'string')
@@ -172,6 +174,7 @@ export function engine(config = {}) {
     unparseable: (url) => call({ op: 'unparseable', url }),
     cookieDomain: (domain) => call({ op: 'cookieDomain', domain }),
     storageKey: (key) => call({ op: 'storageKey', key }),
+    storageKeyClass: (key) => call({ op: 'storageKeyClass', key }),
     foreignWorld: (origin) => call({ op: 'foreignWorld', origin }),
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
     har: (url, ownerProtected) => call({ op: 'har', url, ownerProtected }),

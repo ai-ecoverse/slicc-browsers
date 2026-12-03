@@ -12,6 +12,7 @@ pub use dispatch::{Command, DispatchFacts};
 pub use event::Event;
 mod reply;
 mod rules;
+mod storage;
 use crate::ProtectedOrigins;
 pub use page::{
     Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision,
@@ -210,7 +211,7 @@ pub struct Engine {
     catalog: CatalogRules,
     kept_origins: Vec<String>,
     extra: Vec<String>,
-    extra_hosts: Vec<String>,
+    extra_sites: Vec<(String, String)>,
     info: EngineInfo,
 }
 
@@ -250,14 +251,6 @@ fn exempt(text: &str) -> bool {
     matches!(text, "" | "null" | "://")
 }
 
-fn storage_parts(key: &str) -> (&str, impl Iterator<Item = &str>) {
-    let mut parts = key.split('^');
-    (
-        parts.next().unwrap_or_default(),
-        parts.filter_map(|p| p.strip_prefix('0')),
-    )
-}
-
 impl Engine {
     pub fn embedded() -> Result<&'static Self, String> {
         static ENGINE: LazyLock<Result<Engine, String>> =
@@ -281,7 +274,7 @@ impl Engine {
             catalog,
             kept_origins,
             extra: Vec::new(),
-            extra_hosts: Vec::new(),
+            extra_sites: Vec::new(),
             info,
         })
     }
@@ -289,7 +282,7 @@ impl Engine {
     fn without_extra_origins(&self) -> Self {
         let mut engine = self.clone();
         engine.extra.clear();
-        engine.extra_hosts.clear();
+        engine.extra_sites.clear();
         engine
     }
 
@@ -302,7 +295,7 @@ impl Engine {
             _ => {}
         }
         self.extra.push(o);
-        self.extra_hosts.push(host(&u));
+        self.extra_sites.push((u.scheme().to_owned(), host(&u)));
         Some(())
     }
 
@@ -484,7 +477,7 @@ impl Engine {
             .chain(&r.domains)
             .chain(r.zones.iter().map(|z| &z.domain))
             .any(|h| under(&host, h))
-            || has(&self.extra_hosts, &host)
+            || self.extra_sites.iter().any(|(_, h)| h == &host)
     }
 
     pub fn url_read_only(&self, text: &str) -> bool {
@@ -580,21 +573,13 @@ impl Engine {
                 || r.domains
                     .iter()
                     .chain(&r.hosts)
-                    .chain(&self.extra_hosts)
+                    .chain(self.extra_sites.iter().map(|(_, h)| h))
                     .any(|h| under(h, &d)))
     }
 
-    fn zone_site(&self, text: &str) -> bool {
-        Url::parse(text).is_ok_and(|u| {
-            has(&self.rules().schemes, u.scheme()) && self.rules().zone_ancestor(&host(&u))
-        })
-    }
-
     pub fn storage_key(&self, key: &str) -> StorageKey {
-        let (first, mut sites) = storage_parts(key);
         StorageKey {
-            protected: self.url_read_only(first)
-                || sites.any(|s| self.url_read_only(s) || self.zone_site(s)),
+            protected: self.storage_key_class(key).protected,
         }
     }
 

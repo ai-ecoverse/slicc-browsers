@@ -223,8 +223,7 @@ impl Proof<'_, '_> {
                     let Some(parsed) = self.engine.url_class(base).origin else {
                         return false;
                     };
-                    (base == parsed || base.strip_suffix('/') == Some(&parsed))
-                        && origin.is_none_or(|v| v.as_str() == Some(&parsed))
+                    origin.is_none_or(|v| v.as_str() == Some(&parsed))
                         && !self.engine.storage_key(s).protected
                 })
             })
@@ -554,6 +553,11 @@ impl Engine {
         }
         if let Some(reason) = self.extension_refusal(&page, &f.method) {
             return Ok(Command::Refuse { reason });
+        }
+        if self.protected_storage_carrier(&f.method, &f.params) {
+            return Ok(Command::Refuse {
+                reason: "storage.unscoped",
+            });
         }
         if !page.mixed() {
             let reply_filter = if !page.root_sealed() {

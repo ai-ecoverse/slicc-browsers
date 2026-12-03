@@ -2288,7 +2288,9 @@ class Execution {
   }
 
   async openTab(step, url, client) {
-    const stockAttach = this.vector.trigger.some((action) => action.sealedAttach === 'puppeteer');
+    const stockAttach = this.vector.trigger.some((action) =>
+      ['puppeteer', 'offline'].includes(action.sealedAttach)
+    );
     const observerChild = this.vector.trigger.some((action) => action.sealedAttach === 'child');
     const tab = await this.create(
       url,

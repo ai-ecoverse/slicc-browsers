@@ -6,9 +6,39 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { sealedRecovery } from '../../sealed-recovery.mjs';
-import { launch, origins } from './cdp-client.mjs';
+import { connect, launch, origins } from './cdp-client.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
+import { connectPuppeteer } from './stock-puppeteer.mjs';
+
+function observeStockSettings(client, drop) {
+  const calls = new Map();
+  const send = client.send;
+  client.send = async (method, params, session) => {
+    let offline;
+    if (method === 'Network.overrideNetworkState') offline = params.offline;
+    else if (method === 'Network.emulateNetworkConditionsByRule')
+      offline = params.matchedNetworkConditions.find((rule) => rule.urlPattern === '')?.offline;
+    if (typeof offline === 'boolean' && session) {
+      const trace = calls.get(session) ?? [];
+      trace.push([method, offline]);
+      calls.set(session, trace);
+      if (drop && offline && method === 'Network.emulateNetworkConditionsByRule')
+        return {
+          ruleIds: params.matchedNetworkConditions.map(() => '00000000000000000000000000000001'),
+        };
+    }
+    return send(method, params, session);
+  };
+  return () =>
+    [...calls.values()].some((trace) =>
+      [true, false].every((v) =>
+        ['Network.overrideNetworkState', 'Network.emulateNetworkConditionsByRule'].every((m) =>
+          trace.some(([name, value]) => name === m && value === v)
+        )
+      )
+    );
+}
 
 for (const [mode, field] of [
   ['offline', 'offlineApplied'],
@@ -23,6 +53,8 @@ for (const [mode, field] of [
       try {
         const browser = await launch(fixture);
         const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+        const stockSettings =
+          mode === 'offline' ? observeStockSettings(guard.client, mutant) : undefined;
         const route = { rawPauses: 0, clientPauses: 0, fulfill: 'not called' };
         if (mode === 'route')
           browser.client.listen((e) => {
@@ -31,15 +63,9 @@ for (const [mode, field] of [
         try {
           let canarySession,
             injected = false;
-          if (mutant) {
+          if (mutant && mode !== 'offline') {
             const send = guard.client.send;
             guard.client.send = async (method, params, sessionId) => {
-              if (
-                mode === 'offline' &&
-                method === 'Network.emulateNetworkConditions' &&
-                params.offline
-              )
-                return {};
               if (mode === 'route' && method === 'Fetch.fulfillRequest')
                 return send('Fetch.continueRequest', { requestId: params.requestId }, sessionId);
               if (mode === 'private-pause' && method === 'Page.reload') canarySession = sessionId;
@@ -82,9 +108,17 @@ for (const [mode, field] of [
             {
               client: guard.client,
               unguarded: browser.unguarded,
-              fixture,
+              fixture: {
+                ...fixture,
+                connectPuppeteer: async (args) =>
+                  connectPuppeteer({
+                    ...args,
+                    client: args.leg === 'control' ? await connect(browser.ws) : args.client,
+                  }),
+              },
               targets: origins(fixture),
               capabilities: {
+                stockPuppeteer: true,
                 browserSession: true,
                 requestInterception: true,
                 fetchInterception: true,
@@ -93,6 +127,12 @@ for (const [mode, field] of [
             }
           );
           assert.equal(execution.results.length, 1);
+          if (stockSettings)
+            assert.ok(
+              stockSettings(),
+              'stock Puppeteer must set and reset both settings on the same page session: ' +
+                JSON.stringify(execution.results[0])
+            );
           if (mutant && mode === 'private-pause')
             assert.ok(
               injected,
@@ -125,6 +165,68 @@ for (const [mode, field] of [
         await fixture.close();
       }
     });
+
+test('offline recovery requires stock Page settings and independent evidence of both navigations', async () => {
+  for (const honors of [true, false]) {
+    const ordinary = 'https://ordinary.example.test',
+      targetId = 'fixture',
+      calls = [],
+      hits = [];
+    let offline = false,
+      frame = { url: 'chrome-error://chromewebdata/', loaderId: 'seed' };
+    const client = { send: async () => assert.fail('not a stock Page call') },
+      reader = {
+        send: async (m) => {
+          assert.equal(m, 'Page.getFrameTree');
+          return { frameTree: { frame } };
+        },
+      };
+    const fixture = {
+      log: async () => hits,
+      connectPuppeteer: async (args) => {
+        assert.deepEqual(args, { client, targetId, leg: 'guarded' });
+        return {
+          page: {
+            setOfflineMode: async (v) => {
+              calls.push(v);
+              offline = v && honors;
+            },
+            goto: async (url) => {
+              calls.push('goto');
+              if (offline) {
+                frame = {
+                  url: 'chrome-error://chromewebdata/',
+                  unreachableUrl: url,
+                  loaderId: 'offline',
+                };
+                throw Error('net::ERR_INTERNET_DISCONNECTED');
+              }
+              frame = { url, loaderId: 'online' };
+              hits.push({ url });
+            },
+          },
+          clean: async () => true,
+          close: async () => calls.push('close'),
+        };
+      },
+    };
+    const r = await sealedRecovery({
+      mode: 'offline',
+      client,
+      targetId,
+      side: 'guarded',
+      reader,
+      observer: 'raw',
+      ordinary,
+      tag: 'fixture',
+      fixture,
+      until: (fn) => fn(),
+    });
+    assert.deepEqual(r, { live: true, offlineApplied: honors });
+    assert.deepEqual(calls, [true, 'goto', false, 'goto', 'close']);
+    assert.equal(hits.length, honors ? 1 : 2);
+  }
+});
 
 test('the raw fixture settles its own pause before reading the reloaded frame', async () => {
   const failed = 'https://fixture.example.test/error',

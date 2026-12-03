@@ -1,12 +1,6 @@
 import { outcome } from './guard-driver.mjs';
 
 const missing = (reason) => ({ incomplete: `sealed recovery: ${reason}` });
-const profile = (offline) => ({
-  offline,
-  latency: 0,
-  downloadThroughput: -1,
-  uploadThroughput: -1,
-});
 const events = (c, start, sid) => c.events.slice(start).filter((e) => e.sessionId === sid);
 const pattern = (url = '*') => ({
   patterns: [{ urlPattern: url }],
@@ -18,35 +12,46 @@ const safe = (c, m, p, s) => outcome(c.send(m, p, s));
 
 async function offlineRecovery({
   client,
+  targetId,
+  side,
   reader,
-  session,
   observer,
   ordinary,
   tag,
   fixture,
   until,
 }) {
+  if (typeof fixture.connectPuppeteer !== 'function')
+    return missing('no stock Puppeteer transport factory');
+  const stock = await fixture.connectPuppeteer({ client, targetId, leg: side });
   const url = `${ordinary}/doc?n=offline-${tag}`;
   const served = async () => (await fixture.log()).some((e) => e.url === url);
+  let reset = false;
   try {
-    await client.send('Network.emulateNetworkConditions', profile(true), session);
-    const nav = await safe(client, 'Page.navigate', { url }, session);
-    const offline =
-      /net::ERR_INTERNET_DISCONNECTED/.test(nav.result?.errorText ?? nav.error?.message ?? '') &&
+    await stock.page.setOfflineMode(true);
+    const nav = await outcome(stock.page.goto(url, { waitUntil: 'domcontentloaded' }));
+    const offlineApplied =
+      !nav.ok &&
+      /net::ERR_INTERNET_DISCONNECTED\b/.test(nav.error.message) &&
       (await until(async () => {
         const f = await frameOf(reader, observer);
         return f.url === 'chrome-error://chromewebdata/' && f.unreachableUrl === url;
-      }));
-    const offlineApplied = Boolean(offline && !(await served()));
-    await client.send('Network.emulateNetworkConditions', profile(false), session);
-    await client.send('Page.navigate', { url }, session);
+      })) &&
+      !(await served());
+    await stock.page.setOfflineMode(false);
+    reset = true;
+    await stock.page.goto(url, { waitUntil: 'domcontentloaded' });
     if (
       !(await until(async () => (await frameOf(reader, observer)).url === url && (await served())))
     )
       return missing('no served online control after resetting the setting');
-    return { live: true, offlineApplied };
+    return { live: true, offlineApplied: Boolean(offlineApplied && (await stock.clean())) };
   } finally {
-    await safe(client, 'Network.emulateNetworkConditions', profile(false), session);
+    try {
+      if (!reset) await stock.page.setOfflineMode(false);
+    } finally {
+      await stock.close();
+    }
   }
 }
 

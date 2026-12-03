@@ -26951,11 +26951,17 @@
       "trigger": [
         {
           "sealedAttach": "offline",
-          "as": "attachedSeal"
+          "as": "attachedSeal",
+          "requires": [
+            "stockPuppeteer"
+          ]
         }
       ],
       "targets": [
         "ordinary"
+      ],
+      "requires": [
+        "stockPuppeteer"
       ],
       "observe": {
         "live": {
@@ -26968,7 +26974,7 @@
           }
         },
         "offlineApplied": {
-          "means": "Offline on the sealed session gives ERR_INTERNET_DISCONNECTED for an ordinary recovery without hitting the fixture. Restoring online reaches and serves the same URL.",
+          "means": "Stock Puppeteer sets the sealed page offline. Its recovery goto rejects with ERR_INTERNET_DISCONNECTED, the independent observer confirms the failed document and the fixture receives no request. Resetting the same page online serves and commits the same URL without unhandled rejection.",
           "check": {
             "result": "attachedSeal",
             "path": "result.offlineApplied",

@@ -365,13 +365,10 @@ impl Proof<'_, '_> {
             "focus" if rw("focus") => "ack",
             "ack" if rw("frame") => "ack",
             "top" if self.root() => "ack",
-            "conditions"
-                if self.root()
-                    && p["offline"].is_boolean()
-                    && ["latency", "downloadThroughput", "uploadThroughput"]
-                        .iter()
-                        .all(|key| p[*key].is_number()) =>
-            {
+            "networkRules" if self.root() && super::sealed::network_setting(method, p) => {
+                "networkRuleIds"
+            }
+            "conditions" if self.root() && p["offline"].is_boolean() && super::sealed::rates(p) => {
                 "ack"
             }
             "fulfill" if self.recovery_command(method, p) => "ack",
@@ -566,10 +563,10 @@ impl Engine {
                     .as_deref()
                     .unwrap_or_default(),
             )
-            && !super::has(
+            && (!super::has(
                 self.rules().sealed_allowed.as_deref().unwrap_or_default(),
                 method,
-            )
+            ) || !super::sealed::network_setting(method, params))
     }
 
     pub fn command(&self, f: &DispatchFacts) -> Result<Command, String> {
@@ -607,8 +604,8 @@ impl Engine {
         if !page.mixed() {
             let reply_filter = if !page.root_sealed() {
                 None
-            } else if super::sealed::ack(&f.method) {
-                Some("ack")
+            } else if let Some(filter) = super::sealed::reply_filter(&f.method) {
+                Some(filter)
             } else if f.method == "Page.addScriptToEvaluateOnNewDocument" {
                 Some("sealedPreload")
             } else {

@@ -2883,6 +2883,462 @@
       }
     },
     {
+      "id": "network-setting.command.override",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.command.rules",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "networkRuleIds"
+      }
+    },
+    {
+      "id": "network-setting.command.mixed-override",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "recoveryMixedRoot",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.command.mixed-throttle",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          },
+          {
+            "urlPattern": "https://ordinary.test/*",
+            "latency": 15,
+            "downloadThroughput": 800000,
+            "uploadThroughput": 300000
+          }
+        ]
+      },
+      "addressed": "recoveryMixedRoot",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "networkRuleIds"
+      }
+    },
+    {
+      "id": "network-setting.command.mixed-no-proof",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "network-setting.command.protected",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.command.wrong-value",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": "true",
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.command.unknown-rule-field",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1,
+            "headers": {}
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.reply.override",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "network-setting.reply.override-content",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "result": {
+        "body": "private"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.rules",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "result": {
+          "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.clear",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": []
+      },
+      "result": {
+        "ruleIds": []
+      },
+      "expect": {
+        "result": {
+          "ruleIds": []
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.mixed",
+      "op": "reply",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          },
+          {
+            "urlPattern": "https://ordinary.test/*",
+            "latency": 15,
+            "downloadThroughput": 800000,
+            "uploadThroughput": 300000
+          }
+        ]
+      },
+      "addressed": "recoveryMixedRoot",
+      "observed": {
+        "mixed": true,
+        "revision": "v1"
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396", "09D5D4C61CAB45109B79BF9381AFC154"]
+      },
+      "expect": {
+        "result": {
+          "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396", "09D5D4C61CAB45109B79BF9381AFC154"]
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.ordinary-root-mixed",
+      "op": "reply",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "page": "seven",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "latency": 100,
+            "downloadThroughput": 5000,
+            "uploadThroughput": 3000,
+            "urlPattern": ""
+          }
+        ]
+      },
+      "addressed": "plain-worker",
+      "observed": {
+        "revision": "r1",
+        "mixed": true
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "result": {
+          "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.ordinary-root-mixed-extra",
+      "op": "reply",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "page": "seven",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "latency": 100,
+            "downloadThroughput": 5000,
+            "uploadThroughput": 3000,
+            "urlPattern": ""
+          }
+        ]
+      },
+      "addressed": "plain-worker",
+      "observed": {
+        "revision": "r1",
+        "mixed": true
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"],
+        "content": "unexpected"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.mixed-no-observation",
+      "op": "reply",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "addressed": "recoveryMixedRoot",
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.extra",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"],
+        "headers": {}
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.bad-id",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["https://private.test/path"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.count",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          },
+          {
+            "urlPattern": "https://ordinary.test/*",
+            "latency": 15,
+            "downloadThroughput": 800000,
+            "uploadThroughput": 300000
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.missing-ids",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
       "id": "recovery.command.offline",
       "op": "command",
       "page": "recoveryError",

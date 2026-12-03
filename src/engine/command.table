@@ -42,6 +42,8 @@ Log.disable ack
 Fetch.enable ack patterns? handleAuthRequests?
 Fetch.disable ack
 Network.emulateNetworkConditions conditions offline latency downloadThroughput uploadThroughput connectionType? packetLoss? packetQueueLength? packetReordering?
+Network.overrideNetworkState conditions offline latency downloadThroughput uploadThroughput connectionType?
+Network.emulateNetworkConditionsByRule networkRules matchedNetworkConditions offline? emulateOfflineServiceWorker?
 Fetch.fulfillRequest fulfill requestId responseCode body?
 Page.bringToFront top
 Page.close top

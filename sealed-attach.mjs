@@ -413,6 +413,7 @@ export async function sealedAttach({
       try {
         return await sealedRecovery({
           client,
+          targetId,
           reader,
           session,
           observer,

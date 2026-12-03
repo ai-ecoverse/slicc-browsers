@@ -106,6 +106,8 @@ check('catalog', catalog, 'catalog.json');
     'Runtime.enable',
     'Network.enable',
     'Network.emulateNetworkConditions',
+    'Network.overrideNetworkState',
+    'Network.emulateNetworkConditionsByRule',
     'Log.enable',
     'DOM.enable',
     'CSS.enable',

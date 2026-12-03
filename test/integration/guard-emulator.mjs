@@ -453,17 +453,20 @@ function checkSealed(catalog, frame, method, params, traffic, sessionId) {
     ['Page.getNavigationHistory', 'Page.getFrameTree', 'Page.getResourceTree'].includes(method)
   )
     return;
+  const input = {
+    method,
+    params,
+    page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
+  };
   const accept = (result) => {
-    const verdict = catalog.reply({
-      method,
-      params,
-      result,
-      page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
-    });
+    const verdict = catalog.reply({ ...input, result });
     if (verdict.action === 'refuse') throw new Error(catalog.refusal(verdict.reason));
     return verdict.result;
   };
-  accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
+  if (method === 'Network.emulateNetworkConditionsByRule') {
+    const dispatch = catalog.command(input);
+    if (dispatch.action === 'refuse') throw new Error(catalog.refusal(dispatch.reason));
+  } else accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
   return accept;
 }
 

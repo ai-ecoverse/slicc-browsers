@@ -1,4 +1,4 @@
-use super::dispatch::{bool_at, same, text};
+use super::dispatch::{bool_at, keys, same, text};
 use serde_json::{json, Map, Value};
 
 pub(super) fn retained_request(method: &str, params: &Value, facts: &Value) -> bool {
@@ -19,12 +19,83 @@ pub(super) fn preload(method: &str, params: &Value, sources: &[String]) -> bool 
             .is_some_and(|s| sources.iter().any(|v| v == s))
 }
 
-pub(super) fn ack(method: &str) -> bool {
+pub(super) fn rates(v: &Value) -> bool {
+    ["latency", "downloadThroughput", "uploadThroughput"]
+        .iter()
+        .all(|k| v[k].is_number())
+        && v.get("connectionType").is_none_or(Value::is_string)
+}
+
+fn network_rule(r: &Value) -> bool {
+    let fields = concat!(
+        "urlPattern latency downloadThroughput uploadThroughput ",
+        "connectionType? packetLoss? packetQueueLength? packetReordering? offline?"
+    );
+    keys(r, fields)
+        && r["urlPattern"].is_string()
+        && rates(r)
+        && r.get("offline").is_none_or(Value::is_boolean)
+        && r.get("packetLoss").is_none_or(Value::is_number)
+        && r.get("packetQueueLength").is_none_or(Value::is_i64)
+        && r.get("packetReordering").is_none_or(Value::is_boolean)
+}
+
+pub(super) fn network_setting(method: &str, p: &Value) -> bool {
+    match method {
+        "Network.overrideNetworkState" => {
+            keys(
+                p,
+                "offline latency downloadThroughput uploadThroughput connectionType?",
+            ) && p["offline"].is_boolean()
+                && rates(p)
+        }
+        "Network.emulateNetworkConditionsByRule" => {
+            keys(
+                p,
+                "matchedNetworkConditions offline? emulateOfflineServiceWorker?",
+            ) && ["offline", "emulateOfflineServiceWorker"]
+                .iter()
+                .all(|k| p.get(k).is_none_or(Value::is_boolean))
+                && p["matchedNetworkConditions"]
+                    .as_array()
+                    .is_some_and(|rules| rules.iter().all(network_rule))
+        }
+        _ => true,
+    }
+}
+
+pub(super) fn rule_ids(p: &Value, result: &Value) -> bool {
+    keys(result, "ruleIds")
+        && result["ruleIds"]
+            .as_array()
+            .zip(p["matchedNetworkConditions"].as_array())
+            .is_some_and(|(ids, rules)| {
+                ids.len() == rules.len()
+                    && ids.iter().all(|v| {
+                        v.as_str().is_some_and(|id| {
+                            id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    })
+            })
+}
+
+pub(super) fn reply_filter(method: &str) -> Option<&'static str> {
+    if method == "Network.emulateNetworkConditionsByRule" {
+        Some("networkRuleIds")
+    } else if ack(method) {
+        Some("ack")
+    } else {
+        None
+    }
+}
+
+fn ack(method: &str) -> bool {
     method.ends_with(".enable")
         || method.starts_with("Emulation.set")
         || matches!(
             method,
             "Network.emulateNetworkConditions"
+                | "Network.overrideNetworkState"
                 | "Fetch.disable"
                 | "Fetch.continueRequest"
                 | "Fetch.fulfillRequest"

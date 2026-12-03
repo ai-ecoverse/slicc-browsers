@@ -532,7 +532,7 @@ impl Engine {
                 refuse("reply.unprojectable")
             });
         }
-        if root_sealed && super::sealed::ack(&facts.method) {
+        if let Some(filter) = super::sealed::reply_filter(&facts.method).filter(|_| root_sealed) {
             let proven = !mixed
                 || (facts.observed.is_some()
                     && matches!(
@@ -544,23 +544,23 @@ impl Engine {
                         }
                         .admit(&facts.method, &facts.params),
                         super::Command::Allow {
-                            reply_filter: Some("ack")
-                        }
+                            reply_filter: Some(proved_filter)
+                        } if proved_filter==filter
                     ));
-            return Ok(
-                if proven
-                    && facts
-                        .result
-                        .as_object()
-                        .is_some_and(|reply| reply.is_empty())
-                {
-                    Reply::Result {
-                        result: facts.result,
-                    }
-                } else {
-                    refuse("reply.unprojectable")
-                },
-            );
+            let shape = match filter {
+                "networkRuleIds" => super::sealed::rule_ids(&facts.params, &facts.result),
+                _ => facts
+                    .result
+                    .as_object()
+                    .is_some_and(|reply| reply.is_empty()),
+            };
+            return Ok(if proven && shape {
+                Reply::Result {
+                    result: facts.result,
+                }
+            } else {
+                refuse("reply.unprojectable")
+            });
         }
         if !mixed
             && root_sealed

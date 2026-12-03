@@ -87,6 +87,8 @@ check('catalog', catalog, 'catalog.json');
     'Page.navigateToHistoryEntry',
     'Page.stopLoading',
     'Page.getNavigationHistory',
+    'Page.getFrameTree',
+    'Page.getResourceTree',
     'Page.close',
     'Page.bringToFront',
     'Page.setLifecycleEventsEnabled',

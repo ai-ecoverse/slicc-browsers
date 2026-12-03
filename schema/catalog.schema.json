@@ -320,7 +320,7 @@
           "const": { "commands": "sealedAllowed", "withholdEvents": "sealedEvents" }
         },
         "sealedAllowed": {
-          "description": "Exact commands allowed on a sealed document. Stock attach subscriptions are forwarded; replayed and subsequent content events from sealed documents are withheld. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. Tree replies are separately projected. Exact sealedAllowed entries take precedence over sealedContent wildcards. Unlisted commands are refused except for the separately checked sealedPreloadSources shape.",
+          "description": "Exact commands allowed on a sealed document. Stock attach subscriptions are forwarded; replayed and subsequent content events from sealed documents are withheld. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. The two Page tree reads on a sealed root require the frameTree reply filter: keep frame and loader IDs, emit the verified bare origin (empty when unknown) for the root URL and failed URL, and no document text, feature lists or resources from sealed frames. Protected children remain placeholders; ordinary children keep their ordinary projection. Target metadata reads require targetInfo or targetInfos projection. Exact sealedAllowed entries take precedence over sealedContent wildcards. Unlisted commands are refused except for the separately checked sealedPreloadSources shape.",
           "type": "array",
           "uniqueItems": true,
           "items": {

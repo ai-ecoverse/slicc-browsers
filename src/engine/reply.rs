@@ -182,7 +182,23 @@ impl Tree<'_, '_> {
             return Some(children);
         }
         let mut out = if placed.class.sealed {
-            let mut safe = json!({"id":id,"loaderId":loader,"url":f.url,"securityOrigin":""});
+            let url = if parent.is_none() {
+                placed.origin()
+            } else if f.url == self.engine.rules().error_page.url {
+                &f.url
+            } else {
+                self.engine
+                    .rules()
+                    .inheriting
+                    .iter()
+                    .find(|known| {
+                        known.eq_ignore_ascii_case(
+                            f.url.split(['?', '#']).next().unwrap_or_default(),
+                        )
+                    })
+                    .map_or("", String::as_str)
+            };
+            let mut safe = json!({"id":id,"loaderId":loader,"url":url,"securityOrigin":""});
             if let Some(parent) = parent {
                 safe["parentId"] = json!(parent);
             }
@@ -488,7 +504,7 @@ impl Engine {
                 .get("visibility")
                 .is_some_and(|v| v != "public")
             || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
-            || (!tree && self.sealed_refusal(&page, &facts.method, &facts.params))
+            || self.sealed_refusal(&page, &facts.method, &facts.params)
         {
             return Ok(refuse("surface.protected"));
         }
@@ -502,7 +518,7 @@ impl Engine {
             return Ok(refuse("reply.unprojectable"));
         }
         if let Some(o) = &facts.observed {
-            if (o.mixed || mixed)
+            if (tree || o.mixed || mixed)
                 && (o.mixed != mixed
                     || o.revision.is_empty()
                     || Some(&o.revision) != facts.page.revision.as_ref())

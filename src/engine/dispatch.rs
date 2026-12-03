@@ -531,10 +531,12 @@ impl Engine {
                     .as_deref()
                     .unwrap_or_default(),
             )
-            && !super::has(
+            && (!super::has(
                 self.rules().sealed_allowed.as_deref().unwrap_or_default(),
                 method,
-            )
+            ) || (super::sealed::metadata_filter(method) == Some("frameTree")
+                && !params.is_null()
+                && !keys(params, "")))
     }
 
     pub fn command(&self, f: &DispatchFacts) -> Result<Command, String> {
@@ -572,6 +574,8 @@ impl Engine {
         if !page.mixed() {
             let reply_filter = if !page.root_sealed() {
                 None
+            } else if let Some(filter) = super::sealed::metadata_filter(&f.method) {
+                Some(filter)
             } else if super::sealed::ack(&f.method) {
                 Some("ack")
             } else if f.method == "Page.addScriptToEvaluateOnNewDocument" {

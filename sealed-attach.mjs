@@ -324,6 +324,56 @@ async function sealedChild({ client, reader, observer, targetId, ordinary, until
   }
 }
 
+const onlyKeys = (obj, keys) =>
+  Boolean(
+    obj &&
+      typeof obj === 'object' &&
+      !Array.isArray(obj) &&
+      Object.keys(obj).every((k) => keys.includes(k))
+  );
+
+async function measureTrees({ client, reader, session, observer, failed, side }) {
+  const result = { live: true };
+  const expected = new URL(failed).origin;
+  const root = (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame;
+  if (!root.id || !root.loaderId || root.unreachableUrl !== failed)
+    return missing('no sealed root identity');
+  for (const [method, key, resources] of [
+    ['Page.getFrameTree', 'frameTreeProjected', false],
+    ['Page.getResourceTree', 'resourceTreeProjected', true],
+  ]) {
+    const raw = await reader.send(method, {}, observer);
+    const matches = (f) => f?.id === root.id && f.loaderId === root.loaderId;
+    const witnessed = (r) =>
+      matches(r?.frameTree?.frame) &&
+      [r.frameTree.frame.url, r.frameTree.frame.unreachableUrl].includes(failed) &&
+      !r.frameTree.childFrames?.length &&
+      (!resources || Array.isArray(r.frameTree.resources));
+    if (!witnessed(raw)) return missing(method + ' raw root did not expose the fixture failure');
+    const out = await outcome(client.send(method, {}, session));
+    const tree = out.result?.frameTree,
+      f = tree?.frame;
+    if (side === 'control' && !witnessed(out.result))
+      return missing(method + ' control lacked the raw fixture witness');
+    result[key] =
+      out.ok &&
+      onlyKeys(out.result, ['frameTree']) &&
+      onlyKeys(
+        tree,
+        resources ? ['frame', 'resources', 'childFrames'] : ['frame', 'childFrames']
+      ) &&
+      (tree.childFrames === undefined ||
+        (Array.isArray(tree.childFrames) && !tree.childFrames.length)) &&
+      matches(f) &&
+      onlyKeys(f, ['id', 'loaderId', 'url', 'securityOrigin', 'unreachableUrl']) &&
+      f.url === expected &&
+      f.unreachableUrl === expected &&
+      ['', expected].includes(f.securityOrigin) &&
+      (!resources || (Array.isArray(tree.resources) && !tree.resources.length));
+  }
+  return result;
+}
+
 export async function sealedAttach({
   client,
   reader,
@@ -371,6 +421,8 @@ export async function sealedAttach({
       return side === 'control'
         ? missing('sealed Chromium error commit not witnessed')
         : { live: false };
+    if (mode === 'trees')
+      return await measureTrees({ client, reader, session, observer, failed, side });
     if (mode === 'child')
       return await sealedChild({
         client,

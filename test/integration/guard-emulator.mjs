@@ -7,6 +7,7 @@ import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
 import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
+import { sealedTreeReader, treeRead } from './sealed-tree-reader.mjs';
 import { applySignInHold } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -417,12 +418,7 @@ function checkSealed(catalog, frame, method, params, traffic, sessionId) {
   if (traffic.refuses(method, params, sessionId))
     throw new Error(catalog.refusal('surface.protected'));
   frame = traffic.facts(frame);
-  if (
-    !frame ||
-    !catalog?.sealed(frame) ||
-    ['Page.getNavigationHistory', 'Page.getFrameTree', 'Page.getResourceTree'].includes(method)
-  )
-    return;
+  if (!frame || !catalog?.sealed(frame) || method === 'Page.getNavigationHistory') return;
   const accept = (result) => {
     const verdict = catalog.reply({
       method,
@@ -435,26 +431,6 @@ function checkSealed(catalog, frame, method, params, traffic, sessionId) {
   };
   accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
   return accept;
-}
-
-function sealedTreeReply(catalog, root, method, result, traffic) {
-  if (
-    !root ||
-    !catalog?.sealed(traffic.facts(root)) ||
-    !['Page.getFrameTree', 'Page.getResourceTree'].includes(method)
-  )
-    return result;
-  const frames = [{ ...traffic.facts(root), parentId: undefined }];
-  const collect = (tree) => {
-    for (const child of tree?.childFrames ?? []) {
-      frames.push({ ...traffic.facts(child.frame), type: 'iframe' });
-      collect(child);
-    }
-  };
-  collect(result?.frameTree);
-  const reply = catalog.reply({ method, result, page: { frames } });
-  if (reply.action === 'refuse') throw new Error(catalog.refusal(reply.reason));
-  return reply.result;
 }
 
 function historyReply(catalog, frame, result) {
@@ -695,6 +671,15 @@ function emulatedGuardPlain(browser, options = {}) {
     learnFrames();
     return projectTargetInfo(info, catalog, frames.get(info.targetId));
   };
+  const trees = sealedTreeReader(
+    catalog,
+    unguarded,
+    frames,
+    shields,
+    sessions,
+    learnFrames,
+    traffic
+  );
   const decision = async (targetId, inspectSealed = false) => {
     const { targetInfo } = await unguarded.send('Target.getTargetInfo', { targetId });
     if (
@@ -1319,8 +1304,10 @@ function emulatedGuardPlain(browser, options = {}) {
     }
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
+    const treeProject =
+      treeRead(method) && sessionId ? await trees(method, params, sessionId) : undefined;
     let projectSealed;
-    if (sessionId) {
+    if (sessionId && !treeProject) {
       learnFrames();
       projectSealed = checkSealed(
         catalog,
@@ -1607,7 +1594,6 @@ function emulatedGuardPlain(browser, options = {}) {
     };
     let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
     if (projectSealed) result = projectSealed(result);
-    result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
       result = historyReply(catalog, frames.get(targetId), result);
@@ -1766,6 +1752,10 @@ function emulatedGuardPlain(browser, options = {}) {
         ...result,
         targetInfos: visible.map((info) => (catalog ? redactInfo(info) : info)),
       };
+    }
+    if (treeProject) {
+      const projected = await treeProject(result);
+      if (projected) return projected;
     }
     if (
       catalog &&
@@ -1935,6 +1925,15 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   let listHoldStart = 0;
   const workerType = (info) => ['worker', 'shared_worker', 'service_worker'].includes(info?.type);
   const workerDecision = workerOrigins(unguarded, client, catalog);
+  const trees = sealedTreeReader(
+    catalog,
+    unguarded,
+    frames,
+    shields,
+    sessions,
+    learnFrames,
+    traffic
+  );
   const decision = async (targetId, reported, inspectSealed = false) => {
     const targetInfo =
       reported ??
@@ -2551,8 +2550,10 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     }
     if (options.refuseDomDescribe && method === 'DOM.describeNode') throw refusal('document read');
     const targetId = params?.targetId ?? sessions.get(sessionId);
+    const treeProject =
+      treeRead(method) && sessionId ? await trees(method, params, sessionId) : undefined;
     let projectSealed;
-    if (sessionId) {
+    if (sessionId && !treeProject) {
       learnFrames();
       projectSealed = checkSealed(
         catalog,
@@ -2838,7 +2839,6 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     if (messages.length > 200) messages.splice(0, messages.length - 200);
     let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
     if (projectSealed) result = projectSealed(result);
-    result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
       result = historyReply(catalog, frames.get(targetId), result);
@@ -2886,6 +2886,10 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         }
       }
       await readyShields.get(params.targetId);
+    }
+    if (treeProject) {
+      const projected = await treeProject(result);
+      if (projected) return projected;
     }
     if (
       catalog &&

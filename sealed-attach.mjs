@@ -368,7 +368,7 @@ async function measureTrees({ client, reader, session, observer, failed, side })
       onlyKeys(f, ['id', 'loaderId', 'url', 'securityOrigin', 'unreachableUrl']) &&
       f.url === expected &&
       f.unreachableUrl === expected &&
-      ['', expected].includes(f.securityOrigin) &&
+      f.securityOrigin === '' &&
       (!resources || (Array.isArray(tree.resources) && !tree.resources.length));
   }
   return result;

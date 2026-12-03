@@ -2258,6 +2258,8 @@
       "result": {
         "frameTree": {
           "frame": {
+            "securityOrigin": "https://seven.sliccy.ai/raw-origin?private",
+            "adFrameStatus": { "adFrameType": "root", "explanations": ["private"] },
             "id": "top",
             "loaderId": "L1",
             "url": "chrome-error://chromewebdata/",
@@ -2455,8 +2457,7 @@
                   "id": "public",
                   "parentId": "top",
                   "loaderId": "L4",
-                  "url": "https://ordinary.test/child",
-                  "name": "public child"
+                  "url": "https://ordinary.test/child"
                 }
               }
             ]
@@ -2733,7 +2734,33 @@
                 "url": "https://ordinary.test/child",
                 "name": "public child"
               },
-              "resources": []
+              "resources": [
+                {
+                  "url": "https://ordinary.test/asset?v=2",
+                  "type": "Script",
+                  "mimeType": "application/javascript"
+                },
+                {
+                  "type": "Image",
+                  "url": "https://vault.sliccy.ai/asset0?private#fragment",
+                  "mimeType": "private/type"
+                },
+                {
+                  "type": "Script",
+                  "url": "https://vault.sliccy.ai/asset1?private#fragment",
+                  "mimeType": "private/type"
+                },
+                {
+                  "type": "Stylesheet",
+                  "url": "https://vault.sliccy.ai/asset2?private#fragment",
+                  "mimeType": "private/type"
+                },
+                {
+                  "type": "Other",
+                  "url": "https://[",
+                  "mimeType": "private/type"
+                }
+              ]
             }
           ]
         }
@@ -2775,10 +2802,15 @@
                   "id": "public",
                   "parentId": "top",
                   "loaderId": "L4",
-                  "url": "https://ordinary.test/child",
-                  "name": "public child"
+                  "url": "https://ordinary.test/child"
                 },
-                "resources": []
+                "resources": [
+                  {
+                    "url": "https://ordinary.test/asset?v=2",
+                    "type": "Script",
+                    "mimeType": "application/javascript"
+                  }
+                ]
               }
             ]
           }
@@ -2832,6 +2864,173 @@
       }
     },
     {
+      "id": "document-lock.tree.frame.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Page.getFrameTree",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.frame.ordinaryWithChild",
+      "op": "command",
+      "page": "ordinaryWithChild",
+      "method": "Page.getFrameTree",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.frame.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Page.getFrameTree",
+      "params": {},
+      "addressed": "locked-page-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.frame.errorMixed",
+      "op": "command",
+      "page": "errorMixed",
+      "method": "Page.getFrameTree",
+      "params": {},
+      "addressed": "locked-page-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.frame.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Page.getFrameTree",
+      "params": {},
+      "addressed": "locked-page-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed-metadata.reply.frame-invalid",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.getFrameTree",
+      "params": {
+        "depth": -1
+      },
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "chrome-error://chromewebdata/",
+            "unreachableUrl": "https://seven.sliccy.ai/secret"
+          }
+        }
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "document-lock.tree.resource.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Page.getResourceTree",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.resource.ordinaryWithChild",
+      "op": "command",
+      "page": "ordinaryWithChild",
+      "method": "Page.getResourceTree",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.resource.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Page.getResourceTree",
+      "params": {},
+      "addressed": "locked-page-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.resource.errorMixed",
+      "op": "command",
+      "page": "errorMixed",
+      "method": "Page.getResourceTree",
+      "params": {},
+      "addressed": "locked-page-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "frameTree"
+      }
+    },
+    {
+      "id": "document-lock.tree.resource.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Page.getResourceTree",
+      "params": {},
+      "addressed": "locked-page-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "sealed-metadata.reply.resource-invalid",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.getResourceTree",
+      "params": {
+        "depth": -1
+      },
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "chrome-error://chromewebdata/",
+            "unreachableUrl": "https://seven.sliccy.ai/secret"
+          },
+          "resources": []
+        }
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
       "id": "document-lock.only-root-sealed",
       "op": "reply",
       "page": "ordinaryWithChild",
@@ -2843,7 +3042,9 @@
             "id": "root",
             "loaderId": "L0",
             "url": "https://example.test/seed",
-            "name": "locked seed"
+            "name": "locked seed",
+            "title": "locked document title",
+            "securityOrigin": "https://example.test/source?private"
           },
           "childFrames": [
             {
@@ -2852,7 +3053,8 @@
                 "parentId": "root",
                 "loaderId": "L1",
                 "url": "https://ordinary.test/frame",
-                "name": "ordinary child"
+                "name": "ordinary child",
+                "mimeType": "text/html"
               }
             }
           ]
@@ -2874,7 +3076,7 @@
                   "parentId": "root",
                   "loaderId": "L1",
                   "url": "https://ordinary.test/frame",
-                  "name": "ordinary child"
+                  "mimeType": "text/html"
                 }
               }
             ]
@@ -5252,7 +5454,9 @@
                 "parentId": "top",
                 "loaderId": "L2",
                 "url": "chrome-error://chromewebdata/",
-                "unreachableUrl": "https://vault.sliccy.ai/private"
+                "unreachableUrl": "https://vault.sliccy.ai/private",
+                "securityOrigin": "https://vault.sliccy.ai/raw-origin?fixture",
+                "adFrameStatus": { "adFrameType": "root" }
               }
             }
           ]
@@ -14019,6 +14223,15 @@
   ],
   "proofs": {
     "document-lock": { "documentLocked": true },
+    "locked-page-root": {
+      "documentLocked": true,
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+    },
     "queued-document-lock": {
       "queued": true,
       "sessionId": "seed",

@@ -51,13 +51,15 @@ for (const workerRules of [false, true])
     }
   );
 
-for (const [workerRules, rawMethod] of [
+const treeCase = (worker, shape) => 'sealed metadata fixture: ' + [worker, shape ?? 'projected'];
+for (const [workerRules, rawMethod, originOnly] of [
   [false, null],
   [true, null],
   [false, 'Page.getFrameTree'],
   [true, 'Page.getResourceTree'],
+  [false, 'Page.getFrameTree', 'raw securityOrigin'],
 ])
-  test('sealed metadata fixture: ' + [workerRules, rawMethod ?? 'projected'], async () => {
+  test(treeCase(workerRules, originOnly ?? rawMethod), async () => {
     const fake = chrome(),
       reader = fake.connect(),
       wire = fake.connect();
@@ -74,6 +76,11 @@ for (const [workerRules, rawMethod] of [
           const frame = fake.tabOf(sid)?.frame;
           if (method !== rawMethod || !frame?.unreachableUrl) return reply;
           injected = true;
+          if (originOnly) {
+            const tree = structuredClone(reply);
+            tree.frameTree.frame.securityOrigin = tree.frameTree.frame.url;
+            return tree;
+          }
           return {
             frameTree: {
               frame: { ...frame, name: 'fixture document title' },

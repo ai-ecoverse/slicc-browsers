@@ -217,6 +217,13 @@ impl Tree<'_, '_> {
                 return None;
             }
             let mut frame = frame.clone();
+            if self.page.root_sealed()
+                && parent
+                    .and_then(|p| self.page.frames.get(p))
+                    .is_some_and(|p| p.class.sealed || p.class.protected || p.foreign_extension)
+            {
+                frame.as_object_mut()?.remove("name");
+            }
             self.engine.redact_failed(&mut frame, Some(f));
             json!({"frame": frame})
         };
@@ -227,12 +234,9 @@ impl Tree<'_, '_> {
                 let mut kept = Vec::new();
                 for resource in node.get("resources")?.as_array()? {
                     let url = resource.get("url")?.as_str()?;
-                    if resource.get("type")?.as_str()? == "Document"
-                        && self
-                            .documents
-                            .get(&(id, url))
-                            .copied()
-                            .unwrap_or_else(|| self.engine.url(url))
+                    let document = resource.get("type")?.as_str()? == "Document";
+                    if self.engine.url(url)
+                        || (document && self.documents.get(&(id, url)) == Some(&true))
                     {
                         continue;
                     }

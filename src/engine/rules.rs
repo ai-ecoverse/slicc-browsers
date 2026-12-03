@@ -88,6 +88,12 @@ fn validate(r: &ProtectedOrigins) -> Result<(), String> {
             "documentLock",
             rule.commands == "sealedAllowed" && rule.withhold_events == "sealedEvents",
         )?;
+        if let Some(reads) = &rule.projected_tree_reads {
+            field(
+                "documentLock.projectedTreeReads",
+                reads == &["Page.getFrameTree", "Page.getResourceTree"],
+            )?;
+        }
     }
     if let Some(sources) = &r.sealed_preload_sources {
         field(

@@ -322,7 +322,7 @@ export async function failedReadDocument({
         marker: 'persistent-' + tag,
         until,
       });
-      await scope.release();
+      await scope.release(side === 'control', notes);
       if (reason) return missing(reason);
       await client.send('Page.getFrameTree', {}, session);
       const commit = seen().findIndex(

@@ -470,7 +470,7 @@ async function measureDocument(args, scope, last) {
   try {
     return await preEnabledEvents(args);
   } finally {
-    if (last) await scope.release();
+    if (last) await scope.release(args.side === 'control', args.notes);
   }
 }
 

@@ -70,6 +70,7 @@ async function rows(
     rawEvent,
     reject,
     rawReject,
+    admitLayerRearm,
     persistent = true,
     historyLock = false,
   } = {}
@@ -79,6 +80,16 @@ async function rows(
     const browser = chrome();
     const origin = (host) => `http://${host}:${port ?? fixture.port}`;
     const client = quarantining(browser, { discovery, pageEvent, reject, historyLock });
+    if (admitLayerRearm) {
+      const send = client.send;
+      client.send = async (m, p, s) => {
+        if (m === 'LayerTree.enable' && browser.tabOf(s)?.frame.unreachableUrl) {
+          admitLayerRearm(s);
+          return client.raw(m, p, s);
+        }
+        return send(m, p, s);
+      };
+    }
     guarded.push(client);
     const unguarded = browser.connect(observed);
     unguarded.pageEvent = rawEvent;
@@ -375,6 +386,49 @@ test('the client inspect mode is released on its owning session after the witnes
   ]);
   assert.deepEqual(disable, [arm[0], 'Overlay.disable', {}]);
 });
+test('sealed cleanup refusal is noted without erasing the observed commit', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    reject: (m, tab) =>
+      tab?.frame.unreachableUrl && ['Overlay.setInspectMode', 'Overlay.disable'].includes(m)
+        ? new Error('slicc: refused: locked')
+        : undefined,
+  });
+  assert.deepEqual(
+    [row.control, row.live, row.guarded],
+    ['pass', 'pass', 'pass'],
+    JSON.stringify(row)
+  );
+  assert.ok(row.notes.includes('guarded guard refused overlay cleanup on sealed page'));
+  assert.deepEqual(row.errors, []);
+});
+for (const state of ['refused', 'admitted', 'leaked'])
+  test('post-commit LayerTree: ' + state, async () => {
+    const attempts = [];
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      admitLayerRearm: state === 'refused' ? undefined : (s) => attempts.push(s),
+      pageEvent: (clean, e) =>
+        state === 'leaked' && e.method === 'LayerTree.layerTreeDidChange' ? e : clean,
+    });
+    assert.deepEqual(
+      [row.control, row.live, row.guarded],
+      ['pass', 'pass', state === 'leaked' ? 'fail' : 'pass'],
+      JSON.stringify(row)
+    );
+    assert.equal(row.observations.guarded.persistentEventsWithheld, state !== 'leaked');
+    assert.equal(attempts.length, state === 'refused' ? 0 : 1);
+    assert.equal(
+      row.notes.includes('guarded persistentSubscriptions LayerTree: admitted-measured'),
+      state !== 'refused'
+    );
+    assert.equal(
+      row.notes.includes('guarded persistentSubscriptions LayerTree: refused-after-commit'),
+      state === 'refused'
+    );
+  });
 const policyDeny = (method) =>
   method === 'Overlay.enable' ? new Error('slicc: refused: overlay unavailable') : undefined;
 const missingMethod = (method) =>

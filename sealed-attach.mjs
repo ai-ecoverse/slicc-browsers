@@ -400,7 +400,7 @@ export async function sealedAttach({
         });
         if (reason) return missing(reason);
       }
-      await scope.release();
+      await scope.release(side === 'control', notes);
       const persistentHidden = () =>
         persistentWithheld(armed.states, client.events, session, start);
       return await enableBurst({

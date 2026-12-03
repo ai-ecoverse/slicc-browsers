@@ -79,7 +79,7 @@ export function overlayScope() {
     track(client, session) {
       owner = { client, session };
     },
-    async release(required = true) {
+    async release(required = true, notes) {
       if (!owner) return;
       const { client, session } = owner;
       const reset = await outcome(
@@ -89,6 +89,11 @@ export function overlayScope() {
         const disabled = await outcome(client.send('Overlay.disable', {}, session));
         if (!disabled.ok) {
           if (required) throw new Error('could not clear the client Overlay inspect mode');
+          const message =
+            refused(reset) && refused(disabled)
+              ? 'guard refused overlay cleanup on sealed page'
+              : 'client overlay cleanup was not confirmed';
+          if (notes && !notes.includes(message)) notes.push(message);
           return;
         }
       }
@@ -162,10 +167,12 @@ const stimulus = (marker) => `(() => {
 
 async function rearmLayers(client, session, control, notes) {
   const out = await outcome(client.send('LayerTree.enable', {}, session));
-  if (out.ok) return;
-  if (control) return 'committed LayerTree control could not subscribe: ' + out.error.message;
+  if (out.ok) return { status: 'admitted-measured' };
+  if (control)
+    return { missing: 'committed LayerTree control could not subscribe: ' + out.error.message };
   if (!refused(out)) throw new Error('LayerTree.enable failed after commit: ' + out.error.message);
   notes.push('not-supported-while-locked:LayerTree (post-commit rearm)');
+  return { status: 'refused-after-commit' };
 }
 async function pulseOverlay(reader, observer, witness, session) {
   const escape = () =>
@@ -214,14 +221,16 @@ export async function persistentWitness({
       await reader.send(domain + '.enable', {}, observer);
     if (admitted(binding)) await reader.send(binding, sealedBinding, observer);
   }
+  let layerStatus = 'admitted-measured';
   if (admitted('LayerTree') && (client !== reader || clientSession !== observer)) {
-    const missing = await rearmLayers(
+    const result = await rearmLayers(
       client,
       clientSession,
       witness === client && session === clientSession,
       notes
     );
-    if (missing) return missing;
+    if (result.missing) return result.missing;
+    layerStatus = result.status;
   }
   const { executionContextId } = await reader.send(
     'Page.createIsolatedWorld',
@@ -286,7 +295,8 @@ export async function persistentWitness({
   if (!(await until(() => !absent().length)))
     return `sealed event witness did not receive ${absent().join(', ')}`;
   for (const [key] of required) {
-    const note = `persistentSubscriptions ${key}: admitted-measured`;
+    const status = key === 'LayerTree' ? layerStatus : 'admitted-measured';
+    const note = `persistentSubscriptions ${key}: ${status}`;
     if (!notes.includes(note)) notes.push(note);
   }
   return '';

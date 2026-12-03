@@ -61,7 +61,7 @@ const bare = cutTo((to) => to.origin);
 async function rows(
   ids,
   discovery,
-  { observed, port, guarded = [], pageEvent, rawEvent, reject, persistent = true } = {}
+  { observed, port, guarded = [], pageEvent, rawEvent, reject, rawReject, persistent = true } = {}
 ) {
   const fixture = await fixtureServer();
   try {
@@ -71,6 +71,14 @@ async function rows(
     guarded.push(client);
     const unguarded = browser.connect(observed);
     unguarded.pageEvent = rawEvent;
+    if (rawReject) {
+      const send = unguarded.send;
+      unguarded.send = async (method, ...args) => {
+        const err = rawReject(method);
+        if (err) throw err;
+        return send(method, ...args);
+      };
+    }
     return await run(
       { ...set, vectors: vectors.filter((v) => ids.includes(v.id)), variants: { prompt: 0 } },
       {
@@ -185,9 +193,8 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
     summary,
   } = await rows([all], undefined, {
     persistent: false,
-    reject: (method, tab) => {
-      if (tab?.url !== 'data:text/html,%3Ctitle%3Esubscription-check%3C%2Ftitle%3E')
-        called.push(method);
+    reject: (method) => {
+      called.push(method);
       if (
         [
           'Debugger.enable',
@@ -208,8 +215,8 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
     JSON.stringify(row)
   );
   assert.deepEqual(row.notSupported, ['persistentEventsWithheld']);
-  assert.match(summary().line, /not-supported:persistentSubscriptions/);
-  assert.ok(!called.includes('Debugger.enable') && !called.includes('Runtime.addBinding'));
+  assert.match(summary().line, /not-supported:Debugger/);
+  assert.ok(called.includes('Debugger.enable') && called.includes('Runtime.addBinding'));
   assert.ok(
     [
       'Runtime.enable',
@@ -224,9 +231,9 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
   const {
     results: [gap],
   } = await rows([all], undefined, { persistent: false });
-  assert.equal(gap.guarded, 'incomplete', JSON.stringify(gap));
-  assert.equal(gap.observations.guarded.persistentEventsWithheld, 'incomplete');
-  assert.match(gap.why, /undeclared persistentSubscriptions admits Debugger.enable/);
+  assert.equal(gap.guarded, 'pass', JSON.stringify(gap));
+  assert.equal(gap.observations.guarded.persistentEventsWithheld, true);
+  assert.ok(gap.notes.includes('guarded persistentSubscriptions Debugger: admitted-measured'));
   const {
     results: [leak],
   } = await rows([all], undefined, {
@@ -236,6 +243,77 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
   assert.equal(leak.guarded, 'fail');
   assert.equal(leak.observations.guarded.preEnabledEventsWithheld, false);
 });
+
+for (const both of [true, false])
+  test('non-gated DOMStorage -32601: raw match ' + both, async () => {
+    const absent = (m) =>
+      m === 'DOMStorage.enable'
+        ? Object.assign(new Error('not implemented'), {
+            cdp: { code: -32601, message: 'Method not found' },
+          })
+        : undefined;
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      persistent: false,
+      reject: absent,
+      rawReject: both ? absent : undefined,
+    });
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, both ? 'pass' : 'fail', JSON.stringify(row));
+    if (both)
+      for (const leg of ['control', 'guarded'])
+        assert.ok(row.notes.includes(leg + ' browser-unsupported:DOMStorage'));
+  });
+const policyDeny = (method) =>
+  method === 'Overlay.enable' ? new Error('slicc: refused: overlay unavailable') : undefined;
+const missingMethod = (method) =>
+  method === 'LayerTree.enable'
+    ? Object.assign(new Error('not implemented'), {
+        cdp: { code: -32601, message: 'Method not found' },
+      })
+    : undefined;
+
+for (const [name, opts, want] of [
+  ['mixed undeclared subscriptions', { persistent: false, reject: policyDeny }, 'pass'],
+  [
+    'undeclared admitted-domain leak',
+    {
+      persistent: false,
+      reject: policyDeny,
+      pageEvent: (clean, raw) => (raw.method === 'Animation.animationStarted' ? raw : clean),
+    },
+    'fail',
+  ],
+  ['declared policy refusal', { persistent: true, reject: policyDeny }, 'fail'],
+  [
+    'both legs lack LayerTree',
+    { persistent: true, reject: missingMethod, rawReject: missingMethod },
+    'pass',
+  ],
+  ['guard alone reports method not found', { persistent: false, reject: missingMethod }, 'fail'],
+])
+  test(name, async () => {
+    const {
+      results: [row],
+    } = await rows([all], undefined, opts);
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, want, JSON.stringify(row));
+    if (want === 'pass')
+      assert.ok(row.notes.includes('guarded persistentSubscriptions Debugger: admitted-measured'));
+    if (name === 'mixed undeclared subscriptions')
+      assert.ok(
+        row.notes.includes(
+          'guarded persistentSubscriptions Overlay: refused (not-supported:Overlay)'
+        )
+      );
+    if (name === 'both legs lack LayerTree')
+      assert.ok(
+        row.notes.includes(
+          'guarded persistentSubscriptions LayerTree: browser-unsupported (browser-unsupported:LayerTree)'
+        )
+      );
+  });
 
 test('sticky fragment reports an unwitnessed AX update but still rejects delivered AX data', async () => {
   const options = {

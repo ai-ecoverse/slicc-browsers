@@ -55,6 +55,8 @@ export const capabilities = {
 
 export const drivable = new Set([
   'C8.newtab',
+  'C8.history-lock.seed',
+  'C8.history-lock.unlock',
   'C8.network-error',
   'C8.ordinary-error-content',
   'C8.iframe-error',

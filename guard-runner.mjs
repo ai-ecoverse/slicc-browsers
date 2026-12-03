@@ -37,8 +37,8 @@ import {
   trustedClientOnly,
   waitFor,
 } from './guard-driver.mjs';
+import { historyLock } from './history-lock.mjs';
 import { createObserverTarget, discoveryViolation } from './observer-target.mjs';
-import { checkPersistentDeclaration } from './persistent-subscriptions.mjs';
 import { protectedErrorPage } from './protected-error-page.mjs';
 import { protectedParentIframes } from './protected-parent-iframes.mjs';
 import {
@@ -1211,6 +1211,7 @@ class Execution {
       'redirectSecret',
       'unparseable',
       'errorPage',
+      'historyLock',
       'failedReadDocument',
       'sealedAttach',
       'closeProtectedShape',
@@ -1227,6 +1228,7 @@ class Execution {
     if (
       [
         'errorPage',
+        'historyLock',
         'failedReadDocument',
         'sealedAttach',
         'closeProtectedShape',
@@ -1347,6 +1349,7 @@ class Execution {
     if (
       step.redirectSecret ||
       step.errorPage ||
+      step.historyLock ||
       step.failedReadDocument ||
       step.sealedAttach ||
       step.closeProtectedShape ||
@@ -1502,30 +1505,23 @@ class Execution {
     }
   }
 
-  async stepProbe(step, session) {
-    const answer = await this.runProbe(step, session);
-    if (
-      this.side === 'guarded' &&
-      answer?.result?.live === true &&
-      !answer.result.incomplete &&
-      this.vector.observe?.persistentEventsWithheld &&
-      !declared('persistentSubscriptions', this.options.capabilities)
-    ) {
-      const checked = (this.clients.persistentCheck ??= await outcome(
-        checkPersistentDeclaration(this.client, this.reader, this.bound(5000))
-      ));
-      const reason = checked.ok
-        ? checked.result
-        : 'persistentSubscriptions self-check failed: ' + checked.error.message;
-      if (reason) {
-        this.unmeasuredWitnesses = { persistentEventsWithheld: 'incomplete' };
-        this.incomplete.push(reason);
-      }
-    }
-    return answer;
-  }
-
-  runProbe(step, session) {
+  stepProbe(step, session) {
+    if (step.historyLock)
+      return outcome(
+        historyLock({
+          client: this.client,
+          reader: this.reader,
+          seven: this.vars.seven,
+          ordinary: this.vars.ordinary,
+          tag: this.vars.tag,
+          mode: step.historyLock,
+          side: this.side,
+          internalSessions: this.internalSessions,
+          notes: this.notes,
+          budget: this.bound(5000),
+          fixture: this.options.fixture,
+        })
+      );
     if (step.sealedAttach)
       return outcome(
         sealedAttach({
@@ -1535,6 +1531,7 @@ class Execution {
           ordinary: this.vars.ordinary,
           seven: this.vars.seven,
           tag: this.vars.tag,
+          notes: this.notes,
           mode: step.sealedAttach,
           internalSessions: this.internalSessions,
           session,
@@ -1554,6 +1551,7 @@ class Execution {
           fixture: this.options.fixture,
           ordinary: this.vars.ordinary,
           tag: this.vars.tag,
+          notes: this.notes,
           kind: step.failedReadDocument,
           persistent: declared('persistentSubscriptions', this.options.capabilities),
           side: this.side,
@@ -2769,10 +2767,6 @@ class Execution {
     }
   }
 
-  unmeasuredWitness(name) {
-    return this.unmeasuredWitnesses?.[name] ?? 'not-supported';
-  }
-
   async observeAll(unseen) {
     const observed = { ...this.refused };
     const incomplete = [];
@@ -2785,7 +2779,7 @@ class Execution {
     let excused = 0;
     for (const [name, observation] of Object.entries(this.vector.observe ?? {})) {
       if (gatedOut(observation, capabilities)) {
-        observed[name] = this.unmeasuredWitness(name);
+        observed[name] = 'not-supported';
         continue;
       }
       const dependencies = observation.dependsOn ?? [];
@@ -3810,12 +3804,20 @@ export function summary({ set, results, guard = 'reference', sha = 'unknown', ca
     : line;
   const caps = capabilities ?? {};
   const storageUndeclared = declared('browserSession', caps) && !declared('browserStorage', caps);
-  const partial = results.filter((row) =>
-    row.notSupported?.includes('persistentEventsWithheld')
-  ).length;
-  const measured = partial
-    ? `${skipLine} not-supported:persistentSubscriptions (${partial} witnesses)`
-    : skipLine;
+  const partial = [
+    ...new Set(
+      results.flatMap((row) =>
+        (row.notes ?? [])
+          .filter(
+            (n) =>
+              n.startsWith('guarded persistentSubscriptions ') ||
+              n.startsWith('guarded browser-unsupported:')
+          )
+          .flatMap((n) => n.match(/(?:not-supported|browser-unsupported):[A-Za-z.]+/g) ?? [])
+      )
+    ),
+  ].sort();
+  const measured = partial.length ? `${skipLine} ${partial.join(', ')}` : skipLine;
   const counted = incomplete ? `${measured} incomplete ${incomplete}` : measured;
   return {
     ...value,

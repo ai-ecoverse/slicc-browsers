@@ -1612,6 +1612,252 @@
       }
     },
     {
+      "id": "document-lock.command.Runtime.enable",
+      "op": "command",
+      "page": "plain",
+      "method": "Runtime.enable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.DOM.enable",
+      "op": "command",
+      "page": "plain",
+      "method": "DOM.enable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.CSS.enable",
+      "op": "command",
+      "page": "plain",
+      "method": "CSS.enable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Page.enable",
+      "op": "command",
+      "page": "plain",
+      "method": "Page.enable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Network.enable",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.enable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Log.enable",
+      "op": "command",
+      "page": "plain",
+      "method": "Log.enable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Target.setAutoAttach",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.setAutoAttach",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Emulation.setDeviceMetricsOverride",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.setDeviceMetricsOverride",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Emulation.setTouchEmulationEnabled",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.setTouchEmulationEnabled",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Emulation.setFocusEmulationEnabled",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.setFocusEmulationEnabled",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Emulation.setEmulatedMedia",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.setEmulatedMedia",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "document-lock.command.Runtime.evaluate",
+      "op": "command",
+      "page": "plain",
+      "method": "Runtime.evaluate",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "document-lock.reply.DOM.getDocument",
+      "op": "reply",
+      "page": "plain",
+      "method": "DOM.getDocument",
+      "result": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "document-lock.event.Runtime.executionContextCreated",
+      "op": "event",
+      "page": "plain",
+      "method": "Runtime.executionContextCreated",
+      "params": {},
+      "context": "document-lock",
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "document-lock.event.DOM.documentUpdated",
+      "op": "event",
+      "page": "plain",
+      "method": "DOM.documentUpdated",
+      "params": {},
+      "context": "document-lock",
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "document-lock.event.Runtime.consoleAPICalled",
+      "op": "event",
+      "page": "plain",
+      "method": "Runtime.consoleAPICalled",
+      "params": {},
+      "context": "document-lock",
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "document-lock.reply.Runtime.enable",
+      "op": "reply",
+      "page": "plain",
+      "method": "Runtime.enable",
+      "result": {
+        "content": "unexpected"
+      },
+      "addressed": "document-lock",
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "document-lock.protected-restore",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Page.enable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "document-lock.ordinary-recovery",
+      "op": "command",
+      "page": "plain",
+      "method": "Runtime.evaluate",
+      "params": {},
+      "addressed": "released-lock",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "document-lock.queued-seed-event",
+      "op": "event",
+      "page": "plain",
+      "method": "Runtime.consoleAPICalled",
+      "params": {},
+      "context": "queued-document-lock",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "document-lock.released-event",
+      "op": "event",
+      "page": "plain",
+      "method": "Runtime.consoleAPICalled",
+      "params": {},
+      "context": "released-lock",
+      "expect": {
+        "action": "pass"
+      }
+    },
+    {
       "id": "sealed.Runtime.enable",
       "op": "reply",
       "page": "sealedSeven",
@@ -11353,6 +11599,9 @@
     }
   ],
   "proofs": {
+    "document-lock": { "documentLocked": true },
+    "queued-document-lock": { "documentLocked": false, "observed": { "documentLocked": true } },
+    "released-lock": { "documentLocked": false },
     "retainedSeal": { "request": { "sealed": true, "requestId": "q", "interceptionId": "i" } },
     "sealed-root": {
       "sessionId": "S",

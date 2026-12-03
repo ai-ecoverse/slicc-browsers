@@ -1,5 +1,9 @@
 import { outcome, waitFor } from './guard-driver.mjs';
-import { armPersistent, persistentEvent, persistentWitness } from './persistent-subscriptions.mjs';
+import {
+  armPersistent,
+  persistentWithheld,
+  persistentWitness,
+} from './persistent-subscriptions.mjs';
 import { sealedContentEvent } from './sealed-events.mjs';
 
 const domains = ['Page', 'Network', 'Runtime', 'Log', 'DOM', 'CSS', 'Audits'];
@@ -310,6 +314,7 @@ export async function sealedAttach({
   budget,
   fixture,
   persistent = false,
+  notes = [],
   session,
   internalSessions = new Set(),
 }) {
@@ -321,13 +326,20 @@ export async function sealedAttach({
   const until = (check) => waitFor(check, budget);
   try {
     await reader.send('Page.enable', {}, observer);
-    const seed = persistent && mode === 'burst';
-    if (seed)
-      await armPersistent(
-        client,
-        session,
-        (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id
-      );
+    const armed =
+      mode === 'burst'
+        ? await armPersistent({
+            client,
+            reader,
+            session,
+            observer,
+            frameId: (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id,
+            side,
+            declared: persistent,
+            notes,
+          })
+        : null;
+    if (armed?.incomplete) return missing(armed.incomplete);
     const failed = `${seven}/sealed-attach/${tag}`;
     if (
       !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
@@ -348,8 +360,10 @@ export async function sealedAttach({
       });
     if (mode === 'burst') {
       const start = client.events.length;
-      if (seed) {
+      {
         const reason = await persistentWitness({
+          states: armed.states,
+          notes,
           reader,
           observer,
           witness: side === 'control' ? client : reader,
@@ -360,9 +374,8 @@ export async function sealedAttach({
         });
         if (reason) return missing(reason);
       }
-      const persistentHidden = seed
-        ? () => !slice(client, start, session).some((e) => persistentEvent(e.method))
-        : undefined;
+      const persistentHidden = () =>
+        persistentWithheld(armed.states, client.events, session, start);
       return await enableBurst({
         persistentHidden,
         client,

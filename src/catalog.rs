@@ -246,8 +246,17 @@ pub struct ProtectedOrigins {
     pub sealed_events: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_preload_sources: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document_lock: Option<DocumentLockRule>,
     #[serde(default = "default_protected_refusal")]
     pub refusal: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentLockRule {
+    pub commands: String,
+    pub withhold_events: String,
 }
 
 fn default_protected_refusal() -> String {

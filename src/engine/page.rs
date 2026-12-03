@@ -256,6 +256,17 @@ pub(super) struct Partition<'a> {
 }
 
 impl Partition<'_> {
+    pub(super) fn with_document_lock(mut self, locked: bool) -> Self {
+        if let Some(root) = self
+            .root
+            .filter(|_| locked)
+            .and_then(|id| self.frames.get_mut(id))
+        {
+            root.class.sealed = true;
+        }
+        self
+    }
+
     pub(super) fn protected_root(&self) -> bool {
         self.root
             .and_then(|id| self.frames.get(id))

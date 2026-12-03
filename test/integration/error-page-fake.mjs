@@ -202,6 +202,15 @@ export function chrome({ denyShapes = false } = {}) {
     return created;
   };
   const evaluate = (tab, expression) => {
+    if (expression.includes('element.animate(')) {
+      const marker = /console\.log\('([^']+)'\)/.exec(expression)[1];
+      publish(tab, 'Runtime.consoleAPICalled', { args: [{ value: marker }] });
+      publish(tab, 'Console.messageAdded', { message: { text: marker } });
+      publish(tab, 'LayerTree.layerTreeDidChange', { layers: [{ layerId: 'visible' }] });
+      publish(tab, 'Animation.animationStarted', { animation: { id: marker } });
+      publish(tab, 'Media.playerCreated', { player: { playerId: marker } });
+      return { result: { value: true } };
+    }
     if (/^document\.getElementById\('[^']+'\)$/.test(expression))
       return { result: { type: 'object', objectId: 'ax-button' } };
     const ax = /\.setAttribute\('aria-label','([^']+)'\)/.exec(expression)?.[1];
@@ -305,6 +314,8 @@ export function chrome({ denyShapes = false } = {}) {
       await navigate(tab, tab.url, true);
       return {};
     }
+    if (method === 'Input.dispatchKeyEvent' && params.key === 'Escape')
+      publish(tab, 'Overlay.inspectModeCanceled', {});
     if (method === 'Runtime.addBinding') {
       sessions.get(sessionId).binding = params;
       return {};

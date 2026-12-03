@@ -407,7 +407,9 @@ impl Engine {
         {
             return Err("invalid reply facts".into());
         }
-        let page = self.partition(&facts.page)?;
+        let page = self
+            .partition(&facts.page)?
+            .with_document_lock(facts.addressed["documentLocked"] == true);
         let mixed = page.mixed();
         let root_sealed = page.root_sealed();
         let tree = matches!(

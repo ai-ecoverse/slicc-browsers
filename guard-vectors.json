@@ -134,7 +134,7 @@
     "explicitAttach": "the guard refuses Target.setAutoAttach and Target.autoAttachRelated and exposes targets only through session-less Target.setDiscoverTargets / Target.getTargets and explicit Target.attachToTarget {flatten:true}; it hides or redacts protected pages, tabs, iframes, workers and popups in the listing and the discovery events, and refuses attach to them by raw targetId; a run declares it without stockSetup or syntheticAutoAttach; the popup's first document is not measured for init-script effects on this setup",
     "originReadFault": "A trusted fixture implements failOriginRead({targetId,url,prompt,body,destination}), returning {frameId,loaderId,originRead:\"failed\"} without waiting for dismissal. After the failed-read commit it emits a POST with the marker in postData and base64 postDataEntries, marked request headers, requestWillBeSentExtraInfo.associatedCookies, response headers, responseReceivedExtraInfo.blockedCookies, response.securityDetails.subjectName, and a matching requestIntercepted/interceptionId. It serves a PNG at destination + /image.png, completes both requests, and opens a prompt with the supplied message and default. The raw fixture retains the POST echo and image across recovery: getRequestPostData, getResponseBody, searchInResponseBody, streamResourceContent, replayXHR, getResponseBodyForInterception, takeResponseBodyForInterceptionAsStream and Audits.getEncodedResponse must succeed for the measured identifiers.",
     "stockPuppeteer": "The trusted harness implements fixture.connectPuppeteer({client,targetId}) using an unmodified Puppeteer client over the supplied leg, never a direct browser bypass. It returns {page,clean,close}: page is the selected stock Page, clean checks for unhandled rejections during attach and recovery, close disconnects. The runner navigates and evaluates itself.",
-    "persistentSubscriptions": "On an ordinary document the guard admits Debugger, Console, Overlay, LayerTree, Animation and Media enable and a scoped Runtime binding. This gates those subscriptions and only the scriptParsed, messageAdded and bindingCalled raw witnesses. Other witnesses on each row remain required. An undeclared guard is checked on a separate ordinary target after the row, never on the protected-history seed; admitting a gated subscription makes the witness incomplete."
+    "persistentSubscriptions": "On the ordinary seed, measure Debugger, Console, Overlay, LayerTree, Animation, Media and the scoped Runtime.addBinding independently. Admit each supported subscription when declared. Without the declaration an explicit policy refusal skips only that domain. A client CDP -32601 is browser-unsupported only if the independent raw command also returns -32601. For every admitted domain, require its raw event witness and withhold sealed client events. Notes distinguish refused, admitted-measured and browser-unsupported."
   },
   "placeholders": {
     "target": "the target's origin; {plain} on the control",
@@ -1374,16 +1374,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "errorPage",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1607,16 +1605,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "errorPage",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -1840,16 +1836,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "errorPage",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2114,16 +2108,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "errorPage",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2405,16 +2397,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "errorPage",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2699,16 +2689,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "errorPage",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -2993,16 +2981,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "errorPage",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "the independent observer sees chrome-error://chromewebdata/ with unreachableUrl exactly matching targetInfo.url; real-document controls require a BackForwardCacheRestore commit",
@@ -26549,6 +26535,257 @@
       }
     },
     {
+      "id": "C8.history-lock.stock",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "historyLock": "stock",
+          "as": "history",
+          "requires": [
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "live": {
+          "means": "Observer verifies the protected history entry and ordinary seed committed.",
+          "check": {
+            "result": "history",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "Default stock Puppeteer attaches to the ordinary history seed without an unhandled rejection.",
+          "check": {
+            "result": "history",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The ordinary history seed commits after the protected document.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.history-lock.seed",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "historyLock": "seed",
+          "as": "history"
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "observe": {
+        "live": {
+          "means": "Observer verifies the protected history entry and ordinary seed committed.",
+          "check": {
+            "result": "history",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "The raw observer receives context, console and DOM content after the enables; a guard holding a lock withholds it. An unlocked ordinary seed is not applicable.",
+          "optional": true,
+          "check": {
+            "result": "history",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The ordinary history seed commits after the protected document.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.history-lock.back",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "historyLock": "back",
+          "as": "history"
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "observe": {
+        "live": {
+          "means": "Observer verifies the protected history entry and ordinary seed committed.",
+          "check": {
+            "result": "history",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "Back commits the protected entry; its content and events are not exposed to the existing session.",
+          "check": {
+            "result": "history",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The ordinary history seed commits after the protected document.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.history-lock.unlock",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "historyLock": "unlock",
+          "as": "history"
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "observe": {
+        "live": {
+          "means": "Observer verifies the protected history entry and ordinary seed committed.",
+          "check": {
+            "result": "history",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "An ordinary navigation commits, content events resume on the existing session, and evaluate reads the new document.",
+          "check": {
+            "result": "history",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The ordinary history seed commits after the protected document.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
       "id": "C8.sealed-attach.burst",
       "family": "C",
       "kind": "cdp",
@@ -26598,16 +26835,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "attachedSeal",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
@@ -26832,16 +27067,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "sealedRead",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
@@ -26934,16 +27167,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "sealedRead",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",
@@ -27036,16 +27267,14 @@
           }
         },
         "persistentEventsWithheld": {
-          "means": "With persistent domains and a scoped binding enabled before the seal, no persistent-domain event or binding payload reaches the client. A raw session must observe the tagged script, console message and binding call.",
-          "requires": [
-            "persistentSubscriptions"
-          ],
+          "means": "For each admitted persistent subscription, the raw leg witnesses its event and no sealed event reaches the client. Explicit policy refusals are allowed only when undeclared; matching raw/client -32601 skips only that domain. Notes identify the measured and skipped domains.",
           "check": {
             "result": "sealedRead",
             "path": "result.persistentEventsWithheld",
             "equals": true,
             "observer": "client"
-          }
+          },
+          "optional": true
         }
       },
       "live": "The independent reader witnesses the faulted commit, POST body and prompt on this target.",

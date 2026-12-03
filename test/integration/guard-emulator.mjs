@@ -552,6 +552,8 @@ function emulatedGuardPlain(browser, options = {}) {
   const shields = new Map();
   const readyShields = new Map();
   const sessions = new Map();
+  const tabSessions = new Set();
+  const privateTabPages = new Set();
   const leakedSessions = new Set();
   const frames = new Map();
   const navigating = new Set();
@@ -883,6 +885,26 @@ function emulatedGuardPlain(browser, options = {}) {
         cursor++;
         options.trace?.push({ at: Date.now(), event });
         if (
+          privateTabPages.has(event.sessionId) ||
+          (event.method === 'Target.detachedFromTarget' &&
+            privateTabPages.delete(event.params.sessionId))
+        )
+          continue;
+        if (
+          event.method === 'Target.attachedToTarget' &&
+          tabSessions.has(event.sessionId) &&
+          event.params.targetInfo.type === 'page' &&
+          catalog &&
+          (await decision(event.params.targetInfo.targetId))
+        ) {
+          const sid = event.params.sessionId;
+          privateTabPages.add(sid);
+          if (event.params.waitingForDebugger)
+            await client.send('Runtime.runIfWaitingForDebugger', {}, sid).catch(() => {});
+          await client.send('Target.detachFromTarget', { sessionId: sid }).catch(() => {});
+          continue;
+        }
+        if (
           options.hideOpened &&
           event.method === 'Target.attachedToTarget' &&
           pages.has(event.params.targetInfo?.openerId)
@@ -992,9 +1014,12 @@ function emulatedGuardPlain(browser, options = {}) {
               waiter.resolve(exposed);
             }
         }
+        if (event.method === 'Target.detachedFromTarget')
+          tabSessions.delete(event.params.sessionId);
         if (event.method !== 'Target.attachedToTarget') continue;
         const info = event.params.targetInfo;
         sessions.set(event.params.sessionId, info.targetId);
+        if (info.type === 'tab') tabSessions.add(event.params.sessionId);
         if (event.params.waitingForDebugger) children.add(event.params.sessionId);
         if (!pages.has(info.targetId) && !pages.has(info.openerId))
           foreign.add(event.params.sessionId);
@@ -1271,6 +1296,10 @@ function emulatedGuardPlain(browser, options = {}) {
         method === 'Target.attachToTarget' ||
         ((!options.closeProtected || options.refuseClose) && method === 'Target.closeTarget')) &&
       method !== 'Target.attachToTarget' &&
+      !(
+        tabSessions.has(sessionId) &&
+        (method === 'Target.setAutoAttach' || method === 'Runtime.runIfWaitingForDebugger')
+      ) &&
       (await decision(targetId))
     )
       throw refusal('protected target');

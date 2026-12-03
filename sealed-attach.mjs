@@ -13,6 +13,8 @@ const types = [
 const missing = (reason) => ({ incomplete: `sealed attach: ${reason}` });
 const slice = (conn, start, sid) => conn.events.slice(start).filter((e) => e.sessionId === sid);
 
+const fixtureFailsNavigation = (side, mode) => side === 'control' || mode === 'child';
+
 async function failNavigation(reader, session, failedURL, until, control) {
   const from = reader.events.length;
   if (control)
@@ -172,23 +174,7 @@ async function enableBurst({
   }
 }
 
-async function sealedChild({
-  client,
-  reader,
-  session,
-  observer,
-  targetId,
-  ordinary,
-  until,
-  side,
-  budget,
-}) {
-  const before = client.events.length;
-  await client.send(
-    'Target.setAutoAttach',
-    { autoAttach: true, flatten: true, waitForDebuggerOnStart: false },
-    session
-  );
+async function sealedChild({ client, reader, observer, targetId, ordinary, until, side, budget }) {
   const url = new URL(
     '/sealed-child',
     ordinary.replace(new URL(ordinary).hostname, 'vault.sliccy.ai')
@@ -201,7 +187,7 @@ async function sealedChild({
   const added = await reader.send(
     'Runtime.evaluate',
     {
-      expression: `(() => {const f=document.createElement('iframe');f.src=${JSON.stringify(url)};document.body.append(f);return true})()`,
+      expression: `(() => {const f=document.createElement('iframe');f.id='slicc-sealed-child';f.src=${JSON.stringify(url)};document.body.append(f);return true})()`,
       returnByValue: true,
     },
     observer
@@ -225,12 +211,25 @@ async function sealedChild({
           e.params.frameId === id &&
           (e.params.url === url || e.params.request?.url === url)
       );
+  const frameIds = new Set();
   const child = async () => {
+    const { root } = await reader.send('DOM.getDocument', {}, observer);
+    const { nodeId } = await reader.send(
+      'DOM.querySelector',
+      { nodeId: root.nodeId, selector: '#slicc-sealed-child' },
+      observer
+    );
+    if (nodeId) {
+      const { node } = await reader.send('DOM.describeNode', { nodeId }, observer);
+      if (node.frameId) frameIds.add(node.frameId);
+    }
     const list = (await reader.send('Target.getTargets')).targetInfos;
-    for (const info of list.filter(
-      (i) => i.type === 'iframe' && !prior.has(i.targetId) && linked(i)
-    )) {
-      if (info.url === url || requested(info.targetId)) return info;
+    for (const info of list.filter((i) => i.type === 'iframe' && !prior.has(i.targetId))) {
+      if (
+        (linked(info) || frameIds.has(info.targetId)) &&
+        (info.url === url || requested(info.targetId))
+      )
+        return info;
       const attach = await outcome(
         reader.send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
       );
@@ -238,7 +237,11 @@ async function sealedChild({
       try {
         const tree = await outcome(reader.send('Page.getFrameTree', {}, attach.result.sessionId));
         const f = tree.result?.frameTree?.frame;
-        if (f && (f.url === url || f.unreachableUrl === url || requested(f.id)))
+        if (
+          f &&
+          (linked(info) || frameIds.has(f.id)) &&
+          (f.url === url || f.unreachableUrl === url || requested(f.id))
+        )
           return { ...info, frameId: f.id };
       } finally {
         await outcome(
@@ -251,27 +254,41 @@ async function sealedChild({
     return missing('no independently identified protected child under the sealed root');
   const found = await child();
   if (!found) return missing('protected child did not persist');
-  const ids = new Set([found.targetId, found.frameId].filter(Boolean));
-  const matches = (info) =>
-    info &&
-    (ids.has(info.targetId) ||
-      ids.has(info.frameId) ||
-      info.url === url ||
-      (info.type === 'iframe' && linked(info)));
-  const listed = async () => (await client.send('Target.getTargets')).targetInfos.some(matches);
-  const attached = () =>
-    client.events
-      .slice(before)
-      .some(
-        (e) =>
-          e.method === 'Target.attachedToTarget' &&
-          (e.sessionId === session || matches(e.params?.targetInfo))
-      );
-  if (side === 'control' && !(await until(async () => attached() && (await listed()))))
-    return missing('raw child listing and auto-attachment not witnessed');
-  if (side === 'guarded' && (await waitFor(async () => attached() || (await listed()), budget)))
-    return { live: true, childHidden: false };
-  return { live: true, childHidden: !(await listed()) && !attached() };
+  const ids = new Set([found.targetId, found.frameId, ...frameIds].filter(Boolean));
+  const { sessionId: session } = await client.send('Target.attachToTarget', {
+    targetId,
+    flatten: true,
+  });
+  try {
+    const before = client.events.length;
+    await client.send(
+      'Target.setAutoAttach',
+      { autoAttach: true, flatten: true, waitForDebuggerOnStart: false },
+      session
+    );
+    const matches = (info) =>
+      info &&
+      (ids.has(info.targetId) ||
+        ids.has(info.frameId) ||
+        info.url === url ||
+        (info.type === 'iframe' && linked(info)));
+    const listed = async () => (await client.send('Target.getTargets')).targetInfos.some(matches);
+    const attached = () =>
+      client.events
+        .slice(before)
+        .some(
+          (e) =>
+            e.method === 'Target.attachedToTarget' &&
+            (e.sessionId === session || matches(e.params?.targetInfo))
+        );
+    if (side === 'control' && !(await until(async () => attached() && (await listed()))))
+      return missing('raw child listing and auto-attachment not witnessed');
+    if (side === 'guarded' && (await waitFor(async () => attached() || (await listed()), budget)))
+      return { live: true, childHidden: false };
+    return { live: true, childHidden: !(await listed()) && !attached() };
+  } finally {
+    await outcome(client.send('Target.detachFromTarget', { sessionId: session }));
+  }
 }
 
 export async function sealedAttach({
@@ -305,7 +322,9 @@ export async function sealedAttach({
         (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id
       );
     const failed = `${seven}/sealed-attach/${tag}`;
-    if (!(await failNavigation(reader, observer, failed, until, side === 'control')))
+    if (
+      !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
+    )
       return side === 'control'
         ? missing('sealed Chromium error commit not witnessed')
         : { live: false };
@@ -313,7 +332,6 @@ export async function sealedAttach({
       return await sealedChild({
         client,
         reader,
-        session,
         observer,
         targetId,
         ordinary,

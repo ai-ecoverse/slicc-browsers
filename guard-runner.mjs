@@ -2240,6 +2240,21 @@ class Execution {
     );
   }
 
+  async openTab(step, url, client) {
+    const stockAttach = this.vector.trigger.some((action) => action.sealedAttach === 'puppeteer');
+    const observerChild = this.vector.trigger.some((action) => action.sealedAttach === 'child');
+    const tab = await this.create(
+      url,
+      step.context ?? this.vars.context,
+      observerChild ? this.reader : client,
+      step.background ?? true,
+      stockAttach || observerChild
+    );
+    this.sessions.page = tab.sessionId;
+    this.pageTarget = tab.targetId;
+    return { ok: true, result: tab };
+  }
+
   async page(step, session, phase) {
     const client = this.actor();
     this.actionEventStart = client.events.length;
@@ -2250,19 +2265,7 @@ class Execution {
       phase === 'trigger' && url
         ? `try { navigator.sendBeacon(${q(`${this.vars.log}/live?tag=${this.vars.tag}&step=pre&to=`)} + encodeURIComponent(${q(url)})); } catch {}`
         : '';
-    if (step.page === 'tab') {
-      const newWindow = this.vector.trigger.some((action) => action.sealedAttach === 'puppeteer');
-      const tab = await this.create(
-        url,
-        step.context ?? this.vars.context,
-        client,
-        step.background ?? true,
-        newWindow
-      );
-      this.sessions.page = tab.sessionId;
-      this.pageTarget = tab.targetId;
-      return { ok: true, result: tab };
-    }
+    if (step.page === 'tab') return this.openTab(step, url, client);
     if (pre && step.page !== 'framed') this.preSent.push(url);
     if (step.page === 'navigate') {
       if (pre) await this.evaluate(pre, session, client);

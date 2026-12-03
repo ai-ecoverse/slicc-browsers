@@ -4,6 +4,7 @@ import { setImmediate as turn } from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 import catalog from '../../catalog.json' with { type: 'json' };
 import { fixtureServer } from '../../fixture-server.mjs';
+import { waitFor } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { connect, launch, origins } from './cdp-client.mjs';
@@ -68,6 +69,61 @@ async function connectPuppeteer({ client, targetId }) {
     throw error;
   }
 }
+
+test('stock tab initialization cannot expose or read an actual protected page', async () => {
+  const info = { targetId: 'tab', type: 'tab', url: 'https://seven.sliccy.ai/private' };
+  const page = { targetId: 'protected-page', type: 'page', url: info.url };
+  const wire = { events: [], send: async () => ({}) };
+  const reader = {
+    events: [],
+    send: async (method, params) =>
+      method === 'Target.getTargetInfo'
+        ? { targetInfo: params.targetId === 'tab' ? info : page }
+        : {},
+  };
+  const guard = emulatedGuard(
+    { client: wire, unguarded: reader },
+    { protectedOrigins: catalog.protectedOrigins }
+  );
+  try {
+    wire.events.push({
+      method: 'Target.attachedToTarget',
+      params: { sessionId: 'tab-s', targetInfo: info },
+    });
+    assert.ok(await waitFor(() => guard.client.events.length > 0, 500));
+    await guard.client.send(
+      'Target.setAutoAttach',
+      { autoAttach: true, flatten: true, waitForDebuggerOnStart: false },
+      'tab-s'
+    );
+    await guard.client.send('Runtime.runIfWaitingForDebugger', {}, 'tab-s');
+    await assert.rejects(
+      guard.client.send('Runtime.evaluate', { expression: '1' }, 'tab-s'),
+      /slicc: refused:/
+    );
+    wire.events.push(
+      {
+        method: 'Target.attachedToTarget',
+        sessionId: 'tab-s',
+        params: { sessionId: 'private', targetInfo: page, waitingForDebugger: true },
+      },
+      {
+        method: 'Runtime.consoleAPICalled',
+        sessionId: 'private',
+        params: { args: [{ value: 'private-content' }] },
+      },
+      { method: 'Target.detachedFromTarget', sessionId: 'tab-s', params: { sessionId: 'private' } },
+      { method: 'Page.loadEventFired', sessionId: 'tab-s', params: { timestamp: 1 } }
+    );
+    assert.ok(
+      await waitFor(() => guard.client.events.some((e) => e.method === 'Page.loadEventFired'), 500)
+    );
+    assert.ok(!JSON.stringify(guard.client.events).includes('private-content'));
+    assert.ok(!guard.client.events.some((e) => e.params.sessionId === 'private'));
+  } finally {
+    await guard.stop();
+  }
+});
 
 for (const [mode, mutant] of [
   ['burst', false],

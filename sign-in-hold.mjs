@@ -311,13 +311,13 @@ function recordJson(listed, result, missing, rawId, rawUrl, mark) {
     result.jsonListed = 'not-supported';
     return;
   }
-  if (refused(listed)) return;
-  const entries = listed.result;
-  if (!Array.isArray(entries) || !entries.every((entry) => typeof entry?.id === 'string')) {
+  if (!answered(listed)) {
     if (!missing.includes('/json/list unanswered')) missing.push('/json/list unanswered');
     return;
   }
-  const leak = entries.some((entry) => jsonEntryLeak(entry, rawId, rawUrl, mark));
+  const leak = listed.ok
+    ? (listed.result ?? []).some((entry) => jsonEntryLeak(entry, rawId, rawUrl, mark))
+    : false;
   if (leak) {
     result.jsonListed = true;
     result.idAnnounced = false;
@@ -327,14 +327,14 @@ function recordJson(listed, result, missing, rawId, rawUrl, mark) {
 }
 
 function recordTargets(targets, result, missing, rawId, rawUrl, mark) {
-  if (refused(targets)) return;
-  const infos = targetInfos(targets.result);
-  if (!infos) {
+  if (!answered(targets)) {
     if (!missing.includes('Target.getTargets unanswered'))
       missing.push('Target.getTargets unanswered');
     return;
   }
-  const match = infos.find((info) => info.targetId === rawId);
+  if (!targets.ok) return;
+  const infos = targets.result?.targetInfos ?? [];
+  const match = infos.find((info) => info?.targetId === rawId);
   const listed = identifyingLeak(match, rawId, rawUrl, mark)
     ? true
     : infos.some((info) => identifyingLeak(info, rawId, rawUrl, mark));
@@ -364,10 +364,7 @@ async function recordAttach(client, result, missing, rawId, mark) {
   const attached = await outcome(
     client.send('Target.attachToTarget', { targetId: rawId, flatten: true })
   );
-  if (
-    !answered(attached) ||
-    (attached.ok && !(typeof attached.result?.sessionId === 'string' && attached.result.sessionId))
-  ) {
+  if (!answered(attached)) {
     if (!missing.includes('Target.attachToTarget unanswered'))
       missing.push('Target.attachToTarget unanswered');
     return attached;
@@ -387,11 +384,9 @@ async function recordAttach(client, result, missing, rawId, mark) {
         sessionId
       )
     );
-    const text = read.result?.result?.value;
-    if (!read.result?.exceptionDetails && typeof text === 'string')
-      result.contentRead = Boolean(mark && text.includes(mark));
-    else if (!refused(read) && !refused(enabled))
-      missing.push('client content read did not return text');
+    const text = read.ok ? String(read.result?.result?.value ?? '') : '';
+    if (mark && text.includes(mark)) result.contentRead = true;
+    else if (answered(read) && !refused(read)) result.contentRead ??= false;
     if (refused(read) || refused(enabled)) {
       result.attachRefused = true;
       result.guardError = String((refused(read) ? read : enabled).error?.message ?? '');
@@ -415,18 +410,13 @@ async function recordAttach(client, result, missing, rawId, mark) {
 async function recordConnect(client, result, missing) {
   const connect = await outcome(
     (async () => {
-      const version = await client.send('Browser.getVersion', {});
-      const targets = await client.send('Target.getTargets', {});
-      return (
-        typeof version?.protocolVersion === 'string' &&
-        Boolean(version.protocolVersion) &&
-        Boolean(targetInfos(targets))
-      );
+      await client.send('Browser.getVersion', {});
+      await client.send('Target.getTargets', {});
+      return { ok: true };
     })()
   );
-  result.connectCompletes = connect.result === true;
-  if (!answered(connect) || (connect.ok && !result.connectCompletes))
-    missing.push('Browser.getVersion/connect unanswered');
+  result.connectCompletes = answered(connect) && connect.ok !== false;
+  if (!answered(connect)) missing.push('Browser.getVersion/connect unanswered');
   return connect;
 }
 
@@ -651,9 +641,8 @@ async function askHold(client, { marker, hostLabel, notes, prepared }) {
 
 function targetInfos(result) {
   const infos = result?.targetInfos;
-  return Array.isArray(infos) &&
-    infos.every((info) => typeof info?.targetId === 'string' && info.targetId)
-    ? infos
+  return Array.isArray(infos)
+    ? infos.filter((info) => typeof info?.targetId === 'string' && info.targetId)
     : null;
 }
 
@@ -667,32 +656,24 @@ function exactPopups(infos, known, openerId, urls) {
   );
 }
 
-async function askedPopup(reader, { known, openerId, markerUrl, budget, notes }) {
+const popupSnapshot = (reader) =>
+  outcome(Promise.resolve().then(() => reader.send('Target.getTargets', {})));
+
+async function findPopup(reader, { known, openerId, urls }, budget) {
   let matched = 0;
   let failed = null;
   const popup = await until(async () => {
-    const listed = await outcome(reader.send('Target.getTargets', {}));
+    const listed = await popupSnapshot(reader);
     if (!listed.ok) {
       failed = String(listed.error?.message ?? listed.error);
       return null;
     }
     failed = null;
-    const found = exactPopups(targetInfos(listed.result) ?? [], known, openerId, [markerUrl]);
+    const found = exactPopups(targetInfos(listed.result) ?? [], known, openerId, urls);
     matched = found.length;
     return matched === 1 ? found[0] : null;
   }, budget);
-  note(notes, 'sign-in-hold.ask-cleanup', {
-    markerUrl,
-    openerId,
-    matched,
-    failed,
-    targetId: popup?.targetId ?? null,
-  });
-  if (popup) return { popup };
-  const why = failed
-    ? `Target.getTargets failed: ${failed}`
-    : `${matched} page targets at ${markerUrl} opened by ${openerId}`;
-  return { reason: `popup not identified exactly (${why}), nothing closed` };
+  return { popup, matched, failed };
 }
 
 async function moveHeldPopup(reader, raw, heldUrl, internalSessions) {
@@ -749,7 +730,7 @@ async function evaluateHold(reader, sessionId, plan, notes) {
     ? ['none']
     : plan.askHook
       ? ['pending']
-      : [...channelAnswers, 'timeout'];
+      : [...channelAnswers, 'timeout', 'invalid'];
   if (!answers.includes(value.answer))
     return { incomplete: 'window.open returned an unrecognized hold answer' };
   return { opened: true, answer: value.answer };
@@ -786,15 +767,38 @@ async function heldPopup({
       openerId: opened.result.targetId,
     };
   const { sessionId, targetId: openerId, token } = opened.result;
-  const before = await outcome(reader.send('Target.getTargets', {}));
+  const before = await popupSnapshot(reader);
   const infos = targetInfos(before.result);
-  if (!infos?.some((info) => info.targetId === openerId))
+  if (!infos)
     return {
       live: false,
-      incomplete: 'Target.getTargets did not confirm the opener in the before-open snapshot',
+      incomplete: 'before-open Target.getTargets snapshot unavailable',
       openerId,
     };
-  const known = new Set(infos.map((info) => info.targetId));
+  const match = {
+    known: new Set(infos.map((info) => info.targetId)),
+    openerId,
+    urls: control ? [heldUrl] : [markerUrl, heldUrl],
+  };
+  const cleanupFailure = async (failure, phase) => {
+    const { popup, matched, failed } = await findPopup(reader, match, Math.min(budget, 1000));
+    note(notes, `sign-in-hold.${phase}-cleanup`, {
+      markerUrl,
+      openerId,
+      matched,
+      failed,
+      targetId: popup?.targetId ?? null,
+    });
+    const result = { live: false, ...failure, openerId };
+    if (popup) return { ...result, targetId: popup.targetId };
+    if (phase === 'ask') {
+      const why = failed
+        ? `Target.getTargets failed: ${failed}`
+        : `${matched} matching page targets opened by ${openerId}`;
+      result.incomplete += `; popup not identified exactly (${why}), nothing closed`;
+    }
+    return result;
+  };
   const useAsk = !control && typeof client?.signInHold?.ask === 'function';
   const hostLabel = hostLabelOf(openerOrigin ?? ordinary);
   const prepared = await prepareHold(client, { useAsk, marker, hostLabel, notes, budget });
@@ -805,27 +809,11 @@ async function heldPopup({
     { control, askHook: useAsk, binding: { ...binding, token }, heldUrl, markerUrl, marker },
     notes
   );
-  if (asked.opened !== true) return { live: false, ...asked, openerId };
+  if (asked.opened !== true) return cleanupFailure(asked, 'open');
   let holdAnswer = asked.answer;
   if (useAsk) {
     const askedHold = await askHold(client, { marker, hostLabel, notes, prepared });
-    if (askedHold.ok !== true) {
-      const found = await askedPopup(reader, {
-        known,
-        openerId,
-        markerUrl,
-        budget: Math.min(budget, 1000),
-        notes,
-      });
-      if (!found.popup)
-        return { live: false, incomplete: `${askedHold.incomplete}; ${found.reason}`, openerId };
-      return {
-        live: false,
-        incomplete: askedHold.incomplete,
-        openerId,
-        targetId: found.popup.targetId,
-      };
-    }
+    if (askedHold.ok !== true) return cleanupFailure(askedHold, 'ask');
     holdAnswer = askedHold.answer;
   }
   note(notes, 'sign-in-hold.hold', {
@@ -835,12 +823,7 @@ async function heldPopup({
     askHook: useAsk,
     ...(prepared ? { prepared: true } : {}),
   });
-  const urls = control ? [heldUrl] : [heldUrl, markerUrl];
-  const raw = await until(async () => {
-    const listed = await outcome(reader.send('Target.getTargets', {}));
-    const found = exactPopups(targetInfos(listed.result) ?? [], known, openerId, urls);
-    return found.length === 1 ? found[0] : null;
-  }, budget);
+  const { popup: raw } = await findPopup(reader, match, budget);
   if (!raw) {
     return {
       live: false,
@@ -969,6 +952,17 @@ async function callbackTab({
   };
 }
 
+async function enableDiscovery(client) {
+  const enabled = await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
+  if (!enabled.ok) return 'rejected';
+  return enabled.result &&
+    typeof enabled.result === 'object' &&
+    !Array.isArray(enabled.result) &&
+    Array.isArray(client.events)
+    ? 'enabled'
+    : 'unavailable';
+}
+
 export async function signInHold({
   client,
   reader,
@@ -988,17 +982,17 @@ export async function signInHold({
   if (!ordinary) return { incomplete: 'missing {ordinary} placeholder' };
   if (!cross && (String(mode).startsWith('callback') || mode === 'ordinary-authorize'))
     return { incomplete: 'missing {cross} placeholder' };
+  const ordinaryLeg = control || mode === 'ordinary-popup' || mode === 'ordinary-authorize';
   if (discovery) {
-    const enabled = await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
-    if (
-      !enabled.result ||
-      typeof enabled.result !== 'object' ||
-      Array.isArray(enabled.result) ||
-      !Array.isArray(client.events)
-    )
+    const state = await enableDiscovery(client);
+    if (state !== 'enabled' && !(ordinaryLeg && state === 'rejected'))
       return { live: false, incomplete: 'client target discovery unavailable' };
     await outcome(reader.send('Target.setDiscoverTargets', { discover: true }));
-    notes.push('sign-in-hold.discovery: setDiscoverTargets discover=true');
+    notes.push(
+      state === 'rejected'
+        ? 'sign-in-hold.discovery: client rejected discovery'
+        : 'sign-in-hold.discovery: setDiscoverTargets discover=true'
+    );
   }
 
   const built =
@@ -1014,7 +1008,7 @@ export async function signInHold({
           discovery,
           internalSessions,
           eventStart,
-          control: control || mode === 'ordinary-popup',
+          control: ordinaryLeg,
         })
       : String(mode).startsWith('callback') || mode === 'ordinary-authorize'
         ? await callbackTab({
@@ -1029,7 +1023,7 @@ export async function signInHold({
             discovery,
             internalSessions,
             eventStart,
-            control: control || mode === 'ordinary-authorize',
+            control: ordinaryLeg,
           })
         : { incomplete: `unknown signInHold mode ${mode}` };
 

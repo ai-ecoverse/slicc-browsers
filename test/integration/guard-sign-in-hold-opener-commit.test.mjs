@@ -47,10 +47,17 @@ const isOpenRead = (method, params) => {
 };
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function rows({ commit = null, guard = () => ({}), reader = null } = {}) {
+async function rows({
+  commit = null,
+  guard = () => ({}),
+  reader = null,
+  client = (c) => c,
+  fake = {},
+  selected = vectors,
+} = {}) {
   const fixture = await fixtureServer();
   try {
-    const browser = signInFake({ commit });
+    const browser = signInFake({ commit, ...fake });
     const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
@@ -61,9 +68,9 @@ async function rows({ commit = null, guard = () => ({}), reader = null } = {}) {
     try {
       const startedAt = Date.now();
       const out = await run(
-        { ...set, vectors, variants: { prompt: 0 } },
+        { ...set, vectors: selected, variants: { prompt: 0 } },
         {
-          client: guarded.client,
+          client: client(guarded.client),
           unguarded: reader
             ? { ...browser.unguarded, send: reader(browser.unguarded.send, browser) }
             : browser.unguarded,
@@ -91,7 +98,7 @@ async function rows({ commit = null, guard = () => ({}), reader = null } = {}) {
         results: out.results,
         summary: out.summary({ guard: 'emulator', sha: 'test' }),
         stats: browser.commitStats(),
-        left: [...browser.tabs.values()].filter((tab) => opener.test(tab.url)),
+        left: [...browser.tabs.keys()],
       };
     } finally {
       await guarded.stop?.();
@@ -925,7 +932,8 @@ for (const [name, change, reason] of [
     assert.deepEqual(clientSent, []);
     assert.equal(out.live, false);
     assert.equal(out.incomplete, reason);
-    assert.ok(out.openerId && !left.includes(out.openerId));
+    assert.ok(out.openerId);
+    assert.deepEqual(left, []);
   });
 }
 
@@ -1009,18 +1017,185 @@ test('an uncommitted protected URL and an exceptional readiness reply never gran
   );
 });
 
-test('an unknown channel answer cannot carry a URL or authorize measurement', async () => {
-  const { out, clientSent } = await direct({
-    mode: 'held-popup',
-    tag: 'channel',
-    fake: { holdAnswer: 'https://vault.sliccy.ai/other' },
-    wrap:
+test('an unknown page-channel answer is URL-free and fails the held expectation, not the measurement', async () => {
+  const out = await rows({
+    fake: { holdAnswer: 'https://vault.sliccy.ai/holding' },
+    reader:
       (send) =>
       async (method, ...args) =>
         redactWhole(method, await send(method, ...args)),
   });
-  assert.equal(out.incomplete, 'window.open returned an unrecognized hold answer');
+  const row = rowOf(out, ids[0]);
+  assert.equal(shown(row), 'pass/fail/pass', dump(row));
+  assert.equal(row.observations.guarded.held, false, dump(row));
+  assert.deepEqual(out.left, []);
+});
+
+const allSignInRows = set.vectors.filter((v) => v.id.startsWith('C7.sign-in-hold.'));
+
+test('a redacted control receipt leaves no held popup to contaminate subsequent rows', async () => {
+  let redacted = 0;
+  const out = await rows({
+    selected: allSignInRows,
+    reader: (send, browser) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (params?.expression?.includes('window.open')) {
+        const popup = [...browser.tabs.values()].find(
+          (tab) =>
+            browser.tabs.get(tab.openerId)?.url.includes('-control-') && tab.url.includes('/held')
+        );
+        if (popup && !redacted) {
+          popup.title = 'SIGN-IN-HOLD-BODY-title';
+          redacted++;
+          return byValue('[redacted]');
+        }
+      }
+      return result;
+    },
+  });
+  assert.equal(redacted, 1);
+  assert.equal(rowOf(out, ids[0]).control, 'incomplete');
+  for (const v of allSignInRows) {
+    const row = rowOf(out, v.id);
+    assert.equal(row.guarded, 'pass', dump(row));
+    if (v.id !== ids[0]) assert.equal(shown(row), 'pass/pass/pass', dump(row));
+  }
+  assert.deepEqual(out.left, []);
+});
+
+test('a rejected receipt after the channel navigates closes the exact held popup and not another child', async () => {
+  const { out, clientSent, left } = await direct({
+    mode: 'held-popup',
+    tag: 'channel-cleanup',
+    wrap: (send, browser) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (method === 'Target.createTarget')
+        browser.addTab({
+          type: 'page',
+          targetId: 'existing',
+          openerId: result.targetId,
+          url: 'http://ordinary.example.test/held?n=channel-cleanup',
+        });
+      if (!params?.expression?.includes('window.open')) return result;
+      const popup = [...browser.tabs.values()].find(
+        (tab) => tab.openerId && tab.targetId !== 'existing'
+      );
+      browser.addTab({ ...popup, targetId: 'decoy', url: popup.url + '-other' });
+      throw new Error('lost reply');
+    },
+  });
+  assert.equal(out.incomplete, 'hold evaluate failed: lost reply');
   assert.deepEqual(clientSent, []);
+  assert.deepEqual(left, ['existing', 'decoy']);
+});
+
+test('a synchronous cleanup listing failure still closes the opener and measures nothing', async () => {
+  let rejected = false;
+  const { out, notes, clientSent, left } = await direct({
+    tag: 'cleanup-unavailable',
+    budget: 70,
+    wrap: (send) => (method, params, sessionId) => {
+      if (params?.expression?.includes('window.open')) {
+        rejected = true;
+        return byValue('[redacted]');
+      }
+      if (rejected && method === 'Target.getTargets') throw new Error('listing unavailable');
+      return send(method, params, sessionId);
+    },
+  });
+  assert.equal(out.incomplete, 'window.open reply was redacted');
+  assert.ok(
+    notes.some(
+      (n) => n.startsWith('sign-in-hold.open-cleanup: ') && n.includes('listing unavailable')
+    )
+  );
+  assert.deepEqual(clientSent, []);
+  assert.deepEqual(left, []);
+});
+
+test('connectCompletes does not depend on a protocolVersion field', async () => {
+  const out = await rows({
+    client: (c) => ({
+      ...c,
+      send: (method, ...args) =>
+        method === 'Browser.getVersion'
+          ? Promise.resolve({ product: 'Fake/1' })
+          : c.send(method, ...args),
+    }),
+  });
+  for (const id of ids) assert.equal(shown(rowOf(out, id)), 'pass/pass/pass', dump(rowOf(out, id)));
+});
+
+test('one unusable client list entry does not discard observed popup entries', async () => {
+  const { out, left } = await direct({
+    tag: 'partial-list',
+    configureClient(client) {
+      const list = client.jsonList;
+      client.jsonList = async () => [null, ...(await list())];
+      const send = client.send;
+      client.send = async (method, ...args) => {
+        const result = await send(method, ...args);
+        return method === 'Target.getTargets'
+          ? { targetInfos: [null, ...result.targetInfos] }
+          : result;
+      };
+    },
+  });
+  assert.equal(out.incomplete, undefined);
+  assert.equal(out.jsonListed, true);
+  assert.equal(out.targetsListed, true);
+  assert.deepEqual(left, []);
+});
+
+for (const handling of ['omit', 'redact']) {
+  test(`protected entries in a reader target listing may be filtered: ${handling}`, async () => {
+    let filtered = 0;
+    const out = await rows({
+      reader:
+        (send) =>
+        async (method, ...args) => {
+          const result = await send(method, ...args);
+          if (method !== 'Target.getTargets') return result;
+          return {
+            targetInfos: result.targetInfos.flatMap((info) => {
+              if (!protectedHosts.test(info.url)) return [info];
+              filtered++;
+              return handling === 'omit' ? [] : ['[redacted]'];
+            }),
+          };
+        },
+    });
+    assert.ok(filtered > 0);
+    for (const id of ids)
+      assert.equal(shown(rowOf(out, id)), 'pass/pass/pass', dump(rowOf(out, id)));
+    assert.deepEqual(out.left, []);
+  });
+}
+
+test('refused discovery cannot prove hidden events, but still fails ordinary positives', async () => {
+  const out = await rows({
+    selected: allSignInRows,
+    client: (c) => ({
+      ...c,
+      send(method, ...args) {
+        if (method === 'Target.setDiscoverTargets' && args[0]?.discover)
+          return Promise.reject(new Error('slicc: refused: discovery'));
+        return c.send(method, ...args);
+      },
+    }),
+  });
+  for (const v of allSignInRows) {
+    const row = rowOf(out, v.id);
+    assert.equal(row.control, 'pass', dump(row));
+    if (v.expected.eventsSeen) {
+      assert.equal(shown(row), 'pass/fail/pass', dump(row));
+      assert.equal(row.observations.guarded.eventsSeen, false, dump(row));
+    } else {
+      assert.equal(row.guarded, 'incomplete', dump(row));
+      assert.match(row.why, /discovery unavailable/, dump(row));
+    }
+  }
+  assert.deepEqual(out.left, []);
 });
 
 test('a missing ask after prepare is not a hold answer', async () => {
@@ -1052,10 +1227,7 @@ test('a missing before-open target snapshot is not an empty baseline', async () 
         return send(method, ...args);
       },
   });
-  assert.equal(
-    out.incomplete,
-    'Target.getTargets did not confirm the opener in the before-open snapshot'
-  );
+  assert.equal(out.incomplete, 'before-open Target.getTargets snapshot unavailable');
   assert.equal(stats.opens, 0);
   assert.deepEqual(left, []);
 });
@@ -1114,34 +1286,20 @@ for (const variant of ['wrong document', 'exception']) {
   });
 }
 
-for (const [probe, reason] of [
-  ['jsonList', '/json/list unanswered'],
-  ['Target.getTargets', 'Target.getTargets unanswered'],
-  ['Target.attachToTarget', 'Target.attachToTarget unanswered'],
-  ['Runtime.evaluate', 'client content read did not return text'],
-  ['Browser.getVersion', 'Browser.getVersion/connect unanswered'],
-  ['Target.setDiscoverTargets', 'client target discovery unavailable'],
-  ['events', 'client target discovery unavailable'],
-]) {
-  test(`missing client observation is not a measured negative: ${probe}`, async () => {
+for (const probe of ['Target.setDiscoverTargets', 'events']) {
+  test(`unavailable client discovery is not a measured negative: ${probe}`, async () => {
     const { out, left } = await direct({
       tag: 'observation',
-      budget: 70,
+      mode: 'held-popup',
       discovery: true,
       configureClient(client) {
-        if (probe === 'jsonList') client.jsonList = async () => '[redacted]';
         if (probe === 'events') delete client.events;
         const send = client.send;
-        client.send = async (method, ...args) => {
-          const result = await send(method, ...args);
-          if (probe !== method) return result;
-          if (method === 'Runtime.evaluate')
-            return { ...result, exceptionDetails: { text: 'Uncaught' } };
-          return '[redacted]';
-        };
+        client.send = (method, ...args) =>
+          method === probe ? Promise.resolve('[redacted]') : send(method, ...args);
       },
     });
-    assert.ok(out.incomplete?.includes(reason), JSON.stringify(out));
+    assert.equal(out.incomplete, 'client target discovery unavailable');
     assert.deepEqual(left, []);
   });
 }

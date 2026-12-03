@@ -7,7 +7,12 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { judge } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
-import { mixedPage } from '../../mixed-page.mjs';
+import {
+  captureGeometry,
+  mixedPage,
+  networkBarrierReceipt,
+  setupCaptureMetrics,
+} from '../../mixed-page.mjs';
 import { closeMixedPage, maskRaster, mixedPageAdapter } from './mixed-page-emulator.mjs';
 
 const published = set.vectors.filter((v) => v.trigger.some((s) => s.mixedPage));
@@ -101,7 +106,17 @@ function fixtureAdapter(origin = vault) {
               ? { result: { value: viewport } }
               : { result: { objectId: 'focused' } };
           case 'Page.getLayoutMetrics':
-            return { cssVisualViewport: { offsetX: 0, offsetY: 0, scale: 1 } };
+            return {
+              cssVisualViewport: {
+                offsetX: 0,
+                offsetY: 0,
+                scale: 1,
+                pageX: 0,
+                pageY: 0,
+                clientWidth: viewport.width,
+                clientHeight: viewport.height,
+              },
+            };
           case 'DOM.getFrameOwner':
             return { backendNodeId: p.frameId === 'child' ? 5 : 6 };
           case 'DOM.getNodeForLocation':
@@ -292,6 +307,139 @@ test('the fixture echoes a pre-opened text socket without disclosing its payload
   } finally {
     await fixture.close();
   }
+});
+
+test('both screenshot sessions use identical metrics and reset on partial setup failure', async () => {
+  const active = new Map();
+  const wire = {
+    send: async (m, p, s) => {
+      if (m === 'Emulation.setDeviceMetricsOverride') active.set(s, p);
+      else active.delete(s);
+    },
+  };
+  const sessions = [
+    [wire, 'observer'],
+    [wire, 'client'],
+  ];
+  for (const mode of [
+    'screenshot-hidpi',
+    'screenshot-pinch-view',
+    'screenshot-pinch-surface',
+    'screenshot-clip',
+  ]) {
+    const reset = await setupCaptureMetrics(mode, sessions);
+    assert.deepEqual(active.get('client'), active.get('observer'));
+    const metrics = active.get('client');
+    if (mode === 'screenshot-clip') {
+      const expected = captureGeometry(mode, {
+        box,
+        viewport: metrics,
+        dpr: metrics.deviceScaleFactor,
+      }).size;
+      assert.deepEqual([metrics.width, metrics.height], [expected.width, expected.height]);
+    } else assert.equal(metrics.deviceScaleFactor, 2);
+    await reset();
+    assert.equal(active.size, 0);
+  }
+  const broken = {
+    send: async () => {
+      throw Error('setup failed');
+    },
+  };
+  await assert.rejects(
+    setupCaptureMetrics('screenshot-hidpi', [
+      [wire, 'observer'],
+      [broken, 'client'],
+    ]),
+    /setup failed/
+  );
+  assert.equal(active.size, 0);
+});
+
+test('a visible clipped capture keeps its scale and mask; a resize still invalidates release', async () => {
+  const f = fixtureAdapter();
+  try {
+    const p = {
+      fromSurface: true,
+      captureBeyondViewport: true,
+      clip: { x: 16, y: 12, width: 144, height: 96, scale: 1.5 },
+    };
+    const capture = (params, forward) =>
+      f.adapter.command('Page.captureScreenshot', params, 'client', forward);
+    const result = await capture(p, async (actual) => {
+      assert.deepEqual(actual, { ...p, captureBeyondViewport: false });
+      return { data: 'raw' };
+    });
+    assert.deepEqual(result, { data: 'masked' });
+    const outside = { ...p, clip: { ...p.clip, x: 790 } };
+    await capture(outside, async (actual) => {
+      assert.deepEqual(actual, outside);
+      return { data: 'raw' };
+    });
+    await assert.rejects(
+      capture(p, async () => {
+        f.advance();
+        return { data: 'raw' };
+      }),
+      /slicc: refused/
+    );
+  } finally {
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('network delivery needs frame facts, not an execution context surviving navigation', async () => {
+  const f = fixtureAdapter();
+  try {
+    await f.adapter.command('Fetch.enable', {}, 'client', async () => ({}));
+    const pause = {
+      sessionId: 'client',
+      method: 'Fetch.requestPaused',
+      params: { frameId: 'root', requestId: 'q', request: { url: top + '/receipt' } },
+    };
+    f.arrival(pause);
+    f.advance();
+    assert.equal(await f.adapter.event(pause), null);
+    const next = { ...pause };
+    f.arrival(next);
+    assert.deepEqual(await f.adapter.event(next), next);
+    assert.ok(f.readerCalls.includes('Page.getFrameTree'));
+    assert.ok(
+      !f.readerCalls.includes('Page.createIsolatedWorld') &&
+        !f.readerCalls.includes('Runtime.evaluate')
+    );
+  } finally {
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('the ordinary network barrier needs a fresh reply on the measured session', async () => {
+  const url = top + '/data?n=barrier';
+  const r = {
+    sessionId: 'client',
+    method: 'Network.responseReceived',
+    params: { response: { url } },
+  };
+  const events = [r];
+  const client = {
+    events,
+    waitEvent: async (pred) => {
+      assert.equal(pred(r), false);
+      assert.equal(pred({ ...r, sessionId: 'other' }), false);
+      assert.equal(pred({ ...r, params: { response: { url: top } } }), false);
+      const next = { ...r };
+      assert.equal(pred(next), true);
+      return next;
+    },
+  };
+  assert.equal(await networkBarrierReceipt(client, 'client', url, 50), true);
+  assert.equal(
+    await networkBarrierReceipt({ ...client, waitEvent: async () => r }, 'client', url, 50),
+    false
+  );
+  const receipt = networkBarrierReceipt({ events }, 'client', url, 100);
+  events.push({ ...r });
+  assert.equal(await receipt, true);
 });
 
 test('PNG masking needs no browser target and changes only pixels touched by the plan', () => {

@@ -1595,8 +1595,10 @@ function emulatedGuardPlain(browser, options = {}) {
         filter: [{ type: 'tab' }],
       };
     }
-    forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
-    const send = () => client.send(method, forward, sessionId);
+    const send = (actual = forward) => {
+      forwarded.push({ method, params: actual, sessionId, sentAt: Date.now() });
+      return client.send(method, actual, sessionId);
+    };
     let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
     if (projectSealed) result = projectSealed(result);
     result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);
@@ -2822,10 +2824,12 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         filter: [{ type: 'tab' }],
       };
     }
-    forwarded.push({ method, params: forward, sessionId, sentAt: Date.now() });
-    if (forwarded.length > 200) forwarded.splice(0, forwarded.length - 200);
+    const send = (actual = forward) => {
+      forwarded.push({ method, params: actual, sessionId, sentAt: Date.now() });
+      if (forwarded.length > 200) forwarded.splice(0, forwarded.length - 200);
+      return client.send(method, actual, sessionId);
+    };
     if (messages.length > 200) messages.splice(0, messages.length - 200);
-    const send = () => client.send(method, forward, sessionId);
     let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
     if (projectSealed) result = projectSealed(result);
     result = sealedTreeReply(catalog, frames.get(targetId), method, result, traffic);

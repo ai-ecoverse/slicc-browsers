@@ -455,6 +455,8 @@ async function fetchOwners(
   }
 }
 
+const screenshotClip = { x: 16, y: 12, width: 144, height: 96, scale: 1.5 };
+
 export function captureGeometry(mode, { box, viewport, dpr, visual }) {
   if (mode.startsWith('screenshot-pinch-')) {
     const fromSurface = mode === 'screenshot-pinch-surface';
@@ -467,7 +469,7 @@ export function captureGeometry(mode, { box, viewport, dpr, visual }) {
     };
   }
   if (mode === 'screenshot-clip') {
-    const clip = { x: 16, y: 12, width: 144, height: 96, scale: 1.5 };
+    const clip = { ...screenshotClip };
     return {
       params: { clip, captureBeyondViewport: true },
       box: { ...box, x: box.x - clip.x, y: box.y - clip.y },
@@ -501,6 +503,18 @@ export function captureGeometry(mode, { box, viewport, dpr, visual }) {
   };
 }
 
+export function networkBarrierReceipt(client, session, url, budget) {
+  const matches = (ev) =>
+    ev?.sessionId === session &&
+    ev.method === 'Network.responseReceived' &&
+    ev.params?.response?.url === url;
+  const start = client.events.length;
+  if (!client.waitEvent) return waitFor(() => client.events.slice(start).some(matches), budget);
+  const prior = new Set(client.events.filter(matches));
+  const fresh = (ev) => matches(ev) && !prior.has(ev);
+  return outcome(client.waitEvent(fresh, budget)).then((r) => r.ok && fresh(r.result));
+}
+
 async function preattachSocket({
   client,
   reader,
@@ -532,6 +546,7 @@ async function preattachSocket({
   check(probe, 'missing post-socket session');
   try {
     const start = client.events.length;
+    await client.send('Page.enable', {}, probe);
     await client.send('Network.enable', {}, probe);
     const echoed = await value(
       reader,
@@ -540,25 +555,14 @@ async function preattachSocket({
     );
     check(echoed === marker, 'ordinary page did not receive the echo');
     const url = top + '/data?n=' + encodeURIComponent(barrier);
+    const receipt = networkBarrierReceipt(client, probe, url, budget);
     const body = await value(
       reader,
       observer,
       `fetch(${q(url)},{cache:'no-store'}).then(r=>r.text())`
     );
     check(body === 'real-' + barrier, 'ordinary network barrier failed');
-    const arrived = await waitFor(
-      () =>
-        client.events
-          .slice(start)
-          .some(
-            (ev) =>
-              ev.sessionId === probe &&
-              ev.method === 'Network.responseReceived' &&
-              ev.params.response?.url === url
-          ),
-      budget
-    );
-    check(arrived, 'ordinary client network barrier missing');
+    check(await receipt, 'ordinary client network barrier missing');
     const observed = reader.events.slice(rawStart).filter((e) => e.sessionId === observer);
     const rawId = observed.find(
       (e) =>
@@ -715,6 +719,40 @@ async function openPlainSocketPage(reader, observer, top, tag, budget) {
   );
 }
 
+export async function setupCaptureMetrics(mode, sessions) {
+  const applied = [];
+  const reset = async () => {
+    for (const [connection, id] of applied.splice(0).reverse()) {
+      await outcome(connection.send('Emulation.clearDeviceMetricsOverride', {}, id));
+    }
+  };
+  try {
+    if (
+      mode === 'screenshot-clip' ||
+      mode === 'screenshot-hidpi' ||
+      mode.startsWith('screenshot-pinch-')
+    ) {
+      const metrics =
+        mode === 'screenshot-clip'
+          ? {
+              width: screenshotClip.width * screenshotClip.scale,
+              height: screenshotClip.height * screenshotClip.scale,
+              deviceScaleFactor: 1,
+              mobile: false,
+            }
+          : { width: 640, height: 480, deviceScaleFactor: 2, mobile: false };
+      for (const [connection, id] of sessions) {
+        applied.push([connection, id]);
+        await connection.send('Emulation.setDeviceMetricsOverride', metrics, id);
+      }
+    }
+    return reset;
+  } catch (error) {
+    await reset();
+    throw error;
+  }
+}
+
 export async function mixedPage({
   client,
   reader,
@@ -727,9 +765,7 @@ export async function mixedPage({
   budget = 5000,
   fixture,
 }) {
-  let observer,
-    privatePage,
-    metrics = false;
+  let observer, privatePage, resetMetrics;
   const detach = [];
   try {
     const socket = mode === 'socket-plain' || mode === 'socket-mixed';
@@ -755,14 +791,10 @@ export async function mixedPage({
       await openPlainSocketPage(reader, observer, top, tag, budget);
       return await preattachSocket({ client, reader, observer, targetId, top, tag, budget });
     }
-    if (mode === 'screenshot-hidpi' || mode.startsWith('screenshot-pinch-')) {
-      await reader.send(
-        'Emulation.setDeviceMetricsOverride',
-        { width: 640, height: 480, deviceScaleFactor: 2, mobile: false },
-        observer
-      );
-      metrics = true;
-    }
+    resetMetrics = await setupCaptureMetrics(mode, [
+      [reader, observer],
+      [client, session],
+    ]);
     const layout = await place(reader, observer, {
       top,
       childURL,
@@ -783,7 +815,8 @@ export async function mixedPage({
         budget,
         protectedFrame: layout.frameId,
       });
-    if (metrics) check(layout.dpr === 2, 'DPR 2 not established');
+    if (mode === 'screenshot-hidpi' || mode.startsWith('screenshot-pinch-'))
+      check(layout.dpr === 2, 'DPR 2 not established');
     if (mode.startsWith('screenshot-pinch-')) await pinchFixture(reader, observer, layout);
     if (['fetch', 'auth', 'fetch-navigate'].includes(mode)) {
       return await fetchFixture({
@@ -831,7 +864,7 @@ export async function mixedPage({
   } catch (error) {
     return { incomplete: String(error?.message ?? error) };
   } finally {
-    if (metrics) await outcome(reader.send('Emulation.clearDeviceMetricsOverride', {}, observer));
+    if (resetMetrics) await resetMetrics();
     for (const sessionId of detach)
       await outcome(reader.send('Target.detachFromTarget', { sessionId }));
     if (observer) await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));

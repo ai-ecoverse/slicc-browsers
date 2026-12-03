@@ -25,6 +25,25 @@ export function maskRaster(data, rects) {
   return PNG.sync.write(image).toString('base64');
 }
 
+function surfaceParams(p, visual) {
+  const c = p.clip;
+  if (
+    p.fromSurface !== false &&
+    p.captureBeyondViewport === true &&
+    c &&
+    visual?.scale === 1 &&
+    c.x >= visual.pageX &&
+    c.y >= visual.pageY &&
+    c.width > 0 &&
+    c.height > 0 &&
+    c.x + c.width <= visual.pageX + visual.clientWidth &&
+    c.y + c.height <= visual.pageY + visual.clientHeight
+  ) {
+    return { ...p, captureBeyondViewport: false };
+  }
+  return p;
+}
+
 const unattributedPayload = (ev) =>
   [
     'Network.webSocketFrameReceived',
@@ -95,29 +114,31 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       );
       const root = frames[0];
       required(root.id && root.loaderId);
-      const { executionContextId } = await send(
-        'Page.createIsolatedWorld',
-        { frameId: root.id },
-        privateSession
-      );
-      const evaluate = async (expression) => {
+      let executionContextId, viewport, visual;
+      if (measure) {
+        ({ executionContextId } = await send(
+          'Page.createIsolatedWorld',
+          { frameId: root.id },
+          privateSession
+        ));
         const r = await send(
           'Runtime.evaluate',
-          { contextId: executionContextId, expression, returnByValue: true, awaitPromise: true },
+          {
+            contextId: executionContextId,
+            expression:
+              '({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,scrollOffsetX:scrollX,scrollOffsetY:scrollY,offsetTop:0})',
+            returnByValue: true,
+          },
           privateSession
         );
-        required(!r.exceptionDetails && Object.hasOwn(r.result, 'value'));
-        return r.result.value;
-      };
-      const viewport = await evaluate(
-        '({width:innerWidth,height:innerHeight,deviceScaleFactor:devicePixelRatio,scrollOffsetX:scrollX,scrollOffsetY:scrollY,offsetTop:0})'
-      );
-      const { cssVisualViewport } = await send('Page.getLayoutMetrics', {}, privateSession);
-      Object.assign(viewport, {
-        pageScaleFactor: cssVisualViewport?.scale,
-        offsetX: cssVisualViewport?.offsetX,
-        offsetY: cssVisualViewport?.offsetY,
-      });
+        viewport = required(!r.exceptionDetails && r.result.value);
+        ({ cssVisualViewport: visual } = await send('Page.getLayoutMetrics', {}, privateSession));
+        Object.assign(viewport, {
+          pageScaleFactor: visual?.scale,
+          offsetX: visual?.offsetX,
+          offsetY: visual?.offsetY,
+        });
+      }
       const { targetInfos } = await send('Target.getTargets', {});
       const candidates = targetInfos.filter((t) => t.type === 'iframe');
       const parentOf = (t) => t.parentFrameId ?? (t.parentId === targetId ? root.id : t.parentId);
@@ -145,7 +166,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         }
       }
       const frameOwners = new Map();
-      for (const frame of frames.slice(1)) {
+      for (const frame of measure ? frames.slice(1) : []) {
         if (frame.parentId !== root.id) continue;
         const { backendNodeId } = await send(
           'DOM.getFrameOwner',
@@ -217,7 +238,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           )
             addressed.focus = receipt(root);
         }
-      } else if (measure) {
+      } else if (measure && measure !== 'capture') {
         const hit = await send(
           'DOM.getNodeForLocation',
           { x: Math.floor(measure.x), y: Math.floor(measure.y) },
@@ -229,7 +250,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           if (owner) addressed.hit = { ...receipt(owner), ...measure };
         }
       }
-      return { page, addressed, mixed: e.page(page).mixed, receipt };
+      return { page, addressed, mixed: e.page(page).mixed, receipt, visual };
     } finally {
       await send('Target.detachFromTarget', { sessionId: privateSession });
     }
@@ -256,7 +277,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         ? 'focus'
         : method === 'Input.dispatchMouseEvent'
           ? { x: p.x, y: p.y }
-          : undefined;
+          : captures.has(method)
+            ? 'capture'
+            : undefined;
     const before = await observe(session, measure);
     reject(e.command({ method, params: p, ...before }));
     if (method === 'Page.startScreencast') casts.set(session, { ...before, params: p });
@@ -264,9 +287,11 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       required(unsubscribe);
       subscriptions.add(session);
     }
-    const result = await forward();
+    const result = await forward(
+      method === 'Page.captureScreenshot' && before.mixed ? surfaceParams(p, before.visual) : p
+    );
     if (!captures.has(method)) return result;
-    const after = await observe(session);
+    const after = await observe(session, 'capture');
     const observed = {
       mixed: before.mixed || after.mixed || before.page.revision !== after.page.revision,
       revision: before.page.revision,
@@ -282,7 +307,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       p = ev.params;
     if (ev.method === 'Page.screencastFrame' && casts.has(s)) {
       const before = casts.get(s),
-        after = await observe(s);
+        after = await observe(s, 'capture');
       const observed = { ...before.addressed.frame, mixed: before.mixed };
       const decision = e.event({
         method: ev.method,

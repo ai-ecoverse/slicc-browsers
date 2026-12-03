@@ -1432,7 +1432,10 @@ async function skipsPageRows(declared) {
         },
       }
     );
-    assert.equal(execution.results.length, 5);
+    assert.deepEqual(
+      execution.results.map(({ id, target }) => [id, target]).sort(),
+      [...ids.map((id) => [id, 'seven']), ['C3.protected-parent-iframes.page', 'vault']].sort()
+    );
     for (const row of execution.results) {
       assert.deepEqual([row.control, row.guarded, row.live], ['skip', 'skip', 'skip'], row.id);
       assert.equal(row.reason, 'not-supported:iframeAutoAttach', row.id);

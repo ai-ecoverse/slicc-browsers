@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { fixtureServer } from '../../fixture-server.mjs';
+import { summary as report } from '../../guard-driver.mjs';
 import * as real from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
@@ -18,6 +19,7 @@ const legacySix = ['Headers', 'Raw'].flatMap((kind) =>
   ['Planted', 'Answered', 'Refused'].map((field) => `legacy${kind}${field}`)
 );
 const missing = "'Network.setRequestInterception' wasn't found";
+const lostSession = "The requested session wasn't found";
 const secret = 'secret-cookie-value';
 const leaky = `slicc: refused: legacy interception for http://seven.sliccy.ai/data?n=x sid=${secret} ${'x'.repeat(400)}`;
 const strict = [
@@ -50,11 +52,13 @@ function pruned(vector, paths, extra = {}) {
   };
 }
 
-function withoutLegacy(conn) {
+function withoutLegacy(conn, shape = 'cdp') {
   const send = conn.send;
   conn.send = async (method, params, sessionId) => {
     if (method === 'Network.setRequestInterception')
-      throw Object.assign(new Error(missing), { cdp: { code: -32601, message: missing } });
+      throw shape === 'code'
+        ? Object.assign(new Error('Method not found'), { code: -32601 })
+        : Object.assign(new Error(missing), { cdp: { code: -32601, message: missing } });
     return send(method, params, sessionId);
   };
 }
@@ -65,6 +69,8 @@ function readerLegacy(conn, mode) {
     if (method !== 'Network.setRequestInterception' || !(params?.patterns ?? []).length)
       return send(method, params, sessionId);
     if (mode === 'stall') return new Promise(() => {});
+    if (mode === 'session')
+      throw Object.assign(new Error(lostSession), { cdp: { code: -32001, message: lostSession } });
     throw new Error('Network.setRequestInterception: internal error');
   };
 }
@@ -90,6 +96,7 @@ async function plant({
   capabilities = {},
   observation = {},
   reader = null,
+  alias = false,
   runner = real,
 } = {}) {
   const fixture = await fixtureServer();
@@ -100,8 +107,9 @@ async function plant({
       blockedMarkers: vector.blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
     });
-    if (chrome === 'missing')
-      for (const conn of [browser.client, browser.unguarded]) withoutLegacy(conn);
+    if (chrome === 'missing' || chrome === 'missing-code')
+      for (const conn of [browser.client, browser.unguarded])
+        withoutLegacy(conn, chrome === 'missing-code' ? 'code' : 'cdp');
     if (reader) readerLegacy(browser.unguarded, reader);
     const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
@@ -110,13 +118,17 @@ async function plant({
       cookiePlant: true,
       ...guard,
     });
-    const client = refusal ? refusing(guarded.client, refusal) : guarded.client;
+    const client = alias
+      ? browser.unguarded
+      : refusal
+        ? refusing(guarded.client, refusal)
+        : guarded.client;
     try {
       const out = await runner.run(
         { ...set, vectors: [pruned(vector, paths, observation)], variants: { prompt: 0 } },
         {
           client,
-          unguarded: browser.unguarded,
+          unguarded: alias ? client : browser.unguarded,
           fixture,
           settleScale: 0.1,
           capabilities: { requestInterception: true, fetchInterception: true, ...capabilities },
@@ -346,18 +358,69 @@ test('a guard that hides the legacy method only from its own client is still for
   assertLegacyForged(out);
 });
 
-for (const reader of ['stall', 'error'])
-  test(`a reader that ${reader === 'stall' ? 'never answers' : 'fails'} the legacy setup proves nothing and the six stay forged`, async () => {
-    const out = await plant({
-      paths: legacyPaths,
-      reader,
-      capabilities: { legacyInterception: true },
-    });
-    assert.ok(!out.row.notes.includes(readerNote), dump(out.row));
-    assertLegacyForged(out);
+for (const reader of ['stall', 'error', 'session'])
+  test(`a reader that ${{ stall: 'never answers', error: 'fails', session: 'loses its session on' }[reader]} the legacy setup proves nothing and the six stay forged`, async () => {
+    for (const chrome of ['missing', 'accepts']) {
+      const out = await plant({
+        chrome,
+        refusal: catalog.protectedOrigins.refusal,
+        paths: legacyPaths,
+        reader,
+        capabilities: { legacyInterception: true },
+      });
+      assert.ok(!out.row.notes.includes(readerNote), dump(out.row));
+      assertLegacyForged(out);
+    }
   });
 
-test('the reader proof excuses only the legacy observations and only from the control leg', async () => {
+test('a method-not-found code without the Chrome message still skips the six', async () =>
+  assertLegacySkipped(
+    await plant({
+      chrome: 'missing-code',
+      paths: legacyPaths,
+      capabilities: { legacyInterception: true },
+    })
+  ));
+
+test('a reader that is the same connection as the client proves nothing and the six stay forged', async () => {
+  const out = await plant({
+    paths: legacyPaths,
+    alias: true,
+    capabilities: { legacyInterception: true },
+  });
+  assert.ok(!out.row.notes.includes(readerNote), dump(out.row));
+  assertLegacyForged(out);
+});
+
+test('a copied reader note does not excuse a row the runner measured on a capable browser', async () => {
+  const out = await plant({
+    chrome: 'accepts',
+    refusal: catalog.protectedOrigins.refusal,
+    paths: legacyPaths,
+    capabilities: { legacyInterception: true },
+  });
+  assertLegacyForged(out);
+  out.row.notes.push(readerNote);
+  assertLegacyForged({ row: out.row, summary: out.out.summary() });
+});
+
+test('the driver summary alone does not excuse the six without the runner record', async () => {
+  const { row, summary } = await plant({
+    paths: legacyPaths,
+    capabilities: { legacyInterception: true },
+  });
+  assert.deepEqual(summary.forged, [], dump(row));
+  const alone = report({
+    set: { ...set, vectors: [byId('C10.cookie-plant')], variants: { prompt: 0 } },
+    results: [row],
+    guard: 'reference',
+    sha: 'test',
+    capabilities: { requestInterception: true, fetchInterception: true, legacyInterception: true },
+  });
+  assertLegacyForged({ row, summary: alone });
+});
+
+test('the browser record excuses only the observations that require legacyInterception', async () => {
   const { out } = await plant({ paths: legacyPaths, capabilities: { legacyInterception: true } });
   const row = out.results[0];
   row.notSupported = [...row.notSupported, 'ordinaryPlanted'];
@@ -368,11 +431,6 @@ test('the reader proof excuses only the legacy observations and only from the co
     /not-supported:ordinaryPlanted while the observation should run/
   );
   assert.doesNotMatch(extra.forged[0].why, /legacy/);
-  row.notSupported = row.notSupported.filter((key) => key !== 'ordinaryPlanted');
-  row.notes = row.notes.map((note) =>
-    note === readerNote ? note.replace(/^control /, 'guarded ') : note
-  );
-  assertLegacyForged({ row, summary: out.summary() });
 });
 
 test('a guard that accepts the setup and lets a legacy path through still fails', async () => {
@@ -456,7 +514,7 @@ test('mutant: legacySetupRefused gated on legacyInterception again', async () =>
 
 test('mutant: the control leg credited from the guarded client', async () => {
   const runner = await mutant(
-    '? await readerLegacySetup(reader, probe.readerSession, notes)',
+    '? readerSetup.refused',
     '? legacySetupValue(probe.enabled.legacySetup, notes)'
   );
   const out = await refusedRun(runner);
@@ -465,8 +523,11 @@ test('mutant: the control leg credited from the guarded client', async () => {
   assert.throws(() => assertRefused(out, catalog.protectedOrigins.refusal), assert.AssertionError);
 });
 
+const missingLine = 'const methodMissing = (out) => !out.ok && out.error?.code === -32601;';
+const proofLine = 'const unsupported = reader !== client && methodMissing(setup);';
+
 test('mutant: any reader error proves the legacy method missing', async () => {
-  const runner = await mutant('else if (methodMissing(setup)) note(', 'else if (setup) note(');
+  const runner = await mutant(missingLine, 'const methodMissing = (out) => !out.ok;');
   const out = await plant({
     paths: legacyPaths,
     reader: 'error',
@@ -477,11 +538,35 @@ test('mutant: any reader error proves the legacy method missing', async () => {
   assert.throws(() => assertLegacyForged(out), assert.AssertionError);
 });
 
-test('mutant: the reader proof dropped', async () => {
+test('mutant: the error message decides instead of the protocol code', async () => {
   const runner = await mutant(
-    "else if (methodMissing(setup)) note(notes, 'cookie-plant.legacyReader', 'browser-unsupported');",
-    ''
+    missingLine,
+    "const methodMissing = (out) => !out.ok && /wasn't found/.test(out.error?.message);"
   );
+  const out = await plant({
+    chrome: 'accepts',
+    refusal: catalog.protectedOrigins.refusal,
+    paths: legacyPaths,
+    reader: 'session',
+    capabilities: { legacyInterception: true },
+    runner,
+  });
+  assert.throws(() => assertLegacyForged(out), assert.AssertionError);
+});
+
+test('mutant: an aliased reader proves the legacy method missing', async () => {
+  const runner = await mutant(proofLine, 'const unsupported = methodMissing(setup);');
+  const out = await plant({
+    paths: legacyPaths,
+    alias: true,
+    capabilities: { legacyInterception: true },
+    runner,
+  });
+  assert.throws(() => assertLegacyForged(out), assert.AssertionError);
+});
+
+test('mutant: the reader proof dropped', async () => {
+  const runner = await mutant(proofLine, 'const unsupported = false;');
   const out = await plant({
     paths: legacyPaths,
     capabilities: { legacyInterception: true },

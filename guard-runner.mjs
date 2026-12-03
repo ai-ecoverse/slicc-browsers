@@ -1682,7 +1682,7 @@ class Execution {
   }
 
   async runCookiePlant(step) {
-    return outcome(
+    const out = await outcome(
       cookiePlant({
         client: this.client,
         reader: this.reader,
@@ -1701,6 +1701,9 @@ class Execution {
         browserContexts: supported(['browserContexts'], this.options.capabilities),
       })
     );
+    if (this.side === 'control' && out.result?.legacyUnsupported === true)
+      this.browserLacks = ['legacyInterception'];
+    return out;
   }
 
   spawnWorkerKind() {
@@ -2979,6 +2982,7 @@ class Execution {
         notes: this.notes,
         incomplete: this.incomplete,
         unsupported: this.unsupported,
+        browserLacks: this.browserLacks ?? [],
         calls: this.namedCallSummaries(),
         evidence: Object.fromEntries(
           Object.entries(this.calls)
@@ -3445,6 +3449,8 @@ async function executeRow(job, opts, made, set, slot, index, flights) {
   return row;
 }
 
+const browserLacks = new WeakMap();
+
 function finishRow(vector, base, legs, opts) {
   const caps = Array.isArray(opts.capabilities)
     ? opts.capabilities
@@ -3481,6 +3487,7 @@ function finishRow(vector, base, legs, opts) {
   ];
   if (notes.length) row.notes = notes;
   settleIncomplete(row, vector, base, legs);
+  if (legs.control.browserLacks?.length) browserLacks.set(row, legs.control.browserLacks);
   if (legs.control.errors.length) row.control = 'fail';
   if (row.errors.length) row.guarded = 'fail';
   return row;
@@ -3790,6 +3797,7 @@ export function summary({ set, results, guard = 'reference', sha = 'unknown', ca
     guard,
     sha,
     capabilities,
+    browserLacks: (row) => browserLacks.get(row) ?? [],
   });
   const observerSkipped = results.filter(
     (row) => row.reason === 'not-supported:unguarded-observer'

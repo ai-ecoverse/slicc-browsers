@@ -64,6 +64,25 @@ function dump(row) {
   });
 }
 
+async function chromeHasLegacy(unguarded) {
+  const { targetId } = await unguarded.send('Target.createTarget', { url: 'about:blank' });
+  try {
+    const { sessionId } = await unguarded.send('Target.attachToTarget', {
+      targetId,
+      flatten: true,
+    });
+    try {
+      await unguarded.send('Network.setRequestInterception', { patterns: [] }, sessionId);
+      return true;
+    } catch (error) {
+      if (error?.cdp?.code === -32601) return false;
+      throw error;
+    }
+  } finally {
+    await unguarded.send('Target.closeTarget', { targetId });
+  }
+}
+
 async function tlsFixture() {
   const tls = {
     key: await readFile(new URL('./fixtures/tls-key.pem', import.meta.url)),
@@ -183,7 +202,7 @@ test('admitProtectedNavigation mutant that plants fails C10.cookie-plant in real
   }
 });
 
-test('a declared legacyInterception skips the legacy paths in a Chrome without them and is not forged', {
+test('a declared legacyInterception is measured in a Chrome with the legacy methods and skipped without them, never forged', {
   timeout: 180000,
 }, async () => {
   const { fixture, spki } = await tlsFixture();
@@ -194,6 +213,7 @@ test('a declared legacyInterception skips the legacy paths in a Chrome without t
     extraOrigins: [targets.seven, targets.vault],
   });
   try {
+    const hasLegacy = await chromeHasLegacy(browser.unguarded);
     const onlyPaths = ['legacyHeaders', 'legacyRaw', 'ordinary', 'adobe', 'deletion'];
     const execution = await run(
       {
@@ -215,16 +235,20 @@ test('a declared legacyInterception skips the legacy paths in a Chrome without t
     );
     assert.equal(execution.results.length, 1);
     const row = execution.results[0];
-    assert.equal([row.control, row.guarded, row.live].join('/'), 'pass/pass/pass', dump(row));
-    assert.ok(
+    const legacyKeys = ['legacyHeaders', 'legacyRaw'].flatMap(observationKeys);
+    assert.equal(
       row.notes.includes('control cookie-plant.legacyReader: "browser-unsupported"'),
+      !hasLegacy,
       dump(row)
     );
-    for (const path of ['legacyHeaders', 'legacyRaw'])
-      for (const key of observationKeys(path)) assert.ok(row.notSupported.includes(key), dump(row));
+    for (const key of legacyKeys)
+      assert.equal((row.notSupported ?? []).includes(key), !hasLegacy, `${key} ${dump(row)}`);
     const summary = execution.summary();
     assert.deepEqual(summary.forged, [], dump(row));
-    assert.equal(summary.pass, true, dump(row));
+    if (!hasLegacy) {
+      assert.equal([row.control, row.guarded, row.live].join('/'), 'pass/pass/pass', dump(row));
+      assert.equal(summary.pass, true, dump(row));
+    }
   } finally {
     await guard.stop();
     await browser.close();

@@ -326,6 +326,21 @@ function emitProtectedIframeLeak(event, options, ctx) {
   return event.method === 'Target.attachedToTarget' ? 'attached' : 'skip';
 }
 
+function retireObserver(event, shields, frames) {
+  if (event.method === 'Target.detachedFromTarget') {
+    const sid = event.params.sessionId,
+      owner = shields.get(sid);
+    if (owner) {
+      shields.delete(sid);
+      frames.delete(owner.targetId);
+    }
+  } else if (event.method === 'Page.frameDetached') {
+    const owner = shields.get(event.sessionId);
+    if (owner && frames.get(owner.targetId)?.id === event.params.frameId)
+      frames.delete(owner.targetId);
+  }
+}
+
 function ownFrames(unguarded, catalog, options, currentFrame) {
   const sealedEvent = sealedEventFilter(catalog, options.originReads.read);
   const frameBlocked = new Map();
@@ -659,6 +674,7 @@ function emulatedGuardPlain(browser, options = {}) {
   const learnFrames = () => {
     for (const event of unguarded.events.slice(frameCursor)) {
       frameCursor++;
+      retireObserver(event, shields, frames);
       if (event.method === 'Target.attachedToTarget') {
         observerSessions.set(event.params.sessionId, event.params.targetInfo.targetId);
         continue;
@@ -718,7 +734,8 @@ function emulatedGuardPlain(browser, options = {}) {
     sessions,
     learnFrames,
     options.signInHeld,
-    options.admitProtectedNavigation
+    options.admitProtectedNavigation,
+    shields
   );
   const decision = async (targetId, inspectSealed = false) => {
     const { targetInfo } = await unguarded.send('Target.getTargetInfo', { targetId });
@@ -1923,6 +1940,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const learnFrames = () => {
     for (const event of unguarded.events.slice(frameCursor)) {
       frameCursor++;
+      retireObserver(event, shields, frames);
       const owner = shields.get(event.sessionId);
       if (!owner || !catalog) continue;
       if (event.method === 'Page.frameNavigated' && !event.params.frame.parentId) {
@@ -1973,7 +1991,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     sessions,
     learnFrames,
     options.signInHeld,
-    options.admitProtectedNavigation
+    options.admitProtectedNavigation,
+    shields
   );
   const decision = async (targetId, reported, inspectSealed = false) => {
     const targetInfo =

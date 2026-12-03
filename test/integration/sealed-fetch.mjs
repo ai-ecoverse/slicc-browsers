@@ -17,7 +17,8 @@ export function recoveryFetch(
   sessions,
   learn,
   holds = () => false,
-  admitUnregistered = false
+  admitUnregistered = false,
+  shields = new Map()
 ) {
   const registrations = new Map(),
     privateIds = new Map();
@@ -28,41 +29,40 @@ export function recoveryFetch(
   const reject = () => {
     throw new Error(catalog.refusal('surface.protected'));
   };
-  const receipt = async (sid) => {
+  const sameRoot = (a, b) =>
+    a &&
+    b &&
+    !a.parentId &&
+    !b.parentId &&
+    a.id === b.id &&
+    a.loaderId === b.loaderId &&
+    a.url === b.url &&
+    a.unreachableUrl === b.unreachableUrl;
+  const receipt = async (sid, reg) => {
     learn();
     const targetId = sessions.get(sid),
       frame = frames.get(targetId);
     if (!targetId || !frame?.loaderId || !frame.id || frame.parentId) return undefined;
-    const { sessionId: raw } = await reader.send('Target.attachToTarget', {
-      targetId,
-      flatten: true,
-    });
-    let targetInfo;
-    try {
-      const { frameTree } = await reader.send('Page.getFrameTree', {}, raw);
-      ({ targetInfo } = await reader.send('Target.getTargetInfo', { targetId }));
-      const live = frameTree.frame;
-      if (
-        live.id !== frame.id ||
-        live.parentId ||
-        live.loaderId !== frame.loaderId ||
-        live.url !== frame.url ||
-        live.unreachableUrl !== frame.unreachableUrl
-      )
-        return undefined;
-    } finally {
-      await reader.send('Target.detachFromTarget', { sessionId: raw }).catch(() => {});
-    }
+    const raw = [...shields].find(([, owner]) => owner.targetId === targetId)?.[0];
+    if (
+      !raw ||
+      (reg && (reg.targetId !== targetId || reg.observer !== raw || !sameRoot(reg.frame, frame)))
+    )
+      return undefined;
+    if (!reg && !sameRoot((await reader.send('Page.getFrameTree', {}, raw)).frameTree.frame, frame))
+      return undefined;
+    const { targetInfo } = await reader.send('Target.getTargetInfo', { targetId });
     learn();
     if (
+      shields.get(raw)?.targetId !== targetId ||
       sessions.get(sid) !== targetId ||
-      frames.get(targetId)?.loaderId !== frame.loaderId ||
-      frames.get(targetId)?.unreachableUrl !== frame.unreachableUrl
+      !sameRoot(frames.get(targetId), frame)
     )
       return undefined;
     const revision = frame.loaderId;
     const identity = { sessionId: sid, revision, frameId: frame.id, loaderId: revision };
     return {
+      observer: raw,
       page: { revision, frames: [frame] },
       proof: {
         revision,
@@ -95,7 +95,7 @@ export function recoveryFetch(
           if (method === 'Fetch.disable') registrations.delete(sid);
           return result;
         };
-      const facts = await receipt(sid);
+      const facts = await receipt(sid, reg);
       if (!facts || (id && !catalog.sealed(facts.page.frames[0]))) reject();
       if (id && !responses.has(method)) reject();
       const saved = reg?.requests.get(id);
@@ -118,12 +118,19 @@ export function recoveryFetch(
           sessions.get(sid) !== facts.proof.targetId ||
           (setup(method) &&
             (holds(facts.proof.targetId) ||
-              frames.get(facts.proof.targetId)?.loaderId !== frame.loaderId))
+              shields.get(facts.observer)?.targetId !== facts.proof.targetId ||
+              !sameRoot(frames.get(facts.proof.targetId), frame)))
         )
           reject();
         const out = catalog.reply({ ...input, result });
         if (out.action === 'refuse') reject();
-        if (method === 'Fetch.enable') registrations.set(sid, { requests: new Map() });
+        if (method === 'Fetch.enable')
+          registrations.set(sid, {
+            targetId: facts.proof.targetId,
+            observer: facts.observer,
+            frame: { ...frame },
+            requests: new Map(),
+          });
         if (method === 'Fetch.disable') registrations.delete(sid);
         return out.result;
       };
@@ -158,7 +165,12 @@ export function recoveryFetch(
       const root = frames.get(sessions.get(sid));
       if (!reg && ((!blocked && !catalog.sealed(root ?? {})) || admitUnregistered))
         return undefined;
-      const facts = reg && (await receipt(sid).catch(() => undefined));
+      const facts =
+        !blocked &&
+        e.method === 'Fetch.requestPaused' &&
+        p.resourceType === 'Document' &&
+        reg &&
+        (await receipt(sid, reg).catch(() => undefined));
       const record = facts && {
         ...facts.proof.frame,
         requestId: id,

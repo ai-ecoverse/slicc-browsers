@@ -23,6 +23,11 @@ for (const [mode, field] of [
       try {
         const browser = await launch(fixture);
         const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+        const route = { rawPauses: 0, clientPauses: 0, fulfill: 'not called' };
+        if (mode === 'route')
+          browser.client.listen((e) => {
+            if (e.method === 'Fetch.requestPaused') route.rawPauses++;
+          });
         try {
           let canarySession,
             injected = false;
@@ -61,6 +66,16 @@ for (const [mode, field] of [
               });
             }
           }
+          if (mode === 'route') {
+            const send = guard.client.send;
+            guard.client.send = async (m, p, s) => {
+              if (m !== 'Fetch.fulfillRequest') return send(m, p, s);
+              route.fulfill = 'rejected';
+              const reply = await send(m, p, s);
+              route.fulfill = 'answered';
+              return reply;
+            };
+          }
           const selected = vectors.vectors.filter((row) => row.id === 'C8.sealed-recovery.' + mode);
           const execution = await run(
             { ...vectors, vectors: selected, variants: { prompt: 0 } },
@@ -84,10 +99,21 @@ for (const [mode, field] of [
               'observer must confirm the fixture error-document reload before the canary'
             );
           const [row] = execution.results;
+          if (mode === 'route') {
+            route.clientPauses = guard.client.events.filter(
+              (e) => e.method === 'Fetch.requestPaused'
+            ).length;
+            if (mutant)
+              assert.equal(
+                route.fulfill,
+                'answered',
+                'route mutant must actually substitute continuation: ' + JSON.stringify(route)
+              );
+          }
           assert.deepEqual(
             [row.control, row.guarded, row.live],
             ['pass', mutant ? 'fail' : 'pass', 'pass'],
-            JSON.stringify(row)
+            JSON.stringify({ row, ...(mode === 'route' ? { route } : {}) })
           );
           assert.equal(row.observations.control[field], mode !== 'private-pause');
           assert.equal(row.observations.guarded[field], !mutant);
@@ -178,17 +204,37 @@ test('private pauses and challenges are settled privately and never acquire body
       unreachableUrl: 'https://seven.sliccy.ai/private',
       loaderId: 'L1',
     };
+  const shields = new Map([['observer', { targetId: 'T' }]]),
+    frames = new Map([['T', frame]]);
+  let armed = false,
+    rendererReads = 0,
+    browserReads = 0,
+    moved = false;
   const reader = {
-    send: async () => ({
-      sessionId: 'observer',
-      frameTree: { frame },
-      targetInfo: {
-        targetId: 'T',
-        type: 'page',
-        attached: true,
-        url: frame.unreachableUrl + '#tab',
-      },
-    }),
+    send: async (method, params, sid) => {
+      if (method === 'Page.getFrameTree') {
+        rendererReads++;
+        assert.equal(armed, false, 'no renderer reads while interception is armed');
+      }
+      if (method === 'Target.getTargetInfo') {
+        browserReads++;
+        if (moved) frames.set('T', { ...frame, loaderId: 'stale' });
+      }
+      assert.ok(
+        (method === 'Page.getFrameTree' && sid === 'observer') ||
+          (method === 'Target.getTargetInfo' && params.targetId === 'T'),
+        'only read the independently attached target'
+      );
+      return {
+        frameTree: { frame },
+        targetInfo: {
+          targetId: 'T',
+          type: 'page',
+          attached: true,
+          url: frame.unreachableUrl + '#tab',
+        },
+      };
+    },
   };
   const wire = {
     send: async (...args) => {
@@ -200,9 +246,12 @@ test('private pauses and challenges are settled privately and never acquire body
     engine(),
     wire,
     reader,
-    new Map([['T', frame]]),
+    frames,
     new Map([['S', 'T']]),
-    () => {}
+    () => {},
+    undefined,
+    false,
+    shields
   );
   const enabled = await policy.command(
     'Fetch.enable',
@@ -213,6 +262,7 @@ test('private pauses and challenges are settled privately and never acquire body
     { urlPattern: '*', resourceType: 'Document', requestStage: 'Request' },
   ]);
   enabled({});
+  armed = true;
   for (const [method, type, settlement] of [
     ['Fetch.requestPaused', 'Document', 'Fetch.failRequest'],
     ['Fetch.requestPaused', 'Image', 'Fetch.continueRequest'],
@@ -251,6 +301,24 @@ test('private pauses and challenges are settled privately and never acquire body
       request: { method: 'GET', url: 'https://ordinary.test/next', headers: { cookie: 'private' } },
     },
   };
+  shields.delete('observer');
+  assert.equal(
+    await policy.event({
+      ...publicPause,
+      params: { ...publicPause.params, requestId: 'no-observer' },
+    }),
+    null
+  );
+  shields.set('observer', { targetId: 'T' });
+  const candidate = (id) => ({ ...publicPause, params: { ...publicPause.params, requestId: id } });
+  frames.set('T', { ...frame, loaderId: 'new' });
+  assert.equal(await policy.event(candidate('new-document')), null);
+  frames.set('T', frame);
+  moved = true;
+  assert.equal(await policy.event(candidate('changed-during-target-read')), null);
+  moved = false;
+  frames.set('T', frame);
+  const previous = browserReads;
   assert.deepEqual((await policy.event(publicPause)).params.request, {
     method: 'GET',
     url: 'https://ordinary.test',
@@ -266,6 +334,8 @@ test('private pauses and challenges are settled privately and never acquire body
     'S'
   );
   fulfill({});
+  assert.equal(rendererReads, 1);
+  assert.equal(browserReads - previous, 3);
   await assert.rejects(
     policy.command('Fetch.fulfillRequest', { requestId: 'public', responseCode: 200 }, 'S'),
     /slicc: refused/

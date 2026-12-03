@@ -36,12 +36,46 @@ const { target_directory: out } = JSON.parse(
 );
 execFileSync(
   'cargo',
-  ['build', '-j', '2', '--locked', '-p', 'slicc-engine-wasm', '--target', target, '--release'],
+  [
+    'build',
+    '-j',
+    '2',
+    '--locked',
+    '-p',
+    'slicc-engine-wasm',
+    '-p',
+    'slicc-origin-wasm',
+    '--target',
+    target,
+    '--release',
+  ],
   {
     cwd,
     stdio: 'inherit',
     env: { ...process.env, CARGO_ENCODED_RUSTFLAGS: flags.join('\x1f') },
   }
+);
+const slim = join(out, target, 'release', 'slicc-origin.wasm');
+execFileSync(
+  process.execPath,
+  [
+    join(cwd, 'node_modules/binaryen/bin/wasm-opt'),
+    join(out, target, 'release', 'slicc_origin_wasm.wasm'),
+    '-Oz',
+    ...features,
+    '-o',
+    slim,
+  ],
+  { cwd, stdio: 'inherit' }
+);
+execFileSync(
+  process.execPath,
+  [
+    join(cwd, 'scripts/startup-bundle.mjs'),
+    slim,
+    join(args.length ? dir : cwd, 'startup-bundle.json'),
+  ],
+  { cwd, stdio: 'inherit' }
 );
 const wasm = join(dir, 'engine.wasm');
 execFileSync(

@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "startup": {
+    "classification": "protected.json:urls",
     "options": {
       "hook": "0123456789abcdef0123456789abcdef",
       "secret": "fedcba9876543210fedcba9876543210",

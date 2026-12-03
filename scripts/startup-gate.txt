@@ -10,7 +10,7 @@
       wasm = false;
     }
   }
-  const engine = wasm ? ENGINE_WASM() : ENGINE_JS();
+  const engine = CLASSIFIER();
   const url = location.href;
   if (document.documentURI === 'chrome-error://chromewebdata/') return;
   const origin = self.origin;
@@ -19,8 +19,8 @@
   const web = (text) => /^https?:\/\//i.test(text);
   if (!(web(url) || engine.inheriting(url) || location.protocol === 'blob:')) return;
   if (!opaque && !(typeof origin === 'string' && web(origin))) return;
-  const frame = engine.frameClass({ url, securityOrigin: origin, originRead: 'ok' });
-  if (frame.protected || frame.sealed || (!opaque && engine.url(origin))) return;
+  const opaqueWebBlob = opaque && location.protocol === 'blob:' && url.startsWith('blob:null/');
+  if ((!opaqueWebBlob && engine.url(url)) || (!opaque && engine.url(origin))) return;
   const getDomain = Object.getOwnPropertyDescriptor(Document.prototype, 'domain').get;
   const readDomain = Function.prototype.call.bind(getDomain);
   const domain = readDomain(doc);

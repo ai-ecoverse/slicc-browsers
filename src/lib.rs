@@ -53,6 +53,9 @@ pub mod protected;
 #[cfg(feature = "engine")]
 pub mod engine;
 
+#[cfg(feature = "engine")]
+mod origin_policy;
+
 #[cfg(feature = "corpus")]
 pub mod guard;
 

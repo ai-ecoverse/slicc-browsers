@@ -378,28 +378,44 @@ impl Engine {
     ) -> Option<Role> {
         let r = self.rules();
         let s = u.scheme();
-        if has(&r.any_schemes, s) || has(&r.protected_schemes, s) {
-            if !has(&r.any_schemes, s) && has(&r.scheme_exceptions, &format!("{s}://{h}")) {
-                return None;
-            }
-            return Some(if s == "file" {
+        use crate::origin_policy::{DomainRole, OriginPolicy};
+        let policy = OriginPolicy {
+            any_schemes: &r.any_schemes,
+            protected_schemes: &r.protected_schemes,
+            scheme_exceptions: &r.scheme_exceptions,
+            schemes: &r.schemes,
+            domains: &r.domains,
+            hosts: &r.hosts,
+            extra: &self.extra,
+        };
+        match policy.classify(
+            s,
+            h,
+            o.unwrap_or_default(),
+            r.zones
+                .iter()
+                .map(|z| (z.domain.as_str(), z.unprotected_labels.as_slice())),
+        ) {
+            DomainRole::Ordinary => None,
+            DomainRole::Extra => Some(Role::Extra),
+            DomainRole::Scheme => Some(if s == "file" {
                 Role::File
             } else if has(&r.extension_frames.schemes, s) {
                 Role::Extension
             } else {
                 Role::Browser
-            });
+            }),
+            DomainRole::Site => Some(
+                if direct_https
+                    && s == "https"
+                    && u.host_str().is_some_and(|host| self.catalog.seven(host))
+                {
+                    Role::Seven
+                } else {
+                    Role::Slicc
+                },
+            ),
         }
-        if has(&r.schemes, s) && r.protects_normal(h) {
-            if direct_https
-                && s == "https"
-                && u.host_str().is_some_and(|host| self.catalog.seven(host))
-            {
-                return Some(Role::Seven);
-            }
-            return Some(Role::Slicc);
-        }
-        o.filter(|o| has(&self.extra, o)).map(|_| Role::Extra)
     }
 
     pub fn url_class(&self, text: &str) -> UrlClass {

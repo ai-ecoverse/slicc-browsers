@@ -12,6 +12,7 @@
       "additionalProperties": false,
       "required": ["source", "options", "fnv1a64"],
       "properties": {
+        "classification": { "const": "protected.json:urls" },
         "source": { "type": "string" },
         "options": {
           "type": "object",

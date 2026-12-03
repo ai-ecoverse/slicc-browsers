@@ -1,31 +1,71 @@
+import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import catalog from '../catalog.json' with { type: 'json' };
+import { features } from './engine-js.mjs';
 
-async function factory(name) {
-  const { outputFiles } = await build({
-    stdin: {
-      contents: `export {engine} from './${name}'`,
-      resolveDir: fileURLToPath(new URL('../', import.meta.url)),
+const root = fileURLToPath(new URL('../', import.meta.url));
+const [wasm, output] = process.argv.slice(2);
+const js = execFileSync(
+  process.execPath,
+  [
+    join(root, 'node_modules/binaryen/bin/wasm2js'),
+    wasm,
+    ...features,
+    '-Oz',
+    '--pedantic',
+    '--emscripten',
+  ],
+  { encoding: 'utf8' }
+);
+const names = [
+  'anySchemes',
+  'protectedSchemes',
+  'schemeExceptions',
+  'schemes',
+  'hosts',
+  'domains',
+  'zones',
+  'inheriting',
+  'innerSchemes',
+  'aboutScheme',
+];
+const rules = Object.fromEntries(names.map((name) => [name, catalog.protectedOrigins[name]]));
+const sources = {
+  js: { contents: js + '\nexport {instantiate};', loader: 'js' },
+  wasm: { contents: await readFile(wasm), loader: 'binary' },
+  rules: { contents: JSON.stringify(rules), loader: 'json' },
+};
+const { outputFiles } = await build({
+  absWorkingDir: root,
+  entryPoints: ['scripts/origin-classifier.mjs'],
+  bundle: true,
+  format: 'iife',
+  globalName: 'predicate',
+  write: false,
+  platform: 'browser',
+  target: 'es2022',
+  minify: true,
+  legalComments: 'none',
+  plugins: [
+    {
+      name: 'origin-policy',
+      setup(b) {
+        b.onResolve({ filter: /^origin:/ }, ({ path }) => ({
+          path: path.slice(7),
+          namespace: 'origin',
+        }));
+        b.onLoad({ filter: /.*/, namespace: 'origin' }, ({ path }) => sources[path]);
+      },
     },
-    bundle: true,
-    format: 'iife',
-    globalName: 'bundle',
-    write: false,
-    platform: 'browser',
-    target: 'es2022',
-    minify: true,
-    legalComments: 'none',
-  });
-  return `(()=>{${outputFiles[0].text}return bundle.engine(config)})()`;
-}
-
-const [wasm, js] = await Promise.all(['protected.mjs', 'protected-js.mjs'].map(factory));
+  ],
+});
+const factory = `(()=>{${outputFiles[0].text}return predicate.classifier(config,wasm)})()`;
 const gate = await readFile(new URL('./startup-gate.txt', import.meta.url), 'utf8');
-const source = gate.replace('ENGINE_WASM()', () => wasm).replace('ENGINE_JS()', () => js);
-if (Buffer.byteLength(source) > 2 * 1024 * 1024) throw new Error('startup prefix exceeds 2 MiB');
-const content = JSON.stringify(source) + '\n';
-const output = new URL('../startup-bundle.json', import.meta.url);
-if (process.argv[2] === '--write') await writeFile(output, content);
-else if (process.argv[2] !== '--check' || (await readFile(output, 'utf8')) !== content)
-  throw new Error('startup bundle out of date');
+const source = gate.replace('CLASSIFIER()', () => factory);
+if (Buffer.byteLength(source) > 300_000)
+  throw new Error(`startup prefix exceeds 300 KB: ${Buffer.byteLength(source)}`);
+await writeFile(output, JSON.stringify(source) + '\n');
+console.log(`startup prefix: ${Buffer.byteLength(source)} bytes`);

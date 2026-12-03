@@ -41,6 +41,18 @@ function nest(p) {
   return `<p>${marker}</p>${child}<script>const n=${tag};history.replaceState(null,'',location.pathname+'/path-'+'secret-'+n+'?query-'+'secret='+n+'#fragment-'+'secret-'+n)</script>`;
 }
 
+function startupCostPage(shape, html) {
+  const frames =
+    shape === 'frames'
+      ? Array.from({ length: 10 }, (_, i) => `<iframe src="/blank?n=cost-${i}"></iframe>`).join('')
+      : '';
+  return html(
+    'startup-cost',
+    frames,
+    shape === 'csp' ? { 'content-security-policy': "script-src 'none'" } : {}
+  );
+}
+
 function route(req, url, send, html, redirects) {
   const secret =
     redirects.get(`${url.hostname}${url.pathname}${url.search ?? ''}`) ??
@@ -102,6 +114,7 @@ function route(req, url, send, html, redirects) {
       });
     },
     '/blank': () => html('blank', `<p>blank ${escape(p.get('n') ?? '')}</p>`),
+    '/startup-cost': () => startupCostPage(p.get('shape'), html),
     '/startup-error': () => req.socket.destroy(),
     '/tool.css': () => send(200, 'body{color:rgb(13,17,23)}', 'text/css'),
     '/tool-doc': () => {

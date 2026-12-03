@@ -6,7 +6,7 @@ import catalog from '../../catalog.json' with { type: 'json' };
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
-import { launch, origins } from './cdp-client.mjs';
+import { connect, launch, origins } from './cdp-client.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 async function connectPuppeteer({ client, targetId }) {
@@ -44,6 +44,7 @@ async function connectPuppeteer({ client, targetId }) {
   const close = async () => {
     try {
       await browser?.disconnect();
+      await client.close?.();
     } finally {
       transport.close();
       process.off('unhandledRejection', note);
@@ -82,6 +83,16 @@ for (const [mode, mutant] of [
     try {
       const browser = await launch(fixture);
       const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+      const calls = [];
+      const send = guard.client.send;
+      guard.client.send = async (method, params, sessionId) => {
+        try {
+          return await send(method, params, sessionId);
+        } catch (error) {
+          calls.push([method, error.message]);
+          throw error;
+        }
+      };
       if (mutant) {
         browser.client.listen((e) => {
           if (e.method === mutant) guard.client.events.push(e);
@@ -96,7 +107,16 @@ for (const [mode, mutant] of [
           {
             client: guard.client,
             unguarded: browser.unguarded,
-            fixture: { ...fixture, connectPuppeteer },
+            fixture: {
+              ...fixture,
+              connectPuppeteer: async (args) => {
+                if (args.leg === 'control') {
+                  const raw = await connect(browser.ws);
+                  return connectPuppeteer({ ...args, client: raw });
+                }
+                return connectPuppeteer(args);
+              },
+            },
             targets: origins(fixture),
             capabilities: {
               browserSession: true,
@@ -112,7 +132,7 @@ for (const [mode, mutant] of [
         assert.deepEqual(
           [row.control, row.live, row.guarded],
           ['pass', 'pass', mutant ? 'fail' : 'pass'],
-          JSON.stringify(row)
+          JSON.stringify({ row, failedGuardedCalls: calls.slice(-12) })
         );
         if (mode === 'burst') {
           assert.equal(row.observations.control.sealedEnableBurstWithheld, false);

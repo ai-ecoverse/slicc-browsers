@@ -82,6 +82,29 @@ export function failedReadFixture({ tabs, publish, show, next }) {
         statusCode: 200,
       });
       publish(tab, 'Network.loadingFinished', { requestId, encodedDataLength: body.length });
+      const imageId = 'R' + next();
+      const imageURL = destination + '/image.png';
+      const image =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jI4cAAAAASUVORK5CYII=';
+      bodies.set(imageId, { targetId, image });
+      publish(tab, 'Network.requestWillBeSent', {
+        frameId: targetId,
+        loaderId,
+        requestId: imageId,
+        type: 'Image',
+        request: { url: imageURL, method: 'GET', headers: {} },
+      });
+      publish(tab, 'Network.responseReceived', {
+        frameId: targetId,
+        loaderId,
+        requestId: imageId,
+        type: 'Image',
+        response: { url: imageURL, status: 200, headers: {}, mimeType: 'image/png' },
+      });
+      publish(tab, 'Network.loadingFinished', {
+        requestId: imageId,
+        encodedDataLength: atob(image).length,
+      });
       pending.add(targetId);
       publish(tab, 'Page.javascriptDialogOpening', {
         frameId: targetId,
@@ -103,6 +126,12 @@ export function failedReadFixture({ tabs, publish, show, next }) {
       }
       const saved = bodies.get(params.requestId ?? params.interceptionId);
       if (!saved || saved.targetId !== tab?.targetId) return undefined;
+      if (method === 'Audits.getEncodedResponse' && saved.image && params.encoding === 'png')
+        return {
+          body: saved.image,
+          originalSize: atob(saved.image).length,
+          encodedSize: atob(saved.image).length,
+        };
       if (method === 'Network.getRequestPostData') return { postData: saved.body };
       if (['Network.getResponseBody', 'Network.getResponseBodyForInterception'].includes(method))
         return { body: saved.body, base64Encoded: false };

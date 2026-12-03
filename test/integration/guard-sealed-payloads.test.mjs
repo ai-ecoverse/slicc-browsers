@@ -131,6 +131,7 @@ for (const [mutant, field] of [
   });
 
 for (const method of [
+  'Audits.getEncodedResponse',
   'Network.getResponseBody',
   'Network.getRequestPostData',
   'Network.searchInResponseBody',

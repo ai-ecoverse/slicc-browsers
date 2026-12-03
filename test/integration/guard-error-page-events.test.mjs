@@ -185,8 +185,9 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
     summary,
   } = await rows([all], undefined, {
     persistent: false,
-    reject: (method) => {
-      called.push(method);
+    reject: (method, tab) => {
+      if (tab?.url !== 'data:text/html,%3Ctitle%3Esubscription-check%3C%2Ftitle%3E')
+        called.push(method);
       if (
         [
           'Debugger.enable',
@@ -221,6 +222,12 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
   );
   assert.equal(row.observations.guarded.preEnabledEventsWithheld, true);
   const {
+    results: [gap],
+  } = await rows([all], undefined, { persistent: false });
+  assert.equal(gap.guarded, 'incomplete', JSON.stringify(gap));
+  assert.equal(gap.observations.guarded.persistentEventsWithheld, 'incomplete');
+  assert.match(gap.why, /undeclared persistentSubscriptions admits Debugger.enable/);
+  const {
     results: [leak],
   } = await rows([all], undefined, {
     persistent: false,
@@ -232,7 +239,7 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
 
 test('sticky fragment reports an unwitnessed AX update but still rejects delivered AX data', async () => {
   const options = {
-    persistent: false,
+    persistent: true,
     rawEvent: (e) => (e.method === 'Accessibility.nodesUpdated' ? [] : e),
   };
   const id = `${all}-sticky.fragment`;

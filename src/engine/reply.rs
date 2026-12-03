@@ -473,7 +473,6 @@ impl Engine {
         if root_sealed
             && (facts.method.ends_with(".enable")
                 || facts.method.starts_with("Emulation.set")
-                || facts.method == "Page.setInterceptFileChooserDialog"
                 || matches!(
                     facts.method.as_str(),
                     "Page.setLifecycleEventsEnabled"

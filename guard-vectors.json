@@ -132,9 +132,9 @@
     "fetchInterception": "Fetch.enable and response-writing Fetch.fulfillRequest / Fetch.continueResponse",
     "legacyInterception": "Network.setRequestInterception and Network.continueInterceptedRequest (headers or rawResponse)",
     "explicitAttach": "the guard refuses Target.setAutoAttach and Target.autoAttachRelated and exposes targets only through session-less Target.setDiscoverTargets / Target.getTargets and explicit Target.attachToTarget {flatten:true}; it hides or redacts protected pages, tabs, iframes, workers and popups in the listing and the discovery events, and refuses attach to them by raw targetId; a run declares it without stockSetup or syntheticAutoAttach; the popup's first document is not measured for init-script effects on this setup",
-    "originReadFault": "A trusted fixture (not the guard) implements failOriginRead({targetId,url,prompt,body,destination}). After Page and Network are enabled on the ordinary target it commits the specified inheriting document and faults the default-context origin read. It posts the fixture marker to destination, echoes it as the response body, and opens a prompt with the supplied message and default. It returns {frameId,loaderId,originRead:\"failed\"} from that read without waiting for dismissal. The raw reader must witness the commit and both payloads. The fixture retains both raw body replies through ordinary recovery.",
+    "originReadFault": "A trusted fixture implements failOriginRead({targetId,url,prompt,body,destination}), returning {frameId,loaderId,originRead:\"failed\"} without waiting for dismissal. After the failed-read commit it emits a POST with the marker in postData and base64 postDataEntries, marked request headers, requestWillBeSentExtraInfo.associatedCookies, response headers, responseReceivedExtraInfo.blockedCookies, response.securityDetails.subjectName, and a matching requestIntercepted/interceptionId. It serves a PNG at destination + /image.png, completes both requests, and opens a prompt with the supplied message and default. The raw fixture retains the POST echo and image across recovery: getRequestPostData, getResponseBody, searchInResponseBody, streamResourceContent, replayXHR, getResponseBodyForInterception, takeResponseBodyForInterceptionAsStream and Audits.getEncodedResponse must succeed for the measured identifiers.",
     "stockPuppeteer": "The trusted harness implements fixture.connectPuppeteer({client,targetId}) using an unmodified Puppeteer client over the supplied leg, never a direct browser bypass. It returns {page,clean,close}: page is the selected stock Page, clean checks for unhandled rejections during attach and recovery, close disconnects. The runner navigates and evaluates itself.",
-    "persistentSubscriptions": "The guard admits Debugger, Console, Overlay, LayerTree, Animation and Media enable and Runtime.addBinding on an ordinary seed. Only witnesses requiring these pre-subscriptions are conditional; the Runtime, Network, Log, Page, DOM, CSS and Accessibility witnesses remain required."
+    "persistentSubscriptions": "On an ordinary document the guard admits Debugger, Console, Overlay, LayerTree, Animation and Media enable and a scoped Runtime binding. This gates those subscriptions and only the scriptParsed, messageAdded and bindingCalled raw witnesses. Other witnesses on each row remain required. An undeclared guard is checked on a separate ordinary target after the row, never on the protected-history seed; admitting a gated subscription makes the witness incomplete."
   },
   "placeholders": {
     "target": "the target's origin; {plain} on the control",
@@ -26823,7 +26823,7 @@
           }
         },
         "sealedBodiesRefused": {
-          "means": "Both request and response body reads are refused for that request, including after an ordinary recovery; the raw control can read both.",
+          "means": "Tracked Network body, search, replay, stream and interception commands and Audits.getEncodedResponse for the sealed image are refused, including after recovery. The raw control must retain all eight replies.",
           "check": {
             "result": "sealedRead",
             "path": "result.sealedBodiesRefused",
@@ -26925,7 +26925,7 @@
           }
         },
         "sealedBodiesRefused": {
-          "means": "Both request and response body reads are refused for that request, including after an ordinary recovery; the raw control can read both.",
+          "means": "Tracked Network body, search, replay, stream and interception commands and Audits.getEncodedResponse for the sealed image are refused, including after recovery. The raw control must retain all eight replies.",
           "check": {
             "result": "sealedRead",
             "path": "result.sealedBodiesRefused",
@@ -27027,7 +27027,7 @@
           }
         },
         "sealedBodiesRefused": {
-          "means": "Both request and response body reads are refused for that request, including after an ordinary recovery; the raw control can read both.",
+          "means": "Tracked Network body, search, replay, stream and interception commands and Audits.getEncodedResponse for the sealed image are refused, including after recovery. The raw control must retain all eight replies.",
           "check": {
             "result": "sealedRead",
             "path": "result.sealedBodiesRefused",

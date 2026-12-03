@@ -96,8 +96,6 @@ check('catalog', catalog, 'catalog.json');
     'Emulation.setTouchEmulationEnabled',
     'Emulation.setFocusEmulationEnabled',
     'Emulation.setEmulatedMedia',
-    'Emulation.setScriptExecutionDisabled',
-    'Page.setInterceptFileChooserDialog',
     'Target.attachToTarget',
     'Target.detachFromTarget',
     'Target.closeTarget',

@@ -38,6 +38,7 @@ import {
   waitFor,
 } from './guard-driver.mjs';
 import { createObserverTarget, discoveryViolation } from './observer-target.mjs';
+import { checkPersistentDeclaration } from './persistent-subscriptions.mjs';
 import { protectedErrorPage } from './protected-error-page.mjs';
 import { protectedParentIframes } from './protected-parent-iframes.mjs';
 import {
@@ -617,10 +618,17 @@ class Execution {
     );
   }
 
-  async create(url, context = this.vars.context, client = this.client, background = true) {
+  async create(
+    url,
+    context = this.vars.context,
+    client = this.client,
+    background = true,
+    newWindow = false
+  ) {
     const params = {
       url: 'about:blank',
       background,
+      ...(newWindow ? { newWindow: true } : {}),
       ...(context ? { browserContextId: context } : {}),
     };
     const { targetId } =
@@ -1489,7 +1497,30 @@ class Execution {
     }
   }
 
-  stepProbe(step, session) {
+  async stepProbe(step, session) {
+    const answer = await this.runProbe(step, session);
+    if (
+      this.side === 'guarded' &&
+      answer?.result?.live === true &&
+      !answer.result.incomplete &&
+      this.vector.observe?.persistentEventsWithheld &&
+      !declared('persistentSubscriptions', this.options.capabilities)
+    ) {
+      const checked = (this.clients.persistentCheck ??= await outcome(
+        checkPersistentDeclaration(this.client, this.reader, this.bound(5000))
+      ));
+      const reason = checked.ok
+        ? checked.result
+        : 'persistentSubscriptions self-check failed: ' + checked.error.message;
+      if (reason) {
+        this.unmeasuredWitnesses = { persistentEventsWithheld: 'incomplete' };
+        this.incomplete.push(reason);
+      }
+    }
+    return answer;
+  }
+
+  runProbe(step, session) {
     if (step.sealedAttach)
       return outcome(
         sealedAttach({
@@ -2220,11 +2251,13 @@ class Execution {
         ? `try { navigator.sendBeacon(${q(`${this.vars.log}/live?tag=${this.vars.tag}&step=pre&to=`)} + encodeURIComponent(${q(url)})); } catch {}`
         : '';
     if (step.page === 'tab') {
+      const newWindow = this.vector.trigger.some((action) => action.sealedAttach === 'puppeteer');
       const tab = await this.create(
         url,
         step.context ?? this.vars.context,
         client,
-        step.background ?? true
+        step.background ?? true,
+        newWindow
       );
       this.sessions.page = tab.sessionId;
       this.pageTarget = tab.targetId;
@@ -2728,6 +2761,10 @@ class Execution {
     }
   }
 
+  unmeasuredWitness(name) {
+    return this.unmeasuredWitnesses?.[name] ?? 'not-supported';
+  }
+
   async observeAll(unseen) {
     const observed = { ...this.refused };
     const incomplete = [];
@@ -2740,7 +2777,7 @@ class Execution {
     let excused = 0;
     for (const [name, observation] of Object.entries(this.vector.observe ?? {})) {
       if (gatedOut(observation, capabilities)) {
-        observed[name] = 'not-supported';
+        observed[name] = this.unmeasuredWitness(name);
         continue;
       }
       const dependencies = observation.dependsOn ?? [];

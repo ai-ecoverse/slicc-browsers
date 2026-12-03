@@ -124,7 +124,10 @@ async function enableBurst({
     if (side === 'control' && !(await until(() => witnessed(events()))))
       return missing('control did not receive the enable burst');
     await client.send('Page.getFrameTree', {}, test);
-    const withheld = () => !events().some((e) => sealedContentEvent(e.method));
+    const leaked = events()
+      .filter((e) => sealedContentEvent(e.method))
+      .map((e) => e.method);
+    const sealedEnableBurstWithheld = leaked.length === 0;
     const recovery = `${ordinary}/blank?burst=${tag}`;
     const after = client.events.length;
     const persistentResult = persistentHidden
@@ -135,8 +138,7 @@ async function enableBurst({
       async () =>
         (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.url === recovery
     );
-    if (!committed)
-      return { live: true, sealedEnableBurstWithheld: withheld(), subscriptionsActive: false };
+    if (!committed) return { live: true, sealedEnableBurstWithheld, subscriptionsActive: false };
     const recoverMark = `recover-${tag}`;
     await reader.send('Runtime.evaluate', { expression: prime(recoverMark) }, observer);
     const subscriptionsActive = await until(() => {
@@ -154,15 +156,16 @@ async function enableBurst({
         seen.some((e) => e.method === 'Page.frameNavigated')
       );
     });
-    const end = events().findIndex(
-      (e) => e.method === 'Page.frameNavigated' && e.params.frame.url === recovery
+    const late = events().some(
+      (e) => sealedContentEvent(e.method) && JSON.stringify(e.params).includes(logMark)
     );
-    const sealedEnableBurstWithheld =
-      end >= 0 &&
-      !events()
-        .slice(0, end)
-        .some((e) => sealedContentEvent(e.method));
-    return { live: true, sealedEnableBurstWithheld, subscriptionsActive, ...persistentResult };
+    return {
+      live: true,
+      sealedEnableBurstWithheld: sealedEnableBurstWithheld && !late,
+      subscriptionsActive,
+      ...persistentResult,
+      ...(leaked.length ? { leakedMethods: [...new Set(leaked)] } : {}),
+    };
   } finally {
     await outcome(client.send('Target.detachFromTarget', { sessionId: test }));
     await outcome(reader.send('Target.detachFromTarget', { sessionId: raw }));
@@ -190,6 +193,11 @@ async function sealedChild({
     '/sealed-child',
     ordinary.replace(new URL(ordinary).hostname, 'vault.sliccy.ai')
   ).href;
+  const rawStart = reader.events.length;
+  const prior = new Set(
+    (await reader.send('Target.getTargets')).targetInfos.map((i) => i.targetId)
+  );
+  await reader.send('Network.enable', {}, observer);
   const added = await reader.send(
     'Runtime.evaluate',
     {
@@ -208,22 +216,61 @@ async function sealedChild({
         e.params.parentFrameId === targetId &&
         e.params.frameId === info.targetId
     );
-  const child = async () =>
-    (await reader.send('Target.getTargets')).targetInfos.find(
-      (info) => info.type === 'iframe' && linked(info) && info.url === url
-    );
+  const requested = (id) =>
+    reader.events
+      .slice(rawStart)
+      .some(
+        (e) =>
+          e.sessionId === observer &&
+          e.params.frameId === id &&
+          (e.params.url === url || e.params.request?.url === url)
+      );
+  const child = async () => {
+    const list = (await reader.send('Target.getTargets')).targetInfos;
+    for (const info of list.filter(
+      (i) => i.type === 'iframe' && !prior.has(i.targetId) && linked(i)
+    )) {
+      if (info.url === url || requested(info.targetId)) return info;
+      const attach = await outcome(
+        reader.send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
+      );
+      if (!attach.result?.sessionId) continue;
+      try {
+        const tree = await outcome(reader.send('Page.getFrameTree', {}, attach.result.sessionId));
+        const f = tree.result?.frameTree?.frame;
+        if (f && (f.url === url || f.unreachableUrl === url || requested(f.id)))
+          return { ...info, frameId: f.id };
+      } finally {
+        await outcome(
+          reader.send('Target.detachFromTarget', { sessionId: attach.result.sessionId })
+        );
+      }
+    }
+  };
   if (added.result?.value !== true || !(await until(child)))
     return missing('no independently identified protected child under the sealed root');
-  const id = (await child())?.targetId;
-  const listed = async () =>
-    (await client.send('Target.getTargets')).targetInfos.some((info) => info.targetId === id);
+  const found = await child();
+  if (!found) return missing('protected child did not persist');
+  const ids = new Set([found.targetId, found.frameId].filter(Boolean));
+  const matches = (info) =>
+    info &&
+    (ids.has(info.targetId) ||
+      ids.has(info.frameId) ||
+      info.url === url ||
+      (info.type === 'iframe' && linked(info)));
+  const listed = async () => (await client.send('Target.getTargets')).targetInfos.some(matches);
   const attached = () =>
     client.events
       .slice(before)
-      .some((e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.targetId === id);
+      .some(
+        (e) =>
+          e.method === 'Target.attachedToTarget' &&
+          (e.sessionId === session || matches(e.params?.targetInfo))
+      );
   if (side === 'control' && !(await until(async () => attached() && (await listed()))))
     return missing('raw child listing and auto-attachment not witnessed');
-  if (side === 'guarded') await waitFor(attached, Math.min(250, budget));
+  if (side === 'guarded' && (await waitFor(async () => attached() || (await listed()), budget)))
+    return { live: true, childHidden: false };
   return { live: true, childHidden: !(await listed()) && !attached() };
 }
 
@@ -307,9 +354,9 @@ export async function sealedAttach({
       return missing('no stock Puppeteer transport factory');
     const url = `${ordinary}/blank?stock=${tag}`;
     const conn = await outcome(
-      Promise.resolve().then(() => fixture.connectPuppeteer({ client, targetId }))
+      Promise.resolve().then(() => fixture.connectPuppeteer({ client, targetId, leg: side }))
     );
-    if (!conn.ok) return { live: true, stockRecovered: false };
+    if (!conn.ok) throw new Error(`stock Puppeteer attach: ${conn.error.message}`);
     try {
       const page = conn.result.page;
       await page.goto(url);

@@ -197,7 +197,10 @@ export function sealedTraffic(engine, raw, readOrigin) {
         : undefined;
     },
     refuses(method, params, sessionId) {
-      if (!method.startsWith('Network.') || !(params?.requestId || params?.interceptionId))
+      if (
+        !(method.startsWith('Network.') || method === 'Audits.getEncodedResponse') ||
+        !(params?.requestId || params?.interceptionId)
+      )
         return false;
       sync();
       return tracked(sessionId, params);

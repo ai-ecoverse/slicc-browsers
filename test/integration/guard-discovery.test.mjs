@@ -84,7 +84,7 @@ test('real Chrome observers have no opener; absent discovery skips only events a
             unguarded: reader,
             fixture,
             targets: origins(fixture),
-            capabilities: { discovery: mode === 'declared' },
+            capabilities: { discovery: mode === 'declared', persistentSubscriptions: true },
           }
         );
         const row = execution.results[0];

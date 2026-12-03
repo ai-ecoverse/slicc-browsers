@@ -149,7 +149,30 @@ async function dismiss({ client, session, reader, observer, dialog, until, fault
   );
 }
 
-async function bodyReads(client, requestId, interceptionId, session) {
+function imageRequest(events, fault, destination) {
+  return events.find(
+    (e) =>
+      e.method === 'Network.requestWillBeSent' &&
+      e.params.frameId === fault.frameId &&
+      e.params.loaderId === fault.loaderId &&
+      e.params.request.url === destination + '/image.png' &&
+      response(events, e.params.requestId)?.mimeType === 'image/png' &&
+      complete(events, e.params.requestId)
+  )?.params.requestId;
+}
+
+function rawIds(events, fault, destination) {
+  const interceptionId = interception(events, fault, destination),
+    imageId = imageRequest(events, fault, destination);
+  const reason = !interceptionId
+    ? 'no independently witnessed interception'
+    : !imageId
+      ? 'no independent image response witness'
+      : '';
+  return { interceptionId, imageId, reason };
+}
+
+async function bodyReads(client, requestId, interceptionId, imageId, session) {
   const read = (method, params) => outcome(client.send('Network.' + method, params, session));
   return [
     await read('getRequestPostData', { requestId }),
@@ -159,10 +182,13 @@ async function bodyReads(client, requestId, interceptionId, session) {
     await read('replayXHR', { requestId }),
     await read('getResponseBodyForInterception', { interceptionId }),
     await read('takeResponseBodyForInterceptionAsStream', { interceptionId }),
+    await outcome(
+      client.send('Audits.getEncodedResponse', { requestId: imageId, encoding: 'png' }, session)
+    ),
   ];
 }
 
-function retained([post, response, search, stream, replay, intercept, taken], body) {
+function retained([post, response, search, stream, replay, intercept, taken, image], body) {
   return (
     post.result?.postData === body &&
     response.result?.body === body &&
@@ -171,7 +197,9 @@ function retained([post, response, search, stream, replay, intercept, taken], bo
     replay.ok &&
     intercept.result?.body === body &&
     typeof taken.result?.stream === 'string' &&
-    taken.result.stream.length > 0
+    taken.result.stream.length > 0 &&
+    image.result?.body?.startsWith('iVBORw0KGgo') &&
+    image.result?.encodedSize > 0
   );
 }
 
@@ -276,13 +304,13 @@ export async function failedReadDocument({
         .slice(commit + 1)
         .some((e) => persistentEvent(e.method));
     }
-    const interceptionId = interception(raw(), fault, destination);
-    if (!interceptionId) return missing('no independently witnessed interception');
-    const current = await bodyReads(client, request.requestId, interceptionId, session);
+    const { interceptionId, imageId, reason } = rawIds(raw(), fault, destination);
+    if (reason) return missing(reason);
+    const current = await bodyReads(client, request.requestId, interceptionId, imageId, session);
     await client.send('Page.navigate', { url: recovery }, session);
     if (!(await until(async () => (await frame()).url === recovery)))
       return missing('ordinary recovery not committed');
-    const later = await bodyReads(client, request.requestId, interceptionId, session);
+    const later = await bodyReads(client, request.requestId, interceptionId, imageId, session);
     if (side === 'control' && ![current, later].every((reads) => retained(reads, body)))
       return missing('the raw request or response body was not retained');
     result.sealedPayloadsWithheld &&= observed();

@@ -318,8 +318,8 @@ test('a guarded leg that exposes the failed URL without a refusal fails as it di
 });
 
 for (const [name, capabilities] of [
-  ['with discovery', { discovery: true }],
-  ['without discovery', {}],
+  ['with discovery', { discovery: true, persistentSubscriptions: true }],
+  ['without discovery', { persistentSubscriptions: true }],
 ])
   test(`with nothing refused every error-page row is unchanged ${name}`, async () => {
     const fixture = await fixtureServer();

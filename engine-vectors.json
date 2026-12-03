@@ -1821,7 +1821,8 @@
       "method": "Emulation.setScriptExecutionDisabled",
       "result": {},
       "expect": {
-        "result": {}
+        "action": "refuse",
+        "reason": "surface.protected"
       }
     },
     {
@@ -1831,7 +1832,27 @@
       "method": "Page.setInterceptFileChooserDialog",
       "result": {},
       "expect": {
-        "result": {}
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-origin.Audits.getEncodedResponse",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Audits.getEncodedResponse",
+      "params": {
+        "requestId": "image",
+        "encoding": "png"
+      },
+      "result": {
+        "body": "encoded",
+        "encodedSize": 7,
+        "originalSize": 9
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
       }
     },
     {

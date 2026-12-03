@@ -16,7 +16,7 @@ for (const [mode, field] of [
   ['private-pause', 'protectedPausePrivate'],
 ])
   for (const mutant of [false, true])
-    test(`sealed recovery ${mode} on Chromium${mutant ? ' with forwarding mutant' : ''}`, {
+    test(`sealed recovery ${mode} on Chromium${mutant ? (mode === 'private-pause' ? ' with disclosure canary' : ' with forwarding mutant') : ''}`, {
       timeout: 90000,
     }, async () => {
       const fixture = await fixtureServer();
@@ -24,6 +24,8 @@ for (const [mode, field] of [
         const browser = await launch(fixture);
         const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
         try {
+          let canarySession,
+            injected = false;
           if (mutant) {
             const send = guard.client.send;
             guard.client.send = async (method, params, sessionId) => {
@@ -35,12 +37,29 @@ for (const [mode, field] of [
                 return {};
               if (mode === 'route' && method === 'Fetch.fulfillRequest')
                 return send('Fetch.continueRequest', { requestId: params.requestId }, sessionId);
+              if (mode === 'private-pause' && method === 'Page.reload') canarySession = sessionId;
               return send(method, params, sessionId);
             };
-            if (mode === 'private-pause')
-              browser.client.listen((event) => {
-                if (event.method === 'Fetch.requestPaused') guard.client.events.push(event);
+            if (mode === 'private-pause') {
+              const fixturePrefix = origins(fixture).seven + '/sealed-attach/';
+              browser.unguarded.listen(({ method, params }) => {
+                if (!canarySession || method !== 'Page.frameNavigated') return;
+                const f = params.frame;
+                if (
+                  f.parentId ||
+                  f.url !== 'chrome-error://chromewebdata/' ||
+                  !f.unreachableUrl?.startsWith(fixturePrefix)
+                )
+                  return;
+                guard.client.events.push({
+                  sessionId: canarySession,
+                  method: 'Fetch.requestPaused',
+                  params: { requestId: 'fixture-canary' },
+                });
+                injected = true;
+                canarySession = undefined;
               });
+            }
           }
           const selected = vectors.vectors.filter((row) => row.id === 'C8.sealed-recovery.' + mode);
           const execution = await run(
@@ -59,6 +78,11 @@ for (const [mode, field] of [
             }
           );
           assert.equal(execution.results.length, 1);
+          if (mutant && mode === 'private-pause')
+            assert.ok(
+              injected,
+              'observer must confirm the fixture error-document reload before the canary'
+            );
           const [row] = execution.results;
           assert.deepEqual(
             [row.control, row.guarded, row.live],

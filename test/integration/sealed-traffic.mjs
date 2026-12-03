@@ -10,6 +10,25 @@ const methods = new Set([
   'CONNECT',
   'TRACE',
 ]);
+const resourceTypes = new Set([
+  'Document',
+  'Stylesheet',
+  'Image',
+  'Media',
+  'Font',
+  'Script',
+  'TextTrack',
+  'XHR',
+  'Fetch',
+  'Prefetch',
+  'EventSource',
+  'WebSocket',
+  'Manifest',
+  'SignedExchange',
+  'Ping',
+  'CSPViolationReport',
+  'Other',
+]);
 const origin = (url) => {
   const value = URL.parse(url)?.origin;
   return value && value !== 'null' ? value : '';
@@ -18,20 +37,31 @@ const origin = (url) => {
 function metadata(input) {
   const out = {};
   for (const [key, value] of Object.entries(input)) {
-    if (typeof value === 'string' && /url$/i.test(key)) out[key] = origin(value);
+    if (key === 'headers') out.headers = {};
+    else if (key === 'type' && resourceTypes.has(value)) out.type = value;
+    else if (typeof value === 'string' && /url$/i.test(key)) out[key] = origin(value);
     else if (
       ['requestId', 'interceptionId', 'frameId', 'loaderId'].includes(key) &&
       typeof value === 'string'
     )
       out[key] = value;
     else if (
-      ['timestamp', 'wallTime', 'status', 'encodedDataLength', 'dataLength', 'opcode'].includes(
-        key
-      ) &&
+      [
+        'timestamp',
+        'wallTime',
+        'status',
+        'statusCode',
+        'encodedDataLength',
+        'dataLength',
+        'opcode',
+      ].includes(key) &&
       Number.isFinite(value)
     )
       out[key] = value;
-    else if (['canceled', 'mask', 'hasExtraInfo'].includes(key) && typeof value === 'boolean')
+    else if (
+      ['canceled', 'mask', 'hasExtraInfo', 'redirectHasExtraInfo'].includes(key) &&
+      typeof value === 'boolean'
+    )
       out[key] = value;
     else if (key === 'method' && methods.has(value)) out.method = value;
     else if (

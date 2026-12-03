@@ -174,6 +174,21 @@ async function enableBurst({
   }
 }
 
+function collectFixtureFrames(root, frameIds) {
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop(),
+      attrs = node.attributes ?? [];
+    if (
+      node.nodeName === 'IFRAME' &&
+      node.frameId &&
+      attrs.some((key, i) => i % 2 === 0 && key === 'id' && attrs[i + 1] === 'slicc-sealed-child')
+    )
+      frameIds.add(node.frameId);
+    stack.push(...(node.children ?? []));
+  }
+}
+
 async function sealedChild({ client, reader, observer, targetId, ordinary, until, side, budget }) {
   const url = new URL(
     '/sealed-child',
@@ -213,16 +228,8 @@ async function sealedChild({ client, reader, observer, targetId, ordinary, until
       );
   const frameIds = new Set();
   const child = async () => {
-    const { root } = await reader.send('DOM.getDocument', {}, observer);
-    const { nodeId } = await reader.send(
-      'DOM.querySelector',
-      { nodeId: root.nodeId, selector: '#slicc-sealed-child' },
-      observer
-    );
-    if (nodeId) {
-      const { node } = await reader.send('DOM.describeNode', { nodeId }, observer);
-      if (node.frameId) frameIds.add(node.frameId);
-    }
+    const { root } = await reader.send('DOM.getDocument', { depth: -1 }, observer);
+    collectFixtureFrames(root, frameIds);
     const list = (await reader.send('Target.getTargets')).targetInfos;
     for (const info of list.filter((i) => i.type === 'iframe' && !prior.has(i.targetId))) {
       if (

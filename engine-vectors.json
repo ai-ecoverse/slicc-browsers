@@ -2320,8 +2320,101 @@
           "loaderId": "l",
           "request": {
             "url": "https://ordinary.test",
-            "method": "POST"
+            "method": "POST",
+            "headers": {}
           }
+        }
+      }
+    },
+    {
+      "id": "event.sealed-stock-document-request",
+      "op": "event",
+      "page": "sealedSeven",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "doc",
+        "loaderId": "doc",
+        "type": "Document",
+        "request": {
+          "url": "https://example.test/path?private",
+          "method": "GET",
+          "headers": {
+            "Cookie": "private"
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "doc",
+          "loaderId": "doc",
+          "type": "Document",
+          "request": {
+            "url": "https://example.test",
+            "method": "GET",
+            "headers": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "event.sealed-stock-response-headers",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "doc",
+        "type": "Document",
+        "hasExtraInfo": true,
+        "response": {
+          "url": "https://example.test/path",
+          "status": 200,
+          "headers": {
+            "Test": "private"
+          },
+          "securityDetails": {
+            "subjectName": "private"
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "doc",
+          "type": "Document",
+          "hasExtraInfo": true,
+          "response": {
+            "url": "https://example.test",
+            "status": 200,
+            "headers": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "event.sealed-stock-extra-headers",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "doc",
+        "statusCode": 200,
+        "headers": {
+          "set-cookie": "private"
+        },
+        "headersText": "private",
+        "blockedCookies": [
+          {
+            "cookieLine": "private"
+          }
+        ]
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "doc",
+          "statusCode": 200,
+          "headers": {}
         }
       }
     },

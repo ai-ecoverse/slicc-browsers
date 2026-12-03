@@ -46,17 +46,46 @@ fn network(value: &Value, depth: u8) -> Value {
     if let Some(fields) = value.as_object() {
         for (key, v) in fields {
             let projected = match key.as_str() {
+                "headers" => json!({}),
+                "type"
+                    if matches!(
+                        v.as_str(),
+                        Some(
+                            "Document"
+                                | "Stylesheet"
+                                | "Image"
+                                | "Media"
+                                | "Font"
+                                | "Script"
+                                | "TextTrack"
+                                | "XHR"
+                                | "Fetch"
+                                | "Prefetch"
+                                | "EventSource"
+                                | "WebSocket"
+                                | "Manifest"
+                                | "SignedExchange"
+                                | "Ping"
+                                | "CSPViolationReport"
+                                | "Other"
+                        )
+                    ) =>
+                {
+                    v.clone()
+                }
                 "url" | "documentURL" | "requestURL" | "responseURL" if v.is_string() => origin(v),
                 "requestId" | "interceptionId" | "frameId" | "loaderId" if v.is_string() => {
                     v.clone()
                 }
-                "timestamp" | "wallTime" | "status" | "encodedDataLength" | "dataLength"
-                | "opcode"
+                "timestamp" | "wallTime" | "status" | "statusCode" | "encodedDataLength"
+                | "dataLength" | "opcode"
                     if v.is_number() =>
                 {
                     v.clone()
                 }
-                "canceled" | "mask" | "hasExtraInfo" if v.is_boolean() => v.clone(),
+                "canceled" | "mask" | "hasExtraInfo" | "redirectHasExtraInfo" if v.is_boolean() => {
+                    v.clone()
+                }
                 "method"
                     if matches!(
                         v.as_str(),

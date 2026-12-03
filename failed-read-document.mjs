@@ -54,6 +54,13 @@ function cleanMetadata(value) {
     !value ||
     typeof value !== 'object' ||
     Object.entries(value).every(([key, entry]) => {
+      if (key === 'headers')
+        return (
+          entry !== null &&
+          typeof entry === 'object' &&
+          !Array.isArray(entry) &&
+          Object.keys(entry).length === 0
+        );
       if (forbidden.has(key)) return false;
       if (/url$/i.test(key))
         return entry === '' || (typeof entry === 'string' && URL.parse(entry)?.origin === entry);

@@ -8,6 +8,7 @@ import { waitFor } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { connect, launch, origins } from './cdp-client.mjs';
+import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 async function connectPuppeteer({ client, targetId }) {
@@ -69,6 +70,45 @@ async function connectPuppeteer({ client, targetId }) {
     throw error;
   }
 }
+
+for (const workerRules of [false, true])
+  test(
+    'first explicit attach distinguishes a verified sealed root from a protected page: ' +
+      workerRules,
+    async () => {
+      const fake = chrome();
+      const backend = fake.connect(),
+        reader = fake.connect();
+      const url = 'https://seven.sliccy.ai/private';
+      const { targetId } = await reader.send('Target.createTarget', { url });
+      const guard = emulatedGuard(
+        { client: backend, unguarded: reader },
+        { protectedOrigins: catalog.protectedOrigins, workerRules }
+      );
+      try {
+        await assert.rejects(
+          guard.client.send('Target.attachToTarget', { targetId, flatten: true }),
+          /slicc: refused:/
+        );
+        fake.interceptors.push((_tab, to) => to === url);
+        const { sessionId } = await reader.send('Target.attachToTarget', {
+          targetId,
+          flatten: true,
+        });
+        await reader.send('Page.navigate', { url }, sessionId);
+        const session = (
+          await guard.client.send('Target.attachToTarget', { targetId, flatten: true })
+        ).sessionId;
+        assert.ok(session);
+        await assert.rejects(
+          guard.client.send('Runtime.evaluate', { expression: 'document.title' }, session),
+          /slicc: refused:/
+        );
+      } finally {
+        await guard.stop();
+      }
+    }
+  );
 
 test('stock tab initialization cannot expose or read an actual protected page', async () => {
   const info = { targetId: 'tab', type: 'tab', url: 'https://seven.sliccy.ai/private' };

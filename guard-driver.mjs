@@ -75,6 +75,8 @@ const rawSteps = new Set([
   'closeProtectedShape',
   'cookiePlant',
   'errorPage',
+  'sealedAttach',
+  'failedReadDocument',
   'extensionFrame',
   'extensionWorld',
   'frameRead',

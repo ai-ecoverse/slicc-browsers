@@ -869,14 +869,19 @@ class Execution {
     const listed = await outcome(this.reader.send('Target.getTargets', {}));
     if (!listed.ok) return undefined;
     for (const info of listed.result.targetInfos) {
-      if (info.type !== 'iframe' || !parents.includes(info.parentFrameId)) continue;
+      if (info.type !== 'iframe') continue;
       let sessionId;
       try {
         const attached = await this.readerFrameTree(info.targetId, `iframe ${info.type}`);
         if (!attached.ok) continue;
         sessionId = attached.sessionId;
         const frame = attached.frameTree?.frame;
-        if (frame?.url.startsWith('chrome-error://') && urls.includes(frame.unreachableUrl))
+        if (
+          frame?.url.startsWith('chrome-error://') &&
+          urls.includes(frame.unreachableUrl) &&
+          (info.parentId === parentTarget ||
+            [info.parentFrameId, info.parentId, frame.parentId].some((id) => parents.includes(id)))
+        )
           return info.targetId;
       } finally {
         if (sessionId) await outcome(this.reader.send('Target.detachFromTarget', { sessionId }));

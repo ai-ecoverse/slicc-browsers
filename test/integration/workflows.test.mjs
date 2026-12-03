@@ -55,7 +55,7 @@ test('CI runs on pull requests, merge groups and pushes to main with the pipelin
   );
   assert.match(
     head,
-    /\nconcurrency:\n {2}group: ci-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n/
+    /\nconcurrency:\n {2}group: ci-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\n {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n/
   );
   assert.deepEqual(
     head

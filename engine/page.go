@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 )
@@ -68,9 +69,10 @@ type ReplyFacts struct {
 }
 
 type ReplyDecision struct {
-	Result json.RawMessage `json:"result,omitempty"`
-	Action string          `json:"action,omitempty"`
-	Reason string          `json:"reason,omitempty"`
+	BackendError json.RawMessage `json:"backendError,omitempty"`
+	Result       json.RawMessage `json:"result,omitempty"`
+	Action       string          `json:"action,omitempty"`
+	Reason       string          `json:"reason,omitempty"`
 }
 
 func (v *Capture) UnmarshalJSON(data []byte) error {
@@ -177,19 +179,26 @@ func (e *Engine) PageRead(page ReadPageFacts) (DocumentPageDecision, error) {
 	return v, nil
 }
 
-func decodeReply(data json.RawMessage) (ReplyDecision, error) {
+func decodeReplyFor(data, requestedError json.RawMessage) (ReplyDecision, error) {
+	input := bytes.TrimSpace(requestedError)
 	v, err := decode[ReplyDecision](data)
 	if err != nil {
 		return ReplyDecision{}, err
 	}
 	switch {
-	case len(v.Result) > 0 && v.Result[0] == '{' && v.Action == "" && v.Reason == "":
+	case len(input) > 0 && input[0] == '{' && len(v.BackendError) > 0 && v.BackendError[0] == '{' && len(v.Result) == 0 && v.Action == "" && v.Reason == "":
 		return v, nil
-	case len(v.Result) == 0 && v.Action == "refuse" && v.Reason != "":
+	case (len(input) == 0 || bytes.Equal(input, []byte("null"))) && len(v.BackendError) == 0 && len(v.Result) > 0 && v.Result[0] == '{' && v.Action == "" && v.Reason == "":
+		return v, nil
+	case len(v.BackendError) == 0 && len(v.Result) == 0 && v.Action == "refuse" && v.Reason != "":
 		return v, nil
 	default:
 		return ReplyDecision{}, errors.New("invalid engine reply decision")
 	}
+}
+
+func decodeReply(data json.RawMessage) (ReplyDecision, error) {
+	return decodeReplyFor(data, nil)
 }
 
 type ReadReplyFacts struct {

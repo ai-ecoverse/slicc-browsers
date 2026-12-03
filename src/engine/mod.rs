@@ -4,6 +4,8 @@ mod delivery;
 mod dispatch;
 mod documents;
 mod event;
+mod evidence;
+pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;
 mod sealed;
@@ -19,7 +21,9 @@ pub use page::{
     MeasuredFrame, MeasuredPage, PageDecision, PageFacts, PageFrame, ReadPageFacts, ReadPageFrame,
     Rect, Viewport,
 };
-pub use reply::{MeasuredReply, Observation, ReadReplyFacts, Refuse, Reply, ReplyFacts};
+pub use reply::{
+    MeasuredReply, Observation, Projection, ReadReplyFacts, Refuse, Reply, ReplyFacts,
+};
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;

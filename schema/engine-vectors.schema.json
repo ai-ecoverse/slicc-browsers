@@ -38,7 +38,7 @@
           {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "op", "page", "method", "result", "expect"],
+            "required": ["id", "op", "page", "method", "expect"],
             "properties": {
               "id": { "type": "string", "minLength": 1 },
               "op": { "const": "reply" },
@@ -51,8 +51,19 @@
                 "description": "Record the dispatch revision. For a capture, observed.mixed is the logical OR of all mixed observations from dispatch through release, including both endpoints (per screencast frame). At release pass the freshly verified page. Reject an unstable mixed capture; apply screenshot and screencast masks privately. PDFs requiring blanking are refused, not overpainted."
               },
               "expect": { "$ref": "#/$defs/replyDecision" },
-              "addressed": { "type": "string", "minLength": 1 }
-            }
+              "addressed": { "type": "string", "minLength": 1 },
+              "backendError": {
+                "type": "object",
+                "description": "Original backend error instead of a successful result. Never publish it on a mixed, protected, changed or unverified page. Preserve the error envelope on an independently verified stable ordinary page."
+              },
+              "observedGeneration": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991,
+                "description": "Stamp taken before dispatch/publication. It must equal the current positive generation, including after compaction. A higher or lower stamp is stale; a missing stamp is valid only at generation zero. For events the corresponding stamp is context.observed.protectedGeneration."
+              }
+            },
+            "oneOf": [{ "required": ["result"] }, { "required": ["backendError"] }]
           },
           {
             "type": "object",
@@ -168,10 +179,21 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["frames"],
-            "properties": { "frames": { "type": "array", "items": { "$ref": "#/$defs/frame" } } }
+            "properties": {
+              "frames": { "type": "array", "items": { "$ref": "#/$defs/frame" } },
+              "evidence": { "type": "array", "items": { "type": "object" } },
+              "protectedGeneration": { "$ref": "#/$defs/page/properties/protectedGeneration" }
+            }
           },
           "error": {
-            "enum": ["missing or duplicate frame id", "ambiguous page root", "cyclic frame parents"]
+            "enum": [
+              "missing or duplicate frame id",
+              "ambiguous page root",
+              "cyclic frame parents",
+              "invalid document evidence",
+              "invalid evidence generation",
+              "initial document with named loader"
+            ]
           }
         }
       }
@@ -213,6 +235,10 @@
         "documentBox": {
           "$ref": "#/$defs/rect",
           "description": "Document-relative CSS pixels in the actual beyond-viewport capture layout, not viewport bounds from before relayout."
+        },
+        "initialDocument": {
+          "type": "boolean",
+          "description": "Explicitly initial, not a temporarily missing loader identity. Never transfer initial evidence to the first committed named loader. A named-loader positive already journaled for this frame contradicts an initial flag: retain it as unplaced until document identity is confirmed."
         }
       }
     },
@@ -220,6 +246,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["frames"],
+      "if": {
+        "required": ["evidence"],
+        "properties": { "evidence": { "type": "array", "minItems": 1 } }
+      },
+      "then": {
+        "required": ["protectedGeneration"],
+        "properties": { "protectedGeneration": { "type": "integer", "minimum": 1 } }
+      },
       "properties": {
         "frames": {
           "type": "array",
@@ -251,6 +285,40 @@
             "scrollOffsetY": { "type": "number" }
           },
           "description": "Current capture surface in DIP and device scale in output pixels/DIP. Supply pageScaleFactor, offsetX and offsetY from Page.getLayoutMetrics.cssVisualViewport (scale, offsetX, offsetY); offsets are visual displacement within the layout viewport in CSS pixels. offsetTop is the screencast top inset in DIP. scrollOffsetX/Y locate the layout viewport in document CSS pixels for a screenshot clip. Bind these measurements and the boxes to the capture revision. A screencast frame must match all six geometry fields of its metadata."
+        },
+        "evidence": {
+          "type": "array",
+          "description": "Guard-owned journal of positive observations from the accepted page lifetime. Accumulate before projection; replay failure, missing metadata, an ordinary report and an unaccepted private tree never retire entries. Match exact frame and loader IDs; an explicitly initial empty loader does not transfer to the first named loader. A confirmed document commit changes the current pair. Supply the last confirmed loaderId until a replacement is confirmed. Missing identity is not a commit: without placement, positives for the same frame are conservatively retained. Detached-frame entries do not apply to any other frame. Validate and commit routing and topology before replacing the page facts.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["frameId", "loaderId", "protected", "source"],
+            "properties": {
+              "frameId": { "type": "string", "minLength": 1 },
+              "loaderId": { "type": "string" },
+              "protected": { "const": true },
+              "source": {
+                "enum": [
+                  "frameTree",
+                  "resourceTree",
+                  "runtimeContext",
+                  "backendError",
+                  "objectReceiver"
+                ]
+              },
+              "origin": {
+                "type": "string",
+                "description": "Optional own origin or protected URL already classified by this engine. Omit if only a positive exists. Never pass backend error text as an origin."
+              },
+              "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+            }
+          }
+        },
+        "protectedGeneration": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Monotonic positive-observation generation for this page lifetime. Increment whenever new positive evidence is learned, including an unplaced positive for this page. Required once nonzero on every subsequent call for this page lifetime, even if the journal is now empty or omitted after frame detach, confirmed document replacement or compaction. Only a page that has never had a positive may omit the mark or use zero. If the high-water mark is lost on reconnect, invalidate outstanding deliveries; an empty journal is not proof of generation zero. Never use a private replay to advance the current loader or lower this generation."
         }
       }
     },
@@ -265,7 +333,8 @@
       "properties": {
         "revision": { "type": "string", "minLength": 1 },
         "mixed": { "type": "boolean" }
-      }
+      },
+      "description": "Keep the dispatch-time mixed/revision proof plus the observed positive generation. Feed current facts again at release. No inference of a new document from a replay failure or an ID-only notification."
     },
     "pageDecision": {
       "type": "object",
@@ -324,6 +393,12 @@
               ]
             }
           }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["backendError"],
+          "properties": { "backendError": { "type": "object" } }
         }
       ]
     },
@@ -350,7 +425,7 @@
         },
         "queued": {
           "type": "boolean",
-          "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. An immediate event on a never-mixed page needs no queue receipt."
+          "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. At nonzero protectedGeneration even an immediate event must carry context.observed.protectedGeneration equal to the current mark, along with the observed mixed flag, sessionId and revision. Only an immediate event on a never-mixed, generation-zero page needs no receipt. A withheld Fetch pause is settled privately (internal), not dropped."
         }
       },
       "additionalProperties": true

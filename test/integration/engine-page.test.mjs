@@ -19,6 +19,8 @@ function facts({
   context,
   url,
   ownerProtected,
+  backendError,
+  observedGeneration,
 }) {
   if (op === 'har') return { url, ownerProtected };
   if (op === 'capture') return frame;
@@ -28,6 +30,8 @@ function facts({
     params,
     observed,
     result,
+    backendError,
+    observedGeneration,
     page: vectors.pages[page],
     addressed: vectors.proofs[addressed],
     context: vectors.proofs[context],
@@ -87,7 +91,7 @@ test('capture roles and extension method restrictions follow the loaded catalog'
   assert.deepEqual(e.reply(facts(row)), { result: row.result });
 });
 
-test('ambiguous frame identity is an input error, not a clean page or a partial result', () => {
+test('invalid frame identity or evidence is an input error, not a clean page or partial result', () => {
   const e = engine();
   const js = jsEngine();
   for (const { id, page, error } of vectors.invalidPages) {

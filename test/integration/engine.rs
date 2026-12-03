@@ -125,10 +125,11 @@ fn mixed_page_vectors_run_through_native_decisions() {
     for row in v["invalidPages"].as_array().unwrap() {
         let page = serde_json::from_value(row["page"].clone()).unwrap();
         let msg = row["error"].as_str().unwrap();
-        assert_eq!(e.page(&page).unwrap_err(), msg, "{}", row["id"]);
+        assert_eq!(e.measured_page(&page).unwrap_err(), msg, "{}", row["id"]);
         let f = json!({"page":page,"method":"Page.getFrameTree","result":{}});
         assert_eq!(
-            e.reply(serde_json::from_value(f).unwrap()).unwrap_err(),
+            e.project_reply(serde_json::from_value(f).unwrap())
+                .unwrap_err(),
             msg,
             "{}",
             row["id"]
@@ -145,7 +146,7 @@ fn mixed_page_vectors_run_through_native_decisions() {
                 json!(e.capture_read(&serde_json::from_value(row["frame"].clone()).unwrap()))
             }
             "page" => json!(e
-                .page_read(&serde_json::from_value(page.unwrap()).unwrap())
+                .measured_page(&serde_json::from_value(page.unwrap()).unwrap())
                 .unwrap()),
             op @ ("reply" | "event" | "command") => {
                 let mut facts = row.clone();
@@ -157,7 +158,7 @@ fn mixed_page_vectors_run_through_native_decisions() {
                 }
                 match op {
                     "reply" => json!(e
-                        .measured_reply(serde_json::from_value(facts).unwrap())
+                        .project_reply(serde_json::from_value(facts).unwrap())
                         .unwrap()),
                     "command" => json!(e.command(&serde_json::from_value(facts).unwrap()).unwrap()),
                     _ => json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap()),

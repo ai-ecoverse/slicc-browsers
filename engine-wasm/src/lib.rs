@@ -129,9 +129,9 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         }
         "command" => return Ok(json!(e.command(&facts(request)?)?)),
         "event" => return Ok(json!(e.event(&facts(request)?)?)),
-        "page" => return Ok(json!(e.page_read(&facts(request)?)?)),
+        "page" => return Ok(json!(e.measured_page(&facts(request)?)?)),
         "capture" => return Ok(json!(e.capture_read(&facts(request)?))),
-        "reply" => return Ok(json!(e.measured_reply(facts(request)?)?)),
+        "reply" => return Ok(json!(e.project_reply(facts(request)?)?)),
         "urlClass" => return Ok(json!(e.url_class(field("url")?))),
         "zoneHost" => e.zone_host(field("host")?),
         "inheriting" => e.inheriting(field("url")?),

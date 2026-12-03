@@ -1,4 +1,4 @@
-use super::{has, DocumentClass, Engine, OriginRead, Role, UrlClass};
+use super::{has, DocumentClass, DocumentEvidence, Engine, OriginRead, Role, UrlClass};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,6 +80,8 @@ pub struct MeasuredFrame {
     pub document_box: Option<Rect>,
     #[serde(default)]
     pub origin_read: OriginRead,
+    #[serde(default)]
+    pub initial_document: bool,
 }
 
 impl From<PageFrame> for MeasuredFrame {
@@ -88,6 +90,7 @@ impl From<PageFrame> for MeasuredFrame {
             frame,
             document_box: None,
             origin_read: OriginRead::None,
+            initial_document: false,
         }
     }
 }
@@ -140,6 +143,10 @@ impl From<PageFacts> for ReadPageFacts {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct MeasuredPage {
+    #[serde(default)]
+    pub evidence: Vec<DocumentEvidence>,
+    #[serde(rename = "protectedGeneration")]
+    pub protected_generation: Option<u64>,
     pub viewport: Option<Viewport>,
     pub frames: Vec<MeasuredFrame>,
     pub revision: Option<String>,
@@ -150,7 +157,7 @@ impl From<PageFacts> for MeasuredPage {
         Self {
             frames: page.frames.into_iter().map(Into::into).collect(),
             revision: page.revision,
-            viewport: None,
+            ..Default::default()
         }
     }
 }
@@ -164,11 +171,11 @@ impl From<ReadPageFacts> for MeasuredPage {
                 .map(|f| MeasuredFrame {
                     frame: f.frame,
                     origin_read: f.origin_read,
-                    document_box: None,
+                    ..Default::default()
                 })
                 .collect(),
             revision: page.revision,
-            viewport: None,
+            ..Default::default()
         }
     }
 }
@@ -223,6 +230,8 @@ pub(super) struct Placed<'a> {
     pub document_box: Option<&'a Rect>,
     pub class: DocumentClass,
     pub foreign_extension: bool,
+    pub unplaced_positive: bool,
+    pub initial_document: bool,
 }
 
 impl Placed<'_> {
@@ -250,6 +259,7 @@ impl Placed<'_> {
 }
 
 pub(super) struct Partition<'a> {
+    pub protected_generation: u64,
     pub viewport: Option<&'a Viewport>,
     pub frames: BTreeMap<&'a str, Placed<'a>>,
     pub root: Option<&'a str>,
@@ -394,6 +404,7 @@ impl Engine {
         f: &'a PageFrame,
         origin_read: OriginRead,
         document_box: Option<&'a Rect>,
+        initial_document: bool,
         locked: bool,
     ) -> Placed<'a> {
         let mut class = self.document_class(f, origin_read);
@@ -408,15 +419,19 @@ impl Engine {
             document_box,
             class,
             foreign_extension,
+            unplaced_positive: false,
+            initial_document,
         }
     }
 
     pub fn capture(&self, facts: &PageFrame) -> Capture {
-        self.place(facts, OriginRead::None, None, false).capture()
+        self.place(facts, OriginRead::None, None, false, false)
+            .capture()
     }
 
     pub fn capture_read(&self, f: &ReadPageFrame) -> Capture {
-        self.place(&f.frame, f.origin_read, None, false).capture()
+        self.place(&f.frame, f.origin_read, None, false, false)
+            .capture()
     }
 
     pub(super) fn partition<'a>(
@@ -424,31 +439,45 @@ impl Engine {
         page: &'a MeasuredPage,
         locked: bool,
     ) -> Result<Partition<'a>, String> {
-        self.partition_frames(
-            page.frames
-                .iter()
-                .map(|m| (&m.frame, m.origin_read, m.document_box.as_ref())),
+        let mut view = self.partition_frames(
+            page.frames.iter().map(|m| {
+                (
+                    &m.frame,
+                    m.origin_read,
+                    m.document_box.as_ref(),
+                    m.initial_document,
+                )
+            }),
             page.viewport.as_ref(),
             locked,
-        )
+        )?;
+        self.apply_evidence(page, &mut view)?;
+        Ok(view)
     }
 
     fn partition_frames<'a>(
         &self,
-        frames: impl Iterator<Item = (&'a PageFrame, OriginRead, Option<&'a Rect>)>,
+        frames: impl Iterator<Item = (&'a PageFrame, OriginRead, Option<&'a Rect>, bool)>,
         viewport: Option<&'a Viewport>,
         locked: bool,
     ) -> Result<Partition<'a>, String> {
         let mut view = Partition {
+            protected_generation: 0,
             viewport,
             frames: BTreeMap::new(),
             root: None,
         };
-        for (frame, origin_read, bounds) in frames {
+        for (frame, origin_read, bounds, initial_document) in frames {
+            if initial_document && frame.loader_id.as_deref().is_some_and(|s| !s.is_empty()) {
+                return Err("initial document with named loader".into());
+            }
             if frame.id.is_empty()
                 || view
                     .frames
-                    .insert(&frame.id, self.place(frame, origin_read, bounds, locked))
+                    .insert(
+                        &frame.id,
+                        self.place(frame, origin_read, bounds, initial_document, locked),
+                    )
                     .is_some()
             {
                 return Err("missing or duplicate frame id".into());
@@ -486,19 +515,32 @@ impl Engine {
     }
 
     pub fn page_document(&self, facts: &PageFacts) -> Result<DocumentPageDecision, String> {
-        Ok(Self::page_decision(self.partition_frames(
-            facts.frames.iter().map(|f| (f, OriginRead::None, None)),
-            None,
-            false,
-        )?))
+        Ok(Self::page_decision(
+            self.partition_frames(
+                facts
+                    .frames
+                    .iter()
+                    .map(|f| (f, OriginRead::None, None, false)),
+                None,
+                false,
+            )?,
+        ))
     }
 
     pub fn page_read(&self, p: &ReadPageFacts) -> Result<DocumentPageDecision, String> {
-        Ok(Self::page_decision(self.partition_frames(
-            p.frames.iter().map(|f| (&f.frame, f.origin_read, None)),
-            None,
-            false,
-        )?))
+        Ok(Self::page_decision(
+            self.partition_frames(
+                p.frames
+                    .iter()
+                    .map(|f| (&f.frame, f.origin_read, None, false)),
+                None,
+                false,
+            )?,
+        ))
+    }
+
+    pub fn measured_page(&self, facts: &MeasuredPage) -> Result<DocumentPageDecision, String> {
+        Ok(Self::page_decision(self.partition(facts, false)?))
     }
 
     fn page_decision(view: Partition<'_>) -> DocumentPageDecision {

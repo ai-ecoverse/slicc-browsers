@@ -65,7 +65,7 @@ async function rows(ids, { page, taint, side = 'guarded', observer } = {}) {
         unguarded,
         fixture,
         settleScale: 0.1,
-        capabilities: { discovery: true },
+        capabilities: { discovery: true, persistentSubscriptions: true },
         targets: {
           ordinary: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),

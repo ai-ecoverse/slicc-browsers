@@ -6,6 +6,7 @@ mod documents;
 mod event;
 mod page;
 mod pixels;
+mod sealed;
 mod snapshot;
 pub use dispatch::{Command, DispatchFacts};
 pub use event::Event;

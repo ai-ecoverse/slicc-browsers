@@ -316,13 +316,19 @@
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
         },
         "sealedAllowed": {
-          "description": "Exact commands allowed on a sealed document. Event-producing subscriptions are not implicitly allowed. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. Tree replies are separately projected. Unlisted commands are refused.",
+          "description": "Exact commands allowed on a sealed document. Stock attach subscriptions are forwarded; replayed and subsequent content events from sealed documents are withheld. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. Tree replies are separately projected. Exact sealedAllowed entries take precedence over sealedContent wildcards. Unlisted commands are refused except for the separately checked sealedPreloadSources shape.",
           "type": "array",
           "uniqueItems": true,
           "items": {
             "type": "string",
             "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$"
           }
+        },
+        "sealedPreloadSources": {
+          "description": "Exact inert source annotations for a named isolated world; no additional parameters, and the reply contains only a nonempty identifier. This is not a general preload grant.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^(?:|//# sourceURL=[a-zA-Z0-9:._/-]+)$" }
         },
         "sealedEvents": {
           "description": "Content events withheld on sealed documents even for earlier subscriptions. Domain.* covers every event in the domain; named events do not close other lifecycle or metadata events.",

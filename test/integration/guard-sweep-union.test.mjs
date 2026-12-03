@@ -58,10 +58,16 @@ test('the sweep partitions take every published target exactly once, each in its
   );
 });
 
-test('the sweep declares every capability a published vector requires but the ones a real browser lacks', () => {
+test('the raw sweep declares every required capability except its documented fixture and transport gaps', () => {
   const required = new Set(published.vectors.flatMap((v) => v.requires ?? []));
   const missing = [...required].filter((capability) => capabilities[capability] !== true).sort();
-  assert.deepEqual(missing, ['explicitAttach', 'inboundDelay', 'secureOrigin']);
+  assert.deepEqual(missing, [
+    'explicitAttach',
+    'inboundDelay',
+    'originReadFault',
+    'secureOrigin',
+    'stockPuppeteer',
+  ]);
   assert.ok(capabilities.stockSetup && capabilities.syntheticAutoAttach);
   for (const id of drivable)
     assert.ok(

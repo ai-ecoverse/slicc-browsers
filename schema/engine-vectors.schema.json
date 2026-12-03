@@ -340,6 +340,10 @@
           "type": "object",
           "description": "A routed child receipt binds sessionId to parentSessionId, targetId and revision. Non-public children are never delivered. On a non-mixed page the reported targetInfo can prove an ordinary child without a receipt. For absent or empty targetInfo supply the bound child’s retained targetInfo, or a bound public attached/retiredOrdinary receipt. For an empty-URL dedicated worker without its own reported origin, context.frame identifies the attaching document and loader. Shared and service worker routes need their own script URL, never an owner verdict."
         },
+        "request": {
+          "type": "object",
+          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. Supply it on dispatch, reply and event delivery; never use client-supplied provenance."
+        },
         "queued": {
           "type": "boolean",
           "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. An immediate event on a never-mixed page needs no queue receipt."

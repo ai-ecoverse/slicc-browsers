@@ -141,6 +141,9 @@
           "type": "string",
           "minLength": 1
         },
+        "persistentSubscriptions": { "type": "string", "minLength": 1 },
+        "stockPuppeteer": { "type": "string", "minLength": 1 },
+        "originReadFault": { "type": "string", "minLength": 1 },
         "inboundDelay": {
           "type": "string",
           "minLength": 1
@@ -240,6 +243,9 @@
         "clientExit",
         "siteIsolationOff",
         "inboundDelay",
+        "originReadFault",
+        "stockPuppeteer",
+        "persistentSubscriptions",
         "secureOrigin",
         "forwardAudit",
         "frameOwnershipProbe",
@@ -611,6 +617,26 @@
             "as": {
               "$ref": "#/$defs/name"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sealedAttach", "as"],
+          "properties": {
+            "sealedAttach": { "enum": ["burst", "puppeteer", "child"] },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "enum": [["stockPuppeteer"], ["iframeAutoAttach"]] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["failedReadDocument", "as", "requires"],
+          "properties": {
+            "failedReadDocument": { "enum": ["blank", "srcdoc", "empty"] },
+            "requires": { "const": ["originReadFault"] },
+            "as": { "$ref": "#/$defs/name" }
           }
         },
         {

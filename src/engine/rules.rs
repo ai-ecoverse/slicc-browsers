@@ -83,6 +83,19 @@ fn validate(r: &ProtectedOrigins) -> Result<(), String> {
     if let Some(list) = &r.sealed_allowed {
         field("sealedAllowed", list.iter().all(|s| method(s)))?;
     }
+    if let Some(sources) = &r.sealed_preload_sources {
+        field(
+            "sealedPreloadSources",
+            sources.iter().all(|s| {
+                s.is_empty()
+                    || s.strip_prefix("//# sourceURL=").is_some_and(|v| {
+                        !v.is_empty()
+                            && v.bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b":._/-".contains(&b))
+                    })
+            }),
+        )?;
+    }
     for (name, list) in [
         ("sealedContent", &r.sealed_content),
         ("sealedEvents", &r.sealed_events),

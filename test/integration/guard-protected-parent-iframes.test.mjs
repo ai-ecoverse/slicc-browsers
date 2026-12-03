@@ -164,6 +164,10 @@ function nestedFake({ srcdocTarget = true } = {}) {
       };
     }
     if (method === 'Runtime.evaluate') {
+      if (params.expression === 'self.origin') {
+        const origin = tabs.get(sessions.get(sessionId))?.frame?.securityOrigin;
+        return { result: { type: 'string', value: origin && origin !== '://' ? origin : 'null' } };
+      }
       if (params.expression === 'location.href')
         return { result: { type: 'string', value: tabs.get(sessions.get(sessionId))?.url } };
       if (params.expression === 'document.readyState')

@@ -414,11 +414,20 @@ impl Engine {
             facts.method.as_str(),
             "Page.getFrameTree" | "Page.getResourceTree"
         );
+        let preload = super::sealed::preload(
+            &facts.method,
+            &facts.params,
+            self.rules()
+                .sealed_preload_sources
+                .as_deref()
+                .unwrap_or_default(),
+        );
         if page.protected_root()
             || facts
                 .addressed
                 .get("visibility")
                 .is_some_and(|v| v != "public")
+            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
             || (!tree && self.sealed_refusal(&page, &facts.method, &facts.params))
         {
             return Ok(refuse("surface.protected"));
@@ -434,6 +443,48 @@ impl Engine {
         }
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
+        }
+        if root_sealed && !mixed && preload {
+            let valid = facts.result.as_object().is_some_and(|r| {
+                r.len() == 1 && nonempty(r.get("identifier").and_then(Value::as_str)).is_some()
+            });
+            return Ok(if valid {
+                Reply::Result {
+                    result: facts.result,
+                }
+            } else {
+                refuse("reply.unprojectable")
+            });
+        }
+        if root_sealed && super::sealed::ack(&facts.method) {
+            let proven = !mixed
+                || (facts.observed.is_some()
+                    && matches!(
+                        super::dispatch::Proof {
+                            engine: self,
+                            page: &page,
+                            facts: &facts.addressed,
+                            revision: &facts.page.revision
+                        }
+                        .admit(&facts.method, &facts.params),
+                        super::Command::Allow {
+                            reply_filter: Some("ack")
+                        }
+                    ));
+            return Ok(
+                if proven
+                    && facts
+                        .result
+                        .as_object()
+                        .is_some_and(|reply| reply.is_empty())
+                {
+                    Reply::Result {
+                        result: facts.result,
+                    }
+                } else {
+                    refuse("reply.unprojectable")
+                },
+            );
         }
         if !mixed
             && root_sealed

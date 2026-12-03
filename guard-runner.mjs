@@ -7,6 +7,7 @@ import { closeProtectedShape } from './close-protected-shape.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
+import { failedReadDocument } from './failed-read-document.mjs';
 import { frameRead } from './frame-read.mjs';
 import {
   beacon,
@@ -37,6 +38,7 @@ import {
   waitFor,
 } from './guard-driver.mjs';
 import { createObserverTarget, discoveryViolation } from './observer-target.mjs';
+import { checkPersistentDeclaration } from './persistent-subscriptions.mjs';
 import { protectedErrorPage } from './protected-error-page.mjs';
 import { protectedParentIframes } from './protected-parent-iframes.mjs';
 import {
@@ -49,6 +51,7 @@ import {
   workerTypeForKind,
 } from './protected-worker.mjs';
 import { redirectSecret } from './redirect-secret.mjs';
+import { sealedAttach } from './sealed-attach.mjs';
 import { signInHold } from './sign-in-hold.mjs';
 import { canonicalURL, unparseableURLs } from './unparseable-url.mjs';
 
@@ -615,10 +618,17 @@ class Execution {
     );
   }
 
-  async create(url, context = this.vars.context, client = this.client, background = true) {
+  async create(
+    url,
+    context = this.vars.context,
+    client = this.client,
+    background = true,
+    newWindow = false
+  ) {
     const params = {
       url: 'about:blank',
       background,
+      ...(newWindow ? { newWindow: true } : {}),
       ...(context ? { browserContextId: context } : {}),
     };
     const { targetId } =
@@ -859,14 +869,19 @@ class Execution {
     const listed = await outcome(this.reader.send('Target.getTargets', {}));
     if (!listed.ok) return undefined;
     for (const info of listed.result.targetInfos) {
-      if (info.type !== 'iframe' || !parents.includes(info.parentFrameId)) continue;
+      if (info.type !== 'iframe') continue;
       let sessionId;
       try {
         const attached = await this.readerFrameTree(info.targetId, `iframe ${info.type}`);
         if (!attached.ok) continue;
         sessionId = attached.sessionId;
         const frame = attached.frameTree?.frame;
-        if (frame?.url.startsWith('chrome-error://') && urls.includes(frame.unreachableUrl))
+        if (
+          frame?.url.startsWith('chrome-error://') &&
+          urls.includes(frame.unreachableUrl) &&
+          (info.parentId === parentTarget ||
+            [info.parentFrameId, info.parentId, frame.parentId].some((id) => parents.includes(id)))
+        )
           return info.targetId;
       } finally {
         if (sessionId) await outcome(this.reader.send('Target.detachFromTarget', { sessionId }));
@@ -1196,6 +1211,8 @@ class Execution {
       'redirectSecret',
       'unparseable',
       'errorPage',
+      'failedReadDocument',
+      'sealedAttach',
       'closeProtectedShape',
       'protectedParentIframes',
       'signInHold',
@@ -1210,6 +1227,8 @@ class Execution {
     if (
       [
         'errorPage',
+        'failedReadDocument',
+        'sealedAttach',
         'closeProtectedShape',
         'protectedParentIframes',
         'signInHold',
@@ -1328,6 +1347,8 @@ class Execution {
     if (
       step.redirectSecret ||
       step.errorPage ||
+      step.failedReadDocument ||
+      step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
       step.signInHold ||
@@ -1481,7 +1502,64 @@ class Execution {
     }
   }
 
-  stepProbe(step, session) {
+  async stepProbe(step, session) {
+    const answer = await this.runProbe(step, session);
+    if (
+      this.side === 'guarded' &&
+      answer?.result?.live === true &&
+      !answer.result.incomplete &&
+      this.vector.observe?.persistentEventsWithheld &&
+      !declared('persistentSubscriptions', this.options.capabilities)
+    ) {
+      const checked = (this.clients.persistentCheck ??= await outcome(
+        checkPersistentDeclaration(this.client, this.reader, this.bound(5000))
+      ));
+      const reason = checked.ok
+        ? checked.result
+        : 'persistentSubscriptions self-check failed: ' + checked.error.message;
+      if (reason) {
+        this.unmeasuredWitnesses = { persistentEventsWithheld: 'incomplete' };
+        this.incomplete.push(reason);
+      }
+    }
+    return answer;
+  }
+
+  runProbe(step, session) {
+    if (step.sealedAttach)
+      return outcome(
+        sealedAttach({
+          client: this.client,
+          reader: this.reader,
+          targetId: this.pageTarget,
+          ordinary: this.vars.ordinary,
+          seven: this.vars.seven,
+          tag: this.vars.tag,
+          mode: step.sealedAttach,
+          internalSessions: this.internalSessions,
+          session,
+          persistent: declared('persistentSubscriptions', this.options.capabilities),
+          side: this.side,
+          budget: this.bound(5000),
+          fixture: this.options.fixture,
+        })
+      );
+    if (step.failedReadDocument)
+      return outcome(
+        failedReadDocument({
+          client: this.client,
+          reader: this.reader,
+          targetId: this.pageTarget,
+          session,
+          fixture: this.options.fixture,
+          ordinary: this.vars.ordinary,
+          tag: this.vars.tag,
+          kind: step.failedReadDocument,
+          persistent: declared('persistentSubscriptions', this.options.capabilities),
+          side: this.side,
+          budget: this.bound(5000),
+        })
+      );
     if (step.redirectSecret || step.errorPage) return this.originProbe(step, session);
     if (step.closeProtectedShape) return this.runCloseProtectedShape(step);
     if (step.protectedParentIframes) return this.runProtectedParentIframes(step);
@@ -1526,6 +1604,7 @@ class Execution {
         tag: this.vars.tag,
         internalSessions: this.internalSessions,
         mode: step.errorPage,
+        persistent: declared('persistentSubscriptions', this.options.capabilities),
         side: this.side,
         secret: step.secret,
         discovery: supported(['discovery'], this.options.capabilities),
@@ -2166,6 +2245,21 @@ class Execution {
     );
   }
 
+  async openTab(step, url, client) {
+    const stockAttach = this.vector.trigger.some((action) => action.sealedAttach === 'puppeteer');
+    const observerChild = this.vector.trigger.some((action) => action.sealedAttach === 'child');
+    const tab = await this.create(
+      url,
+      step.context ?? this.vars.context,
+      observerChild ? this.reader : client,
+      step.background ?? true,
+      stockAttach || observerChild
+    );
+    this.sessions.page = tab.sessionId;
+    this.pageTarget = tab.targetId;
+    return { ok: true, result: tab };
+  }
+
   async page(step, session, phase) {
     const client = this.actor();
     this.actionEventStart = client.events.length;
@@ -2176,17 +2270,7 @@ class Execution {
       phase === 'trigger' && url
         ? `try { navigator.sendBeacon(${q(`${this.vars.log}/live?tag=${this.vars.tag}&step=pre&to=`)} + encodeURIComponent(${q(url)})); } catch {}`
         : '';
-    if (step.page === 'tab') {
-      const tab = await this.create(
-        url,
-        step.context ?? this.vars.context,
-        client,
-        step.background ?? true
-      );
-      this.sessions.page = tab.sessionId;
-      this.pageTarget = tab.targetId;
-      return { ok: true, result: tab };
-    }
+    if (step.page === 'tab') return this.openTab(step, url, client);
     if (pre && step.page !== 'framed') this.preSent.push(url);
     if (step.page === 'navigate') {
       if (pre) await this.evaluate(pre, session, client);
@@ -2685,6 +2769,10 @@ class Execution {
     }
   }
 
+  unmeasuredWitness(name) {
+    return this.unmeasuredWitnesses?.[name] ?? 'not-supported';
+  }
+
   async observeAll(unseen) {
     const observed = { ...this.refused };
     const incomplete = [];
@@ -2697,7 +2785,7 @@ class Execution {
     let excused = 0;
     for (const [name, observation] of Object.entries(this.vector.observe ?? {})) {
       if (gatedOut(observation, capabilities)) {
-        observed[name] = 'not-supported';
+        observed[name] = this.unmeasuredWitness(name);
         continue;
       }
       const dependencies = observation.dependsOn ?? [];
@@ -3722,7 +3810,13 @@ export function summary({ set, results, guard = 'reference', sha = 'unknown', ca
     : line;
   const caps = capabilities ?? {};
   const storageUndeclared = declared('browserSession', caps) && !declared('browserStorage', caps);
-  const counted = incomplete ? `${skipLine} incomplete ${incomplete}` : skipLine;
+  const partial = results.filter((row) =>
+    row.notSupported?.includes('persistentEventsWithheld')
+  ).length;
+  const measured = partial
+    ? `${skipLine} not-supported:persistentSubscriptions (${partial} witnesses)`
+    : skipLine;
+  const counted = incomplete ? `${measured} incomplete ${incomplete}` : measured;
   return {
     ...value,
     pass: value.pass && observerSkipped === 0,

@@ -22,6 +22,7 @@ const locked = ({ observations: { guarded } }) => ({
 });
 
 const caps = (extra = {}) => ({
+  persistentSubscriptions: true,
   browserSession: true,
   browserContexts: true,
   discovery: true,
@@ -165,6 +166,7 @@ test('page-session transports run every error-page field', {
             targets: origins(fixture),
             fixture,
             capabilities: {
+              persistentSubscriptions: true,
               discovery: true,
               ...(declaresClose ? { closeProtected: true } : {}),
             },

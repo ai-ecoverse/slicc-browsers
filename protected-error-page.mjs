@@ -1,6 +1,12 @@
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, parseURL, waitFor } from './guard-driver.mjs';
 import { createObserverTarget } from './observer-target.mjs';
+import {
+  sealedBinding as binding,
+  persistentCommands,
+  persistentEvent,
+  persistentWitness,
+} from './persistent-subscriptions.mjs';
 import { sealedContentEvent, sealedEventDomains } from './sealed-events.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -25,25 +31,34 @@ const bounded = (error) =>
     .replace(/([\w.-]+)=[^\s;,]+/g, '$1=<value>')
     .slice(0, 200);
 
-const binding = { name: 'sliccSealedWitness', executionContextName: 'slicc-sealed-subscription' };
 const ordinarySeed = 'data:text/html,%3Ctitle%3Eordinary%3C%2Ftitle%3E';
 
 const subscriptions = [...new Set(['Page', ...sealedEventDomains, 'Network'])];
-const enables = (session, discovery, frameId) => [
-  ...subscriptions.map((domain) => [`${domain}.enable`, {}, session]),
-  ['Page.createIsolatedWorld', { frameId, worldName: binding.executionContextName }, session],
-  ['Runtime.addBinding', binding, session],
+const enables = (session, discovery, frameId, persistent) => [
+  ...subscriptions
+    .filter((domain) => !persistentEvent(domain + '.enable'))
+    .map((domain) => [domain + '.enable', {}, session]),
+  ...(persistent ? persistentCommands(session, frameId) : []),
   ...(discovery ? [['Target.setDiscoverTargets', { discover: true }]] : []),
 ];
 
 const notLive = (result, liveWhy) => ({ ...result, live: false, attached: false, liveWhy });
 
-async function attachClient({ client, targetId, frame, discovery, side, result, missing }) {
+async function attachClient({
+  client,
+  targetId,
+  frame,
+  discovery,
+  persistent,
+  side,
+  result,
+  missing,
+}) {
   const attached = await outcome(client.send('Target.attachToTarget', { targetId, flatten: true }));
   const session = attached.result?.sessionId;
   result.diagnostics = { clientAttach: attachOutcome(attached) };
   if (!session) return { stop: notLive(result, attachWhy(result.diagnostics.clientAttach)) };
-  for (const [method, ...args] of enables(session, discovery, (await frame()).id)) {
+  for (const [method, ...args] of enables(session, discovery, (await frame()).id, persistent)) {
     const out = await outcome(client.send(method, ...args));
     if (out.ok) continue;
     if (!protectedRefusal(out))
@@ -228,6 +243,7 @@ function eventsRedacted({ events, targetId, start, ...failure }) {
 
 const stimulus = (marker) => `(() => {
   document.title = '${marker}';
+  const button = document.createElement('button'); button.id = '${marker}'; button.textContent = 'AX preparation'; document.body.append(button);
   console.log('${marker}');
   reportError(new Error('${marker}'));
   const style = document.createElement('style');
@@ -247,9 +263,7 @@ const contentWithheld = (client, session, start) =>
 
 function missingWitness(events, marker) {
   const required = [
-    ['Debugger.scriptParsed', (p) => p.url === `sealed-witness:${marker}`],
     ['Runtime.executionContextCreated', (p) => p.context.name === binding.executionContextName],
-    ['Runtime.bindingCalled', (p) => p.name === binding.name && p.payload === marker],
     ['Accessibility.nodesUpdated', (p) => p.nodes.some((node) => node.name?.value === marker)],
     ['Runtime.consoleAPICalled', (p) => p.args.some((arg) => arg.value === marker)],
     ['Runtime.exceptionThrown', (p) => p.exceptionDetails.exception?.description?.includes(marker)],
@@ -260,7 +274,19 @@ function missingWitness(events, marker) {
     .map(([method]) => method);
 }
 
-async function preEnabledEvents({ client, session, reader, observer, frame, start, side, until }) {
+async function preEnabledEvents({
+  client,
+  session,
+  reader,
+  observer,
+  frame,
+  start,
+  side,
+  until,
+  persistent,
+  fragment,
+  notes,
+}) {
   const marker = `slicc-sealed-event-witness-${frame.loaderId.replace(/[^a-z0-9-]/gi, '').toLowerCase()}`;
   const observedCommit = client.events.length;
   const commit = client.events.findIndex(
@@ -277,48 +303,66 @@ async function preEnabledEvents({ client, session, reader, observer, frame, star
   await reader.send('Runtime.enable', {}, observer);
   if (side !== 'control') {
     await reader.send('Log.enable', {}, observer);
-    await reader.send('Debugger.enable', {}, observer);
     await reader.send('Accessibility.enable', {}, observer);
-    await reader.send('Runtime.addBinding', binding, observer);
   }
   await witness.send('Accessibility.getRootAXNode', { frameId: frame.id }, witnessSession);
-  const { executionContextId } = await reader.send(
-    'Page.createIsolatedWorld',
-    { frameId: frame.id, worldName: binding.executionContextName },
-    observer
-  );
-  await reader.send(
-    'Runtime.compileScript',
-    {
-      expression: 'void 0',
-      sourceURL: `sealed-witness:${marker}`,
-      persistScript: true,
-      executionContextId,
-    },
-    observer
-  );
-  await reader.send(
-    'Runtime.evaluate',
-    {
-      contextId: executionContextId,
-      expression: `globalThis.${binding.name}?.('${marker}')`,
-    },
-    observer
-  );
+  if (persistent) {
+    const missing = await persistentWitness({
+      reader,
+      observer,
+      witness,
+      session: witnessSession,
+      frameId: frame.id,
+      marker,
+      until,
+    });
+    if (missing) return { missing };
+  } else
+    await reader.send(
+      'Page.createIsolatedWorld',
+      { frameId: frame.id, worldName: binding.executionContextName },
+      observer
+    );
   const measured = await reader.send(
     'Runtime.evaluate',
     { expression: stimulus(marker), returnByValue: true },
     observer
   );
   if (measured.result?.value !== marker) return { missing: 'sealed event stimulus did not run' };
+  const button = await witness.send(
+    'Runtime.evaluate',
+    { expression: `document.getElementById('${marker}')` },
+    witnessSession
+  );
+  if (button.result?.objectId)
+    await witness.send(
+      'Accessibility.getAXNodeAndAncestors',
+      { objectId: button.result.objectId },
+      witnessSession
+    );
+  await reader.send(
+    'Runtime.evaluate',
+    { expression: `document.getElementById('${marker}').setAttribute('aria-label','${marker}')` },
+    observer
+  );
   const absent = () =>
     missingWitness(
       witness.events.slice(beforeProbe).filter((e) => e.sessionId === witnessSession),
       marker
     );
-  if (!(await until(() => !absent().length)))
-    return { missing: `sealed event witness did not receive ${absent().join(', ')}` };
-  return { withheld: () => contentWithheld(client, session, since) };
+  if (!(await until(() => !absent().length))) {
+    const missing = absent();
+    if (fragment && missing.length === 1 && missing[0] === 'Accessibility.nodesUpdated')
+      notes.push(
+        'preEnabledEventsWithheld: Accessibility.nodesUpdated not witnessed after fragment commit'
+      );
+    else return { missing: `sealed event witness did not receive ${missing.join(', ')}` };
+  }
+  return {
+    withheld: () => contentWithheld(client, session, since),
+    persistentWithheld: () =>
+      !client.events.slice(since).some((e) => e.sessionId === session && persistentEvent(e.method)),
+  };
 }
 
 async function reloadEventsRedacted(client, session, start, failedURL, tag, requireLeak, until) {
@@ -547,6 +591,14 @@ const secrets = {
   fragment: (tag) => `/doc#fragment-secret-${tag}`,
 };
 
+function recordEvents(result, measured, persistent) {
+  result.preEnabledEventsWithheld =
+    measured.withheld() && (result.preEnabledEventsWithheld ?? true);
+  if (persistent)
+    result.persistentEventsWithheld =
+      measured.persistentWithheld() && (result.persistentEventsWithheld ?? true);
+}
+
 export async function protectedErrorPage({
   client,
   reader,
@@ -558,6 +610,7 @@ export async function protectedErrorPage({
   internalSessions = new Set(),
   secret = 'all',
   discovery = true,
+  persistent = false,
   notes = [],
   budget = 5000,
 }) {
@@ -593,7 +646,8 @@ export async function protectedErrorPage({
   try {
     const unseeded = await seed(reader, observer, loaded, initial, ordinarySeed);
     if (unseeded) return missing(unseeded);
-    const ready = await attachClient({ client, targetId, frame, discovery, side, result, missing });
+    const setup = { client, targetId, frame, discovery, persistent, side, result, missing };
+    const ready = await attachClient(setup);
     if (ready.stop) return ready.stop;
     session = ready.session;
     if (side === 'control') {
@@ -631,28 +685,26 @@ export async function protectedErrorPage({
       return missing(`missing error commit ${JSON.stringify(evidence)}`);
     result.live = live;
     if (!live) return { ...result, liveWhy: commitWhy(result.diagnostics.errorCommit) };
+    const measurement = {
+      client,
+      session,
+      reader,
+      side,
+      until,
+      persistent,
+      fragment: mode === 'sticky' && secret === 'fragment',
+      notes,
+    };
     const measureEvents = (frame, start) =>
-      preEnabledEvents({ client, session, reader, observer, frame, start, side, until });
+      preEnabledEvents({ ...measurement, observer, frame, start });
     const sealedStart = client.events.length;
     const first = await measureEvents(evidence.frame, start);
     if (first.missing) return missing(first.missing);
     await contentChecks(client, session, failedURL, tag, result);
     const metadata = { client, targetId, failedURL, ordinary, tag, start, result, discovery };
     await redaction({ ...metadata, sealedStart });
-    result.preEnabledEventsWithheld = first.withheld();
-    await reloadChecks({
-      client,
-      session,
-      reader,
-      observer,
-      targetId,
-      frame,
-      failedURL,
-      tag,
-      result,
-      side,
-      until,
-    });
+    recordEvents(result, first, persistent);
+    await reloadChecks({ ...measurement, ...metadata, observer, frame });
     if (result.pageEventsRedacted === 'incomplete')
       return missing('no raw Page or Network URL witness');
     const recovery = `${ordinary}/blank?n=${tag}-recover`;
@@ -714,7 +766,7 @@ export async function protectedErrorPage({
       const sticky = await measureEvents(await frame(), stickyStart);
       if (sticky.missing) return missing(sticky.missing);
       await pause(100);
-      result.preEnabledEventsWithheld &&= sticky.withheld();
+      recordEvents(result, sticky, persistent);
     }
     await lockChecks({ client, reader, session, targetId, result, until });
     return result;

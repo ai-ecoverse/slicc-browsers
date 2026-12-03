@@ -109,7 +109,7 @@ async function rows({ closeProtected = false, refuseClose = false, capabilities 
         unguarded: browser.connect(),
         fixture,
         settleScale: 0.1,
-        capabilities: { discovery: true, ...capabilities },
+        capabilities: { discovery: true, persistentSubscriptions: true, ...capabilities },
         targets: {
           ordinary: origin('ordinary.example.test'),
           seven: origin('seven.sliccy.ai'),

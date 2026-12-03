@@ -137,8 +137,9 @@ test('npm test runs every test-glob file in exactly one node --test call, so the
   assert.ok(files.includes('test/integration/go.test.mjs'));
   assert.ok(files.includes('test/integration/cargo.test.mjs'));
   assert.ok(files.includes('test/integration/validate.test.mjs'));
-  for (const name of ['playwright', 'playwright-core', 'puppeteer', 'puppeteer-core'])
+  for (const name of ['playwright', 'playwright-core', 'puppeteer'])
     assert.equal(pkg.devDependencies[name], undefined, name);
+  assert.match(pkg.devDependencies['puppeteer-core'], /^\d+\.\d+\.\d+$/);
   assert.match(pkg.devDependencies['@ai-ecoverse/slicc-cdp'], /^\d+\.\d+\.\d+$/);
   for (const name of Object.keys(pkg.scripts)) assert.doesNotMatch(name, /^test:(guard|gates)/);
 });

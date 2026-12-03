@@ -59,7 +59,7 @@ for (const [transport, host] of Object.entries(transports))
           parallel,
           fixture,
           targets: { ...targets, own: `https://${host}`, client: `https://${host}` },
-          capabilities: { browserSession: true, discovery: true },
+          capabilities: { browserSession: true, discovery: true, persistentSubscriptions: true },
           rowTimeoutMs: 180000,
         }
       );

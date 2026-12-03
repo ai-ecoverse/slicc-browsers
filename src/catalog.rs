@@ -244,6 +244,8 @@ pub struct ProtectedOrigins {
     pub sealed_content: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_events: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_preload_sources: Option<Vec<String>>,
     #[serde(default = "default_protected_refusal")]
     pub refusal: String,
 }

@@ -648,7 +648,15 @@
           "required": ["sealedAttach", "as"],
           "properties": {
             "sealedAttach": {
-              "enum": ["burst", "puppeteer", "child", "offline", "route", "private-pause"]
+              "enum": [
+                "burst",
+                "puppeteer",
+                "child",
+                "offline",
+                "route",
+                "private-pause",
+                "private-destination"
+              ]
             },
             "as": { "$ref": "#/$defs/name" },
             "requires": {

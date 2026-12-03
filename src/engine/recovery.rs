@@ -11,7 +11,7 @@ fn http_url(url: &str) -> bool {
 }
 
 impl Proof<'_, '_> {
-    fn recovery_root(&self) -> bool {
+    fn recovery_root(&self, ordinary_pause: Option<&str>) -> bool {
         let a = self.facts;
         let Some(root) = self.owner(&a["frame"]) else {
             return false;
@@ -36,7 +36,8 @@ impl Proof<'_, '_> {
             && same(a, &a["targetInfo"], "targetId")
             && text(&a["targetInfo"], "url").is_some_and(|url| {
                 let base = url.split('#').next().unwrap_or_default();
-                !base.is_empty() && Some(base) == failed.split('#').next()
+                (!base.is_empty() && Some(base) == failed.split('#').next())
+                    || ordinary_pause == Some(url)
             })
     }
 
@@ -50,22 +51,19 @@ impl Proof<'_, '_> {
 
     fn recovery_request(&self, params: &Value) -> bool {
         let r = &self.facts["request"];
-        self.recovery_root()
-            && self.request(params, "fetch")
+        self.request(params, "fetch")
             && same(r, &self.facts["frame"], "frameId")
             && same(r, &self.facts["frame"], "loaderId")
             && r["resourceType"] == "Document"
             && r["stage"] == "request"
-            && text(r, "url").is_some_and(http_url)
+            && text(r, "url").is_some_and(|url| http_url(url) && self.recovery_root(Some(url)))
     }
 
     pub(super) fn recovery_command(&self, method: &str, p: &Value) -> bool {
-        if !self.recovery_root() {
-            return false;
-        }
         match method {
             "Fetch.enable" => {
-                keys(p, "patterns? handleAuthRequests?")
+                self.recovery_root(None)
+                    && keys(p, "patterns? handleAuthRequests?")
                     && p.get("handleAuthRequests").is_none_or(Value::is_boolean)
                     && p.get("patterns").is_none_or(|patterns| {
                         patterns.as_array().is_some_and(|ps| {
@@ -79,7 +77,7 @@ impl Proof<'_, '_> {
                         })
                     })
             }
-            "Fetch.disable" => keys(p, ""),
+            "Fetch.disable" => self.recovery_root(None) && keys(p, ""),
             "Fetch.continueRequest" => {
                 self.recovery_request(p)
                     && bool_at(&self.facts["request"], "published")

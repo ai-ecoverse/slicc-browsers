@@ -421,7 +421,7 @@
         },
         "targetInfo": {
           "type": "object",
-          "description": "Independently read current TargetInfo: type page, attached true, targetId equal to this attached public page session’s targetId, url equal to the verified root error frame’s protected/unparseable unreachableUrl ignoring only the fragment. The bound root, loader, session and revision must agree."
+          "description": "Independently read current TargetInfo: type page, attached true, targetId equal to this attached public page session’s targetId, the URL matches the verified error frame’s protected/unparseable unreachableUrl ignoring only the fragment. During a bound request-stage Document pause or its published settlement, it may instead equal the exact ordinary HTTP(S) destination in the guard-owned request receipt. Chromium can show that pending URL before commit. Target, session, root frame, committed sealed loader, revision and request generation remain bound; a URL matching neither is refused. Destination classification is independent: protected/unparseable requests and auth challenges remain private even on an exact pending URL match."
         },
         "signInHold": {
           "type": "boolean",

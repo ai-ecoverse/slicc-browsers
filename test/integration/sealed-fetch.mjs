@@ -214,6 +214,7 @@ export function recoveryFetch(
           sameTarget: info.targetId === facts.proof.targetId,
           attachedPage: info.type === 'page' && info.attached === true,
           failedURLMatches: info.url?.split('#')[0] === root?.unreachableUrl?.split('#')[0],
+          pendingURLMatches: info.url === record.url,
           held: facts.proof.signInHold,
         });
         if (out.action === 'rewrite' || out.action === 'pass') {

@@ -27142,6 +27142,75 @@
       }
     },
     {
+      "id": "C8.sealed-recovery.private-destination",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "private-destination",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "protectedPausePrivate": {
+          "means": "The observer starts a document navigation to a different protected fixture URL while the prior error root is sealed. While that pause is outstanding the raw control verifies that live TargetInfo identifies the pending protected URL. A fresh failed loader and matching independent request are required. No pause or auth challenge reaches the guarded client.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.protectedPausePrivate",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "protectedPausePrivate": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "protectedPausePrivate": true
+      }
+    },
+    {
       "id": "C8.sealed-attach.puppeteer",
       "family": "C",
       "kind": "cdp",

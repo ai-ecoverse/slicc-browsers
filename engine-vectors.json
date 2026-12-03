@@ -3505,6 +3505,388 @@
       }
     },
     {
+      "id": "recovery.pending.ordinary",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "livePublicRecovery",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "r",
+          "frameId": "top",
+          "resourceType": "Document",
+          "request": {
+            "method": "GET",
+            "url": "https://ordinary.test",
+            "headers": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "recovery.pending.protected",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://vault.sliccy.ai/blocked?fixture",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "livePrivateRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.unparseable",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://[",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveInvalidRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.unrelated-target",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveOtherRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.reported-url-mismatch",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/other?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "livePublicRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.stale-loader",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveStaleRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.held",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveHeldRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.public",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.private",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "livePrivateRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.mismatch",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "liveOtherRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.unpublished",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "liveUnpublishedRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.stale",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "liveStaleRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.reply",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "livePublicRecovery",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.pending.continue.public",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.private",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePrivateRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.mismatch",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "liveOtherRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.unpublished",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "liveUnpublishedRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.stale",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "liveStaleRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.reply",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePublicRecovery",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.pending.no-new-authority.Fetch.enable",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {},
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.no-new-authority.Fetch.disable",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.no-new-authority.Fetch.getResponseBody",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.getResponseBody",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
       "id": "recovery.event.ordinary",
       "op": "event",
       "page": "recoveryError",
@@ -15223,6 +15605,251 @@
         "stage": "request",
         "url": "https://ordinary.test/recover?tag",
         "published": true
+      }
+    },
+    "livePublicRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "livePrivateRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://vault.sliccy.ai/blocked?fixture"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://vault.sliccy.ai/blocked?fixture",
+        "published": true
+      }
+    },
+    "liveInvalidRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://["
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://[",
+        "published": true
+      }
+    },
+    "liveOtherRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/other?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "liveHeldRecovery": {
+      "signInHold": true,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "liveStaleRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "changed"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "liveUnpublishedRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": false
       }
     },
     "recoveryPending": {

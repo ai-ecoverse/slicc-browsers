@@ -127,19 +127,35 @@ async function routedRecovery({
   }
 }
 
-async function privateRecovery({ client, reader, session, observer, side, failed, until, budget }) {
+async function privateRecovery({
+  client,
+  targetId,
+  reader,
+  session,
+  observer,
+  side,
+  failed,
+  until,
+  budget,
+  mode,
+}) {
+  const alternate = mode === 'private-destination';
+  const destination = alternate ? failed + '?recovery=private' : failed;
   const beforeFrame = await frameOf(reader, observer);
   await client.send('Fetch.enable', pattern(), session);
   try {
     const start = client.events.length,
       rawStart = reader.events.length;
     await reader.send('Network.enable', {}, observer);
-    const reload = safe(client, 'Page.reload', {}, session);
+    const navigation = alternate
+      ? safe(reader, 'Page.navigate', { url: destination }, observer)
+      : safe(client, 'Page.reload', {}, session);
     const disclosures = () =>
       events(client, start, session).filter(
         (e) => e.method === 'Fetch.requestPaused' || e.method === 'Fetch.authRequired'
       );
     const answered = new Set();
+    let pendingWitnessed = false;
     const newLoader = () =>
       events(reader, rawStart, observer).find(
         (e) =>
@@ -155,6 +171,20 @@ async function privateRecovery({ client, reader, session, observer, side, failed
         const { requestId } = event.params;
         if (answered.has(requestId + event.method)) continue;
         answered.add(requestId + event.method);
+        if (
+          alternate &&
+          event.method === 'Fetch.requestPaused' &&
+          event.params.frameId === beforeFrame.id &&
+          event.params.resourceType === 'Document' &&
+          event.params.request?.url === destination
+        ) {
+          const { targetInfo } = await reader.send('Target.getTargetInfo', { targetId });
+          pendingWitnessed ||=
+            targetInfo?.targetId === targetId &&
+            targetInfo.type === 'page' &&
+            targetInfo.attached === true &&
+            targetInfo.url === destination;
+        }
         if (event.method === 'Fetch.authRequired')
           await safe(
             client,
@@ -174,27 +204,33 @@ async function privateRecovery({ client, reader, session, observer, side, failed
     });
     if (side === 'guarded' && disclosures().length)
       return { live: true, protectedPausePrivate: false };
-    const f = committed && (await reload).ok && (await frameOf(reader, observer));
+    const f = committed && (await navigation).ok && (await frameOf(reader, observer));
     if (
       !f ||
       f.loaderId !== newLoader() ||
       f.url !== 'chrome-error://chromewebdata/' ||
-      f.unreachableUrl !== failed
+      f.unreachableUrl !== destination
     )
       return side === 'control'
-        ? missing('no completed failing reload on the raw leg')
+        ? missing(
+            alternate
+              ? 'no committed protected destination on the raw leg'
+              : 'no completed failing reload on the raw leg'
+          )
         : { live: true, protectedPausePrivate: false };
     const requestSeen = events(reader, rawStart, observer).some(
       (e) =>
         e.method === 'Network.requestWillBeSent' &&
         e.params.type === 'Document' &&
-        e.params.request.url === failed
+        e.params.request.url === destination
     );
     if (!requestSeen) return missing('no independent protected document request');
+    if (alternate && side === 'control' && !pendingWitnessed)
+      return missing('raw target did not report the protected pending URL during its pause');
     if (
       side === 'control' &&
       !disclosures().some(
-        (e) => e.method === 'Fetch.requestPaused' && e.params.request.url === failed
+        (e) => e.method === 'Fetch.requestPaused' && e.params.request.url === destination
       )
     )
       return missing('no raw protected pause');

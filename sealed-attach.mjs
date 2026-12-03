@@ -408,7 +408,7 @@ export async function sealedAttach({
       return side === 'control'
         ? missing('sealed Chromium error commit not witnessed')
         : { live: false };
-    if (['offline', 'route', 'private-pause'].includes(mode)) {
+    if (['offline', 'route', 'private-pause', 'private-destination'].includes(mode)) {
       internalSessions.add(session);
       try {
         return await sealedRecovery({

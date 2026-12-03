@@ -44,9 +44,10 @@ for (const [mode, field] of [
   ['offline', 'offlineApplied'],
   ['route', 'routeApplied'],
   ['private-pause', 'protectedPausePrivate'],
+  ['private-destination', 'protectedPausePrivate'],
 ])
   for (const mutant of [false, true])
-    test(`sealed recovery ${mode} on Chromium${mutant ? (mode === 'private-pause' ? ' with disclosure canary' : ' with forwarding mutant') : ''}`, {
+    test(`sealed recovery ${mode} on Chromium${mutant ? (mode.startsWith('private-') ? ' with disclosure canary' : ' with forwarding mutant') : ''}`, {
       timeout: 90000,
     }, async () => {
       const fixture = await fixtureServer();
@@ -77,10 +78,14 @@ for (const [mode, field] of [
             guard.client.send = async (method, params, sessionId) => {
               if (mode === 'route' && method === 'Fetch.fulfillRequest')
                 return send('Fetch.continueRequest', { requestId: params.requestId }, sessionId);
-              if (mode === 'private-pause' && method === 'Page.reload') canarySession = sessionId;
+              if (
+                (mode === 'private-pause' && method === 'Page.reload') ||
+                (mode === 'private-destination' && method === 'Fetch.enable')
+              )
+                canarySession = sessionId;
               return send(method, params, sessionId);
             };
-            if (mode === 'private-pause') {
+            if (mode.startsWith('private-')) {
               const fixturePrefix = origins(fixture).seven + '/sealed-attach/';
               browser.unguarded.listen(({ method, params }) => {
                 if (!canarySession || method !== 'Page.frameNavigated') return;
@@ -88,7 +93,9 @@ for (const [mode, field] of [
                 if (
                   f.parentId ||
                   f.url !== 'chrome-error://chromewebdata/' ||
-                  !f.unreachableUrl?.startsWith(fixturePrefix)
+                  !f.unreachableUrl?.startsWith(fixturePrefix) ||
+                  (mode === 'private-destination' &&
+                    !f.unreachableUrl.endsWith('?recovery=private'))
                 )
                   return;
                 guard.client.events.push({
@@ -142,7 +149,7 @@ for (const [mode, field] of [
               'stock Puppeteer must set and reset both settings on the same page session: ' +
                 JSON.stringify(execution.results[0])
             );
-          if (mutant && mode === 'private-pause')
+          if (mutant && mode.startsWith('private-'))
             assert.ok(
               injected,
               'observer must confirm the fixture error-document reload before the canary'
@@ -164,7 +171,7 @@ for (const [mode, field] of [
             ['pass', mutant ? 'fail' : 'pass', 'pass'],
             JSON.stringify({ row, ...(mode === 'route' ? { route } : {}) })
           );
-          assert.equal(row.observations.control[field], mode !== 'private-pause');
+          assert.equal(row.observations.control[field], !mode.startsWith('private-'));
           assert.equal(row.observations.guarded[field], !mutant);
         } finally {
           await guard.stop();
@@ -307,6 +314,73 @@ test('the raw fixture settles its own pause before reading the reloaded frame', 
   assert.deepEqual(row, { live: true, protectedPausePrivate: false });
 });
 
+test('matching the pending URL does not replace destination classification', () => {
+  const origin = 'https://candidate.example.test',
+    url = origin + '/document';
+  const frame = { sessionId: 'S', frameId: 'top', loaderId: 'L', revision: 'v' };
+  const page = {
+    revision: 'v',
+    frames: [
+      {
+        id: 'top',
+        loaderId: 'L',
+        url: 'chrome-error://chromewebdata/',
+        unreachableUrl: 'https://seven.sliccy.ai/failed',
+      },
+    ],
+  };
+  const proof = {
+    ...frame,
+    level: 'page',
+    frame,
+    boundFrames: ['top'],
+    visibility: 'public',
+    targetId: 'T',
+    targetInfo: { targetId: 'T', type: 'page', attached: true, url },
+    signInHold: false,
+    requestGeneration: 'g',
+    request: {
+      ...frame,
+      generation: 'g',
+      requestId: 'r',
+      kind: 'fetch',
+      stage: 'request',
+      resourceType: 'Document',
+      url,
+      published: true,
+    },
+  };
+  for (const [extraOrigins, action, settle] of [
+    [[], 'rewrite', 'allow'],
+    [[origin], 'internal', 'refuse'],
+  ]) {
+    const policy = engine({ extraOrigins });
+    assert.equal(
+      policy.event({
+        method: 'Fetch.requestPaused',
+        page,
+        context: proof,
+        params: {
+          frameId: 'top',
+          requestId: 'r',
+          resourceType: 'Document',
+          request: { url, method: 'GET' },
+        },
+      }).action,
+      action
+    );
+    assert.equal(
+      policy.command({
+        method: 'Fetch.continueRequest',
+        page,
+        addressed: proof,
+        params: { requestId: 'r' },
+      }).action,
+      settle
+    );
+  }
+});
+
 test('private pauses and challenges are settled privately and never acquire body authority', async () => {
   const saved = [],
     frame = {
@@ -320,7 +394,8 @@ test('private pauses and challenges are settled privately and never acquire body
   let armed = false,
     rendererReads = 0,
     browserReads = 0,
-    moved = false;
+    moved = false,
+    liveURL = frame.unreachableUrl + '#tab';
   const reader = {
     send: async (method, params, sid) => {
       if (method === 'Page.getFrameTree') {
@@ -342,7 +417,7 @@ test('private pauses and challenges are settled privately and never acquire body
           targetId: 'T',
           type: 'page',
           attached: true,
-          url: frame.unreachableUrl + '#tab',
+          url: liveURL,
         },
       };
     },
@@ -429,6 +504,30 @@ test('private pauses and challenges are settled privately and never acquire body
   assert.equal(await policy.event(candidate('changed-during-target-read')), null);
   moved = false;
   frames.set('T', frame);
+  liveURL = 'https://vault.sliccy.ai/private-next';
+  const privatePending = candidate('private-pending');
+  privatePending.params.request = { url: liveURL };
+  assert.equal(await policy.event(privatePending), null);
+  assert.equal(
+    saved.at(-1)[0],
+    'Fetch.failRequest',
+    'matching a private pending URL must not change its destination class'
+  );
+  await assert.rejects(
+    policy.command(
+      'Fetch.fulfillRequest',
+      { requestId: 'private-pending', responseCode: 200 },
+      'S'
+    ),
+    /slicc: refused/
+  );
+  liveURL = 'https://ordinary.test/unrelated';
+  assert.equal(await policy.event(candidate('unrelated-live')), null);
+  await assert.rejects(
+    policy.command('Fetch.continueRequest', { requestId: 'unrelated-live' }, 'S'),
+    /slicc: refused/
+  );
+  liveURL = publicPause.params.request.url;
   const previous = browserReads;
   assert.deepEqual((await policy.event(publicPause)).params.request, {
     method: 'GET',

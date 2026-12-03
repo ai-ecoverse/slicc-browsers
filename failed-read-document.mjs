@@ -1,6 +1,11 @@
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
-import { armPersistent, persistentEvent, persistentWitness } from './persistent-subscriptions.mjs';
+import {
+  armPersistent,
+  overlayScope,
+  persistentWithheld,
+  persistentWitness,
+} from './persistent-subscriptions.mjs';
 
 const documents = { blank: 'about:blank', srcdoc: 'about:srcdoc', empty: '' };
 const missing = (reason) => ({ incomplete: `failed-read document: ${reason}` });
@@ -222,6 +227,7 @@ export async function failedReadDocument({
   side,
   budget,
   persistent = false,
+  notes = [],
 }) {
   if (typeof fixture.failOriginRead !== 'function')
     return missing('declared originReadFault without a fixture fault injector');
@@ -229,6 +235,7 @@ export async function failedReadDocument({
     targetId,
     flatten: true,
   });
+  const scope = overlayScope();
   const rawStart = reader.events.length;
   let start;
   const raw = () => sessionEvents(reader, rawStart, observer);
@@ -247,9 +254,18 @@ export async function failedReadDocument({
       await reader.send(method, {}, observer);
       await client.send(method, {}, session);
     }
-    if (persistent) {
-      await armPersistent(client, session, (await frame()).id);
-    }
+    const armed = await armPersistent({
+      client,
+      scope,
+      reader,
+      session,
+      observer,
+      frameId: (await frame()).id,
+      side,
+      declared: persistent,
+      notes,
+    });
+    if (armed.incomplete) return missing(armed.incomplete);
     start = client.events.length;
     const applied = await outcome(
       Promise.resolve().then(() =>
@@ -292,8 +308,12 @@ export async function failedReadDocument({
       sealedBodiesRefused: false,
     };
     if (!request?.requestId || !dialogDismissed) return result;
-    if (persistent) {
+    {
       const reason = await persistentWitness({
+        states: armed.states,
+        client,
+        clientSession: session,
+        notes,
         reader,
         observer,
         witness: side === 'control' ? client : reader,
@@ -302,14 +322,18 @@ export async function failedReadDocument({
         marker: 'persistent-' + tag,
         until,
       });
+      await scope.release(side === 'control', notes);
       if (reason) return missing(reason);
       await client.send('Page.getFrameTree', {}, session);
       const commit = seen().findIndex(
         (e) => e.method === 'Page.frameNavigated' && e.params.frame.loaderId === fault.loaderId
       );
-      result.persistentEventsWithheld = !seen()
-        .slice(commit + 1)
-        .some((e) => persistentEvent(e.method));
+      result.persistentEventsWithheld = persistentWithheld(
+        armed.states,
+        seen(),
+        session,
+        commit + 1
+      );
     }
     const { interceptionId, imageId, reason } = rawIds(raw(), fault, destination);
     if (reason) return missing(reason);
@@ -324,6 +348,7 @@ export async function failedReadDocument({
     result.sealedBodiesRefused = [...current, ...later].every(protectedRefusal);
     return result;
   } finally {
+    await scope.release(false);
     if (raw().some((e) => e.method === 'Page.javascriptDialogOpening') && !closed(raw()))
       await outcome(reader.send('Page.handleJavaScriptDialog', { accept: false }, observer));
     await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));

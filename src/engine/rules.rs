@@ -83,6 +83,12 @@ fn validate(r: &ProtectedOrigins) -> Result<(), String> {
     if let Some(list) = &r.sealed_allowed {
         field("sealedAllowed", list.iter().all(|s| method(s)))?;
     }
+    if let Some(rule) = &r.document_lock {
+        field(
+            "documentLock",
+            rule.commands == "sealedAllowed" && rule.withhold_events == "sealedEvents",
+        )?;
+    }
     if let Some(sources) = &r.sealed_preload_sources {
         field(
             "sealedPreloadSources",

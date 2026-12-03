@@ -539,7 +539,7 @@ impl Engine {
     }
 
     pub fn command(&self, f: &DispatchFacts) -> Result<Command, String> {
-        let page = self.partition(&f.page)?;
+        let page = self.partition(&f.page, bool_at(&f.addressed, "documentLocked"))?;
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }

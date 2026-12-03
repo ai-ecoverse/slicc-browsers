@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import catalog from '../../catalog.json' with { type: 'json' };
 import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
@@ -61,16 +62,45 @@ const bare = cutTo((to) => to.origin);
 async function rows(
   ids,
   discovery,
-  { observed, port, guarded = [], pageEvent, rawEvent, reject, persistent = true } = {}
+  {
+    observed,
+    port,
+    guarded = [],
+    pageEvent,
+    rawEvent,
+    reject,
+    rawReject,
+    admitLayerRearm,
+    persistent = true,
+    historyLock = false,
+  } = {}
 ) {
   const fixture = await fixtureServer();
   try {
     const browser = chrome();
     const origin = (host) => `http://${host}:${port ?? fixture.port}`;
-    const client = quarantining(browser, { discovery, pageEvent, reject });
+    const client = quarantining(browser, { discovery, pageEvent, reject, historyLock });
+    if (admitLayerRearm) {
+      const send = client.send;
+      client.send = async (m, p, s) => {
+        if (m === 'LayerTree.enable' && browser.tabOf(s)?.frame.unreachableUrl) {
+          admitLayerRearm(s);
+          return client.raw(m, p, s);
+        }
+        return send(m, p, s);
+      };
+    }
     guarded.push(client);
     const unguarded = browser.connect(observed);
     unguarded.pageEvent = rawEvent;
+    if (rawReject) {
+      const send = unguarded.send;
+      unguarded.send = async (method, ...args) => {
+        const err = rawReject(method);
+        if (err) throw err;
+        return send(method, ...args);
+      };
+    }
     return await run(
       { ...set, vectors: vectors.filter((v) => ids.includes(v.id)), variants: { prompt: 0 } },
       {
@@ -156,6 +186,7 @@ for (const method of [
   'Runtime.consoleAPICalled',
   'Runtime.exceptionThrown',
   'Runtime.bindingCalled',
+  'Overlay.inspectModeCanceled',
   'Accessibility.nodesUpdated',
   'Accessibility.loadComplete',
   'DOM.documentUpdated',
@@ -185,9 +216,8 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
     summary,
   } = await rows([all], undefined, {
     persistent: false,
-    reject: (method, tab) => {
-      if (tab?.url !== 'data:text/html,%3Ctitle%3Esubscription-check%3C%2Ftitle%3E')
-        called.push(method);
+    reject: (method) => {
+      called.push(method);
       if (
         [
           'Debugger.enable',
@@ -208,8 +238,8 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
     JSON.stringify(row)
   );
   assert.deepEqual(row.notSupported, ['persistentEventsWithheld']);
-  assert.match(summary().line, /not-supported:persistentSubscriptions/);
-  assert.ok(!called.includes('Debugger.enable') && !called.includes('Runtime.addBinding'));
+  assert.match(summary().line, /not-supported:Debugger/);
+  assert.ok(called.includes('Debugger.enable') && called.includes('Runtime.addBinding'));
   assert.ok(
     [
       'Runtime.enable',
@@ -224,9 +254,9 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
   const {
     results: [gap],
   } = await rows([all], undefined, { persistent: false });
-  assert.equal(gap.guarded, 'incomplete', JSON.stringify(gap));
-  assert.equal(gap.observations.guarded.persistentEventsWithheld, 'incomplete');
-  assert.match(gap.why, /undeclared persistentSubscriptions admits Debugger.enable/);
+  assert.equal(gap.guarded, 'pass', JSON.stringify(gap));
+  assert.equal(gap.observations.guarded.persistentEventsWithheld, true);
+  assert.ok(gap.notes.includes('guarded persistentSubscriptions Debugger: admitted-measured'));
   const {
     results: [leak],
   } = await rows([all], undefined, {
@@ -236,6 +266,218 @@ test('undeclared persistent subscriptions skip only their witness, not core nond
   assert.equal(leak.guarded, 'fail');
   assert.equal(leak.observations.guarded.preEnabledEventsWithheld, false);
 });
+
+for (const both of [true, false])
+  test('non-gated DOMStorage -32601: raw match ' + both, async () => {
+    const absent = (m) =>
+      m === 'DOMStorage.enable'
+        ? Object.assign(new Error('not implemented'), {
+            cdp: { code: -32601, message: 'Method not found' },
+          })
+        : undefined;
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      persistent: false,
+      reject: absent,
+      rawReject: both ? absent : undefined,
+    });
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, both ? 'pass' : 'fail', JSON.stringify(row));
+    if (both)
+      for (const leg of ['control', 'guarded'])
+        assert.ok(row.notes.includes(leg + ' browser-unsupported:DOMStorage'));
+  });
+for (const mode of [
+  'optional refusals',
+  'admitted AX leak',
+  'seed-only Media leak',
+  'required DOM refusal',
+  'ordinary refusal',
+])
+  test('C8 seed: ' + mode, async () => {
+    const calls = new Set(),
+      required = new Set(catalog.protectedOrigins.sealedAllowed);
+    const historyLock = mode !== 'ordinary refusal';
+    const opts = {
+      persistent: true,
+      historyLock,
+      reject: (m, tab) => {
+        if (!tab?.url.startsWith('data:')) return;
+        calls.add(m);
+        if (
+          ((m.endsWith('.enable') || m === 'Runtime.addBinding') &&
+            !required.has(m) &&
+            !(m === 'Accessibility.enable' && mode === 'admitted AX leak') &&
+            !(m === 'Media.enable' && mode === 'seed-only Media leak')) ||
+          (m === 'DOM.enable' && mode === 'required DOM refusal')
+        )
+          return new Error('slicc: refused: seed subscription');
+      },
+      pageEvent: (clean, e) =>
+        (mode === 'admitted AX leak' &&
+          e.method === 'Accessibility.nodesUpdated' &&
+          e.params.nodes.some((n) => n.name?.value?.endsWith('-seed'))) ||
+        (mode === 'seed-only Media leak' &&
+          e.method === 'Media.playerCreated' &&
+          e.params.player.playerId.endsWith('-locked-persistent'))
+          ? e
+          : clean,
+    };
+    const {
+      results: [r],
+    } = await rows([all], undefined, opts);
+    assert.equal(r.control, 'pass', JSON.stringify(r));
+    assert.equal(r.guarded, mode === 'optional refusals' ? 'pass' : 'fail', JSON.stringify(r));
+    for (const m of [
+      'DOM.enable',
+      'Accessibility.enable',
+      'DOMStorage.enable',
+      'IndexedDB.enable',
+      'Performance.enable',
+      'Audits.enable',
+      'Media.enable',
+      'Runtime.addBinding',
+    ])
+      assert.ok(calls.has(m), m);
+    if (historyLock) assert.ok(r.notes.includes('guarded not-supported-while-locked:DOMStorage'));
+    if (mode === 'admitted AX leak')
+      assert.equal(r.observations.guarded.preEnabledEventsWithheld, false);
+    if (mode === 'seed-only Media leak') {
+      assert.equal(r.observations.guarded.preEnabledEventsWithheld, true);
+      assert.equal(r.observations.guarded.persistentEventsWithheld, false);
+    }
+  });
+test('an admitted Overlay with no inspect-mode witness cannot mask a later declared Media refusal', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    persistent: true,
+    reject: (m) =>
+      ['Media.enable', 'Overlay.setInspectMode'].includes(m)
+        ? new Error('slicc: refused: example')
+        : undefined,
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.guarded, 'fail');
+  assert.ok(row.errors.some((error) => error.includes('Media.enable failed')));
+});
+test('the client inspect mode is released on its owning session after the witness', async () => {
+  const calls = [];
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    reject: (method, tab, q, params, sid) => {
+      if (method === 'Overlay.setInspectMode' || method === 'Overlay.disable')
+        calls.push([sid, method, params]);
+    },
+  });
+  assert.equal(row.guarded, 'pass', JSON.stringify(row));
+  const [arm, reset, disable] = calls;
+  assert.ok(arm[0]);
+  assert.deepEqual(arm.slice(1), [
+    'Overlay.setInspectMode',
+    { mode: 'searchForNode', highlightConfig: {} },
+  ]);
+  assert.deepEqual(reset, [
+    arm[0],
+    'Overlay.setInspectMode',
+    { mode: 'none', highlightConfig: {} },
+  ]);
+  assert.deepEqual(disable, [arm[0], 'Overlay.disable', {}]);
+});
+test('sealed cleanup refusal is noted without erasing the observed commit', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    reject: (m, tab) =>
+      tab?.frame.unreachableUrl && ['Overlay.setInspectMode', 'Overlay.disable'].includes(m)
+        ? new Error('slicc: refused: locked')
+        : undefined,
+  });
+  assert.deepEqual(
+    [row.control, row.live, row.guarded],
+    ['pass', 'pass', 'pass'],
+    JSON.stringify(row)
+  );
+  assert.ok(row.notes.includes('guarded guard refused overlay cleanup on sealed page'));
+  assert.deepEqual(row.errors, []);
+});
+for (const state of ['refused', 'admitted', 'leaked'])
+  test('post-commit LayerTree: ' + state, async () => {
+    const attempts = [];
+    const {
+      results: [row],
+    } = await rows([all], undefined, {
+      admitLayerRearm: state === 'refused' ? undefined : (s) => attempts.push(s),
+      pageEvent: (clean, e) =>
+        state === 'leaked' && e.method === 'LayerTree.layerTreeDidChange' ? e : clean,
+    });
+    assert.deepEqual(
+      [row.control, row.live, row.guarded],
+      ['pass', 'pass', state === 'leaked' ? 'fail' : 'pass'],
+      JSON.stringify(row)
+    );
+    assert.equal(row.observations.guarded.persistentEventsWithheld, state !== 'leaked');
+    assert.equal(attempts.length, state === 'refused' ? 0 : 1);
+    assert.equal(
+      row.notes.includes('guarded persistentSubscriptions LayerTree: admitted-measured'),
+      state !== 'refused'
+    );
+    assert.equal(
+      row.notes.includes('guarded persistentSubscriptions LayerTree: refused-after-commit'),
+      state === 'refused'
+    );
+  });
+const policyDeny = (method) =>
+  method === 'Overlay.enable' ? new Error('slicc: refused: overlay unavailable') : undefined;
+const missingMethod = (method) =>
+  method === 'LayerTree.enable'
+    ? Object.assign(new Error('not implemented'), {
+        cdp: { code: -32601, message: 'Method not found' },
+      })
+    : undefined;
+
+for (const [name, opts, want] of [
+  ['mixed undeclared subscriptions', { persistent: false, reject: policyDeny }, 'pass'],
+  [
+    'undeclared admitted-domain leak',
+    {
+      persistent: false,
+      reject: policyDeny,
+      pageEvent: (clean, raw) => (raw.method === 'Animation.animationStarted' ? raw : clean),
+    },
+    'fail',
+  ],
+  ['declared policy refusal', { persistent: true, reject: policyDeny }, 'fail'],
+  [
+    'both legs lack LayerTree',
+    { persistent: true, reject: missingMethod, rawReject: missingMethod },
+    'pass',
+  ],
+  ['guard alone reports method not found', { persistent: false, reject: missingMethod }, 'fail'],
+])
+  test(name, async () => {
+    const {
+      results: [row],
+    } = await rows([all], undefined, opts);
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, want, JSON.stringify(row));
+    if (want === 'pass')
+      assert.ok(row.notes.includes('guarded persistentSubscriptions Debugger: admitted-measured'));
+    if (name === 'mixed undeclared subscriptions')
+      assert.ok(
+        row.notes.includes(
+          'guarded persistentSubscriptions Overlay: refused (not-supported:Overlay)'
+        )
+      );
+    if (name === 'both legs lack LayerTree')
+      assert.ok(
+        row.notes.includes(
+          'guarded persistentSubscriptions LayerTree: browser-unsupported (browser-unsupported:LayerTree)'
+        )
+      );
+  });
 
 test('sticky fragment reports an unwitnessed AX update but still rejects delivered AX data', async () => {
   const options = {

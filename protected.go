@@ -62,6 +62,12 @@ type ProtectedOrigins struct {
 	SealedContent        []string            `json:"sealedContent,omitempty"`
 	SealedEvents         []string            `json:"sealedEvents,omitempty"`
 	SealedPreloadSources []string            `json:"sealedPreloadSources,omitempty"`
+	DocumentLock         *DocumentLockRule   `json:"documentLock,omitempty"`
+}
+
+type DocumentLockRule struct {
+	Commands       string `json:"commands"`
+	WithholdEvents string `json:"withholdEvents"`
 }
 
 type ProtectedZone struct {

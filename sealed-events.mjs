@@ -1,4 +1,6 @@
-import rules from './sealed-event-rules.mjs';
+import rules, { lockEnables } from './sealed-event-rules.mjs';
+
+export const requiredLockEnable = (method) => lockEnables.includes(method);
 
 const names = new Set(rules);
 export const sealedEventDomains = Object.freeze([

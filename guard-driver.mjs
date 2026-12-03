@@ -1,4 +1,13 @@
 const q = JSON.stringify;
+export const persistentKeys = Object.freeze([
+  'Debugger',
+  'Console',
+  'Overlay',
+  'LayerTree',
+  'Animation',
+  'Media',
+  'Runtime.addBinding',
+]);
 
 export const originDefaults = {
   plain: 'ordinary',
@@ -75,6 +84,7 @@ const rawSteps = new Set([
   'closeProtectedShape',
   'cookiePlant',
   'errorPage',
+  'historyLock',
   'sealedAttach',
   'failedReadDocument',
   'extensionFrame',
@@ -485,9 +495,32 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
 }
 
 function observationWhy(vector, row, declared) {
-  return (row.notSupported ?? []).flatMap((name) => {
+  const skipped = new Set(row.notSupported ?? []);
+  if (row.observations?.guarded?.persistentEventsWithheld === 'not-supported')
+    skipped.add('persistentEventsWithheld');
+  return [...skipped].flatMap((name) => {
     const observation = vector?.observe?.[name];
     if (!observation) return [`not-supported observation ${name} the vector lacks`];
+    if (name === 'persistentEventsWithheld' && declared.includes('persistentSubscriptions')) {
+      const notes = row.notes ?? [];
+      const proved = persistentKeys.every(
+        (k) =>
+          !notes.includes('guarded persistentSubscriptions ' + k + ': admitted-measured') &&
+          (notes.includes(
+            'guarded persistentSubscriptions ' +
+              k +
+              ': browser-unsupported (browser-unsupported:' +
+              k +
+              ')'
+          ) ||
+            notes.includes('guarded not-supported-while-locked:' + k))
+      );
+      return proved
+        ? []
+        : [
+            'not-supported:persistentEventsWithheld while persistentSubscriptions is declared without independent exemptions',
+          ];
+    }
     if (observation.optional === true) return [];
     const missing = (observation.requires ?? []).some((cap) => !declared.includes(cap));
     const unless = (observation.unless ?? []).some((cap) => declared.includes(cap));

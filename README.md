@@ -148,12 +148,12 @@ slicc-cli's `test/integration/corpus_test.go` is a complete harness.
 
 ## Protected origins
 
-Browser control must never navigate to, open, attach to, or read cookies or storage of:
+Never navigate to, open, attach to, or read cookies or storage of:
 - **seven and the vault**: `sliccy.ai` hosts one label deep, bar a few listed ones, over HTTP(S) or WS(S), any port; apex-domain cookies too, not apex or deeper pages. Unprotected pages there read and write them via `document.cookie` and `cookieStore` as in any browser; CDP filtering is defence in depth; SLICC's cookies are host-only;
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Stock subscriptions stay open; guards drop sealed content events, including replay. Failed URLs show only origins in metadata and Page/Network events. After failed origin reads, dialogs stay dismissible but textless; Network keeps bare origins, no headers or payloads. Request and response bodies stay unreadable. Refusal: `slicc: refused: target is on seven's origin`.
+Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; sealed iframes are tree placeholders. Under any document lock, guards forward stock subscriptions and emulation writes but withhold content, including replay, until unlock. Failed URL metadata and Page/Network events show only origins. After failed origin reads, dialogs dismiss without text; Network keeps origins, not headers or payloads. Request and response bodies stay unreadable. Refusal: `slicc: refused: target is on seven's origin`.
 
 Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 
@@ -224,7 +224,7 @@ You supply:
 | --- | --- |
 | `rawCdp` | expose raw CDP commands and sessions (default true; false marks the report and skips raw rows; an all-skipped page API run is incomplete) |
 | `autoAttach` | auto-attach to child targets |
-| `persistentSubscriptions` | admit persistent domains and scoped bindings on ordinary pages |
+| `persistentSubscriptions` | admit every browser-supported persistent subscription; each admitted domain is tested even if undeclared |
 | `protectedFrameDrivable` | keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld |
 | `iframeAutoAttach` | auto-attach non-tab child targets (out-of-process iframes) under a page session |
 | `errorFrameClass` | tell whether a failed (error) iframe was loading a protected URL, without being given the URL |
@@ -250,13 +250,13 @@ You supply:
 
 ### Reading the result
 
-Each row reports `control`, `guarded` and `live` as `pass`, `fail`, `skip`, `incomplete` (evidence missing) or `not-run` (words only). `summary()` makes one line:
+`control`, `guarded`, `live`: `pass`, `fail`, `skip`, `incomplete` (missing evidence) or `not-run` (text). `summary()` gives one line:
 
 ```text
 GUARD-PASS my-guard@1a2b3c4 (vectors @ai-ecoverse/slicc-browsers@1.18.5)
 ```
 
-The run passes only when every row passes and none is missing. A skip with a reason the runner would never give is forged; skipped and incomplete rows are counted on the line, so it can't overstate what was tested.
+Every row must pass or have a valid skip. Missing rows fail; impossible skip reasons are forged. The summary counts skipped and incomplete rows.
 
 To find out what a vector checks, read it in `guard-vectors.json`: each one lists its steps, each observation's `means`, its `live` condition and its expected outcome. [`schema/guard-vectors.schema.json`](schema/guard-vectors.schema.json) defines the format.
 

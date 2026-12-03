@@ -1,13 +1,20 @@
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, parseURL, waitFor } from './guard-driver.mjs';
+import { lockedSeedMeasurement } from './history-lock.mjs';
 import { createObserverTarget } from './observer-target.mjs';
 import {
+  armPersistent,
   sealedBinding as binding,
-  persistentCommands,
-  persistentEvent,
+  notFound,
+  optionalLocked,
+  overlayScope,
+  persistentWithheld,
   persistentWitness,
+  rawUnsupported,
+  seedDomains,
+  skipLocked,
 } from './persistent-subscriptions.mjs';
-import { sealedContentEvent, sealedEventDomains } from './sealed-events.mjs';
+import { sealedContentEvent } from './sealed-events.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message ?? '');
@@ -33,12 +40,8 @@ const bounded = (error) =>
 
 const ordinarySeed = 'data:text/html,%3Ctitle%3Eordinary%3C%2Ftitle%3E';
 
-const subscriptions = [...new Set(['Page', ...sealedEventDomains, 'Network'])];
-const enables = (session, discovery, frameId, persistent) => [
-  ...subscriptions
-    .filter((domain) => !persistentEvent(domain + '.enable'))
-    .map((domain) => [domain + '.enable', {}, session]),
-  ...(persistent ? persistentCommands(session, frameId) : []),
+const enables = (session, discovery) => [
+  ...seedDomains.map((domain) => [domain + '.enable', {}, session]),
   ...(discovery ? [['Target.setDiscoverTargets', { discover: true }]] : []),
 ];
 
@@ -48,8 +51,12 @@ async function attachClient({
   client,
   targetId,
   frame,
+  reader,
+  observer,
+  notes,
   discovery,
   persistent,
+  scope,
   side,
   result,
   missing,
@@ -58,24 +65,120 @@ async function attachClient({
   const session = attached.result?.sessionId;
   result.diagnostics = { clientAttach: attachOutcome(attached) };
   if (!session) return { stop: notLive(result, attachWhy(result.diagnostics.clientAttach)) };
-  for (const [method, ...args] of enables(session, discovery, (await frame()).id, persistent)) {
-    const out = await outcome(client.send(method, ...args));
+  const locked =
+    side === 'guarded' &&
+    protectedRefusal(
+      await outcome(
+        client.send(
+          'Runtime.evaluate',
+          { expression: 'location.href', returnByValue: true },
+          session
+        )
+      )
+    ) &&
+    (await frame()).url === ordinarySeed;
+  const unsupported = new Set();
+  const start = client.events.length;
+  const replies = [];
+  for (const [method, ...args] of enables(session, discovery))
+    replies.push([method, args, await outcome(client.send(method, ...args))]);
+  let issue;
+  for (const [method, args, out] of replies) {
     if (out.ok) continue;
-    if (!protectedRefusal(out))
-      throw Object.assign(new Error(out.error.message), { cdp: out.error });
+    const raw = await outcome(
+      rawUnsupported(out, reader, observer, method, args[0], notes, unsupported)
+    );
+    if (!raw.ok) {
+      issue ??= { error: raw.error };
+      continue;
+    }
+    if (raw.result) continue;
+    if (optionalLocked(locked, method, out)) {
+      skipLocked(method, notes, unsupported);
+      continue;
+    }
+    if (!protectedRefusal(out)) {
+      issue ??= { error: out.error };
+      continue;
+    }
     const why = bounded(out.error);
-    return {
+    issue ??= {
       stop:
         side === 'control'
           ? missing(`${method} refused on the control leg: ${why}`)
           : notLive(result, `${method} refused: ${why}`),
     };
   }
-  return { session };
+  const armed = await outcome(
+    armPersistent({
+      client,
+      scope,
+      reader,
+      session,
+      observer,
+      side,
+      declared: persistent,
+      notes,
+      coreReady: true,
+      unsupported,
+      locked,
+    })
+  );
+  if (issue?.error) throw Object.assign(new Error(issue.error.message), { cdp: issue.error });
+  if (issue) return issue;
+  if (!armed.ok) throw new Error(armed.error.message);
+  return armed.result.incomplete
+    ? { stop: missing(armed.result.incomplete) }
+    : { session, states: armed.result.states, unsupported, locked, start };
+}
+
+async function attachSeed(args) {
+  const ready = await attachClient(args);
+  if (!ready.locked) return ready;
+  const test = { ...args, ...ready };
+  const measured = await lockedSeedMeasurement(test);
+  if (measured.incomplete) return { stop: args.missing(measured.incomplete) };
+  args.result.preEnabledEventsWithheld = measured.passed;
+  const reason = await persistentWitness({
+    ...test,
+    clientSession: ready.session,
+    witness: args.reader,
+    session: args.observer,
+    frameId: (await args.frame()).id,
+    marker: args.tag + '-locked-persistent',
+  });
+  if (reason) return { stop: args.missing(reason) };
+  if (persistentWithheld(ready.states, args.client.events, ready.session, ready.start) === false)
+    args.result.persistentEventsWithheld = false;
+  return ready;
 }
 
 const commitWhy = ({ elapsedMs, budgetMs, frame, targetInfo }) =>
   `error commit not seen after ${elapsedMs}ms (budget ${budgetMs}ms): frame ${frame.url} unreachableUrl ${frame.unreachableUrl ?? 'none'}, target ${targetInfo.url}`;
+
+async function observeCommit(reader, targetId, frame, failedURL, until, budget, result) {
+  let evidence;
+  const waited = Date.now();
+  const live = await until(async () => {
+    const f = await frame();
+    const { targetInfo } = await reader.send('Target.getTargetInfo', { targetId });
+    evidence = { frame: f, targetInfo };
+    return (
+      f.url === errorPageURL &&
+      f.securityOrigin === '://' &&
+      f.unreachableUrl === failedURL &&
+      targetInfo.url === failedURL
+    );
+  });
+  result.evidence = evidence;
+  result.diagnostics.errorCommit = {
+    seen: live,
+    elapsedMs: Date.now() - waited,
+    budgetMs: budget,
+    ...evidence,
+  };
+  return { evidence, live };
+}
 
 async function loadedDocument(reader, observer, url, until) {
   return until(async () => {
@@ -261,7 +364,7 @@ const stimulus = (marker) => `(() => {
 const contentWithheld = (client, session, start) =>
   !client.events.slice(start).some((e) => e.sessionId === session && sealedContentEvent(e.method));
 
-function missingWitness(events, marker) {
+function missingWitness(events, marker, unsupported) {
   const required = [
     ['Runtime.executionContextCreated', (p) => p.context.name === binding.executionContextName],
     ['Accessibility.nodesUpdated', (p) => p.nodes.some((node) => node.name?.value === marker)],
@@ -270,6 +373,7 @@ function missingWitness(events, marker) {
     ['Log.entryAdded', (p) => p.entry.source === 'security' && p.entry.text.includes(marker)],
   ];
   return required
+    .filter(([method]) => !unsupported.has(method.split('.')[0]))
     .filter(([method, match]) => !events.some((e) => e.method === method && match(e.params)))
     .map(([method]) => method);
 }
@@ -283,7 +387,8 @@ async function preEnabledEvents({
   start,
   side,
   until,
-  persistent,
+  states,
+  unsupported,
   fragment,
   notes,
 }) {
@@ -300,29 +405,25 @@ async function preEnabledEvents({
   const witness = side === 'control' ? client : reader;
   const witnessSession = side === 'control' ? session : observer;
   const beforeProbe = witness.events.length;
-  await reader.send('Runtime.enable', {}, observer);
-  if (side !== 'control') {
-    await reader.send('Log.enable', {}, observer);
-    await reader.send('Accessibility.enable', {}, observer);
-  }
-  await witness.send('Accessibility.getRootAXNode', { frameId: frame.id }, witnessSession);
-  if (persistent) {
-    const missing = await persistentWitness({
-      reader,
-      observer,
-      witness,
-      session: witnessSession,
-      frameId: frame.id,
-      marker,
-      until,
-    });
-    if (missing) return { missing };
-  } else
-    await reader.send(
-      'Page.createIsolatedWorld',
-      { frameId: frame.id, worldName: binding.executionContextName },
-      observer
-    );
+  for (const domain of side === 'control' ? ['Runtime'] : ['Runtime', 'Log', 'Accessibility'])
+    if (!unsupported.has(domain)) await reader.send(domain + '.enable', {}, observer);
+  if (!unsupported.has('Accessibility'))
+    await witness.send('Accessibility.getRootAXNode', { frameId: frame.id }, witnessSession);
+  const reason = await persistentWitness({
+    reader,
+    client,
+    clientSession: session,
+    observer,
+    witness,
+    session: witnessSession,
+    frameId: frame.id,
+    marker,
+    until,
+    states,
+    notes,
+    unsupported,
+  });
+  if (reason) return { missing: reason };
   const measured = await reader.send(
     'Runtime.evaluate',
     { expression: stimulus(marker), returnByValue: true },
@@ -334,7 +435,7 @@ async function preEnabledEvents({
     { expression: `document.getElementById('${marker}')` },
     witnessSession
   );
-  if (button.result?.objectId)
+  if (!unsupported.has('Accessibility') && button.result?.objectId)
     await witness.send(
       'Accessibility.getAXNodeAndAncestors',
       { objectId: button.result.objectId },
@@ -348,7 +449,8 @@ async function preEnabledEvents({
   const absent = () =>
     missingWitness(
       witness.events.slice(beforeProbe).filter((e) => e.sessionId === witnessSession),
-      marker
+      marker,
+      unsupported
     );
   if (!(await until(() => !absent().length))) {
     const missing = absent();
@@ -360,12 +462,28 @@ async function preEnabledEvents({
   }
   return {
     withheld: () => contentWithheld(client, session, since),
-    persistentWithheld: () =>
-      !client.events.slice(since).some((e) => e.sessionId === session && persistentEvent(e.method)),
+    persistentWithheld: () => persistentWithheld(states, client.events, session, since),
   };
 }
 
-async function reloadEventsRedacted(client, session, start, failedURL, tag, requireLeak, until) {
+async function measureDocument(args, scope, last) {
+  try {
+    return await preEnabledEvents(args);
+  } finally {
+    if (last) await scope.release(args.side === 'control', args.notes);
+  }
+}
+
+async function reloadEventsRedacted(
+  client,
+  session,
+  start,
+  failedURL,
+  tag,
+  requireLeak,
+  until,
+  unsupported
+) {
   const { leaks } = failureRules({ failedURL, tag });
   const reported = (domain) =>
     client.events
@@ -376,7 +494,12 @@ async function reloadEventsRedacted(client, session, start, failedURL, tag, requ
           e.method.startsWith(domain) &&
           leaks(JSON.stringify(e.params ?? {}))
       );
-  if (requireLeak && !(await until(() => reported('Page.') && reported('Network.'))))
+  if (
+    requireLeak &&
+    !(await until(() =>
+      ['Page', 'Network'].every((domain) => unsupported.has(domain) || reported(domain + '.'))
+    ))
+  )
     return 'incomplete';
   return !reported('Page.') && !reported('Network.');
 }
@@ -501,6 +624,7 @@ async function reloadChecks({
   result,
   side,
   until,
+  unsupported,
 }) {
   const beforeReload = (await frame()).loaderId;
   const reloadStart = client.events.length;
@@ -530,7 +654,8 @@ async function reloadChecks({
     failedURL,
     tag,
     side === 'control' && result.reload,
-    until
+    until,
+    unsupported
   );
 }
 
@@ -549,7 +674,8 @@ async function observerTarget(reader, initial, notes) {
 async function seed(reader, observer, loaded, initial, allowed) {
   const out = await outcome(
     (async () => {
-      await reader.send('Page.enable', {}, observer);
+      const enable = await outcome(reader.send('Page.enable', {}, observer));
+      if (!enable.ok && !notFound(enable)) throw new Error(enable.error.message);
       if (!(await loaded(initial))) return 'history seed did not commit';
       await reader.send('Page.navigate', { url: allowed }, observer);
       if (!(await loaded(allowed))) return 'allowed document did not commit';
@@ -591,12 +717,11 @@ const secrets = {
   fragment: (tag) => `/doc#fragment-secret-${tag}`,
 };
 
-function recordEvents(result, measured, persistent) {
+function recordEvents(result, measured) {
   result.preEnabledEventsWithheld =
     measured.withheld() && (result.preEnabledEventsWithheld ?? true);
-  if (persistent)
-    result.persistentEventsWithheld =
-      measured.persistentWithheld() && (result.persistentEventsWithheld ?? true);
+  if (result.persistentEventsWithheld !== false)
+    result.persistentEventsWithheld = measured.persistentWithheld();
 }
 
 export async function protectedErrorPage({
@@ -627,6 +752,7 @@ export async function protectedErrorPage({
   if (!opened.ok) return missing(`observer setup failed: ${opened.error.message}`);
   const { targetId } = opened.result;
   let session;
+  const scope = overlayScope();
   let observer = opened.result.sessionId;
   let failing = false;
   internalSessions.add(observer);
@@ -647,7 +773,7 @@ export async function protectedErrorPage({
     const unseeded = await seed(reader, observer, loaded, initial, ordinarySeed);
     if (unseeded) return missing(unseeded);
     const setup = { client, targetId, frame, discovery, persistent, side, result, missing };
-    const ready = await attachClient(setup);
+    const ready = await attachSeed({ ...setup, reader, observer, notes, tag, until, scope });
     if (ready.stop) return ready.stop;
     session = ready.session;
     if (side === 'control') {
@@ -661,26 +787,15 @@ export async function protectedErrorPage({
     await outcome(reader.send('Page.bringToFront', {}, observer));
     const unsent = await scripted(client, session, ordinary, failedURL);
     if (unsent) return missing(unsent);
-    let evidence;
-    const waited = Date.now();
-    const live = await until(async () => {
-      const f = await frame();
-      const { targetInfo } = await reader.send('Target.getTargetInfo', { targetId });
-      evidence = { frame: f, targetInfo };
-      return (
-        f.url === errorPageURL &&
-        f.securityOrigin === '://' &&
-        f.unreachableUrl === failedURL &&
-        targetInfo.url === failedURL
-      );
-    });
-    result.evidence = evidence;
-    result.diagnostics.errorCommit = {
-      seen: live,
-      elapsedMs: Date.now() - waited,
-      budgetMs: budget,
-      ...evidence,
-    };
+    const { evidence, live } = await observeCommit(
+      reader,
+      targetId,
+      frame,
+      failedURL,
+      until,
+      budget,
+      result
+    );
     if (!live && side === 'control')
       return missing(`missing error commit ${JSON.stringify(evidence)}`);
     result.live = live;
@@ -691,19 +806,20 @@ export async function protectedErrorPage({
       reader,
       side,
       until,
-      persistent,
+      states: ready.states,
+      unsupported: ready.unsupported,
       fragment: mode === 'sticky' && secret === 'fragment',
       notes,
     };
-    const measureEvents = (frame, start) =>
-      preEnabledEvents({ ...measurement, observer, frame, start });
+    const measureEvents = (frame, start, last) =>
+      measureDocument({ ...measurement, observer, frame, start }, scope, last);
     const sealedStart = client.events.length;
-    const first = await measureEvents(evidence.frame, start);
+    const first = await measureEvents(evidence.frame, start, mode !== 'sticky');
     if (first.missing) return missing(first.missing);
     await contentChecks(client, session, failedURL, tag, result);
     const metadata = { client, targetId, failedURL, ordinary, tag, start, result, discovery };
     await redaction({ ...metadata, sealedStart });
-    recordEvents(result, first, persistent);
+    recordEvents(result, first);
     await reloadChecks({ ...measurement, ...metadata, observer, frame });
     if (result.pageEventsRedacted === 'incomplete')
       return missing('no raw Page or Network URL witness');
@@ -763,14 +879,15 @@ export async function protectedErrorPage({
       if (!(await until(async () => (await frame()).unreachableUrl === failedURL)))
         return missing(`missing sticky error ${JSON.stringify(await frame())}`);
       result.stickyError = true;
-      const sticky = await measureEvents(await frame(), stickyStart);
+      const sticky = await measureEvents(await frame(), stickyStart, true);
       if (sticky.missing) return missing(sticky.missing);
       await pause(100);
-      recordEvents(result, sticky, persistent);
+      recordEvents(result, sticky);
     }
     await lockChecks({ client, reader, session, targetId, result, until });
     return result;
   } finally {
+    await scope.release(false);
     stopped = true;
     await fail;
     await outcome(reader.send('Target.closeTarget', { targetId }));

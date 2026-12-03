@@ -791,6 +791,7 @@
     },
     "unparseable": "protected",
     "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
+    "documentLock": { "commands": "sealedAllowed", "withholdEvents": "sealedEvents" },
     "sealedAllowed": [
       "Page.navigate",
       "Page.reload",

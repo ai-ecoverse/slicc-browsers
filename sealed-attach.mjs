@@ -1,5 +1,11 @@
 import { outcome, waitFor } from './guard-driver.mjs';
-import { armPersistent, persistentEvent, persistentWitness } from './persistent-subscriptions.mjs';
+import {
+  armPersistent,
+  notFound,
+  overlayScope,
+  persistentWithheld,
+  persistentWitness,
+} from './persistent-subscriptions.mjs';
 import { sealedContentEvent } from './sealed-events.mjs';
 
 const domains = ['Page', 'Network', 'Runtime', 'Log', 'DOM', 'CSS', 'Audits'];
@@ -57,6 +63,20 @@ const prime = (tag) => `(() => {
   new Image().src='https://blocked-${tag}.invalid/fixture.png'; return true;
 })()`;
 
+async function burstEnables({ client, reader, raw, test, notes }) {
+  const absent = new Set();
+  let failed = false;
+  for (const domain of domains) {
+    const m = domain + '.enable';
+    const control = await outcome(reader.send(m, {}, raw));
+    const actual = await outcome(client.send(m, {}, test));
+    if (notFound(control) && notFound(actual)) {
+      absent.add(domain);
+      notes.push('browser-unsupported:' + domain);
+    } else if (!control.ok || !actual.ok) failed = true;
+  }
+  return { absent, failed };
+}
 async function enableBurst({
   client,
   reader,
@@ -67,13 +87,18 @@ async function enableBurst({
   tag,
   ordinary,
   persistentHidden,
+  notes,
 }) {
   const attach = async (conn) =>
     (await conn.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
   const logMark = `burst-${tag}`;
   const from = reader.events.length;
-  await reader.send('Log.enable', {}, observer);
-  await reader.send('Audits.enable', {}, observer);
+  const prepared = new Set();
+  for (const d of ['Log', 'Audits']) {
+    const out = await outcome(reader.send(d + '.enable', {}, observer));
+    if (out.ok) prepared.add(d);
+    else if (!notFound(out)) throw new Error(out.error.message);
+  }
   await reader.send(
     'Runtime.evaluate',
     { expression: prime(logMark), returnByValue: true },
@@ -87,7 +112,10 @@ async function enableBurst({
   if (
     !(await until(() => {
       const ev = slice(reader, from, observer);
-      return ev.some(tagged) && ev.some((e) => issue(e, logMark));
+      return (
+        (!prepared.has('Log') || ev.some(tagged)) &&
+        (!prepared.has('Audits') || ev.some((e) => issue(e, logMark)))
+      );
     }))
   )
     return missing(
@@ -99,12 +127,10 @@ async function enableBurst({
     const a = reader.events.length,
       b = client.events.length;
     const events = () => slice(client, b, test);
-    for (const domain of domains) {
-      await reader.send(domain + '.enable', {}, raw);
-      const enable = await outcome(client.send(domain + '.enable', {}, test));
-      if (!enable.ok)
-        return { live: true, sealedEnableBurstWithheld: false, subscriptionsActive: false };
-    }
+    const { absent, failed } = await burstEnables({ reader, client, raw, test, notes });
+    if (failed) return { live: true, sealedEnableBurstWithheld: false, subscriptionsActive: false };
+    const required = types.filter((method) => !absent.has(method.split('.')[0]));
+    if (!required.length) return missing('no supported enable burst');
     const rewritten = await reader.send(
       'Runtime.evaluate',
       {
@@ -116,9 +142,9 @@ async function enableBurst({
     );
     if (rewritten.result?.value !== true) return missing('DOM update did not execute');
     const witnessed = (ev) =>
-      ev.some(tagged) &&
-      ev.some((e) => issue(e, logMark)) &&
-      types.every((method) => ev.some((e) => e.method === method));
+      (absent.has('Log') || ev.some(tagged)) &&
+      (absent.has('Audits') || ev.some((e) => issue(e, logMark))) &&
+      required.every((method) => ev.some((e) => e.method === method));
     if (!(await until(() => witnessed(slice(reader, a, raw)))))
       return missing(
         `raw enable replay missing: ${types.filter((method) => !slice(reader, a, raw).some((e) => e.method === method)).join(', ') || 'tagged CSP marker'}`
@@ -146,7 +172,7 @@ async function enableBurst({
     const subscriptionsActive = await until(() => {
       const seen = slice(client, after, test);
       return (
-        types.every((method) =>
+        required.every((method) =>
           seen.some(
             (e) =>
               e.method === method &&
@@ -154,8 +180,8 @@ async function enableBurst({
               (method !== 'Audits.issueAdded' || issue(e, recoverMark))
           )
         ) &&
-        seen.some((e) => e.method === 'Network.requestWillBeSent') &&
-        seen.some((e) => e.method === 'Page.frameNavigated')
+        (absent.has('Network') || seen.some((e) => e.method === 'Network.requestWillBeSent')) &&
+        (absent.has('Page') || seen.some((e) => e.method === 'Page.frameNavigated'))
       );
     });
     const late = events().some(
@@ -310,6 +336,7 @@ export async function sealedAttach({
   budget,
   fixture,
   persistent = false,
+  notes = [],
   session,
   internalSessions = new Set(),
 }) {
@@ -319,15 +346,24 @@ export async function sealedAttach({
   });
   internalSessions.add(observer);
   const until = (check) => waitFor(check, budget);
+  const scope = overlayScope();
   try {
     await reader.send('Page.enable', {}, observer);
-    const seed = persistent && mode === 'burst';
-    if (seed)
-      await armPersistent(
-        client,
-        session,
-        (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id
-      );
+    const armed =
+      mode === 'burst'
+        ? await armPersistent({
+            client,
+            scope,
+            reader,
+            session,
+            observer,
+            frameId: (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id,
+            side,
+            declared: persistent,
+            notes,
+          })
+        : null;
+    if (armed?.incomplete) return missing(armed.incomplete);
     const failed = `${seven}/sealed-attach/${tag}`;
     if (
       !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
@@ -348,8 +384,12 @@ export async function sealedAttach({
       });
     if (mode === 'burst') {
       const start = client.events.length;
-      if (seed) {
+      {
         const reason = await persistentWitness({
+          states: armed.states,
+          client,
+          clientSession: session,
+          notes,
           reader,
           observer,
           witness: side === 'control' ? client : reader,
@@ -360,11 +400,12 @@ export async function sealedAttach({
         });
         if (reason) return missing(reason);
       }
-      const persistentHidden = seed
-        ? () => !slice(client, start, session).some((e) => persistentEvent(e.method))
-        : undefined;
+      await scope.release(side === 'control', notes);
+      const persistentHidden = () =>
+        persistentWithheld(armed.states, client.events, session, start);
       return await enableBurst({
         persistentHidden,
+        notes,
         client,
         reader,
         targetId,
@@ -400,6 +441,7 @@ export async function sealedAttach({
       await conn.result.close();
     }
   } finally {
+    await scope.release(false);
     await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));
     internalSessions.delete(observer);
   }

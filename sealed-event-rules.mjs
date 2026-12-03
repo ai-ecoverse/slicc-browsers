@@ -17,3 +17,15 @@ export default Object.freeze([
   'Media.*',
   'DOMSnapshot.*',
 ]);
+
+export const lockEnables = Object.freeze([
+  'Runtime.enable',
+  'Network.enable',
+  'Log.enable',
+  'DOM.enable',
+  'CSS.enable',
+  'Performance.enable',
+  'Audits.enable',
+  'Page.enable',
+  'Fetch.enable',
+]);

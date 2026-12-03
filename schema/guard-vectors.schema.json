@@ -141,7 +141,11 @@
           "type": "string",
           "minLength": 1
         },
-        "persistentSubscriptions": { "type": "string", "minLength": 1 },
+        "persistentSubscriptions": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Probe each ordinary-page persistent subscription independently. A declared guard admits every raw-supported method; an undeclared guard may refuse individual subscriptions. For any seed enable, gated or not, only matching raw and client CDP -32601 results on the same transport establish browser-unsupported:<domain>; other non-gated refusals fail on an unlocked seed. Under a proved document lock, sealedAllowed subscriptions remain required; policy refusal of any other subscription skips only its witness (not-supported-while-locked:<domain>). Admitted subscriptions must not leak locked content, including replay."
+        },
         "stockPuppeteer": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
         "inboundDelay": {
@@ -617,6 +621,16 @@
             "as": {
               "$ref": "#/$defs/name"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["historyLock", "as"],
+          "properties": {
+            "historyLock": { "enum": ["stock", "seed", "back", "unlock"] },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["stockPuppeteer"] }
           }
         },
         {

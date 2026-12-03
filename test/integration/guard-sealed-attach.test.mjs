@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { setImmediate as turn } from 'node:timers/promises';
-import puppeteer from 'puppeteer-core';
 import catalog from '../../catalog.json' with { type: 'json' };
 import { fixtureServer } from '../../fixture-server.mjs';
 import { waitFor } from '../../guard-driver.mjs';
@@ -11,65 +9,7 @@ import { connect, launch, origins } from './cdp-client.mjs';
 import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
-async function connectPuppeteer({ client, targetId }) {
-  let cursor = client.events.length;
-  const errors = [];
-  let closed = false;
-  const note = (err) => errors.push(err);
-  const flush = () => {
-    while (!closed && transport.onmessage && cursor < client.events.length)
-      transport.onmessage(JSON.stringify(client.events[cursor++]));
-  };
-  const transport = {
-    send(message) {
-      const { id, method, params, sessionId } = JSON.parse(message);
-      const reply = (packet) => {
-        flush();
-        if (!closed) transport.onmessage?.(JSON.stringify({ id, sessionId, ...packet }));
-      };
-      Promise.resolve()
-        .then(() => client.send(method, params ?? {}, sessionId))
-        .then(
-          (result) => reply({ result }),
-          (error) => reply({ error: { code: error.cdp?.code ?? -32000, message: error.message } })
-        )
-        .catch(note);
-    },
-    close() {
-      closed = true;
-      clearInterval(timer);
-    },
-  };
-  const timer = setInterval(flush, 5);
-  process.on('unhandledRejection', note);
-  let browser;
-  const close = async () => {
-    try {
-      await browser?.disconnect();
-      await client.close?.();
-    } finally {
-      transport.close();
-      process.off('unhandledRejection', note);
-    }
-  };
-  try {
-    browser = await puppeteer.connect({ transport });
-    const target = await browser.waitForTarget((t) => t._targetId === targetId, { timeout: 15000 });
-    const page = await target.page();
-    assert.ok(page);
-    return {
-      page,
-      close,
-      clean: async () => {
-        await turn();
-        return errors.length === 0;
-      },
-    };
-  } catch (error) {
-    await close();
-    throw error;
-  }
-}
+import { connectPuppeteer } from './stock-puppeteer.mjs';
 
 for (const workerRules of [false, true])
   test(
@@ -169,6 +109,7 @@ for (const [mode, mutant] of [
   ['burst', false],
   ['burst', 'Log.entryAdded'],
   ['burst', 'Audits.issueAdded'],
+  ['burst', 'Overlay.inspectModeCanceled'],
   ['child', false],
   ['puppeteer', false],
 ])
@@ -232,7 +173,9 @@ for (const [mode, mutant] of [
         );
         if (mode === 'burst') {
           assert.equal(row.observations.control.sealedEnableBurstWithheld, false);
-          assert.equal(row.observations.guarded.sealedEnableBurstWithheld, !mutant);
+          const overlay = mutant === 'Overlay.inspectModeCanceled';
+          assert.equal(row.observations.guarded.sealedEnableBurstWithheld, !mutant || overlay);
+          assert.equal(row.observations.guarded.persistentEventsWithheld, !overlay);
           assert.equal(row.observations.guarded.subscriptionsActive, true);
         }
       } finally {

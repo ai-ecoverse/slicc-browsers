@@ -248,6 +248,7 @@ type GuardStep struct {
 	On                     string          `json:"on,omitempty"`
 	Requires               []string        `json:"requires,omitempty"`
 	FailedReadDocument     string          `json:"failedReadDocument,omitempty"`
+	HistoryLock            string          `json:"historyLock,omitempty"`
 	SealedAttach           string          `json:"sealedAttach,omitempty"`
 }
 

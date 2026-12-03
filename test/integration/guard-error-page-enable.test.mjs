@@ -156,9 +156,9 @@ async function mutant(from, to) {
   return import(pathToFileURL(join(dir, 'guard-runner.mjs')).href);
 }
 
-const wrapped =
-  'const out = await outcome(client.send(method, ...args));\n    if (out.ok) continue;';
-const unwrapped = 'await client.send(method, ...args);\n    continue;';
+const wrapped = 'if (out.ok) continue;';
+const unwrapped =
+  'if(!out.ok) throw Object.assign(new Error(out.error.message),{cdp:out.error}); continue;';
 const before = mutant(wrapped, unwrapped);
 
 const cases = {

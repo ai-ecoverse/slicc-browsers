@@ -394,8 +394,10 @@ impl Engine {
         f: &'a PageFrame,
         origin_read: OriginRead,
         document_box: Option<&'a Rect>,
+        locked: bool,
     ) -> Placed<'a> {
-        let class = self.document_class(f, origin_read);
+        let mut class = self.document_class(f, origin_read);
+        class.sealed |= locked && f.parent_id.is_none() && f.kind.as_deref() != Some("iframe");
         let foreign_extension = !class.sealed
             && class
                 .origin
@@ -410,19 +412,24 @@ impl Engine {
     }
 
     pub fn capture(&self, facts: &PageFrame) -> Capture {
-        self.place(facts, OriginRead::None, None).capture()
+        self.place(facts, OriginRead::None, None, false).capture()
     }
 
     pub fn capture_read(&self, f: &ReadPageFrame) -> Capture {
-        self.place(&f.frame, f.origin_read, None).capture()
+        self.place(&f.frame, f.origin_read, None, false).capture()
     }
 
-    pub(super) fn partition<'a>(&self, page: &'a MeasuredPage) -> Result<Partition<'a>, String> {
+    pub(super) fn partition<'a>(
+        &self,
+        page: &'a MeasuredPage,
+        locked: bool,
+    ) -> Result<Partition<'a>, String> {
         self.partition_frames(
             page.frames
                 .iter()
                 .map(|m| (&m.frame, m.origin_read, m.document_box.as_ref())),
             page.viewport.as_ref(),
+            locked,
         )
     }
 
@@ -430,6 +437,7 @@ impl Engine {
         &self,
         frames: impl Iterator<Item = (&'a PageFrame, OriginRead, Option<&'a Rect>)>,
         viewport: Option<&'a Viewport>,
+        locked: bool,
     ) -> Result<Partition<'a>, String> {
         let mut view = Partition {
             viewport,
@@ -440,7 +448,7 @@ impl Engine {
             if frame.id.is_empty()
                 || view
                     .frames
-                    .insert(&frame.id, self.place(frame, origin_read, bounds))
+                    .insert(&frame.id, self.place(frame, origin_read, bounds, locked))
                     .is_some()
             {
                 return Err("missing or duplicate frame id".into());
@@ -481,6 +489,7 @@ impl Engine {
         Ok(Self::page_decision(self.partition_frames(
             facts.frames.iter().map(|f| (f, OriginRead::None, None)),
             None,
+            false,
         )?))
     }
 
@@ -488,6 +497,7 @@ impl Engine {
         Ok(Self::page_decision(self.partition_frames(
             p.frames.iter().map(|f| (&f.frame, f.origin_read, None)),
             None,
+            false,
         )?))
     }
 

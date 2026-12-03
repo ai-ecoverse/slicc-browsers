@@ -240,6 +240,8 @@ pub struct Step {
     pub error_page: Option<String>,
     #[serde(rename = "failedReadDocument", skip_serializing_if = "Option::is_none")]
     pub failed_read_document: Option<String>,
+    #[serde(rename = "historyLock", skip_serializing_if = "Option::is_none")]
+    pub history_lock: Option<String>,
     #[serde(rename = "sealedAttach", skip_serializing_if = "Option::is_none")]
     pub sealed_attach: Option<String>,
     #[serde(

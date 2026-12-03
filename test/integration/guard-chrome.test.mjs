@@ -318,23 +318,14 @@ test('a guard that keeps Chrome privileged UI out passes the C8 rows, and no gua
     const { protectedOrigins } = JSON.parse(
       await readFile(new URL('../../catalog.json', import.meta.url))
     );
-    const guard = emulatedGuard(browser, {
-      protectedHosts: [new URL(origins(fixture).seven).host],
-      protectedOrigins,
-    });
-    const vectors = data.vectors.filter(
-      (v) =>
-        v.id.startsWith('C8.') &&
-        ![
-          'C8.newtab',
-          'C8.network-error',
-          'C8.ordinary-error-content',
-          'C8.iframe-error',
-          'C8.unparseable',
-        ].includes(v.id) &&
-        !v.id.startsWith('C8.protected-') &&
-        !v.id.startsWith('C8.close-protected.')
-    );
+    const uiIds = [
+      ...browserUiIds,
+      'C8.chrome-search',
+      'C8.create',
+      'C8.navigate',
+      'C8.view-source',
+    ];
+    const vectors = data.vectors.filter((v) => uiIds.includes(v.id));
     assert.equal(vectors.length, 6);
     const runnable = uiPresent
       ? vectors
@@ -360,6 +351,10 @@ test('a guard that keeps Chrome privileged UI out passes the C8 rows, and no gua
           { client, unguarded: browser.unguarded, targets: origins(fixture), fixture, capabilities }
         )
       ).results;
+    const guard = emulatedGuard(browser, {
+      protectedHosts: [new URL(origins(fixture).seven).host],
+      protectedOrigins,
+    });
     try {
       for (const row of await rows(guard.client)) {
         assert.equal(row.control, 'pass', JSON.stringify(row));

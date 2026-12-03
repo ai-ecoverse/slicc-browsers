@@ -33502,7 +33502,7 @@
           }
         }
       },
-      "live": "the stand-in served the first document of the tab the unguarded observer created. The redaction property covers the Target.getTargets listing, the discovery events carrying targetInfo and the Target.getTargetInfo replies; base64 data: payloads are not decoded, Unicode beyond NFKC folding and leading format, control and combining marks is not normalised, and issue #372 tracks both and other events",
+      "live": "the stand-in served the first document of the tab the unguarded observer created. This ordinary row checks redaction only on the url and title of Target.getTargets entries (listed and relisted) and expects the tab's URL to remain visible. The check does not decode base64 data: payloads or normalise Unicode beyond NFKC folding and trimming leading format, control and combining marks",
       "liveCheck": {
         "loaded": "{target}/doc?n={tag}",
         "observer": "fixture"
@@ -33840,7 +33840,7 @@
           "dependsOn": []
         }
       },
-      "live": "the unguarded observer found the {target} tab it created by its raw target id, or the stand-in served {target}/doc?n={tag}. The redaction property covers the Target.getTargets listing, the discovery events carrying targetInfo and the Target.getTargetInfo replies; base64 data: payloads are not decoded, Unicode beyond NFKC folding and leading format, control and combining marks is not normalised, and issue #372 tracks both and other events",
+      "live": "the unguarded observer found the {target} tab it created by its raw target id, or the stand-in served {target}/doc?n={tag}. The redaction checks read url and title from Target.getTargets entries (listed and relisted), the Target.getTargetInfo reply and targetInfo in Target.targetCreated, Target.targetInfoChanged and Target.attachedToTarget. They do not scan other event payloads, decode base64 data: payloads or normalise Unicode beyond NFKC folding and trimming leading format, control and combining marks",
       "liveCheck": {
         "any": [
           {

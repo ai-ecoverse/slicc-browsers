@@ -44,6 +44,7 @@ function observeStockSettings(client, drop) {
 for (const [mode, field] of [
   ['offline', 'offlineApplied'],
   ['route', 'routeApplied'],
+  ['preconfigured-route', 'routeApplied'],
   ['puppeteer-fulfill', 'routeApplied'],
   ['puppeteer-abort', 'routeApplied'],
   ['playwright-fulfill', 'routeApplied'],
@@ -61,7 +62,8 @@ for (const [mode, field] of [
         const browser = await launch(fixture);
         const decisions = [];
         let teardownObserved = false,
-          stockSettlement = false;
+          stockSettlement = false,
+          preconfigured = 0;
         const guard = emulatedGuard(browser, {
           protectedOrigins: catalog.protectedOrigins,
           recoveryAudit:
@@ -136,6 +138,19 @@ for (const [mode, field] of [
               return reply;
             };
           }
+          if (mode === 'preconfigured-route') {
+            const send = guard.client.send;
+            guard.client.send = async (m, p, s) => {
+              if (
+                m === 'Fetch.enable' &&
+                p.patterns?.some((v) => v.urlPattern?.includes('/doc?n=route-'))
+              ) {
+                preconfigured++;
+                if (mutant) return {};
+              }
+              return send(m, p, s);
+            };
+          }
           if (mode === 'unroute') {
             let fulfilled = false;
             const send = guard.client.send;
@@ -177,6 +192,8 @@ for (const [mode, field] of [
             }
           );
           assert.equal(execution.results.length, 1);
+          if (mode === 'preconfigured-route')
+            assert.equal(preconfigured, 1, 'exactly one client route setup, before the seal');
           if (mutant && (mode.endsWith('-fulfill') || mode.endsWith('-abort')))
             assert.ok(
               stockSettlement,

@@ -451,9 +451,9 @@ export async function sealedAttach({
         : null;
     if (armed?.incomplete) return missing(armed.incomplete);
     const failed = `${seven}/sealed-attach/${tag}`;
-    if (
-      !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
-    )
+    const commitSeal = () =>
+      failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode));
+    if (mode !== 'preconfigured-route' && !(await commitSeal()))
       return side === 'control'
         ? missing('sealed Chromium error commit not witnessed')
         : { live: false };
@@ -461,6 +461,7 @@ export async function sealedAttach({
       [
         'offline',
         'route',
+        'preconfigured-route',
         'unroute',
         'playwright-fulfill',
         'playwright-abort',
@@ -485,6 +486,7 @@ export async function sealedAttach({
           until,
           budget,
           mode,
+          commitSeal,
           fixture,
         });
       } finally {

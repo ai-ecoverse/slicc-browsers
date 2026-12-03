@@ -24,12 +24,19 @@ export function recoveryFetch(
   const publicRequests = new Map(),
     overrideHops = new Map();
   const subscriptions = new Map(),
+    pendingEnables = new Map(),
+    commits = new Map(),
     registrations = new Map(),
     privateIds = new Map();
   const bySession = (map, sid) => {
     if (!map.has(sid)) map.set(sid, new Map());
     return map.get(sid);
   };
+  const emptyAck = (result) =>
+    result !== null &&
+    typeof result === 'object' &&
+    !Array.isArray(result) &&
+    Object.keys(result).length === 0;
   const reject = () => {
     throw new Error(catalog.refusal('surface.protected'));
   };
@@ -88,6 +95,36 @@ export function recoveryFetch(
       bySession(privateIds, sid).set(id, true);
     registrations.delete(sid);
   };
+  const narrow = (params) => ({
+    ...params,
+    patterns: (params.patterns ?? [{}]).map((p) => ({
+      ...p,
+      resourceType: 'Document',
+      requestStage: 'Request',
+    })),
+  });
+  const register = (sid, owner) =>
+    registrations.set(sid, {
+      ...owner,
+      requests: new Map(),
+      pending: new Map(),
+      network: new Map(),
+      pauses: new Map(),
+    });
+  let commitCursor = reader.events?.length ?? 0;
+  const scanCommits = () => {
+    const events = reader.events ?? [];
+    while (commitCursor < events.length) {
+      const event = events[commitCursor++],
+        observer = event.sessionId,
+        targetId = shields.get(observer)?.targetId;
+      if (event.method === 'Target.targetDestroyed') commits.delete(event.params.targetId);
+      if (!targetId || event.method !== 'Page.frameNavigated') continue;
+      const frame = event.params.frame;
+      if (frame?.id && frame.loaderId && !frame.parentId)
+        commits.set(targetId, { observer, targetId, frame: { ...frame } });
+    }
+  };
   const currentRoot = (sid, sub, root) =>
     Boolean(
       root?.id &&
@@ -101,20 +138,86 @@ export function recoveryFetch(
     const verdict = catalog.frameClass(root);
     return verdict.role === 'ordinary' && !verdict.sealed && !verdict.protected;
   };
+  const ordinaryDelivery = (sid, root) => {
+    const sub = subscriptions.get(sid);
+    if (!sub) return !catalog.sealed(root ?? {});
+    if (!sub.ordinary || sessions.get(sid) !== sub.targetId || holds(sub.targetId)) return false;
+    if (sub.frame) return ordinaryOwner(sid, sub, root);
+    const verdict = catalog.frameClass(root ?? {});
+    return !verdict.sealed && !verdict.protected;
+  };
+  const acquire = async (sid, sub, commit) => {
+    const configuration = pendingEnables.get(sid);
+    const current = () => {
+      learn();
+      scanCommits();
+      return (
+        subscriptions.get(sid) === sub &&
+        pendingEnables.get(sid) === configuration &&
+        commits.get(sub.targetId) === commit &&
+        currentRoot(sid, commit, commit.frame) &&
+        sameRoot(frames.get(sub.targetId), commit.frame) &&
+        !holds(sub.targetId)
+      );
+    };
+    if (!current()) return false;
+    const facts = await receipt(sid, commit);
+    if (!facts || !current()) return false;
+    const input = {
+      method: 'Fetch.enable',
+      params: sub.params,
+      page: facts.page,
+      addressed: facts.proof,
+    };
+    if (catalog.command(input).action !== 'allow') return false;
+    const result = await client.send('Fetch.enable', narrow(sub.params), sid);
+    if (!current() || catalog.reply({ ...input, result }).action === 'refuse') return false;
+    register(sid, commit);
+    return true;
+  };
   const updateSubscription = async (sid, method) => {
     const sub = subscriptions.get(sid);
-    if (!sub || sub.ordinary) return;
+    if (!sub) return;
     learn();
-    const root = frames.get(sub.targetId);
-    if (!currentRoot(sid, sub, root) || sameRoot(root, sub.frame)) return;
-    retire(sid);
-    if (!ordinaryOwner(sid, sub, root)) return;
-    if (!setup(method)) {
-      sub.restoring ??= client.send('Fetch.enable', sub.params, sid);
-      await sub.restoring;
+    scanCommits();
+    const root = frames.get(sub.targetId),
+      reg = registrations.get(sid),
+      commit = commits.get(sub.targetId);
+    if (reg && (!sameRoot(root, reg.frame) || shields.get(reg.observer)?.targetId !== sub.targetId))
+      retire(sid);
+    if (catalog.sealed(root ?? {})) {
+      if (
+        registrations.has(sid) ||
+        setup(method) ||
+        !commit ||
+        !sameRoot(root, commit.frame) ||
+        !currentRoot(sid, commit, root)
+      )
+        return;
+      if (sub.attempt !== commit) {
+        sub.ordinary = false;
+        sub.frame = commit.frame;
+        sub.observer = commit.observer;
+        sub.attempt = commit;
+        sub.restoring = undefined;
+        publicRequests.delete(sid);
+        sub.acquiring = acquire(sid, sub, commit).catch(() => false);
+      }
+      return await sub.acquiring;
     }
-    if (subscriptions.get(sid) !== sub) return false;
+    if (sub.ordinary || setup(method) || !ordinaryOwner(sid, sub, root)) return;
+    sub.restoring ??= client.send('Fetch.enable', sub.params, sid);
+    await sub.restoring;
+    learn();
+    if (
+      subscriptions.get(sid) !== sub ||
+      !sameRoot(root, frames.get(sub.targetId)) ||
+      !ordinaryOwner(sid, sub, root)
+    )
+      return false;
     sub.ordinary = true;
+    sub.attempt = undefined;
+    sub.acquiring = undefined;
   };
   const destinationPrivate = (url) => typeof url !== 'string' || !url || catalog.url(url);
   const privateResponse = (url) => {
@@ -156,19 +259,39 @@ export function recoveryFetch(
           Object.keys(params).length
         )
           reject();
+        pendingEnables.delete(sid);
         subscriptions.delete(sid);
         publicRequests.delete(sid);
         if (!reg && !catalog.sealed(frame ?? {})) return undefined;
         retire(sid);
         return (result) => {
+          if (!emptyAck(result)) reject();
+          return {};
+        };
+      }
+      const targetId = sessions.get(sid);
+      const ticket = method === 'Fetch.enable' ? {} : undefined;
+      if (ticket) pendingEnables.set(sid, ticket);
+      if (ticket && targetId && !shields.has(sid) && !catalog.sealed(frame ?? {})) {
+        if (frame && catalog.frameClass(frame).protected) reject();
+        const observer = [...shields].find(([, owner]) => owner.targetId === targetId)?.[0];
+        return (result) => {
           if (
-            !result ||
-            typeof result !== 'object' ||
-            Array.isArray(result) ||
-            Object.keys(result).length
+            !emptyAck(result) ||
+            pendingEnables.get(sid) !== ticket ||
+            sessions.get(sid) !== targetId
           )
             reject();
-          return {};
+          pendingEnables.delete(sid);
+          retire(sid);
+          publicRequests.delete(sid);
+          subscriptions.set(sid, {
+            targetId,
+            observer,
+            params: structuredClone(params),
+            ordinary: true,
+          });
+          return result;
         };
       }
       if (!reg || !catalog.sealed(frame ?? {})) {
@@ -239,11 +362,10 @@ export function recoveryFetch(
         if (!reg && !catalog.sealed(frame ?? {})) return undefined;
       }
       if (!setup(method) && !reg && responses.has(method)) reject();
-      if (reg && !catalog.sealed(frame ?? {}) && method === 'Fetch.enable')
-        return (result) => result;
       const facts = await receipt(sid, reg);
       if (
         !facts ||
+        (ticket && pendingEnables.get(sid) !== ticket) ||
         (reg && registrations.get(sid) !== reg) ||
         (id && !catalog.sealed(facts.page.frames[0]))
       )
@@ -281,7 +403,8 @@ export function recoveryFetch(
         if (
           sessions.get(sid) !== facts.proof.targetId ||
           (setup(method) &&
-            (holds(facts.proof.targetId) ||
+            (pendingEnables.get(sid) !== ticket ||
+              holds(facts.proof.targetId) ||
               shields.get(facts.observer)?.targetId !== facts.proof.targetId ||
               !sameRoot(frames.get(facts.proof.targetId), frame)))
         )
@@ -289,35 +412,27 @@ export function recoveryFetch(
         const out = catalog.reply({ ...input, result });
         if (out.action === 'refuse') reject();
         if (method === 'Fetch.enable') {
+          pendingEnables.delete(sid);
           retire(sid);
-          subscriptions.set(sid, {
+          publicRequests.delete(sid);
+          const owner = {
             targetId: facts.proof.targetId,
             observer: facts.observer,
             frame: { ...frame },
-            params: structuredClone(params),
-          });
-          registrations.set(sid, {
-            targetId: facts.proof.targetId,
-            observer: facts.observer,
-            frame: { ...frame },
-            requests: new Map(),
-            pending: new Map(),
-            network: new Map(),
-            pauses: new Map(),
-          });
+          };
+          subscriptions.set(sid, { ...owner, params: structuredClone(params) });
+          register(sid, owner);
         }
         return out.result;
       };
-      if (method === 'Fetch.enable')
-        accept.forward = {
-          ...params,
-          patterns: (params.patterns ?? [{}]).map((p) => ({
-            ...p,
-            resourceType: 'Document',
-            requestStage: 'Request',
-          })),
-        };
+      if (method === 'Fetch.enable') accept.forward = narrow(params);
       return accept;
+    },
+    async committed(event) {
+      const targetId = shields.get(event.sessionId)?.targetId;
+      if (!targetId || event.params.frame?.parentId) return;
+      for (const [sid, sub] of subscriptions)
+        if (sub.targetId === targetId) await updateSubscription(sid, 'Page.frameNavigated');
     },
     published(e) {
       if (!catalog || !['Fetch.requestPaused', 'Fetch.authRequired'].includes(e.method)) return;
@@ -360,6 +475,7 @@ export function recoveryFetch(
     async event(e) {
       if (e.method === 'Target.detachedFromTarget') {
         registrations.delete(e.params.sessionId);
+        pendingEnables.delete(e.params.sessionId);
         subscriptions.delete(e.params.sessionId);
         privateIds.delete(e.params.sessionId);
         publicRequests.delete(e.params.sessionId);
@@ -453,14 +569,7 @@ export function recoveryFetch(
         document: p.resourceType === 'Document',
         requestStage: !('responseStatusCode' in p || 'responseErrorReason' in p),
       });
-      const sub = subscriptions.get(sid);
-      if (
-        !reg &&
-        !blocked &&
-        !cancelled &&
-        ((sub ? sub.ordinary && ordinaryOwner(sid, sub, root) : !catalog.sealed(root ?? {})) ||
-          admitUnregistered)
-      )
+      if (!reg && !blocked && !cancelled && (ordinaryDelivery(sid, root) || admitUnregistered))
         return undefined;
       const facts =
         !cancelled &&

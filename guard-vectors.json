@@ -27146,6 +27146,75 @@
       }
     },
     {
+      "id": "C8.sealed-recovery.preconfigured-route",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "preconfigured-route",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "The client installs one route on the ordinary seed before the independently observed error commit. Without another client enable, its next ordinary navigation must be fulfilled with the unique title and no fixture hit.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
       "id": "C8.sealed-recovery.puppeteer-fulfill",
       "family": "C",
       "kind": "cdp",

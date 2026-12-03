@@ -1156,6 +1156,7 @@ function emulatedGuardPlain(browser, options = {}) {
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
         if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
     }
@@ -2431,6 +2432,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
         if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
     }

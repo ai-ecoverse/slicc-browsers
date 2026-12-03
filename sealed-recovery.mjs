@@ -178,12 +178,26 @@ async function privateHop({ reader, client, session, observer, failed, side, unt
 
 async function routedRecovery(options) {
   const { client, session, mode, ordinary, tag } = options;
+  if (mode === 'preconfigured-route') {
+    const seed = await frameOf(options.reader, options.observer);
+    if (
+      !seed.loaderId ||
+      seed.parentId ||
+      seed.unreachableUrl ||
+      URL.parse(seed.url)?.origin !== ordinary
+    )
+      return missing('route was not installed on an ordinary document');
+  }
   await client.send(
     'Fetch.enable',
     pattern(mode === 'unroute' ? '*' : ordinary + '/doc?n=route-' + tag),
     session
   );
   try {
+    if (mode === 'preconfigured-route' && !(await options.commitSeal()))
+      return options.side === 'control'
+        ? missing('no verified error commit after route setup')
+        : { live: false, routeApplied: false };
     const first = await fulfillRoute(options);
     if (mode !== 'unroute' || !first.routeApplied) return first;
     if (!(await privateHop(options))) return { ...first, routeApplied: false };
@@ -485,7 +499,8 @@ async function stockRoute({
 export function sealedRecovery(options) {
   if (/^(?:playwright|puppeteer)-(?:fulfill|abort)$/.test(options.mode)) return stockRoute(options);
   if (options.mode === 'offline') return offlineRecovery(options);
-  if (options.mode === 'route') return routedRecovery(options);
+  if (options.mode === 'route' || options.mode === 'preconfigured-route')
+    return routedRecovery(options);
   if (options.mode === 'unroute') return unrouteRecovery(options);
   return privateRecovery(options);
 }

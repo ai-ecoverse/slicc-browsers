@@ -3,6 +3,219 @@ import test from 'node:test';
 import { engine } from '../../engine.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
 
+function ordinarySeed() {
+  const ordinary = 'https://ordinary.test',
+    failed = 'https://seven.sliccy.ai/fixture',
+    sid = 'page',
+    targetId = 'T',
+    observer = 'shield';
+  const open = { id: 'top', loaderId: 'seed', url: ordinary + '/seed' },
+    frames = new Map([[targetId, open]]),
+    shields = new Map([[observer, { targetId }]]),
+    wire = [],
+    reads = [];
+  let info = failed,
+    held = false,
+    barrier;
+  const reader = {
+    events: [],
+    send: async (method) => {
+      reads.push(method);
+      assert.equal(method, 'Target.getTargetInfo', 'do not ask the paused renderer for a tree');
+      if (barrier) {
+        barrier.entered.resolve();
+        await barrier.resume.promise;
+      }
+      return { targetInfo: { targetId, attached: true, type: 'page', url: info } };
+    },
+  };
+  const policy = recoveryFetch(
+    engine(),
+    {
+      send: async (...args) => {
+        wire.push(args);
+        return {};
+      },
+    },
+    reader,
+    frames,
+    new Map([[sid, targetId]]),
+    () => {},
+    () => held,
+    false,
+    shields
+  );
+  const params = { patterns: [{ urlPattern: ordinary + '/*' }], handleAuthRequests: true };
+  const scope = async (method = 'Fetch.enable', p = params) => policy.command(method, p, sid);
+  const seal = (loaderId) => ({
+    id: 'top',
+    loaderId,
+    url: 'chrome-error://chromewebdata/',
+    unreachableUrl: failed,
+  });
+  const commit = async (frame, source = observer) => {
+    frames.set(targetId, frame);
+    const e = { method: 'Page.frameNavigated', sessionId: source, params: { frame } };
+    reader.events.push(e);
+    await policy.committed(e);
+  };
+  const pause = (requestId, url = ordinary + '/next') => ({
+    method: 'Fetch.requestPaused',
+    sessionId: sid,
+    params: {
+      requestId,
+      networkId: requestId + '-net',
+      frameId: 'top',
+      resourceType: 'Document',
+      request: { method: 'GET', url, headers: { Referer: failed } },
+    },
+  });
+  return {
+    policy,
+    wire,
+    reads,
+    frames,
+    shields,
+    params,
+    scope,
+    seal,
+    commit,
+    pause,
+    failed,
+    ordinary,
+    open,
+    observer,
+    targetId,
+    setInfo: (v) => {
+      info = v;
+    },
+    setHold: (v) => {
+      held = v;
+    },
+    delay: () => (barrier = { entered: Promise.withResolvers(), resume: Promise.withResolvers() }),
+  };
+}
+
+test('a preconfigured ordinary route acquires distinct authority at each verified seal', async () => {
+  const h = ordinarySeed();
+  (await h.scope())({});
+  const narrowed = {
+    ...h.params,
+    patterns: [{ ...h.params.patterns[0], resourceType: 'Document', requestStage: 'Request' }],
+  };
+  let old;
+  for (const n of [1, 2]) {
+    const root = h.seal('error-' + n);
+    h.setInfo(h.failed);
+    await h.commit(root);
+    assert.deepEqual(h.wire.at(-1), ['Fetch.enable', narrowed, 'page']);
+    assert.equal(
+      h.wire.filter(([m, p]) => m === 'Fetch.enable' && p.patterns[0].requestStage === 'Request')
+        .length,
+      n
+    );
+    h.setInfo(h.ordinary + '/next');
+    const current = h.pause('recovery-' + n),
+      projected = await h.policy.event(current);
+    assert.equal(projected.params.networkId, current.params.networkId);
+    assert.deepEqual(projected.params.request.headers, {});
+    if (old)
+      await assert.rejects(h.scope('Fetch.continueRequest', { requestId: old }), /slicc: refused/);
+    h.policy.published(projected);
+    assert.deepEqual(
+      (
+        await h.scope('Fetch.fulfillRequest', {
+          requestId: current.params.requestId,
+          responseCode: 200,
+        })
+      )({}),
+      {}
+    );
+    const saved = h.pause('retired-' + n);
+    h.policy.published(await h.policy.event(saved));
+    old = saved.params.requestId;
+    await h.commit({ ...h.open, loaderId: 'recovered-' + n });
+    assert.deepEqual(h.wire.at(-1), ['Fetch.enable', h.params, 'page']);
+    await assert.rejects(h.scope('Fetch.continueRequest', { requestId: old }), /slicc: refused/);
+  }
+  await h.scope('Fetch.disable', {});
+  const count = h.wire.length;
+  await h.commit(h.seal('disabled'));
+  assert.equal(h.wire.length, count);
+  assert.equal(await h.policy.event(h.pause('after-disable')), null);
+});
+
+test('preconfigured recovery needs a current independent commit, a matching failed target and compatible filters', async () => {
+  for (const variant of ['client-event', 'pending', 'hold', 'wrong-owner', 'patterns', 'no-ack']) {
+    const h = ordinarySeed(),
+      ack = await h.scope(
+        'Fetch.enable',
+        variant === 'patterns' ? { patterns: [{ requestStage: 'Response' }] } : h.params
+      );
+    if (variant === 'no-ack') assert.throws(() => ack({ unexpected: true }), /slicc: refused/);
+    else ack({});
+    if (variant === 'pending') h.setInfo(h.ordinary + '/next');
+    if (variant === 'hold') h.setHold(true);
+    if (variant === 'wrong-owner') h.shields.set(h.observer, { targetId: 'other' });
+    await h.commit(h.seal('new'), variant === 'client-event' ? 'page' : h.observer);
+    assert.equal(await h.policy.event(h.pause('unverified')), null, variant);
+    assert.equal(
+      h.wire.some(([m]) => m === 'Fetch.enable'),
+      false,
+      variant
+    );
+    await assert.rejects(
+      h.scope('Fetch.continueRequest', { requestId: 'unverified' }),
+      /slicc: refused/
+    );
+  }
+});
+
+test('disable cancels an in-flight automatic acquisition and an unacknowledged ordinary enable', async () => {
+  const h = ordinarySeed();
+  const late = await h.scope();
+  await h.scope('Fetch.disable', {});
+  assert.throws(() => late({}), /slicc: refused/);
+  (await h.scope())({});
+  const gate = h.delay(),
+    pending = h.commit(h.seal('racing'));
+  await gate.entered.promise;
+  (await h.scope('Fetch.disable', {}))({});
+  gate.resume.resolve();
+  await pending;
+  assert.equal(
+    h.wire.some(([m]) => m === 'Fetch.enable'),
+    false
+  );
+  assert.equal(await h.policy.event(h.pause('retired')), null);
+});
+
+test('a newer ordinary configuration wins and a loader move during reacquisition grants nothing', async () => {
+  const h = ordinarySeed(),
+    previous = await h.scope(),
+    params = { patterns: [{ urlPattern: h.ordinary + '/updated' }] };
+  (await h.scope('Fetch.enable', params))({});
+  assert.throws(() => previous({}), /slicc: refused/);
+  const gate = h.delay(),
+    pending = h.commit(h.seal('moved'));
+  await gate.entered.promise;
+  h.frames.set(h.targetId, h.seal('replacement'));
+  gate.resume.resolve();
+  await pending;
+  assert.equal(h.wire.length, 0);
+  assert.equal(await h.policy.event(h.pause('moved')), null);
+  await h.commit(h.seal('replacement'));
+  assert.deepEqual(h.wire.at(-1), [
+    'Fetch.enable',
+    {
+      patterns: [
+        { urlPattern: h.ordinary + '/updated', requestStage: 'Request', resourceType: 'Document' },
+      ],
+    },
+    'page',
+  ]);
+});
+
 for (const explicit of [false, true])
   test(
     'client subscription outlives the error loader; explicit re-enable: ' + explicit,
@@ -68,7 +281,7 @@ for (const explicit of [false, true])
       );
       root = { id: 'top', loaderId: 'ordinary', url: first.params.request.url };
       frames.set(targetId, root);
-      if (explicit) assert.equal(await fetch.command('Fetch.enable', patterns, sid), undefined);
+      if (explicit) assert.deepEqual((await fetch.command('Fetch.enable', patterns, sid))({}), {});
       assert.equal(
         await fetch.event({
           method: 'Page.frameNavigated',

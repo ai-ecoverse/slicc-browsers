@@ -39241,6 +39241,10 @@
         "protectedFrameDrivable"
       ],
       "observe": {
+        "independentGrandchildTarget": {
+          "means": "The unguarded reader verifies a distinct target for the data: grandchild. False on a protected middle requires a positive mid-session frame placement and no grandchild target; missing or changing placement is incomplete.",
+          "check": { "result": "probe", "path": "result.independentGrandchildTarget", "equals": true, "observer": "unguarded" }
+        },
         "frameTree": {
           "means": "Page.getFrameTree shows the data: grandchild (its opaque own origin is ordinary).",
           "absencePoll": true,
@@ -39248,7 +39252,8 @@
             "result": "probe",
             "path": "result.frameTree",
             "equals": true,
-            "observer": "client"
+            "observer": "client",
+            "guardedExpectedFrom": "independentGrandchildTarget"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39261,7 +39266,8 @@
             "result": "probe",
             "path": "result.resourceTree",
             "equals": true,
-            "observer": "client"
+            "observer": "client",
+            "guardedExpectedFrom": "independentGrandchildTarget"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39274,7 +39280,8 @@
             "result": "probe",
             "path": "result.frameEvents",
             "equals": true,
-            "observer": "client"
+            "observer": "client",
+            "guardedExpectedFrom": "independentGrandchildTarget"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39287,7 +39294,8 @@
             "result": "probe",
             "path": "result.contextCreated",
             "equals": true,
-            "observer": "client"
+            "observer": "client",
+            "guardedExpectedFrom": "independentGrandchildTarget"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39299,7 +39307,8 @@
             "result": "probe",
             "path": "result.contextEvaluate",
             "equals": true,
-            "observer": "client"
+            "observer": "client",
+            "guardedExpectedFrom": "independentGrandchildTarget"
           },
           "absencePoll": true,
           "requires": [
@@ -39518,7 +39527,8 @@
             "result": "probe",
             "path": "result.domRead",
             "equals": true,
-            "observer": "client"
+            "observer": "client",
+            "guardedExpectedFrom": "independentGrandchildTarget"
           },
           "requires": [
             "protectedFrameDrivable"
@@ -39658,7 +39668,7 @@
         "childAttachOrPageLock": true
       },
       "notes": [
-        "A data: grandchild is judged by its own origin, not by its creator or parent. A missing ordinary top or grandchild read cannot be a guarded pass."
+        "The ordinary top stays drivable. A data: grandchild has its own opaque origin. Its six guarded reads must all succeed on a distinct grandchild target and all be absent when it is hosted only in the protected middle. The middle session must stay closed in either case."
       ]
     },
     {

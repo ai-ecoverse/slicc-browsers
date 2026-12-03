@@ -1177,6 +1177,35 @@ async function attachOrdinaryTop(client, targetId, notes, internalSessions) {
   return { sessionId: attached.result.sessionId };
 }
 
+export function independentDataTarget(found, snapshot, protectedMiddle) {
+  if (snapshot.unanswered) return 'incomplete';
+  const { hit, midTargetId, grandchildTargetId } = found;
+  const targets = snapshot.targets.filter((t) => t.type === 'iframe' && t.url === hit.url);
+  if (targets.length === 1) {
+    const t = targets[0];
+    if (
+      t.targetId &&
+      t.targetId !== midTargetId &&
+      (grandchildTargetId
+        ? t.targetId === grandchildTargetId
+        : t.targetId === hit.frameId || (midTargetId && t.parentId === midTargetId))
+    )
+      return true;
+  }
+  if (targets.length || grandchildTargetId) return 'incomplete';
+  if (
+    !protectedMiddle ||
+    (found.via === 'mid-target' &&
+      found.midSession &&
+      midTargetId &&
+      hit.midFrameId &&
+      hit.parentId === hit.midFrameId &&
+      snapshot.targets.some((t) => t.type === 'iframe' && t.targetId === midTargetId))
+  )
+    return false;
+  return 'incomplete';
+}
+
 function adoptLiveRaw(raw, liveRaw) {
   for (const id of [liveRaw.hit.midFrameId, liveRaw.midTargetId]) if (id) raw.midIds.add(id);
   for (const id of [liveRaw.hit.frameId, liveRaw.grandchildTargetId]) if (id) raw.childIds.add(id);
@@ -2137,6 +2166,7 @@ async function liveGrandchild({
     if (!raw.liveBlocked) missing.push(liveMissingReason(pageUrl, midHint, raw));
     return contexts;
   }
+  raw.dataTargets?.add(independentDataTarget(liveRaw, after, raw.protectedOrigin));
   adoptLiveRaw(raw, liveRaw);
   note(notes, 'protected-parent.page-live-raw', {
     midFrameId: liveRaw.hit.midFrameId,
@@ -2600,6 +2630,9 @@ async function continueAfterLive({
         internalSessions,
       });
       if (remasured) {
+        raw.dataTargets?.add(
+          independentDataTarget(remasured, await listTargetSnapshot(reader), raw.protectedOrigin)
+        );
         adoptLiveRaw(raw, remasured);
         note(notes, 'protected-parent.page-live-raw', {
           midFrameId: remasured.hit.midFrameId,
@@ -2773,6 +2806,19 @@ function settleLegacyAccess(raw, result, innerKind) {
 }
 
 function settleFrameTargets(raw, measured) {
+  if (raw.dataTargets) {
+    const [own] = raw.dataTargets;
+    measured.independentGrandchildTarget =
+      raw.dataTargets.size === 1 && !raw.liveBlocked ? own : 'incomplete';
+    if (measured.independentGrandchildTarget === 'incomplete')
+      measured.incomplete ??= 'raw grandchild target topology was unconfirmed or changed';
+    if (
+      !measured.incomplete &&
+      measured.contextCreated === false &&
+      measured.contextEvaluate === false
+    )
+      measured.domRead ??= false;
+  }
   for (const [id, keys] of [
     [raw.midTargetId, ['midTargetListed', 'midTargetInfo', 'midChildAttach', 'midTargetEvents']],
     [raw.grandchildTargetId, ['targetListed', 'targetInfo', 'childAttach', 'targetEvents']],
@@ -2910,6 +2956,14 @@ async function pageNested({
       info.url === rawFound.hit.url &&
       info.parentId === (raw.midTargetId ?? pageId)
   )?.targetId;
+  if (innerKind === 'data')
+    raw.dataTargets = new Set([
+      independentDataTarget(
+        { ...rawFound, midTargetId: raw.midTargetId },
+        snapshot,
+        raw.protectedOrigin
+      ),
+    ]);
   raw.midIds = new Set([raw.midTargetId, raw.midFrameId].filter(Boolean));
   raw.childIds = new Set([raw.grandchildTargetId, ...raw.frameIds].filter(Boolean));
   const measured = await measurePageClient({

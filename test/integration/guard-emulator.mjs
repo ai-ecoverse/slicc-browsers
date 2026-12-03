@@ -350,10 +350,16 @@ function ownFrames(unguarded, catalog, options, currentFrame) {
     await outcome(client.send('Target.detachFromTarget', { sessionId: sid }, event.sessionId));
   };
   const withhold = async (event, owner) => {
+    if (withheldSessions.has(event.sessionId)) {
+      if (event.method === 'Target.attachedToTarget' && event.params.sessionId)
+        withheldSessions.add(event.params.sessionId);
+      if (event.method === 'Target.detachedFromTarget')
+        withheldSessions.delete(event.params.sessionId);
+      return true;
+    }
     if (
-      withheldSessions.has(event.sessionId) ||
-      (event.method === 'Target.detachedFromTarget' &&
-        withheldSessions.delete(event.params.sessionId))
+      event.method === 'Target.detachedFromTarget' &&
+      withheldSessions.delete(event.params.sessionId)
     )
       return true;
     if (sealedEvent(event, () => currentFrame(owner))) return true;

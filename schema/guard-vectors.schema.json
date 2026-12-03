@@ -1426,6 +1426,22 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["result", "path", "equals", "observer", "guardedExpectedFrom"],
+          "properties": {
+            "result": { "type": "string" },
+            "path": { "type": "string" },
+            "equals": { "const": true },
+            "observer": { "const": "client" },
+            "guardedExpectedFrom": {
+              "type": "string",
+              "minLength": 1,
+              "description": "On the guarded leg, require this measured boolean to equal the named independent unguarded observation. Missing evidence cannot pass. The control expectation stays fixed."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["beacon", "observer"],
           "properties": {
             "beacon": {

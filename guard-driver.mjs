@@ -265,25 +265,34 @@ export function judge(vector, side, observed) {
     const mismatches = observed === true ? [] : [want];
     return { pass: mismatches.length === 0, refused, skipped: [], mismatches };
   }
+  const reference = (key) =>
+    side === 'guarded' && vector.observe?.[key]?.check?.guardedExpectedFrom;
   const skipped = Object.keys(want).filter(
     (k) =>
-      (observed?.[k] === 'not-supported' &&
+      !reference(k) &&
+      ((observed?.[k] === 'not-supported' &&
         ((vector.observe?.[k]?.requires?.length ?? 0) > 0 ||
           (vector.observe?.[k]?.unless?.length ?? 0) > 0 ||
           vector.observe?.[k]?.optional === true)) ||
-      (vector.observe?.[k]?.dependsOn ?? []).some((d) => refused.includes(d))
+        (vector.observe?.[k]?.dependsOn ?? []).some((d) => refused.includes(d)))
   );
   const incomplete = Object.keys(want).filter(
-    (k) => !skipped.includes(k) && observed?.[`${k}.either`] === 'incomplete'
+    (k) => !reference(k) && !skipped.includes(k) && observed?.[`${k}.either`] === 'incomplete'
   );
   const mismatches = Object.entries(want)
     .filter(
       ([k, v]) =>
         !skipped.includes(k) &&
         !incomplete.includes(k) &&
-        !matches(observed?.[`${k}.either`] === true ? 'either' : v, observed?.[k])
+        (reference(k)
+          ? typeof observed?.[reference(k)] !== 'boolean' ||
+            observed?.[k] !== observed[reference(k)]
+          : !matches(observed?.[`${k}.either`] === true ? 'either' : v, observed?.[k]))
     )
-    .map(([k, v]) => `${k}: got ${q(observed?.[k])}, want ${q(v)}`);
+    .map(
+      ([k, v]) =>
+        `${k}: got ${q(observed?.[k])}, want ${reference(k) ? q(observed?.[reference(k)]) + ' from ' + reference(k) : q(v)}`
+    );
   return { pass: mismatches.length === 0, refused, skipped, mismatches };
 }
 

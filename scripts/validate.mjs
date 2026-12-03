@@ -721,6 +721,17 @@ for (const v of guard.vectors ?? []) {
   for (const [name, o] of Object.entries(v.observe ?? {})) {
     if (!o.check) gv(`${v.id}: ${name} lacks a check`);
     checkRefusals(o.check, v.id);
+    const ref = o.check?.guardedExpectedFrom;
+    if (
+      ref &&
+      (ref === name ||
+        typeof want[name] !== 'boolean' ||
+        v.observe[ref]?.check?.observer !== 'unguarded' ||
+        v.observe[ref].check.equals !== true ||
+        o.check.equals !== true ||
+        o.eitherWhen)
+    )
+      gv(v.id + ': ' + name + ' requires an independent boolean observation: ' + ref);
     if (first >= 0 && !before.has(name) && !o.dependsOn && want[name] !== false)
       gv(`${v.id} observes ${name} after a refusable step without dependsOn`);
     for (const d of o.dependsOn ?? []) {
@@ -835,7 +846,15 @@ for (const v of guard.vectors ?? []) {
     for (const leaf of leaves(o.check)) {
       if ((leaf.world !== undefined || leaf.script !== undefined) && !watching)
         gv(`${v.id}: ${name} reads the observer's watch without an observer step`);
-      if (leaf.result !== undefined && leaf.observer === 'unguarded' && !worlds.has(leaf.result))
+      const dataTargetReceipt =
+        leaf.path === 'result.independentGrandchildTarget' &&
+        steps.some((st) => st.protectedParentIframes === 'page-data' && st.as === leaf.result);
+      if (
+        leaf.result !== undefined &&
+        leaf.observer === 'unguarded' &&
+        !worlds.has(leaf.result) &&
+        !dataTargetReceipt
+      )
         gv(
           `${v.id}: ${name} credits ${leaf.result} to the observer, but no isolatedWorld step names it`
         );

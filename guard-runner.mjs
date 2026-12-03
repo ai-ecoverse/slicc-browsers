@@ -465,6 +465,11 @@ function pageExpression(step, url) {
 class Execution {
   constructor(vector, side, options, clients, vars, delay) {
     Object.assign(this, { vector, side, options, clients, vars, delay });
+    this.booleanReceipts = new Set(
+      Object.entries(vector.observe ?? {}).flatMap(([name, o]) =>
+        o.check?.guardedExpectedFrom ? [name, o.check.guardedExpectedFrom] : []
+      )
+    );
     this.client =
       side === 'control' && vector.control.via === 'unguarded' ? clients.unguarded : clients.client;
     this.reader = clients.unguarded;
@@ -2403,6 +2408,10 @@ class Execution {
     if (!check?.result) return undefined;
     const out = this.calls[check.result];
     const value = at(out, check.path);
+    if (this.booleanReceipts.has(name) && typeof value !== 'boolean') {
+      this.incomplete.push(name + ': no boolean frame observation');
+      return 'incomplete';
+    }
     if (value === 'not-supported') {
       if (name === 'jsonListed' && declared('jsonList', this.options.capabilities)) {
         const reason = 'jsonListed: jsonList declared but listing unavailable';

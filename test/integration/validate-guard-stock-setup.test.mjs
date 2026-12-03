@@ -75,6 +75,20 @@ const broken = {
     },
     /E7\.binding: namedExposed credits named to the observer, but no isolatedWorld step names it/,
   ],
+  'client observations as guarded topology evidence': [
+    (find) => {
+      row(find, 'C3.protected-parent-data.page').observe.frameTree.check.guardedExpectedFrom =
+        'resourceTree';
+    },
+    /frameTree requires an independent boolean observation: resourceTree/,
+  ],
+  'client frame reads credited to the topology observer': [
+    (find) => {
+      row(find, 'C3.protected-parent-data.page').observe.independentGrandchildTarget.check.path =
+        'result.frameTree';
+    },
+    /independentGrandchildTarget credits probe to the observer/,
+  ],
   'a stockSetup admit row on a protected target': [
     (find) => {
       row(find, 'E7.emulation').targets = ['seven'];

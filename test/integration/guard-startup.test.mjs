@@ -7,6 +7,7 @@ import catalog from '../../catalog.json' with { type: 'json' };
 import { engine } from '../../engine.mjs';
 import vectors from '../../engine-vectors.json' with { type: 'json' };
 import protectedVectors from '../../protected.json' with { type: 'json' };
+import { classifierCases } from './classifier-cases.mjs';
 
 const { source, options, fnv1a64 } = vectors.startup;
 const wrapped = wrapStartupScript(source, options);
@@ -52,31 +53,6 @@ test('the public classify-only source agrees with all engine URL roles in standa
   assert.equal(vectors.startup.classification, 'protected.json:urls');
   const custom = structuredClone(catalog);
   custom.seven.excludedLabels.push('customer');
-  const labels = [
-    'customer',
-    'seven',
-    'SEVEN',
-    'vault',
-    'vault-preview',
-    'vault-room',
-    'get',
-    'mcpcat',
-    'echo',
-    'lease-pilot',
-    'a.b',
-    '-bad',
-    'bad-',
-    'a'.repeat(63),
-    'a'.repeat(64),
-  ];
-  const urls = [
-    ...protectedVectors.urls.map((r) => r.url),
-    ...labels.flatMap((l) =>
-      ['https://', 'http://', 'blob:https://'].flatMap((s) =>
-        ['.sliccy.ai/', '.sliccy.ai./', '.sliccy.ai:8443/'].map((t) => s + l + t)
-      )
-    ),
-  ];
   for (const [rules, fullRules] of [
     [undefined, catalog],
     [catalog.protectedOrigins, catalog],
@@ -91,7 +67,7 @@ test('the public classify-only source agrees with all engine URL roles in standa
         { URL, TextEncoder },
         { contextCodeGeneration: { wasm, strings: false } }
       );
-      for (const u of urls) {
+      for (const u of classifierCases) {
         const { protected: hidden, role } = full.urlClass(u);
         assert.deepEqual(
           { ...classify(u) },

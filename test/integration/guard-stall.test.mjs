@@ -87,13 +87,26 @@ for (const bounded of [false, true])
       assert.equal(calls, 2);
     });
 
-test('a final check that never answers is still bounded', async () => {
+test('a final check that never answers is still bounded', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   let calls = 0;
-  const started = Date.now();
-  const met = await waitFor(() => (++calls === 1 ? false : new Promise(() => {})), 1, 25, true);
-  assert.equal(met, false);
+  const final = Promise.withResolvers();
+  const met = waitFor(
+    () => {
+      if (++calls === 1) return false;
+      final.resolve();
+      return new Promise(() => {});
+    },
+    1,
+    25,
+    true
+  );
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(25);
+  await final.promise;
+  t.mock.timers.tick(25);
+  assert.equal(await met, false);
   assert.equal(calls, 2);
-  assert(Date.now() - started < 1000);
 });
 
 test('ordinary callers finish their pending predicate before consuming its evidence', async (t) => {

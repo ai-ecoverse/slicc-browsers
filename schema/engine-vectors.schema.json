@@ -428,6 +428,14 @@
       "properties": {
         "level": { "enum": ["browser", "page", "child"] },
         "visibility": { "enum": ["public", "private", "quarantined", "tombstone"] },
+        "startupRelease": {
+          "type": "boolean",
+          "description": "A guard-owned per-document release check, not registration. Recheck class and lock at delivery. A protected-zone ordinary origin requires observed main-resource headers bound to the current loader and unique realm; Origin-Agent-Cluster ?0 denies release on all origins."
+        },
+        "documentResponse": {
+          "type": "object",
+          "description": "Guard-observed sessionId, revision, frameId, loaderId, uniqueId and headers object of the current document main resource; never request headers or a subresource response."
+        },
         "startupMode": {
           "enum": ["prefixed", "guardInstalled"],
           "description": "Guard-owned implementation guarantee, never a raw-forward permission."
@@ -455,16 +463,20 @@
         },
         "scripts": {
           "type": "object",
-          "description": "Guard-observed scriptId receipts. Each binds sessionId, revision, frameId, loaderId, executionContextId, url and visibility. Only explicit public is visible. Never mark internal installations or release scripts public."
+          "description": "Guard-observed scriptId receipts bind sessionId, revision, frameId, loaderId, executionContextId, display url, real embedderName, debugSymbols if present, and visibility. An empty embedderName is realm-owned code; an absent embedderName is unknown. Only explicit public is visible. Never mark internal installations or release scripts public."
         },
         "styleSheets": {
           "type": "object",
-          "description": "Guard-observed styleSheetId receipts with sessionId, revision, frameId, loaderId, url and visibility."
+          "description": "Guard-observed styleSheetId receipts bind sessionId, revision, frameId, loaderId, visibility and the original header fields sourceURL, origin, isInline and optional hasSourceURL. Guard-owned clientOwned identifies a client inspector/injected sheet."
         },
         "privateObjects": {
           "type": "object",
           "additionalProperties": { "const": true },
           "description": "Guard-owned object IDs including bootstrap and release scope objects, never admitted or published on this session."
+        },
+        "privatePause": {
+          "type": "boolean",
+          "description": "The guard is settling a private debugger pause. Refuse client call-frame and debugger control commands; resume privately."
         },
         "guardPrivate": {
           "type": "boolean",

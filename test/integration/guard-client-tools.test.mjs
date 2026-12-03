@@ -4,9 +4,9 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
-import { wrapStartupScript } from '../../startup.mjs';
 import { bindingGuardFixture } from './binding-guard-fixture.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
+import { installPrivateHook } from './startup-hook-fixture.mjs';
 import { connectPuppeteer } from './stock-puppeteer.mjs';
 
 const vectors = set.vectors.filter((v) => v.trigger[0].clientTools);
@@ -16,7 +16,7 @@ const hex = () => randomBytes(16).toString('hex');
 function localFixtureGuard(transport, fixture, targets, mode, mutant) {
   if (mode.startsWith('binding-')) return bindingGuardFixture(transport, mutant);
   const held = new Map();
-  let pending, undo;
+  let closeHook;
   fixture.holdStartupDocument = async ({ url }) => {
     const state = {};
     held.set(url, state);
@@ -52,45 +52,15 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
       const send = (m, p = {}) => transport.send(m, p, s);
       if (method === 'Page.addScriptToEvaluateOnNewDocument' && !mutant) {
         const options = { hook: hex(), secret: hex() };
-        await send('Debugger.enable');
-        const name = JSON.stringify('__sliccStartup' + options.hook);
-        undo = transport.listen((e) => {
-          if (e.sessionId !== s || e.method !== 'Debugger.paused') return;
-          pending = (async () => {
-            try {
-              const frame = e.params.callFrames[0].callFrameId;
-              const get = (expression, returnByValue = true) =>
-                send('Debugger.evaluateOnCallFrame', {
-                  callFrameId: frame,
-                  expression,
-                  returnByValue,
-                });
-              const {
-                result: { value: facts },
-              } = await get('({url:location.href,origin:self.origin,doc:document.documentURI})');
-              if (!allowed(facts.origin) || facts.doc === 'chrome-error://chromewebdata/') return;
-              const {
-                result: { objectId },
-              } = await get(`Object.getOwnPropertyDescriptor(globalThis,${name}).value`, false);
-              assert.ok(objectId);
-              const release = async () => {
-                const r = await send('Runtime.callFunctionOn', {
-                  objectId,
-                  functionDeclaration: 'function(key){this(key)}',
-                  arguments: [{ value: options.secret }],
-                });
-                assert.ok(!r.exceptionDetails);
-              };
-              const state = held.get(facts.url);
-              if (state) state.release = release;
-              else await release();
-            } finally {
-              await send('Debugger.resume');
-            }
-          })();
-          pending.catch(() => {});
+        closeHook = await installPrivateHook({
+          transport,
+          send,
+          session: s,
+          source: params.source,
+          options,
+          held,
+          allowed,
         });
-        await send(method, { source: wrapStartupScript(params.source, options) + '\ndebugger;' });
         return { identifier: hex() };
       }
       if (
@@ -133,8 +103,7 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
   return {
     client,
     async close() {
-      undo?.();
-      await pending;
+      await closeHook?.();
     },
   };
 }

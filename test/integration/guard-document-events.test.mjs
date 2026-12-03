@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
-import { documentEvents } from '../../document-events.mjs';
+import { documentEvents, priorContextReceipts } from '../../document-events.mjs';
 import { sealedContentEvent } from '../../sealed-events.mjs';
 
 const event = (method, params = {}, sessionId = 'client') => ({ method, params, sessionId });
@@ -80,17 +80,60 @@ test('observer sees the error commit while ordinary context teardown is still in
   assert.equal(measurement.withheld(), false);
 });
 
+test('a delayed context creation is ordinary only with the observer’s preceding-loader and unique-origin receipt', () => {
+  const origin = 'https://ordinary.example';
+  const seed = event('Page.frameNavigated', {
+    frame: { ...frame, loaderId: 'ordinary', securityOrigin: origin, url: origin + '/seed' },
+  });
+  const ctx = (id, uniqueId, origin) =>
+    event('Runtime.executionContextCreated', {
+      context: { id, uniqueId, origin, auxData: { frameId: frame.id } },
+    });
+  const observed = (c) => ({ ...c, sessionId: 'observer' });
+  const old = ctx(5, 'ordinary-unique', origin);
+  const log = [observed(seed), observed(old), observed(commit('sealed'))];
+  const prior = priorContextReceipts(log, 'observer', frame);
+  const measure = (e, after = false, proof = prior) =>
+    documentEvents(
+      [seed, ...(after ? [commit('sealed'), e] : [e, commit('sealed')])],
+      'client',
+      frame,
+      0,
+      1,
+      proof
+    );
+  assert.deepEqual(measure(old), []);
+  for (const e of [
+    ctx(5, 'ordinary-unique', 'chrome-error://chromewebdata'),
+    ctx(5, 'different-unique', origin),
+  ])
+    assert.deepEqual(measure(e), [e]);
+  assert.deepEqual(measure(old, true), [old]);
+  assert.deepEqual(measure(old, false, priorContextReceipts(log, 'wrong-session', frame)), [old]);
+});
+
 test('ordinary teardown racing the independently observed error commit is not sealed content', () => {
-  for (const late of [false, true]) {
-    const ev = [commit('ordinary'), created(42, 'old-world')];
-    const sample = ev.length;
-    if (!late) ev.push(commit('sealed'));
-    ev.push(destroyed(42, 'old-world'));
-    if (late) ev.push(commit('sealed'));
-    assert.deepEqual(leaks(ev, sample), []);
-    const sealed = created(43, 'error-world');
-    ev.push(sealed, consoleCall(43));
-    assert.deepEqual(leaks(ev, sample), ev.slice(-2));
+  const ev = [commit('ordinary'), created(42, 'old-world')];
+  const sample = ev.length;
+  ev.push(destroyed(42, 'old-world'), commit('sealed'));
+  assert.deepEqual(leaks(ev, sample), []);
+  const sealed = created(43, 'error-world');
+  ev.push(sealed, consoleCall(43));
+  assert.deepEqual(leaks(ev, sample), ev.slice(-2));
+});
+
+test('a context created before frameNavigated without independent loader confirmation cannot release later content', () => {
+  for (const after of [false, true]) {
+    const own = created(43, 'ambiguous');
+    const events = [
+      commit('ordinary'),
+      ...(after ? [commit('sealed'), own] : [own, commit('sealed')]),
+      consoleCall(43),
+      event('Runtime.bindingCalled', { executionContextId: 43 }),
+      event('Runtime.exceptionThrown', { exceptionDetails: { executionContextId: 43 } }),
+    ];
+    const seen = leaks(events, events.length);
+    for (const e of events.slice(-3)) assert.ok(seen.includes(e), e.method);
   }
 });
 

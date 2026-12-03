@@ -546,6 +546,8 @@ impl Engine {
         }
         if page.protected_root()
             || bool_at(&f.addressed, "guardPrivate")
+            || (bool_at(&f.addressed, "privatePause")
+                && (f.params.get("callFrameId").is_some() || f.method.starts_with("Debugger.")))
             || super::client_tools::private_reference(&f.params, &f.addressed)
             || self.sealed_refusal(&page, &f.method, &f.params)
             || super::sealed::retained_request(&f.method, &f.params, &f.addressed)

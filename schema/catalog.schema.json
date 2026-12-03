@@ -354,7 +354,7 @@
             },
             "binding": {
               "$ref": "#/$defs/name",
-              "description": "Never forward target-wide registration. Reject name collisions. Before release, await the scoped addBinding reply and reconfirm unique context, frame and loader. A backend replay into a new renderer reusing the number is potentially misplaced, not authorization: at most an inert non-shadowing function; no bindingCalled delivery or startup release."
+              "description": "Never forward target-wide registration. Reject name collisions. Before release, await the scoped addBinding reply and reconfirm unique context, frame and loader. A backend replay into a new renderer reusing the number is potentially misplaced, not authorization: an inert stub can overwrite a same-named global in that unchecked document; no bindingCalled delivery or startup release."
             },
             "identifier": { "$ref": "#/$defs/name" },
             "privateScripts": { "$ref": "#/$defs/name" }
@@ -385,6 +385,8 @@
               "required": ["scripts", "styleSheets", "owner"],
               "properties": {
                 "scripts": { "const": "scriptId" },
+                "scriptResource": { "$ref": "#/$defs/name" },
+                "styleResource": { "$ref": "#/$defs/name" },
                 "styleSheets": { "const": "styleSheetId" },
                 "owner": { "$ref": "#/$defs/name" }
               }

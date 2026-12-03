@@ -1,4 +1,4 @@
-import { documentEvents } from './document-events.mjs';
+import { documentEvents, priorContextReceipts } from './document-events.mjs';
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, parseURL, waitFor } from './guard-driver.mjs';
 import { lockedSeedMeasurement } from './history-lock.mjs';
@@ -394,7 +394,8 @@ async function preEnabledEvents({
 }) {
   const marker = `slicc-sealed-event-witness-${frame.loaderId.replace(/[^a-z0-9-]/gi, '').toLowerCase()}`;
   const observedCommit = client.events.length;
-  const events = () => documentEvents(client.events, session, frame, start, observedCommit);
+  const prior = priorContextReceipts(reader.events, observer, frame);
+  const events = () => documentEvents(client.events, session, frame, start, observedCommit, prior);
   const witness = side === 'control' ? client : reader;
   const witnessSession = side === 'control' ? session : observer;
   const beforeProbe = witness.events.length;

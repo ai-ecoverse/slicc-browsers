@@ -134,7 +134,15 @@ impl Engine {
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
         );
-        let withhold = || if pause { Event::Internal } else { Event::Drop };
+        let private_pause = f.method == "Debugger.paused"
+            && (bool_at(c, "guardPrivate") || super::client_tools::private_reference(p, c));
+        let withhold = || {
+            if pause || private_pause {
+                Event::Internal
+            } else {
+                Event::Drop
+            }
+        };
         if f.method.is_empty() || !p.is_object() {
             return Err("invalid event facts".into());
         }

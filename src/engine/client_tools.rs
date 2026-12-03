@@ -56,13 +56,84 @@ impl Engine {
 }
 
 impl Proof<'_, '_> {
+    fn real_url(&self, v: &Value, empty: bool) -> bool {
+        v.as_str().is_some_and(|url| {
+            (empty && url.is_empty()) || (url::Url::parse(url).is_ok() && !self.engine.url(url))
+        })
+    }
+
+    fn public_script(&self, r: &Value) -> bool {
+        r["executionContextId"].as_u64().is_some_and(|id| id > 0)
+            && self.real_url(&r["embedderName"], true)
+            && r.get("debugSymbols").is_none_or(|v| {
+                v.as_array().is_some_and(|entries| {
+                    entries.iter().all(|s| {
+                        s.is_object() && s.get("externalURL").is_none_or(|u| self.real_url(u, true))
+                    })
+                })
+            })
+    }
+
+    fn public_sheet(&self, r: &Value) -> bool {
+        if matches!(text(r, "origin"), Some("inspector" | "injected")) {
+            return bool_at(r, "clientOwned");
+        }
+        r["isInline"] == true
+            || (r["isInline"] == false
+                && r.get("hasSourceURL").is_none_or(|v| v == false)
+                && self.real_url(&r["sourceURL"], false))
+    }
+
     fn public_resource(&self, kind: &str, id: &str) -> Option<&Value> {
         let resource = self.facts[kind].get(id)?;
         (resource["visibility"] == "public"
             && !bool_at(resource, "documentLocked")
             && ordinary(self.owner(resource)?)
-            && !self.engine.url(resource["url"].as_str()?))
+            && match kind {
+                "scripts" => self.public_script(resource),
+                "styleSheets" => self.public_sheet(resource),
+                _ => false,
+            })
         .then_some(resource)
+    }
+
+    fn release_allowed(&self) -> bool {
+        let a = self.facts;
+        let r = &a["realm"];
+        let Some(owner) = self.owner(r) else {
+            return false;
+        };
+        if !self.realm() || !ordinary(owner) {
+            return false;
+        }
+        let response = &a["documentResponse"];
+        if ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
+            .iter()
+            .all(|k| same(r, response, k))
+        {
+            if let Some(headers) = response["headers"].as_object() {
+                return headers.iter().all(|(k, v)| {
+                    !k.eq_ignore_ascii_case("Origin-Agent-Cluster")
+                        || v.as_str().is_some_and(|s| s.trim() == "?1")
+                });
+            }
+        }
+        let Some(origin) = owner
+            .class
+            .origin
+            .as_deref()
+            .and_then(|o| url::Url::parse(o).ok())
+        else {
+            return false;
+        };
+        origin.host_str().is_some_and(|host| {
+            !self
+                .engine
+                .rules()
+                .zones
+                .iter()
+                .any(|z| super::under(host, &z.domain))
+        })
     }
 
     fn binding_name_available(&self, params: &Value) -> bool {
@@ -116,12 +187,19 @@ impl Proof<'_, '_> {
                     r["executionContextId"].as_u64().is_some_and(|id| id > 0)
                         && r["executionContextId"] == p["executionContextId"]
                         && r["url"] == p["url"]
+                        && r["embedderName"] == p["embedderName"]
+                        && r.get("debugSymbols") == p.get("debugSymbols")
                 }),
             "CSS.styleSheetAdded" => {
                 let h = &p["header"];
                 text(h, "styleSheetId")
                     .and_then(|id| self.public_resource("styleSheets", id))
-                    .is_some_and(|r| same(r, h, "frameId") && r["url"] == h["sourceURL"])
+                    .is_some_and(|r| {
+                        same(r, h, "frameId")
+                            && ["sourceURL", "isInline", "hasSourceURL", "origin"]
+                                .iter()
+                                .all(|k| r.get(*k) == h.get(*k))
+                    })
             }
             _ => false,
         }
@@ -138,6 +216,12 @@ impl Proof<'_, '_> {
             || !self.root()
             || !self.owner(&a["frame"]).is_some_and(ordinary)
             || self.page.missing_placement()
+        {
+            return deny;
+        }
+        if method == "Page.addScriptToEvaluateOnNewDocument"
+            && bool_at(a, "startupRelease")
+            && !self.release_allowed()
         {
             return deny;
         }

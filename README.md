@@ -107,7 +107,7 @@ SLICC six launches Chrome in its own profile (`profiles.six` lists the roots per
 
 ## The corpus
 
-Each case in `corpus/<case>/` is a fake machine: a home directory, `DevToolsActivePort` files, fake `/json/version` and `/json/list` answers, a fake process list, `--cdp` URLs and installed browsers. `expected.json` holds the ranked list it must produce. `case.json`'s `needs` say what a program must support to run the case, and a program skips cases it can't run.
+`corpus/<case>/` models a machine: home, `DevToolsActivePort` files, `/json/version` and `/json/list` replies, process list, `--cdp` URLs and installed browsers. `expected.json` gives the ranking. Skip a case if the program lacks a capability listed in its `needs` in `case.json`.
 
 For each case, a test harness:
 1. writes the case's files into a temporary home;
@@ -115,7 +115,7 @@ For each case, a test harness:
 3. feeds it the fake process list, and routes every HTTP request and TCP dial to the fakes;
 4. compares the result with `expected.json`.
 
-Both libraries come with helpers for this:
+Go and Rust helpers:
 
 ```go
 cases, _ := sliccbrowsers.Corpus()

@@ -18,7 +18,8 @@ export function recoveryFetch(
   learn,
   holds = () => false,
   admitUnregistered = false,
-  shields = new Map()
+  shields = new Map(),
+  audit
 ) {
   const registrations = new Map(),
     privateIds = new Map();
@@ -163,6 +164,16 @@ export function recoveryFetch(
         destinationPrivate(url) || (p.authChallenge && destinationPrivate(p.authChallenge.origin));
       learn();
       const root = frames.get(sessions.get(sid));
+      audit?.({
+        registered: Boolean(reg),
+        rootKnown: Boolean(root),
+        rootMatches: !!reg && sameRoot(reg.frame, root),
+        sessionMatches: !!reg && reg.targetId === sessions.get(sid),
+        observerMatches: !!reg && shields.get(reg.observer)?.targetId === reg.targetId,
+        privateDestination: Boolean(blocked),
+        document: p.resourceType === 'Document',
+        requestStage: !('responseStatusCode' in p || 'responseErrorReason' in p),
+      });
       if (!reg && ((!blocked && !catalog.sealed(root ?? {})) || admitUnregistered))
         return undefined;
       const facts =
@@ -195,6 +206,15 @@ export function recoveryFetch(
           params: p,
           page: facts.page,
           context: { ...facts.proof, request: record, requestGeneration: id },
+        });
+        const info = facts.proof.targetInfo;
+        audit?.({
+          action: out.action,
+          sameFrame: p.frameId === record.frameId,
+          sameTarget: info.targetId === facts.proof.targetId,
+          attachedPage: info.type === 'page' && info.attached === true,
+          failedURLMatches: info.url?.split('#')[0] === root?.unreachableUrl?.split('#')[0],
+          held: facts.proof.signInHold,
         });
         if (out.action === 'rewrite' || out.action === 'pass') {
           reg.requests.set(id, record);

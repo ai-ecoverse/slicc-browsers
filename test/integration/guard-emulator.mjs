@@ -738,7 +738,8 @@ function emulatedGuardPlain(browser, options = {}) {
     learnFrames,
     options.signInHeld,
     options.admitProtectedNavigation,
-    shields
+    shields,
+    options.recoveryAudit
   );
   const decision = async (targetId, inspectSealed = false) => {
     const { targetInfo } = await unguarded.send('Target.getTargetInfo', { targetId });
@@ -1995,7 +1996,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     learnFrames,
     options.signInHeld,
     options.admitProtectedNavigation,
-    shields
+    shields,
+    options.recoveryAudit
   );
   const decision = async (targetId, reported, inspectSealed = false) => {
     const targetInfo =

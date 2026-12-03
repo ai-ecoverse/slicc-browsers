@@ -2920,7 +2920,7 @@
       }
     },
     {
-      "id": "network-setting.command.mixed-override",
+      "id": "command.Network.overrideNetworkState.proved",
       "op": "command",
       "page": "recoveryMixed",
       "method": "Network.overrideNetworkState",
@@ -2937,7 +2937,7 @@
       }
     },
     {
-      "id": "network-setting.command.mixed-throttle",
+      "id": "command.Network.emulateNetworkConditionsByRule.proved",
       "op": "command",
       "page": "recoveryMixed",
       "method": "Network.emulateNetworkConditionsByRule",
@@ -2964,7 +2964,15 @@
       }
     },
     {
-      "id": "network-setting.command.mixed-no-proof",
+      "id": "command.Network.overrideNetworkState.unproved",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.overrideNetworkState",
+      "params": { "offline": true, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1 },
+      "expect": { "action": "refuse", "reason": "session.changed" }
+    },
+    {
+      "id": "command.Network.emulateNetworkConditionsByRule.unproved",
       "op": "command",
       "page": "recoveryMixed",
       "method": "Network.emulateNetworkConditionsByRule",

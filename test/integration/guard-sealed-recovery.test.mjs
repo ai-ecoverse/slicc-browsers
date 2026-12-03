@@ -52,10 +52,19 @@ for (const [mode, field] of [
       const fixture = await fixtureServer();
       try {
         const browser = await launch(fixture);
-        const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+        const decisions = [];
+        const guard = emulatedGuard(browser, {
+          protectedOrigins: catalog.protectedOrigins,
+          recoveryAudit:
+            mode === 'route'
+              ? (entry) => {
+                  if (decisions.length < 8) decisions.push(entry);
+                }
+              : undefined,
+        });
         const stockSettings =
           mode === 'offline' ? observeStockSettings(guard.client, mutant) : undefined;
-        const route = { rawPauses: 0, clientPauses: 0, fulfill: 'not called' };
+        const route = { rawPauses: 0, clientPauses: 0, fulfill: 'not called', decisions };
         if (mode === 'route')
           browser.client.listen((e) => {
             if (e.method === 'Fetch.requestPaused') route.rawPauses++;

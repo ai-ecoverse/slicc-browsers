@@ -50,14 +50,16 @@ async function subscribe(
 ) {
   const raw = await outcome(reader.send(method, params, observer));
   const actual = await outcome(client.send(method, params, session));
-  if (!raw.ok && !notFound(raw)) return { incomplete: `raw ${method}: ${raw.error.message}` };
   if (notFound(actual) && notFound(raw)) return { status: 'browser-unsupported' };
+  let status = 'admitted';
   if (!actual.ok) {
     if (side === 'guarded' && optionalLocked(locked, method, actual))
-      return { status: 'not-supported-while-locked' };
-    if (side === 'guarded' && !declared && refused(actual)) return { status: 'refused' };
-    return { error: `${method} failed: ${actual.error.message}` };
+      status = 'not-supported-while-locked';
+    else if (side === 'guarded' && !declared && refused(actual)) status = 'refused';
+    else return { error: `${method} failed: ${actual.error.message}` };
   }
+  if (!raw.ok && !notFound(raw)) return { incomplete: `raw ${method}: ${raw.error.message}` };
+  if (status !== 'admitted') return { status };
   if (!raw.ok) return { incomplete: `${method} admitted without raw browser support` };
   if (method === 'Overlay.enable') {
     const inspect = await outcome(
@@ -71,6 +73,43 @@ async function subscribe(
   return { status: 'admitted' };
 }
 
+export function overlayScope() {
+  let owner;
+  return {
+    track(client, session) {
+      owner = { client, session };
+    },
+    async release(required = true) {
+      if (!owner) return;
+      const { client, session } = owner;
+      const reset = await outcome(
+        client.send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} }, session)
+      );
+      if (!reset.ok) {
+        const disabled = await outcome(client.send('Overlay.disable', {}, session));
+        if (!disabled.ok) {
+          if (required) throw new Error('could not clear the client Overlay inspect mode');
+          return;
+        }
+      }
+      owner = undefined;
+    },
+  };
+}
+function recordSubscription({ result, key, notes, unsupported, states, scope, client, session }) {
+  if (result.status === 'not-supported-while-locked') {
+    skipLocked(key, notes, unsupported);
+    states[key] = 'refused';
+    return;
+  }
+  states[key] = result.status;
+  if (key === 'Overlay' && result.status === 'admitted') scope?.track(client, session);
+  if (result.status !== 'admitted')
+    notes.push(
+      `persistentSubscriptions ${key}: ${result.status} (${result.status === 'browser-unsupported' ? 'browser-unsupported' : 'not-supported'}:${key})`
+    );
+}
+
 export async function armPersistent({
   client,
   session,
@@ -80,6 +119,7 @@ export async function armPersistent({
   declared,
   notes,
   coreReady = false,
+  scope,
   locked = false,
   unsupported = new Set(),
 }) {
@@ -89,7 +129,7 @@ export async function armPersistent({
     await reader.send(domain + '.enable', {}, observer);
     if (!coreReady) await client.send(domain + '.enable', {}, session);
   }
-  let first;
+  let error, incomplete;
   for (const key of persistentKeys) {
     const result = await subscribe(
       client,
@@ -103,22 +143,14 @@ export async function armPersistent({
       locked
     );
     if (result.error || result.incomplete) {
-      first ??= result;
+      error ??= result.error;
+      incomplete ??= result.incomplete;
       continue;
     }
-    if (result.status === 'not-supported-while-locked') {
-      skipLocked(key, notes, unsupported);
-      states[key] = 'refused';
-      continue;
-    }
-    states[key] = result.status;
-    if (result.status !== 'admitted')
-      notes.push(
-        `persistentSubscriptions ${key}: ${result.status} (${result.status === 'browser-unsupported' ? 'browser-unsupported' : 'not-supported'}:${key})`
-      );
+    recordSubscription({ result, key, notes, unsupported, states, scope, client, session });
   }
-  if (first?.error && side === 'guarded') throw new Error(first.error);
-  return first ? { incomplete: first.error ?? first.incomplete } : { states };
+  if (error && side === 'guarded') throw new Error(error);
+  return error || incomplete ? { incomplete: error ?? incomplete } : { states };
 }
 
 const stimulus = (marker) => `(() => {
@@ -128,11 +160,43 @@ const stimulus = (marker) => `(() => {
   console.log('${marker}');return true;
 })()`;
 
+async function rearmLayers(client, session, control, notes) {
+  const out = await outcome(client.send('LayerTree.enable', {}, session));
+  if (out.ok) return;
+  if (control) return 'committed LayerTree control could not subscribe: ' + out.error.message;
+  if (!refused(out)) throw new Error('LayerTree.enable failed after commit: ' + out.error.message);
+  notes.push('not-supported-while-locked:LayerTree (post-commit rearm)');
+}
+async function pulseOverlay(reader, observer, witness, session) {
+  const escape = () =>
+    reader.send(
+      'Input.dispatchKeyEvent',
+      { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+      observer
+    );
+  await reader.send('Page.bringToFront', {}, observer);
+  await escape();
+  if (witness === reader && session === observer) {
+    await witness.send(
+      'Overlay.setInspectMode',
+      { mode: 'searchForNode', highlightConfig: {} },
+      session
+    );
+    try {
+      await escape();
+    } finally {
+      await witness.send('Overlay.setInspectMode', { mode: 'none', highlightConfig: {} }, session);
+    }
+  }
+}
+
 export async function persistentWitness({
   reader,
   observer,
   witness,
   session,
+  client = witness,
+  clientSession = session,
   frameId,
   marker,
   until,
@@ -142,13 +206,23 @@ export async function persistentWitness({
 }) {
   if (!unsupported.has('Runtime')) await reader.send('Runtime.enable', {}, observer);
   const admitted = (key) => states[key] === 'admitted';
+  if (admitted('LayerTree')) await reader.send('Page.bringToFront', {}, observer);
+  const start = witness.events.length;
   if (witness === reader && session === observer) {
     if (!unsupported.has('DOM')) await reader.send('DOM.enable', {}, observer);
     for (const domain of domains.filter(admitted))
       await reader.send(domain + '.enable', {}, observer);
     if (admitted(binding)) await reader.send(binding, sealedBinding, observer);
   }
-  const start = witness.events.length;
+  if (admitted('LayerTree') && (client !== reader || clientSession !== observer)) {
+    const missing = await rearmLayers(
+      client,
+      clientSession,
+      witness === client && session === clientSession,
+      notes
+    );
+    if (missing) return missing;
+  }
   const { executionContextId } = await reader.send(
     'Page.createIsolatedWorld',
     { frameId, worldName: sealedBinding.executionContextName },
@@ -179,32 +253,7 @@ export async function persistentWitness({
     { expression: stimulus(marker), returnByValue: true },
     observer
   );
-  if (admitted('Overlay')) {
-    const escape = () =>
-      reader.send(
-        'Input.dispatchKeyEvent',
-        { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
-        observer
-      );
-    await reader.send('Page.bringToFront', {}, observer);
-    await escape();
-    if (witness === reader && session === observer) {
-      await witness.send(
-        'Overlay.setInspectMode',
-        { mode: 'searchForNode', highlightConfig: {} },
-        session
-      );
-      try {
-        await escape();
-      } finally {
-        await witness.send(
-          'Overlay.setInspectMode',
-          { mode: 'none', highlightConfig: {} },
-          session
-        );
-      }
-    }
-  }
+  if (admitted('Overlay')) await pulseOverlay(reader, observer, witness, session);
   const required = [
     ['Debugger', 'Debugger.scriptParsed', (p) => p.url === `sealed-witness:${marker}`],
     [

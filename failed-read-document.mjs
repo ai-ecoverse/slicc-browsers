@@ -2,6 +2,7 @@ import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import {
   armPersistent,
+  overlayScope,
   persistentWithheld,
   persistentWitness,
 } from './persistent-subscriptions.mjs';
@@ -234,6 +235,7 @@ export async function failedReadDocument({
     targetId,
     flatten: true,
   });
+  const scope = overlayScope();
   const rawStart = reader.events.length;
   let start;
   const raw = () => sessionEvents(reader, rawStart, observer);
@@ -254,6 +256,7 @@ export async function failedReadDocument({
     }
     const armed = await armPersistent({
       client,
+      scope,
       reader,
       session,
       observer,
@@ -308,6 +311,8 @@ export async function failedReadDocument({
     {
       const reason = await persistentWitness({
         states: armed.states,
+        client,
+        clientSession: session,
         notes,
         reader,
         observer,
@@ -317,6 +322,7 @@ export async function failedReadDocument({
         marker: 'persistent-' + tag,
         until,
       });
+      await scope.release();
       if (reason) return missing(reason);
       await client.send('Page.getFrameTree', {}, session);
       const commit = seen().findIndex(
@@ -342,6 +348,7 @@ export async function failedReadDocument({
     result.sealedBodiesRefused = [...current, ...later].every(protectedRefusal);
     return result;
   } finally {
+    await scope.release(false);
     if (raw().some((e) => e.method === 'Page.javascriptDialogOpening') && !closed(raw()))
       await outcome(reader.send('Page.handleJavaScriptDialog', { accept: false }, observer));
     await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));

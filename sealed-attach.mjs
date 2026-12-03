@@ -2,6 +2,7 @@ import { outcome, waitFor } from './guard-driver.mjs';
 import {
   armPersistent,
   notFound,
+  overlayScope,
   persistentWithheld,
   persistentWitness,
 } from './persistent-subscriptions.mjs';
@@ -345,12 +346,14 @@ export async function sealedAttach({
   });
   internalSessions.add(observer);
   const until = (check) => waitFor(check, budget);
+  const scope = overlayScope();
   try {
     await reader.send('Page.enable', {}, observer);
     const armed =
       mode === 'burst'
         ? await armPersistent({
             client,
+            scope,
             reader,
             session,
             observer,
@@ -384,6 +387,8 @@ export async function sealedAttach({
       {
         const reason = await persistentWitness({
           states: armed.states,
+          client,
+          clientSession: session,
           notes,
           reader,
           observer,
@@ -395,6 +400,7 @@ export async function sealedAttach({
         });
         if (reason) return missing(reason);
       }
+      await scope.release();
       const persistentHidden = () =>
         persistentWithheld(armed.states, client.events, session, start);
       return await enableBurst({
@@ -435,6 +441,7 @@ export async function sealedAttach({
       await conn.result.close();
     }
   } finally {
+    await scope.release(false);
     await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));
     internalSessions.delete(observer);
   }

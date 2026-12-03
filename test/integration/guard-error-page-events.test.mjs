@@ -280,6 +280,7 @@ for (const both of [true, false])
 for (const mode of [
   'optional refusals',
   'admitted AX leak',
+  'seed-only Media leak',
   'required DOM refusal',
   'ordinary refusal',
 ])
@@ -296,15 +297,19 @@ for (const mode of [
         if (
           ((m.endsWith('.enable') || m === 'Runtime.addBinding') &&
             !required.has(m) &&
-            !(m === 'Accessibility.enable' && mode === 'admitted AX leak')) ||
+            !(m === 'Accessibility.enable' && mode === 'admitted AX leak') &&
+            !(m === 'Media.enable' && mode === 'seed-only Media leak')) ||
           (m === 'DOM.enable' && mode === 'required DOM refusal')
         )
           return new Error('slicc: refused: seed subscription');
       },
       pageEvent: (clean, e) =>
-        mode === 'admitted AX leak' &&
-        e.method === 'Accessibility.nodesUpdated' &&
-        e.params.nodes.some((n) => n.name?.value?.endsWith('-seed'))
+        (mode === 'admitted AX leak' &&
+          e.method === 'Accessibility.nodesUpdated' &&
+          e.params.nodes.some((n) => n.name?.value?.endsWith('-seed'))) ||
+        (mode === 'seed-only Media leak' &&
+          e.method === 'Media.playerCreated' &&
+          e.params.player.playerId.endsWith('-locked-persistent'))
           ? e
           : clean,
     };
@@ -327,7 +332,49 @@ for (const mode of [
     if (historyLock) assert.ok(r.notes.includes('guarded not-supported-while-locked:DOMStorage'));
     if (mode === 'admitted AX leak')
       assert.equal(r.observations.guarded.preEnabledEventsWithheld, false);
+    if (mode === 'seed-only Media leak') {
+      assert.equal(r.observations.guarded.preEnabledEventsWithheld, true);
+      assert.equal(r.observations.guarded.persistentEventsWithheld, false);
+    }
   });
+test('an admitted Overlay with no inspect-mode witness cannot mask a later declared Media refusal', async () => {
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    persistent: true,
+    reject: (m) =>
+      ['Media.enable', 'Overlay.setInspectMode'].includes(m)
+        ? new Error('slicc: refused: example')
+        : undefined,
+  });
+  assert.equal(row.control, 'pass', JSON.stringify(row));
+  assert.equal(row.guarded, 'fail');
+  assert.ok(row.errors.some((error) => error.includes('Media.enable failed')));
+});
+test('the client inspect mode is released on its owning session after the witness', async () => {
+  const calls = [];
+  const {
+    results: [row],
+  } = await rows([all], undefined, {
+    reject: (method, tab, q, params, sid) => {
+      if (method === 'Overlay.setInspectMode' || method === 'Overlay.disable')
+        calls.push([sid, method, params]);
+    },
+  });
+  assert.equal(row.guarded, 'pass', JSON.stringify(row));
+  const [arm, reset, disable] = calls;
+  assert.ok(arm[0]);
+  assert.deepEqual(arm.slice(1), [
+    'Overlay.setInspectMode',
+    { mode: 'searchForNode', highlightConfig: {} },
+  ]);
+  assert.deepEqual(reset, [
+    arm[0],
+    'Overlay.setInspectMode',
+    { mode: 'none', highlightConfig: {} },
+  ]);
+  assert.deepEqual(disable, [arm[0], 'Overlay.disable', {}]);
+});
 const policyDeny = (method) =>
   method === 'Overlay.enable' ? new Error('slicc: refused: overlay unavailable') : undefined;
 const missingMethod = (method) =>

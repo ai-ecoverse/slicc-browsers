@@ -62,6 +62,8 @@ export function chrome({ denyShapes = false } = {}) {
       title: entry.title,
       worlds: new Map(),
     });
+    for (const s of sessions.values())
+      if (s.targetId === tab.targetId) s.domains.delete('LayerTree');
     for (const hook of commits) hook(tab);
     onTab(tab, 'Page.frameNavigated', { frame: entry.frame, type });
     publish(tab, 'Runtime.executionContextCreated', {
@@ -325,6 +327,11 @@ export function chrome({ denyShapes = false } = {}) {
       await navigate(tab, tab.url, true);
       return {};
     }
+    if (method === 'Overlay.disable') {
+      sessions.get(sessionId).inspecting = false;
+      sessions.get(sessionId).domains.delete('Overlay');
+      return {};
+    }
     if (method === 'Overlay.setInspectMode') {
       if (!params.highlightConfig) throw new Error('highlight configuration parameter is missing');
       sessions.get(sessionId).inspecting = params.mode === 'searchForNode';
@@ -521,7 +528,7 @@ export function quarantining(
   };
   conn.send = async (method, params = {}, sessionId) => {
     const tab = browser.tabOf(sessionId, params.targetId);
-    const rejected = reject(method, tab, quarantined);
+    const rejected = reject(method, tab, quarantined, params, sessionId);
     if (rejected) throw rejected;
     if (traffic.refuses(method, params, sessionId)) refuse('sealed request body');
     const observed = traffic.facts(tab?.frame);

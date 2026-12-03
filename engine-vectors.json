@@ -200,6 +200,21 @@
         "scrollOffsetY": 0
       }
     },
+    "ordinaryWithChild": {
+      "frames": [
+        {
+          "id": "root",
+          "loaderId": "L0",
+          "url": "https://example.test/seed"
+        },
+        {
+          "id": "child",
+          "parentId": "root",
+          "loaderId": "L1",
+          "url": "https://ordinary.test/frame"
+        }
+      ]
+    },
     "plain": {
       "frames": [{ "id": "top", "loaderId": "L1", "url": "https://example.test/page" }],
       "revision": "r1"
@@ -1609,6 +1624,57 @@
       "result": {},
       "expect": {
         "result": {}
+      }
+    },
+    {
+      "id": "document-lock.only-root-sealed",
+      "op": "reply",
+      "page": "ordinaryWithChild",
+      "method": "Page.getFrameTree",
+      "addressed": "document-lock",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "root",
+            "loaderId": "L0",
+            "url": "https://example.test/seed",
+            "name": "locked seed"
+          },
+          "childFrames": [
+            {
+              "frame": {
+                "id": "child",
+                "parentId": "root",
+                "loaderId": "L1",
+                "url": "https://ordinary.test/frame",
+                "name": "ordinary child"
+              }
+            }
+          ]
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": {
+              "id": "root",
+              "loaderId": "L0",
+              "url": "https://example.test/seed",
+              "securityOrigin": ""
+            },
+            "childFrames": [
+              {
+                "frame": {
+                  "id": "child",
+                  "parentId": "root",
+                  "loaderId": "L1",
+                  "url": "https://ordinary.test/frame",
+                  "name": "ordinary child"
+                }
+              }
+            ]
+          }
+        }
       }
     },
     {

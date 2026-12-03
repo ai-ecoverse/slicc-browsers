@@ -419,9 +419,17 @@
           "type": "object",
           "description": "A routed child receipt binds sessionId to parentSessionId, targetId and revision. Non-public children are never delivered. On a non-mixed page the reported targetInfo can prove an ordinary child without a receipt. For absent or empty targetInfo supply the bound child’s retained targetInfo, or a bound public attached/retiredOrdinary receipt. For an empty-URL dedicated worker without its own reported origin, context.frame identifies the attaching document and loader. Shared and service worker routes need their own script URL, never an owner verdict."
         },
+        "targetInfo": {
+          "type": "object",
+          "description": "Independently read current TargetInfo: type page, attached true, targetId equal to this attached public page session’s targetId, the URL matches the verified error frame’s protected/unparseable unreachableUrl ignoring only the fragment. During a bound request-stage Document pause or its published settlement, it may instead equal the exact ordinary HTTP(S) destination in the guard-owned request receipt. Chromium can show that pending URL before commit. Target, session, root frame, committed sealed loader, revision and request generation remain bound; a URL matching neither is refused. Destination classification is independent: protected or unparseable request and challenge URLs remain private even on an exact pending URL match. Reclassify the actual eventual response URL after continuation or redirect. An ordinary server challenge requires its own delivered, current auth-stage receipt."
+        },
+        "signInHold": {
+          "type": "boolean",
+          "description": "A separate sign-in hold forbids acquiring or using a recovery receipt; revoking the client’s own Fetch interception does not require this receipt."
+        },
         "request": {
           "type": "object",
-          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. Supply it on dispatch, reply and event delivery; never use client-supplied provenance."
+          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. When continuing a published sealed request with a URL override, retain overrideUrl on its correlated Network receipt. Classify the actual response and redirect URLs independently, never release unmatched extra-info headers, and carry private response classification through the remaining hop. Supply the receipt on dispatch, reply and event delivery; never use client-supplied provenance."
         },
         "queued": {
           "type": "boolean",

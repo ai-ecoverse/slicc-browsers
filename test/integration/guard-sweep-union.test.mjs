@@ -67,6 +67,7 @@ test('the raw sweep declares every required capability except its documented fix
     'originReadFault',
     'protectedFrameDrivable',
     'secureOrigin',
+    'stockPlaywright',
     'stockPuppeteer',
   ]);
   assert.ok(capabilities.stockSetup && capabilities.syntheticAutoAttach);

@@ -138,12 +138,50 @@ impl Engine {
         if f.method.is_empty() || !p.is_object() {
             return Err("invalid event facts".into());
         }
+        let proof = Proof {
+            engine: self,
+            page: &page,
+            facts: c,
+            revision: &f.page.revision,
+        };
+        let private_destination = |u: &Value| {
+            u.as_str()
+                .is_some_and(|url| !url.is_empty() && self.url(url))
+        };
+        if pause
+            && (private_destination(&p["request"]["url"])
+                || private_destination(&p["authChallenge"]["origin"])
+                || private_destination(&c["request"]["url"]))
+        {
+            return Ok(Event::Internal);
+        }
+        if super::sealed::retained_request(&f.method, p, c)
+            && text(&c["request"], "overrideUrl").is_some()
+        {
+            let private = |value: &Value| {
+                value
+                    .as_str()
+                    .is_none_or(|url| url.is_empty() || self.url(url))
+            };
+            if (f.method == "Network.responseReceived" && private(&p["response"]["url"]))
+                || (f.method == "Network.requestWillBeSent"
+                    && (private(&p["request"]["url"])
+                        || p.get("redirectResponse")
+                            .is_some_and(|r| private(&r["url"]))))
+                || f.method.ends_with("ExtraInfo")
+                || f.method == "Network.responseReceivedEarlyHints"
+            {
+                return Ok(Event::Drop);
+            }
+        }
+        let recovery_pause = page.root_sealed() && pause && proof.recovery_pause(&f.method, p);
         let routed_child = matches!(
             f.method.as_str(),
             "Target.attachedToTarget" | "Target.detachedFromTarget"
         );
         if page.protected_root()
-            || (page.root_sealed() && (pause || self.sealed_content_event(&f.method)))
+            || (page.root_sealed()
+                && ((pause && !recovery_pause) || self.sealed_content_event(&f.method)))
             || c.get("visibility").is_some_and(|s| s != "public")
             || (routed_child && c["child"].get("visibility").is_some_and(|s| s != "public"))
         {
@@ -232,13 +270,12 @@ impl Engine {
                 Event::Pass
             }
         };
-        let proof = Proof {
-            engine: self,
-            page: &page,
-            facts: c,
-            revision: &f.page.revision,
-        };
         if !mixed {
+            if recovery_pause {
+                return Ok(Event::Rewrite {
+                    params: proof.projected_recovery(p, f.method == "Fetch.authRequired"),
+                });
+            }
             if routed_child
                 && self.plain_child(&proof, p, f.method == "Target.attachedToTarget") != Some(true)
             {
@@ -403,6 +440,14 @@ impl Engine {
             }
             _ => false,
         };
-        Ok(if attributed { delivery() } else { withhold() })
+        Ok(if attributed && recovery_pause {
+            Event::Rewrite {
+                params: proof.projected_recovery(p, f.method == "Fetch.authRequired"),
+            }
+        } else if attributed {
+            delivery()
+        } else {
+            withhold()
+        })
     }
 }

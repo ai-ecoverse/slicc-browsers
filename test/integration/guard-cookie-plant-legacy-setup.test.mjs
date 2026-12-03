@@ -8,6 +8,7 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { summary as report } from '../../guard-driver.mjs';
 import * as real from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
+import { assertLegacyOutcome, legacyKeys, readerNote } from './cookie-plant-legacy-outcome.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -111,6 +112,7 @@ async function plant({
   observation = {},
   reader = null,
   alias = false,
+  fake = {},
   runner = real,
 } = {}) {
   const fixture = await fixtureServer();
@@ -120,6 +122,7 @@ async function plant({
       protectedHosts: ['seven.sliccy.ai', 'vault.sliccy.ai', ...catalog.protectedOrigins.hosts],
       blockedMarkers: vector.blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
+      ...fake,
     });
     if (chrome.startsWith('missing'))
       for (const conn of [browser.client, browser.unguarded])
@@ -186,7 +189,6 @@ function probeNote(row, side = 'guarded') {
   return JSON.parse(found[0].slice(prefix.length));
 }
 
-const readerNote = 'control cookie-plant.legacyReader: "browser-unsupported"';
 const legacyForged =
   /not-supported:legacy(Headers|Raw)(Planted|Answered|Refused) while the observation should run/;
 
@@ -467,6 +469,38 @@ test('the browser record excuses only the observations that require legacyInterc
     /not-supported:ordinaryPlanted while the observation should run/
   );
   assert.doesNotMatch(extra.forged[0].why, /legacy/);
+});
+
+const fivePaths = ['legacyHeaders', 'legacyRaw', 'ordinary', 'adobe', 'deletion'];
+
+test('the legacy outcome check holds on a capable browser that measures the six', async () => {
+  const { row, summary } = await plant({
+    chrome: 'accepts',
+    paths: fivePaths,
+    capabilities: { legacyInterception: true },
+  });
+  assertLegacyOutcome(row, summary, true, dump);
+  assert.equal(summary.pass, true, dump(row));
+});
+
+test('the legacy outcome check fails when a capable browser leaves the six unmeasured', async () => {
+  const { row, summary } = await plant({
+    chrome: 'accepts',
+    paths: fivePaths,
+    capabilities: { legacyInterception: true },
+    fake: { rejectJarAfterDoorProof: true },
+  });
+  assert.ok(!row.notes.includes(readerNote), dump(row));
+  for (const key of legacyKeys) {
+    assert.equal(row.observations.guarded[key], 'incomplete', `${key} ${dump(row)}`);
+    assert.ok(!(row.notSupported ?? []).includes(key), `${key} ${dump(row)}`);
+  }
+  assert.deepEqual(summary.forged, [], dump(row));
+  assert.equal(summary.pass, false, dump(row));
+  assert.throws(
+    () => assertLegacyOutcome(row, summary, true, dump),
+    /legacyHeadersPlanted not measured/
+  );
 });
 
 test('a guard that accepts the setup and lets a legacy path through still fails', async () => {

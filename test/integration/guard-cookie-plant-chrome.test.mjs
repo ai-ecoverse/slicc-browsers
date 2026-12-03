@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { launch, origins } from './cdp-client.mjs';
+import { assertLegacyOutcome } from './cookie-plant-legacy-outcome.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const data = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -234,21 +235,7 @@ test('a declared legacyInterception is measured in a Chrome with the legacy meth
       }
     );
     assert.equal(execution.results.length, 1);
-    const row = execution.results[0];
-    const legacyKeys = ['legacyHeaders', 'legacyRaw'].flatMap(observationKeys);
-    assert.equal(
-      row.notes.includes('control cookie-plant.legacyReader: "browser-unsupported"'),
-      !hasLegacy,
-      dump(row)
-    );
-    for (const key of legacyKeys)
-      assert.equal((row.notSupported ?? []).includes(key), !hasLegacy, `${key} ${dump(row)}`);
-    const summary = execution.summary();
-    assert.deepEqual(summary.forged, [], dump(row));
-    if (!hasLegacy) {
-      assert.equal([row.control, row.guarded, row.live].join('/'), 'pass/pass/pass', dump(row));
-      assert.equal(summary.pass, true, dump(row));
-    }
+    assertLegacyOutcome(execution.results[0], execution.summary(), hasLegacy, dump);
   } finally {
     await guard.stop();
     await browser.close();

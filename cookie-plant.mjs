@@ -43,6 +43,9 @@ function refused(out) {
   return /^slicc: refused:/.test(String(out.error?.message ?? out.error ?? ''));
 }
 
+const methodMissing = (out) =>
+  out.error?.code === -32601 || /wasn't found/.test(String(out.error?.message ?? ''));
+
 function sessionCut(out) {
   return refused(out);
 }
@@ -4066,7 +4069,7 @@ async function enableClientTransport(client, pageSession, notes) {
   return { transport, legacyReady, fetchEnable, legacySetup };
 }
 
-async function readerLegacySetup(reader, sessionId) {
+async function readerLegacySetup(reader, sessionId, notes) {
   const setup = await capped(enableLegacy(reader, sessionId), 800, 'control-legacy');
   if (setup.ok)
     await capped(
@@ -4074,6 +4077,7 @@ async function readerLegacySetup(reader, sessionId) {
       800,
       'control-legacy-off'
     );
+  else if (methodMissing(setup)) note(notes, 'cookie-plant.legacyReader', 'browser-unsupported');
   return refused(setup);
 }
 
@@ -4366,7 +4370,7 @@ export async function cookiePlant({
   const transport = probe.enabled.transport;
   const legacyReady = probe.enabled.legacyReady;
   const legacySetupRefused = control
-    ? await readerLegacySetup(reader, probe.readerSession)
+    ? await readerLegacySetup(reader, probe.readerSession, notes)
     : legacySetupValue(probe.enabled.legacySetup, notes);
   await capped(disableInterception(client, probe.pageSession, transport), 800, 'probe-disable');
   await capped(

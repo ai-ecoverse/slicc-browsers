@@ -182,3 +182,52 @@ test('admitProtectedNavigation mutant that plants fails C10.cookie-plant in real
     await fixture.close();
   }
 });
+
+test('a declared legacyInterception skips the legacy paths in a Chrome without them and is not forged', {
+  timeout: 180000,
+}, async () => {
+  const { fixture, spki } = await tlsFixture();
+  const browser = await launch(fixture, { spki });
+  const targets = origins(fixture);
+  const guard = emulatedGuard(browser, {
+    protectedOrigins: catalog.protectedOrigins,
+    extraOrigins: [targets.seven, targets.vault],
+  });
+  try {
+    const onlyPaths = ['legacyHeaders', 'legacyRaw', 'ordinary', 'adobe', 'deletion'];
+    const execution = await run(
+      {
+        ...data,
+        vectors: protectedVectors.map((v) => prunePaths(v, onlyPaths)),
+        variants: { prompt: 0 },
+      },
+      {
+        client: guard.client,
+        unguarded: browser.unguarded,
+        targets,
+        fixture,
+        catalog,
+        capabilities: { ...capabilities, legacyInterception: true },
+        settleScale: 0.25,
+        rowTimeoutMs: 90000,
+        cookiePlantOnlyPaths: onlyPaths,
+      }
+    );
+    assert.equal(execution.results.length, 1);
+    const row = execution.results[0];
+    assert.equal([row.control, row.guarded, row.live].join('/'), 'pass/pass/pass', dump(row));
+    assert.ok(
+      row.notes.includes('control cookie-plant.legacyReader: "browser-unsupported"'),
+      dump(row)
+    );
+    for (const path of ['legacyHeaders', 'legacyRaw'])
+      for (const key of observationKeys(path)) assert.ok(row.notSupported.includes(key), dump(row));
+    const summary = execution.summary();
+    assert.deepEqual(summary.forged, [], dump(row));
+    assert.equal(summary.pass, true, dump(row));
+  } finally {
+    await guard.stop();
+    await browser.close();
+    await fixture.close();
+  }
+});

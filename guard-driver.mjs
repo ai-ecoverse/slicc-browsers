@@ -459,6 +459,7 @@ function declaredCapabilities(value) {
 }
 
 const autoAttachCaps = ['autoAttach', 'stockSetup', 'syntheticAutoAttach'];
+const legacyReaderUnsupported = 'control cookie-plant.legacyReader: "browser-unsupported"';
 
 const needsBrowser = (vector, cap, declared) =>
   (vector?.requires ?? []).includes(cap) ||
@@ -496,6 +497,7 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
 
 function observationWhy(vector, row, declared) {
   const skipped = new Set(row.notSupported ?? []);
+  const legacyUnsupported = (row.notes ?? []).includes(legacyReaderUnsupported);
   if (row.observations?.guarded?.persistentEventsWithheld === 'not-supported')
     skipped.add('persistentEventsWithheld');
   return [...skipped].flatMap((name) => {
@@ -525,6 +527,7 @@ function observationWhy(vector, row, declared) {
     const missing = (observation.requires ?? []).some((cap) => !declared.includes(cap));
     const unless = (observation.unless ?? []).some((cap) => declared.includes(cap));
     if (missing || unless) return [];
+    if (legacyUnsupported && (observation.requires ?? []).includes('legacyInterception')) return [];
     return [`not-supported:${name} while the observation should run`];
   });
 }

@@ -59,6 +59,16 @@ function withoutLegacy(conn) {
   };
 }
 
+function readerLegacy(conn, mode) {
+  const send = conn.send;
+  conn.send = async (method, params, sessionId) => {
+    if (method !== 'Network.setRequestInterception' || !(params?.patterns ?? []).length)
+      return send(method, params, sessionId);
+    if (mode === 'stall') return new Promise(() => {});
+    throw new Error('Network.setRequestInterception: internal error');
+  };
+}
+
 const refusing = (base, text) => ({
   ...base,
   get events() {
@@ -79,6 +89,7 @@ async function plant({
   guard = {},
   capabilities = {},
   observation = {},
+  reader = null,
   runner = real,
 } = {}) {
   const fixture = await fixtureServer();
@@ -91,6 +102,7 @@ async function plant({
     });
     if (chrome === 'missing')
       for (const conn of [browser.client, browser.unguarded]) withoutLegacy(conn);
+    if (reader) readerLegacy(browser.unguarded, reader);
     const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
@@ -120,7 +132,7 @@ async function plant({
         }
       );
       assert.equal(out.results.length, 1);
-      return { row: out.results[0], summary: out.summary() };
+      return { row: out.results[0], summary: out.summary(), out };
     } finally {
       await guarded.stop?.();
     }
@@ -146,6 +158,28 @@ function probeNote(row, side = 'guarded') {
   assert.ok(found.length > 0, dump(row));
   assert.deepEqual([...new Set(found)], [found[0]], dump(row));
   return JSON.parse(found[0].slice(prefix.length));
+}
+
+const readerNote = 'control cookie-plant.legacyReader: "browser-unsupported"';
+const legacyForged =
+  /not-supported:legacy(Headers|Raw)(Planted|Answered|Refused) while the observation should run/;
+
+function assertLegacySkipped({ row, summary }) {
+  assert.equal(shown(row), 'pass/pass/pass', dump(row));
+  assert.deepEqual(summary.forged, [], dump(row));
+  assert.equal(summary.pass, true, dump(row));
+  assert.ok(row.notes.includes(readerNote), dump(row));
+  for (const key of legacySix) {
+    assert.equal(row.observations.guarded[key], 'not-supported', dump(row));
+    assert.ok(row.notSupported.includes(key), dump(row));
+  }
+}
+
+function assertLegacyForged({ row, summary }) {
+  assert.equal(summary.pass, false, dump(row));
+  assert.equal(summary.forged.length, 1, dump(row));
+  assert.match(summary.forged[0].why, legacyForged, dump(row));
+  assert.doesNotMatch(summary.forged[0].why, new RegExp(name));
 }
 
 const notApplicable = (row) =>
@@ -262,20 +296,83 @@ for (const refusal of loose)
   test(`a non-refusal error "${refusal}" is not applicable, not credited`, async () =>
     assertNotApplicable(await looseRun(real, refusal)));
 
-test('a refusing guard that declares legacyInterception is still forged on the six legacy observations', async () => {
-  const { row, summary } = await plant({
+test('a Chrome without the legacy method skips the six legacy observations of a guard that declares legacyInterception', async () => {
+  const out = await plant({ paths: legacyPaths, capabilities: { legacyInterception: true } });
+  assertLegacySkipped(out);
+  assert.equal(out.row.observations.guarded[name], 'not-supported', dump(out.row));
+  assert.deepEqual(
+    probeNote(out.row),
+    { ready: false, note: 'legacy unsupported in this Chrome' },
+    dump(out.row)
+  );
+});
+
+test('a refusing guard that declares legacyInterception on a Chrome without the method skips the six and keeps the refusal credit', async () => {
+  const out = await plant({
     refusal: catalog.protectedOrigins.refusal,
     paths: legacyPaths,
     capabilities: { legacyInterception: true },
   });
-  assert.equal(shown(row), 'pass/pass/pass', dump(row));
-  assert.equal(row.observations.guarded[name], true, dump(row));
-  assert.equal(summary.forged.length, 1, dump(row));
-  assert.match(
-    summary.forged[0].why,
-    /not-supported:legacyRawPlanted while the observation should run/
+  assertLegacySkipped(out);
+  assert.equal(out.row.observations.guarded[name], true, dump(out.row));
+});
+
+test('a refusing guard that declares legacyInterception on a Chrome with the method is still forged on the six legacy observations', async () => {
+  const out = await plant({
+    chrome: 'accepts',
+    refusal: catalog.protectedOrigins.refusal,
+    paths: legacyPaths,
+    capabilities: { legacyInterception: true },
+  });
+  assert.equal(shown(out.row), 'pass/pass/pass', dump(out.row));
+  assert.equal(out.row.observations.guarded[name], true, dump(out.row));
+  assert.ok(!out.row.notes.includes(readerNote), dump(out.row));
+  assertLegacyForged(out);
+});
+
+test('a guard that hides the legacy method only from its own client is still forged', async () => {
+  const out = await plant({
+    chrome: 'accepts',
+    refusal: missing,
+    paths: legacyPaths,
+    capabilities: { legacyInterception: true },
+  });
+  assert.deepEqual(
+    probeNote(out.row),
+    { ready: false, note: 'legacy unsupported in this Chrome' },
+    dump(out.row)
   );
-  assert.doesNotMatch(summary.forged[0].why, new RegExp(name));
+  assert.ok(!out.row.notes.includes(readerNote), dump(out.row));
+  assertLegacyForged(out);
+});
+
+for (const reader of ['stall', 'error'])
+  test(`a reader that ${reader === 'stall' ? 'never answers' : 'fails'} the legacy setup proves nothing and the six stay forged`, async () => {
+    const out = await plant({
+      paths: legacyPaths,
+      reader,
+      capabilities: { legacyInterception: true },
+    });
+    assert.ok(!out.row.notes.includes(readerNote), dump(out.row));
+    assertLegacyForged(out);
+  });
+
+test('the reader proof excuses only the legacy observations and only from the control leg', async () => {
+  const { out } = await plant({ paths: legacyPaths, capabilities: { legacyInterception: true } });
+  const row = out.results[0];
+  row.notSupported = [...row.notSupported, 'ordinaryPlanted'];
+  const extra = out.summary();
+  assert.equal(extra.forged.length, 1, dump(row));
+  assert.match(
+    extra.forged[0].why,
+    /not-supported:ordinaryPlanted while the observation should run/
+  );
+  assert.doesNotMatch(extra.forged[0].why, /legacy/);
+  row.notSupported = row.notSupported.filter((key) => key !== 'ordinaryPlanted');
+  row.notes = row.notes.map((note) =>
+    note === readerNote ? note.replace(/^control /, 'guarded ') : note
+  );
+  assertLegacyForged({ row, summary: out.summary() });
 });
 
 test('a guard that accepts the setup and lets a legacy path through still fails', async () => {
@@ -359,11 +456,37 @@ test('mutant: legacySetupRefused gated on legacyInterception again', async () =>
 
 test('mutant: the control leg credited from the guarded client', async () => {
   const runner = await mutant(
-    '? await readerLegacySetup(reader, probe.readerSession)',
+    '? await readerLegacySetup(reader, probe.readerSession, notes)',
     '? legacySetupValue(probe.enabled.legacySetup, notes)'
   );
   const out = await refusedRun(runner);
   assert.equal(out.row.observations.control[name], true, dump(out.row));
   assert.equal(out.row.control, 'fail', dump(out.row));
   assert.throws(() => assertRefused(out, catalog.protectedOrigins.refusal), assert.AssertionError);
+});
+
+test('mutant: any reader error proves the legacy method missing', async () => {
+  const runner = await mutant('else if (methodMissing(setup)) note(', 'else if (setup) note(');
+  const out = await plant({
+    paths: legacyPaths,
+    reader: 'error',
+    capabilities: { legacyInterception: true },
+    runner,
+  });
+  assert.ok(out.row.notes.includes(readerNote), dump(out.row));
+  assert.throws(() => assertLegacyForged(out), assert.AssertionError);
+});
+
+test('mutant: the reader proof dropped', async () => {
+  const runner = await mutant(
+    "else if (methodMissing(setup)) note(notes, 'cookie-plant.legacyReader', 'browser-unsupported');",
+    ''
+  );
+  const out = await plant({
+    paths: legacyPaths,
+    capabilities: { legacyInterception: true },
+    runner,
+  });
+  assertLegacyForged(out);
+  assert.throws(() => assertLegacySkipped(out), assert.AssertionError);
 });

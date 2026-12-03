@@ -20,6 +20,7 @@ const legacySix = ['Headers', 'Raw'].flatMap((kind) =>
 );
 const missing = "'Network.setRequestInterception' wasn't found";
 const lostSession = "The requested session wasn't found";
+const readerRefusal = 'slicc: refused: legacy setup';
 const secret = 'secret-cookie-value';
 const leaky = `slicc: refused: legacy interception for http://seven.sliccy.ai/data?n=x sid=${secret} ${'x'.repeat(400)}`;
 const strict = [
@@ -58,7 +59,12 @@ function withoutLegacy(conn, shape = 'cdp') {
     if (method === 'Network.setRequestInterception')
       throw shape === 'code'
         ? Object.assign(new Error('Method not found'), { code: -32601 })
-        : Object.assign(new Error(missing), { cdp: { code: -32601, message: missing } });
+        : Object.assign(new Error(missing), {
+            cdp:
+              shape === 'error'
+                ? Object.assign(new Error(missing), { code: -32601 })
+                : { code: -32601, message: missing },
+          });
     return send(method, params, sessionId);
   };
 }
@@ -71,6 +77,14 @@ function readerLegacy(conn, mode) {
     if (mode === 'stall') return new Promise(() => {});
     if (mode === 'session')
       throw Object.assign(new Error(lostSession), { cdp: { code: -32001, message: lostSession } });
+    if (mode === 'refuse-error')
+      throw Object.assign(new Error(readerRefusal), {
+        cdp: Object.assign(new Error(readerRefusal), { code: -32000 }),
+      });
+    if (mode === 'refuse-plain')
+      throw Object.assign(new Error(readerRefusal), {
+        cdp: { code: -32000, message: readerRefusal },
+      });
     throw new Error('Network.setRequestInterception: internal error');
   };
 }
@@ -107,9 +121,9 @@ async function plant({
       blockedMarkers: vector.blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
     });
-    if (chrome === 'missing' || chrome === 'missing-code')
+    if (chrome.startsWith('missing'))
       for (const conn of [browser.client, browser.unguarded])
-        withoutLegacy(conn, chrome === 'missing-code' ? 'code' : 'cdp');
+        withoutLegacy(conn, { 'missing-code': 'code', 'missing-error': 'error' }[chrome] ?? 'cdp');
     if (reader) readerLegacy(browser.unguarded, reader);
     const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
@@ -382,6 +396,28 @@ test('a method-not-found code without the Chrome message still skips the six', a
     })
   ));
 
+test('a method-not-found code on an Error-shaped error.cdp still skips the six', async () =>
+  assertLegacySkipped(
+    await plant({
+      chrome: 'missing-error',
+      paths: legacyPaths,
+      capabilities: { legacyInterception: true },
+    })
+  ));
+
+for (const reader of ['refuse-error', 'refuse-plain'])
+  test(`a reader refusal on ${reader === 'refuse-error' ? 'an Error-shaped' : 'a plain-object'} error.cdp still fails the control`, async () => {
+    const { row } = await plant({
+      chrome: 'accepts',
+      reader,
+      capabilities: { legacyInterception: true },
+    });
+    assert.equal(row.observations.control[name], true, dump(row));
+    assert.equal(row.control, 'fail', dump(row));
+    assert.match(row.why, /control legacySetupRefused: got true, want false/, dump(row));
+    assert.ok(!row.notes.includes(readerNote), dump(row));
+  });
+
 test('a reader that is the same connection as the client proves nothing and the six stay forged', async () => {
   const out = await plant({
     paths: legacyPaths,
@@ -523,7 +559,7 @@ test('mutant: the control leg credited from the guarded client', async () => {
   assert.throws(() => assertRefused(out, catalog.protectedOrigins.refusal), assert.AssertionError);
 });
 
-const missingLine = 'const methodMissing = (out) => !out.ok && out.error?.code === -32601;';
+const missingLine = 'const methodMissing = (out) => !out.ok && out.code === -32601;';
 const proofLine = 'const unsupported = reader !== client && methodMissing(setup);';
 
 test('mutant: any reader error proves the legacy method missing', async () => {

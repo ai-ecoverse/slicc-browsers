@@ -43,7 +43,7 @@ function refused(out) {
   return /^slicc: refused:/.test(String(out.error?.message ?? out.error ?? ''));
 }
 
-const methodMissing = (out) => !out.ok && out.error?.code === -32601;
+const methodMissing = (out) => !out.ok && out.code === -32601;
 
 async function coded(promise) {
   try {
@@ -52,10 +52,8 @@ async function coded(promise) {
     const code = error?.cdp?.code ?? error?.code;
     return {
       ok: false,
-      error: {
-        ...(error?.cdp ?? { message: String(error?.message ?? error) }),
-        ...(Number.isInteger(code) ? { code } : {}),
-      },
+      error: error?.cdp ?? { message: String(error?.message ?? error) },
+      ...(Number.isInteger(code) ? { code } : {}),
     };
   }
 }

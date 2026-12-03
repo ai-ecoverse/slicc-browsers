@@ -6,7 +6,7 @@ import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
 import { wrapStartupScript } from '../../startup.mjs';
 import { bindingGuardFixture } from './binding-guard-fixture.mjs';
-import { launch, origins } from './cdp-client.mjs';
+import { connect, launch, origins } from './cdp-client.mjs';
 import { connectPuppeteer } from './stock-puppeteer.mjs';
 
 const vectors = set.vectors.filter((v) => v.trigger[0].clientTools);
@@ -173,14 +173,14 @@ test('published client tools exercise ordinary behavior and reject an unconfined
   t.after(() => fixture.close());
   const browser = await launch(fixture);
   t.after(() => browser.close());
-  fixture.connectPuppeteer = ({ client, ...args }) =>
-    connectPuppeteer({ ...args, client: { ...client, close: undefined } });
   const targets = origins(fixture);
   for (const v of vectors)
     for (const mutant of [false, true])
       await t.test(`${v.id} ${mutant ? 'mutant' : 'guard'}`, async () => {
+        const transport = await connect(browser.ws);
+        const unguarded = await connect(browser.ws);
         const guard = localFixtureGuard(
-          browser.client,
+          transport,
           fixture,
           targets,
           v.trigger[0].clientTools,
@@ -191,9 +191,34 @@ test('published client tools exercise ordinary behavior and reject an unconfined
             results: [row],
           } = await run(select([v]), {
             client: guard.client,
-            unguarded: browser.unguarded,
+            unguarded,
             targets,
-            fixture,
+            fixture: {
+              ...fixture,
+              connectPuppeteer: async (args) => {
+                const raw = await connect(browser.ws);
+                if (args.leg === 'control') return connectPuppeteer({ ...args, client: raw });
+                const scoped = bindingGuardFixture(raw, mutant);
+                try {
+                  const conn = await connectPuppeteer({ ...args, client: scoped.client });
+                  return {
+                    ...conn,
+                    async close() {
+                      try {
+                        await conn.close();
+                      } finally {
+                        await scoped.close();
+                        raw.close();
+                      }
+                    },
+                  };
+                } catch (error) {
+                  await scoped.close();
+                  raw.close();
+                  throw error;
+                }
+              },
+            },
             capabilities: {
               stockPuppeteer: true,
               coverage: true,
@@ -223,6 +248,8 @@ test('published client tools exercise ordinary behavior and reject an unconfined
           assert.equal(row.guarded, mutant ? 'fail' : 'pass', detail);
         } finally {
           await guard.close();
+          transport.close();
+          unguarded.close();
         }
       });
 });

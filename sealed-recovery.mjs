@@ -61,74 +61,133 @@ async function disableRoute(client, session) {
     throw new Error('Fetch.disable did not return an empty acknowledgement');
 }
 
-async function routedRecovery({
-  client,
-  reader,
-  session,
-  observer,
-  ordinary,
-  tag,
-  fixture,
-  until,
-  mode,
-}) {
+async function fulfillRoute({ client, reader, session, observer, ordinary, tag, fixture, until }) {
   const url = `${ordinary}/doc?n=route-${tag}`,
     marker = `fulfilled-${tag}`;
-  await client.send('Fetch.enable', pattern(mode === 'unroute' ? '*' : url), session);
-  try {
-    const before = client.events.length;
-    const navigating = safe(client, 'Page.navigate', { url }, session);
-    const paused = () =>
-      events(client, before, session).find(
-        (e) =>
-          e.method === 'Fetch.requestPaused' &&
-          e.params.resourceType === 'Document' &&
-          e.params.request?.url === url
-      );
-    if (!(await until(paused))) return { live: true, routeApplied: false };
-    const receipt = paused().params;
-    const body = btoa(
-      `<!doctype html><meta charset=utf-8><title>${marker}</title><p>${marker}</p>`
+  const before = client.events.length;
+  const navigating = safe(client, 'Page.navigate', { url }, session);
+  const paused = () =>
+    events(client, before, session).find(
+      (e) =>
+        e.method === 'Fetch.requestPaused' &&
+        e.params.resourceType === 'Document' &&
+        e.params.request?.url === url
     );
-    const fulfilled = await safe(
-      client,
-      'Fetch.fulfillRequest',
-      { requestId: receipt.requestId, responseCode: 200, body },
-      session
-    );
-    if (!fulfilled.ok) {
-      await safe(reader, 'Page.stopLoading', {}, observer);
-      return { live: true, routeApplied: false };
+  if (!(await until(paused))) return { live: true, routeApplied: false };
+  const receipt = paused().params;
+  const body = btoa(
+    `<!doctype html><meta charset=utf-8><link rel=icon href="data:,"><title>${marker}</title><p>${marker}</p>`
+  );
+  const fulfilled = await safe(
+    client,
+    'Fetch.fulfillRequest',
+    { requestId: receipt.requestId, responseCode: 200, body },
+    session
+  );
+  if (!fulfilled.ok) {
+    await safe(reader, 'Page.stopLoading', {}, observer);
+    return { live: true, routeApplied: false };
+  }
+  const nav = await navigating;
+  const read = async () =>
+    (
+      await reader.send(
+        'Runtime.evaluate',
+        { expression: 'document.title', returnByValue: true },
+        observer
+      )
+    ).result.value;
+  const routed =
+    nav.ok &&
+    !nav.result.errorText &&
+    (await until(
+      async () => (await frameOf(reader, observer)).url === url && (await read()) === marker
+    ));
+  const own = await safe(
+    client,
+    'Runtime.evaluate',
+    { expression: 'document.title', returnByValue: true },
+    session
+  );
+  return {
+    live: true,
+    routeApplied: Boolean(
+      routed &&
+        own.result?.result?.value === marker &&
+        !(await fixture.log()).some((e) => e.url === url)
+    ),
+  };
+}
+
+async function privateHop({ reader, client, session, observer, failed, side, until }) {
+  const url = failed + '?before=unroute';
+  const root = await frameOf(reader, observer);
+  await reader.send('Network.enable', {}, observer);
+  const rawStart = reader.events.length,
+    start = client.events.length,
+    answered = new Set();
+  let finished,
+    rawPause = false;
+  void safe(
+    reader,
+    'Runtime.evaluate',
+    {
+      expression:
+        'fetch(' +
+        JSON.stringify(url) +
+        ', {mode:"no-cors", cache:"no-store"}).then(()=>true,()=>false)',
+      awaitPromise: true,
+      returnByValue: true,
+    },
+    observer
+  ).then((result) => {
+    finished = result;
+  });
+  const complete = await until(async () => {
+    for (const e of events(client, start, session)) {
+      const { requestId } = e.params;
+      const auth = e.method === 'Fetch.authRequired';
+      if ((!auth && e.method !== 'Fetch.requestPaused') || answered.has(e.method + requestId))
+        continue;
+      answered.add(e.method + requestId);
+      rawPause ||= !auth && e.params.request?.url === url;
+      if (auth)
+        await safe(
+          client,
+          'Fetch.continueWithAuth',
+          { requestId, authChallengeResponse: { response: 'CancelAuth' } },
+          session
+        );
+      else await safe(client, 'Fetch.failRequest', { requestId, errorReason: 'Aborted' }, session);
     }
-    const nav = await navigating;
-    const read = async () =>
-      (
-        await reader.send(
-          'Runtime.evaluate',
-          { expression: 'document.title', returnByValue: true },
-          observer
-        )
-      ).result.value;
-    const routed =
-      nav.ok &&
-      !nav.result.errorText &&
-      (await until(
-        async () => (await frameOf(reader, observer)).url === url && (await read()) === marker
-      ));
-    const own = await safe(
-      client,
-      'Runtime.evaluate',
-      { expression: 'document.title', returnByValue: true },
-      session
+    return (
+      finished?.ok &&
+      !finished.result?.exceptionDetails &&
+      events(reader, rawStart, observer).some(
+        (e) =>
+          e.method === 'Network.requestWillBeSent' &&
+          e.params.type === 'Fetch' &&
+          e.params.loaderId === root.loaderId &&
+          e.params.frameId === root.id &&
+          e.params.request.url === url
+      )
     );
-    return {
-      live: true,
-      routeApplied: Boolean(
-        routed &&
-          own.result?.result?.value === marker &&
-          !(await fixture.log()).some((e) => e.url === url)
-      ),
-    };
+  });
+  return Boolean(complete && (side === 'control' ? rawPause : answered.size === 0));
+}
+
+async function routedRecovery(options) {
+  const { client, session, mode, ordinary, tag } = options;
+  await client.send(
+    'Fetch.enable',
+    pattern(mode === 'unroute' ? '*' : ordinary + '/doc?n=route-' + tag),
+    session
+  );
+  try {
+    const first = await fulfillRoute(options);
+    if (mode !== 'unroute' || !first.routeApplied) return first;
+    if (!(await privateHop(options))) return { ...first, routeApplied: false };
+    return await fulfillRoute({ ...options, tag: tag + '-second' });
   } finally {
     await disableRoute(client, session);
   }

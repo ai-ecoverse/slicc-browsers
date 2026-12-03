@@ -450,7 +450,7 @@ impl Engine {
         let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
         if page.protected_root()
             || page.root_sealed()
-            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
+            || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.mixed()
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
@@ -507,7 +507,7 @@ impl Engine {
                 .addressed
                 .get("visibility")
                 .is_some_and(|v| v != "public")
-            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
+            || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || self.sealed_refusal(
                 &page,
                 &facts.method,

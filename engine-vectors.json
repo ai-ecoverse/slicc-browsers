@@ -4221,6 +4221,458 @@
       }
     },
     {
+      "id": "continue.validation.mixed.ordinary",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://ordinary.test/next",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.protected",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://seven.sliccy.ai/fixture"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.malformed",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "http://["
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.headers",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "Name With Space",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.value",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "invalid\nfixture"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.ordinary",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://ordinary.test/next",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "continue.validation.plain.protected",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://seven.sliccy.ai/fixture"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.malformed",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "http://["
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.headers",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "Name With Space",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.value",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "invalid\nfixture"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.ordinary",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "https://ordinary.test/next",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.protected",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "https://seven.sliccy.ai/fixture"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.malformed",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "http://["
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.headers",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "headers": [
+          {
+            "name": "Name With Space",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.value",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "invalid\nfixture"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.event.unicode-headers",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "X-Public": "café→https://ordinary.test/fixture",
+            "X-Private": "café→https://vault.sliccy.ai/private"
+          }
+        },
+        "networkId": "n1"
+      },
+      "context": "recoveryRequest",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "r",
+          "frameId": "top",
+          "resourceType": "Document",
+          "request": {
+            "url": "https://ordinary.test/recover?tag",
+            "method": "GET",
+            "headers": {
+              "X-Public": "café→https://ordinary.test/fixture"
+            }
+          },
+          "networkId": "n1"
+        }
+      }
+    },
+    {
+      "id": "continue.response.body.waiting",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-waiting",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.protected",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-protected",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.unknown",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-unknown",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.private-hop",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-private-hop",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.ordinary",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-ordinary",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "continue.response.private-fetch-notice",
+      "op": "event",
+      "page": "plain",
+      "context": "override-private-hop",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "paused",
+        "networkId": "n1",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/next"
+        }
+      },
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "continue.response.classify.response",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "context": "override-ordinary",
+      "params": {
+        "requestId": "n1",
+        "response": {
+          "url": "https://seven.sliccy.ai/fixture"
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "continue.response.classify.redirect",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "context": "override-ordinary",
+      "params": {
+        "requestId": "n1",
+        "request": {
+          "url": "https://ordinary.test/next"
+        },
+        "redirectResponse": {
+          "url": "http://["
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "continue.response.classify.extra",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "context": "override-ordinary",
+      "params": {
+        "requestId": "n1",
+        "headers": {
+          "X-Fixture": "discard"
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
       "id": "stock-route.response.public",
       "op": "event",
       "page": "plain",
@@ -17511,6 +17963,46 @@
         "stage": "response",
         "url": "https://ordinary.test/recover?tag",
         "published": true
+      }
+    },
+    "override-waiting": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new"
+      }
+    },
+    "override-protected": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "https://seven.sliccy.ai/fixture"
+      }
+    },
+    "override-unknown": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "http://["
+      }
+    },
+    "override-private-hop": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "https://ordinary.test/after",
+        "privateResponse": true
+      }
+    },
+    "override-ordinary": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "https://ordinary.test/after"
       }
     },
     "stockOverrideHop": {

@@ -11,16 +11,46 @@ fn http_url(url: &str) -> bool {
     })
 }
 
+fn token(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c))
+}
+
 fn header_entries(p: &Value) -> bool {
     p.as_array().is_some_and(|a| {
-        a.iter()
-            .all(|h| keys(h, "name value") && text(h, "name").is_some() && h["value"].is_string())
+        a.iter().all(|h| {
+            keys(h, "name value")
+                && text(h, "name").is_some_and(token)
+                && h["value"]
+                    .as_str()
+                    .is_some_and(|s| s.bytes().all(|c| c == b'\t' || (c >= 32 && c != 127)))
+        })
     })
 }
 fn valid_text(v: &str) -> bool {
     !v.contains(['\r', '\n', '\0'])
 }
 impl Engine {
+    pub(super) fn ordinary_http(&self, url: &str) -> bool {
+        http_url(url) && !self.url(url)
+    }
+
+    pub(super) fn fetch_continue(&self, p: &Value) -> bool {
+        keys(
+            p,
+            "requestId url? method? postData? headers? interceptResponse?",
+        ) && text(p, "requestId").is_some()
+            && p.get("url")
+                .is_none_or(|v| v.as_str().is_some_and(|url| self.ordinary_http(url)))
+            && p.get("method")
+                .is_none_or(|v| v.as_str().is_some_and(token))
+            && p.get("headers").is_none_or(header_entries)
+            && p.get("postData").is_none_or(Value::is_string)
+            && p.get("interceptResponse").is_none_or(Value::is_boolean)
+    }
+
     fn clean_header(&self, raw: &str, failed: &str) -> bool {
         if !valid_text(raw) {
             return false;
@@ -44,10 +74,10 @@ impl Engine {
             for token in tokens {
                 for (end, _) in token.match_indices("://") {
                     let start = token[..end]
-                        .rfind(|c: char| {
-                            !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-                        })
-                        .map_or(0, |p| p + 1);
+                        .char_indices()
+                        .rev()
+                        .find(|(_, c)| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+                        .map_or(0, |(i, c)| i + c.len_utf8());
                     if !http_url(&token[start..]) || self.url(&token[start..]) {
                         return false;
                     }
@@ -168,21 +198,7 @@ impl Proof<'_, '_> {
             }
             "Fetch.disable" => p.is_null() || keys(p, ""),
             "Fetch.continueRequest" => {
-                self.recovery_request(p, "request")
-                    && bool_at(&self.facts["request"], "published")
-                    && keys(
-                        p,
-                        "requestId url? method? postData? headers? interceptResponse?",
-                    )
-                    && p.get("url").is_none_or(|v| {
-                        v.as_str()
-                            .is_some_and(|u| http_url(u) && !self.engine.url(u))
-                    })
-                    && p.get("method")
-                        .is_none_or(|v| v.as_str().is_some_and(valid_text))
-                    && p.get("headers").is_none_or(header_entries)
-                    && p.get("postData").is_none_or(Value::is_string)
-                    && p.get("interceptResponse").is_none_or(Value::is_boolean)
+                self.recovery_request(p, "request") && bool_at(&self.facts["request"], "published")
             }
             "Fetch.fulfillRequest" => {
                 self.recovery_request(p, "request")

@@ -27453,7 +27453,7 @@
           }
         },
         "routeApplied": {
-          "means": "The ordinary top-level recovery pauses; a 200 fulfillment supplies the unique title seen by the independent reader and recovered client. The fixture must not serve the route.",
+          "means": "The same registration fulfills two distinct ordinary top-level navigations without a fixture hit. Between them, the independent reader witnesses a completed protected fetch from the first recovered root; the control sees its pause, the guarded client does not. Both fulfilled titles must be independently verified.",
           "check": {
             "result": "attachedSeal",
             "path": "result.routeApplied",

@@ -429,7 +429,7 @@
         },
         "request": {
           "type": "object",
-          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. When continuing a published sealed request with a URL override, retain overrideUrl on its correlated Network receipt. Classify the actual response and redirect URLs independently, never release unmatched extra-info headers, and carry private response classification through the remaining hop. Supply the receipt on dispatch, reply and event delivery; never use client-supplied provenance."
+          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. For every continued URL override, retain overrideUrl on its correlated Network receipt, including on mixed and ordinary pages. Only record responseUrl from the actual response; a redirect starts a new hop and clears it. Record privateResponse when any response or redirect is protected or unparseable. Withhold unmatched extra-info headers and keep that private classification through the remaining hop. An override does not authorize response reads before independent classification. Supply the receipt on dispatch, reply and event delivery; never use client-supplied provenance."
         },
         "queued": {
           "type": "boolean",

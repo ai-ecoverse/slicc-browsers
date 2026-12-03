@@ -528,6 +528,9 @@ impl Engine {
         addressed: &Value,
         revision: &Option<String>,
     ) -> bool {
+        if method == "Fetch.continueRequest" && !self.fetch_continue(params) {
+            return true;
+        }
         if method.starts_with("Fetch.")
             && (page.root_sealed()
                 || text(params, "frameId")
@@ -594,7 +597,7 @@ impl Engine {
         }
         if page.protected_root()
             || self.sealed_refusal(&page, &f.method, &f.params, &f.addressed, &f.page.revision)
-            || super::sealed::retained_request(&f.method, &f.params, &f.addressed)
+            || self.retained_request(&f.method, &f.params, &f.addressed)
             || f.addressed.get("visibility").is_some_and(|v| v != "public")
         {
             return Ok(Command::Refuse {

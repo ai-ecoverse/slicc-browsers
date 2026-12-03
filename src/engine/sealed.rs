@@ -1,13 +1,22 @@
 use super::dispatch::{bool_at, keys, same, text};
 use serde_json::{json, Map, Value};
 
-pub(super) fn retained_request(method: &str, params: &Value, facts: &Value) -> bool {
-    let receipt = &facts["request"];
+pub(super) fn matching_request(method: &str, params: &Value, receipt: &Value) -> bool {
     (method.starts_with("Network.") || method == "Audits.getEncodedResponse")
-        && bool_at(receipt, "sealed")
         && ["requestId", "interceptionId"]
             .iter()
             .any(|key| same(receipt, params, key))
+}
+
+impl super::Engine {
+    pub(super) fn retained_request(&self, method: &str, params: &Value, facts: &Value) -> bool {
+        let r = &facts["request"];
+        matching_request(method, params, r)
+            && (bool_at(r, "sealed")
+                || (text(r, "overrideUrl").is_some()
+                    && (bool_at(r, "privateResponse")
+                        || text(r, "responseUrl").is_none_or(|url| !self.ordinary_http(url)))))
+    }
 }
 
 pub(super) fn preload(method: &str, params: &Value, sources: &[String]) -> bool {

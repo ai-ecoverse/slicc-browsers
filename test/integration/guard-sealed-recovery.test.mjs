@@ -547,6 +547,15 @@ test('private pauses and challenges are settled privately and never acquire body
   frames.set('T', { ...frame, loaderId: 'new' });
   assert.equal(await policy.event(candidate('new-document')), null);
   frames.set('T', frame);
+  armed = false;
+  (
+    await policy.command(
+      'Fetch.enable',
+      { patterns: [{ urlPattern: '*' }], handleAuthRequests: true },
+      'S'
+    )
+  )({});
+  armed = true;
   moved = true;
   assert.equal(await policy.event(candidate('changed-during-target-read')), null);
   moved = false;
@@ -597,7 +606,7 @@ test('private pauses and challenges are settled privately and never acquire body
     'S'
   );
   fulfill({});
-  assert.equal(rendererReads, 1);
+  assert.equal(rendererReads, 2);
   assert.equal(browserReads - previous, 4);
   await assert.rejects(
     policy.command('Fetch.fulfillRequest', { requestId: 'public', responseCode: 200 }, 'S'),
@@ -642,7 +651,7 @@ test('private pauses and challenges are settled privately and never acquire body
   assert.deepEqual(off({}), {});
   assert.throws(() => off({ extra: true }), /slicc: refused/);
   assert.equal(browserReads, beforeDisable);
-  assert.equal(rendererReads, 1);
+  assert.equal(rendererReads, 2);
   resume.resolve();
   assert.equal(await racing, null);
   reader.send = read;

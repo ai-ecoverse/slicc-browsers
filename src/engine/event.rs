@@ -151,19 +151,20 @@ impl Engine {
         if pause
             && (private_destination(&p["request"]["url"])
                 || private_destination(&p["authChallenge"]["origin"])
-                || private_destination(&c["request"]["url"]))
+                || private_destination(&c["request"]["url"])
+                || (bool_at(&c["request"], "privateResponse")
+                    && text(&c["request"], "overrideUrl").is_some()
+                    && text(p, "networkId")
+                        .is_some_and(|id| Some(id) == text(&c["request"], "requestId"))))
         {
             return Ok(Event::Internal);
         }
-        if super::sealed::retained_request(&f.method, p, c)
+        if super::sealed::matching_request(&f.method, p, &c["request"])
             && text(&c["request"], "overrideUrl").is_some()
         {
-            let private = |value: &Value| {
-                value
-                    .as_str()
-                    .is_none_or(|url| url.is_empty() || self.url(url))
-            };
-            if (f.method == "Network.responseReceived" && private(&p["response"]["url"]))
+            let private = |value: &Value| value.as_str().is_none_or(|url| !self.ordinary_http(url));
+            if bool_at(&c["request"], "privateResponse")
+                || (f.method == "Network.responseReceived" && private(&p["response"]["url"]))
                 || (f.method == "Network.requestWillBeSent"
                     && (private(&p["request"]["url"])
                         || p.get("redirectResponse")
@@ -215,7 +216,7 @@ impl Engine {
             _ => None,
         };
         let delivery = || {
-            if page.root_sealed() || super::sealed::retained_request(&f.method, p, c) {
+            if page.root_sealed() || self.retained_request(&f.method, p, c) {
                 if let Some(params) = super::sealed::payload(&f.method, p) {
                     return Event::Rewrite { params };
                 }

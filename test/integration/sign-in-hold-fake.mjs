@@ -1,3 +1,4 @@
+import { createContext, runInContext } from 'node:vm';
 import { SIGN_IN_HOLD_BODY, SIGN_IN_HOLD_MARK } from '../../sign-in-hold.mjs';
 
 export const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
@@ -21,28 +22,14 @@ export function signInFake({
     popups: 0,
   };
   let next = 0;
-  let docs = 0;
-  const freshDoc = () => ({ id: ++docs, token: undefined });
-  const canonical = (url) => {
-    try {
-      return new URL(url).href;
-    } catch {
-      return String(url ?? '');
-    }
+  const docState = new WeakMap();
+  const opened = Symbol('window.open');
+  const freshDoc = (state) => {
+    const doc = {};
+    docState.set(doc, { state });
+    return doc;
   };
-  const constOf = (expression, name) => {
-    const match = new RegExp(`const ${name} = ("[^"]*")`).exec(expression);
-    return match ? JSON.parse(match[1]) : undefined;
-  };
-  const pageOf = (tab, expression) => {
-    const want = constOf(expression, 'want');
-    const token = constOf(expression, 'token');
-    const href = tab?.url ?? '';
-    const here = canonical(href);
-    const committed = here === want;
-    const initial = !here || here.startsWith('about:');
-    return { want, token, href, committed, initial };
-  };
+  const bindingOf = (expression) => /const key = "[^"]*";/.test(expression);
   const infoOf = (tab) => ({
     targetId: tab.targetId,
     type: tab.type,
@@ -69,6 +56,31 @@ export function signInFake({
   const readyOf = (tab) => {
     if (!authorizeLike(tab?.url) || tab?.markNever) return 'complete';
     return markReady(tab) ? 'complete' : 'loading';
+  };
+  const runPage = async (tab, expression) => {
+    const doc = tab.doc;
+    doc.readyState = docState.get(doc)?.state ?? readyOf(tab);
+    let protocol = '';
+    try {
+      protocol = new URL(tab.url).protocol;
+    } catch {}
+    const context = createContext({
+      document: doc,
+      location: { href: tab.url ?? '', protocol },
+      URL,
+      window: {
+        open() {
+          throw opened;
+        },
+      },
+    });
+    try {
+      const value = await runInContext(expression, context);
+      return { value: value === undefined ? undefined : JSON.parse(JSON.stringify(value)) };
+    } catch (error) {
+      if (error === opened) return { opened: true };
+      throw error;
+    }
   };
   const lostContext = () => {
     const error = new Error('Cannot find context with specified id');
@@ -216,24 +228,11 @@ export function signInFake({
         commitTab(current, Date.now());
         throw lostContext();
       }
-      const bound = constOf(expression, 'key') !== undefined;
+      const bound = Boolean(current) && bindingOf(expression);
       if (bound && !expression.includes('window.open')) {
-        if (current?.pending) commitStats.blankReads += 1;
-        const page = pageOf(current, expression);
-        if (current && page.committed && current.doc.token === undefined)
-          current.doc.token = page.token;
-        return {
-          result: {
-            type: 'object',
-            value: {
-              ready: readyOf(current),
-              href: page.href,
-              initial: page.initial,
-              committed: page.committed,
-              bound: current?.doc.token === page.token,
-            },
-          },
-        };
+        if (current.pending) commitStats.blankReads += 1;
+        const { value } = await runPage(current, expression);
+        return { result: { type: typeof value, value } };
       }
       if (expression.includes('document.readyState') && expression.includes('location.href')) {
         if (current?.pending) commitStats.blankReads += 1;
@@ -257,23 +256,10 @@ export function signInFake({
         return { result: { type: 'string', value: `${title} ${body}` } };
       }
       if (bound && expression.includes('window.open')) {
-        const page = pageOf(current, expression);
-        const same = current?.doc.token === page.token;
-        if (!page.committed || !same) {
+        const page = await runPage(current, expression);
+        if (!page.opened) {
           commitStats.staleOpens += 1;
-          return {
-            result: {
-              type: 'object',
-              value: {
-                stale: true,
-                opened: false,
-                href: page.href,
-                initial: page.initial,
-                committed: page.committed,
-                bound: same,
-              },
-            },
-          };
+          return { result: { type: typeof page.value, value: page.value } };
         }
       }
       if (expression.includes('window.open')) {
@@ -359,12 +345,26 @@ export function signInFake({
     unguarded: connect(),
     tabs,
     addTab,
-    navigate(targetId, url) {
+    navigate(targetId, url, { state } = {}) {
       const tab = tabs.get(targetId);
       if (!tab) return false;
       tab.url = url;
       tab.title = url;
-      tab.doc = freshDoc();
+      tab.doc = freshDoc(state);
+      discover('Target.targetInfoChanged', tab);
+      return true;
+    },
+    docOf: (targetId) => tabs.get(targetId)?.doc,
+    setReady(targetId, state) {
+      const doc = tabs.get(targetId)?.doc;
+      if (doc) docState.set(doc, { state });
+      return Boolean(doc);
+    },
+    restore(targetId, doc, url) {
+      const tab = tabs.get(targetId);
+      if (!tab) return false;
+      tab.doc = doc;
+      if (url) tab.url = url;
       discover('Target.targetInfoChanged', tab);
       return true;
     },

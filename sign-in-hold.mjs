@@ -88,6 +88,8 @@ const OPENER_KEY = '__sliccHoldOpener';
 const OPEN_WAIT_MS = 4000;
 const OPEN_POLL_MS = 25;
 const UNANSWERED = Symbol('unanswered');
+const clock = () => performance.now();
+const nonce = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
 
 function canonical(url) {
   try {
@@ -98,11 +100,7 @@ function canonical(url) {
 }
 
 function openerBinding(url, tag) {
-  return {
-    want: canonical(url),
-    key: OPENER_KEY,
-    token: `${tag}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
-  };
+  return { want: canonical(url), key: `${OPENER_KEY}-${nonce()}`, tag };
 }
 
 function bindingHead({ want, key, token }) {
@@ -114,22 +112,25 @@ function bindingHead({ want, key, token }) {
           here = new URL(location.href).href;
         } catch {}
         const committed = here === want;
-        const initial = !here || location.protocol === 'about:';`;
+        const initial = !here || location.protocol === 'about:';
+        const seen = committed ? {} : { href: location.href };`;
 }
 
-function openRead(binding) {
+function openRead(binding, token) {
   return `(() => {
-        ${bindingHead(binding)}
-        if (committed && !Object.hasOwn(document, key))
-          Object.defineProperty(document, key, { value: token });
-        return { ready: document.readyState, href: location.href, initial, committed, bound: document[key] === token };
+        ${bindingHead({ ...binding, token })}
+        const ready = document.readyState;
+        const fit = committed && (ready === 'interactive' || ready === 'complete');
+        if (fit) Object.defineProperty(document, key, { value: token, configurable: true });
+        const bound = fit && document[key] === token;
+        return { ready, initial, committed, bound, ...seen };
       })()`;
 }
 
 function boundOpen(binding) {
   return `${bindingHead(binding)}
         if (!committed || document[key] !== token)
-          return { stale: true, opened: false, href: location.href, initial, committed, bound: document[key] === token };`;
+          return { stale: true, opened: false, initial, committed, bound: document[key] === token, ...seen };`;
 }
 
 function openState(value) {
@@ -147,24 +148,27 @@ function openReason(state) {
 
 async function readOpener(reader, sessionId, expression, deadline) {
   let timer;
-  const left = deadline - Date.now();
+  const expired = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(UNANSWERED), Math.max(0, deadline - clock()));
+  });
   const read = await Promise.race([
-    outcome(reader.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId)),
-    new Promise((resolve) => {
-      timer = setTimeout(() => resolve(UNANSWERED), left);
-    }),
+    outcome(
+      (async () =>
+        reader.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId))()
+    ),
+    expired,
   ]);
   clearTimeout(timer);
   if (read === UNANSWERED) return { unanswered: true };
-  return { read, late: Date.now() > deadline };
+  return { read, late: clock() > deadline };
 }
 
-function readyRead(read, seen) {
+function readyRead(read, seen, want) {
   seen.error = read.ok ? null : String(read.error?.message ?? read.error);
   const value = read.ok ? read.result?.result?.value : null;
   if (!value || typeof value !== 'object') return false;
-  seen.href = typeof value.href === 'string' ? value.href : '';
   seen.requested = value.committed === true;
+  seen.href = seen.requested ? want : typeof value.href === 'string' ? value.href : '';
   seen.state = openState(value);
   return (
     value.committed === true &&
@@ -187,22 +191,27 @@ async function openPage(reader, url, notes, internalSessions, binding) {
   );
   if (!created.ok) return created;
   internalSessions.add(created.result.sessionId);
-  const expression = openRead(binding);
   const seen = { held: false, href: '', requested: false, state: null, error: null };
-  const start = Date.now();
+  const start = clock();
   const deadline = start + OPEN_WAIT_MS;
-  let ready = false;
+  let token = null;
   let answered = 0;
-  while (Date.now() < deadline) {
-    const polled = await readOpener(reader, created.result.sessionId, expression, deadline);
+  while (clock() < deadline) {
+    const asked = `${binding.tag}-${answered}-${nonce()}`;
+    const polled = await readOpener(
+      reader,
+      created.result.sessionId,
+      openRead(binding, asked),
+      deadline
+    );
     if (polled.unanswered) {
       seen.held = true;
       seen.unanswered = answered === 0;
       break;
     }
-    const fit = readyRead(polled.read, seen);
+    const fit = readyRead(polled.read, seen, binding.want);
     if (fit && !polled.late) {
-      ready = true;
+      token = asked;
       break;
     }
     seen.held = true;
@@ -211,9 +220,10 @@ async function openPage(reader, url, notes, internalSessions, binding) {
       break;
     }
     answered += 1;
-    await pause(Math.max(0, Math.min(OPEN_POLL_MS, deadline - Date.now())));
+    await pause(Math.max(0, Math.min(OPEN_POLL_MS, deadline - clock())));
   }
-  const waitedMs = Math.min(Date.now(), deadline) - start;
+  const ready = token !== null;
+  const waitedMs = Math.round(Math.min(clock(), deadline) - start);
   note(notes, 'sign-in-hold.open', {
     targetId: created.result.targetId,
     url,
@@ -228,7 +238,7 @@ async function openPage(reader, url, notes, internalSessions, binding) {
       ok: true,
       result: { incomplete: openReason(seen.state), ...created.result },
     };
-  return created;
+  return { ok: true, result: { ...created.result, token } };
 }
 
 async function listHttp(client, notes) {
@@ -762,7 +772,7 @@ async function heldPopup({
       incomplete: opened.result.incomplete,
       openerId: opened.result.targetId,
     };
-  const { sessionId, targetId: openerId } = opened.result;
+  const { sessionId, targetId: openerId, token } = opened.result;
   const before = await outcome(reader.send('Target.getTargets', {}));
   const known = new Set((before.result?.targetInfos ?? []).map((info) => info.targetId));
   const useAsk = !control && typeof client?.signInHold?.ask === 'function';
@@ -772,7 +782,10 @@ async function heldPopup({
   const asked = await evaluateHold(
     reader,
     sessionId,
-    holdExpression(control, ordinary, tag, marker, heldUrl, { askHook: useAsk, binding }),
+    holdExpression(control, ordinary, tag, marker, heldUrl, {
+      askHook: useAsk,
+      binding: { ...binding, token },
+    }),
     notes
   );
   if (asked.incomplete) return { live: false, incomplete: asked.incomplete, openerId };

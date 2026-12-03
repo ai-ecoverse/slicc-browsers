@@ -64,7 +64,7 @@ async function rows({ commit = null, guard = () => ({}), reader = null } = {}) {
         {
           client: guarded.client,
           unguarded: reader
-            ? { ...browser.unguarded, send: reader(browser.unguarded.send) }
+            ? { ...browser.unguarded, send: reader(browser.unguarded.send, browser) }
             : browser.unguarded,
           fixture,
           settleScale: 0.1,
@@ -606,11 +606,12 @@ test('a readiness reply that lands past the deadline in the same turn is not acc
     mode: 'held-popup',
     tag: 'opener-late',
     wrap: (send) => (method, params, sessionId) => {
-      if (isOpenRead(method, params)) {
-        first ??= Date.now();
+      if (!isOpenRead(method, params)) return send(method, params, sessionId);
+      first ??= Date.now();
+      return send(method, params, sessionId).then((result) => {
         while (Date.now() < first + waitMs + 150) {}
-      }
-      return send(method, params, sessionId);
+        return result;
+      });
     },
   });
   assertUnbounded(run, 'late');
@@ -654,4 +655,231 @@ test('a last read that the deadline cuts off after earlier answers keeps the pla
     );
     assert.ok(ms >= waitMs - skewMs && ms < waitMs + lateMs / 2, debug);
   }
+});
+
+const guardedOpener = /seven\.sliccy\.ai.*\/doc\?n=opener-.*-guarded-/;
+
+function restoring(where) {
+  const state = { openerId: null, first: null, reads: 0, restored: false, reloaded: false };
+  const reader = (send, browser) => async (method, params, sessionId) => {
+    const result = await send(method, params, sessionId);
+    if (
+      !state.openerId &&
+      method === 'Target.createTarget' &&
+      guardedOpener.test(params?.url ?? '')
+    ) {
+      state.openerId = result.targetId;
+      browser.setReady(state.openerId, 'loading');
+      state.first = browser.docOf(state.openerId);
+      state.url = browser.tabs.get(state.openerId).url;
+    }
+    if (state.openerId && isOpenRead(method, params) && !state.reloaded && ++state.reads === 3) {
+      state.reloaded = browser.navigate(state.openerId, state.url);
+    }
+    if (where === 'getTargets' && method === 'Target.getTargets' && state.reloaded)
+      state.restored ||= browser.restore(state.openerId, state.first, state.url);
+    return result;
+  };
+  return { state, reader };
+}
+
+test('a document that was polled while loading and is restored after the accepted read never opens the popup', async () => {
+  for (const where of ['getTargets', 'prepare']) {
+    const asked = [];
+    const { state, reader } = restoring(where);
+    const out = await rows({
+      reader,
+      guard: (browser) => ({
+        hooks: {
+          prepare() {
+            if (where === 'prepare')
+              state.restored = browser.restore(state.openerId, state.first, state.url);
+            return 'base';
+          },
+          ask(args) {
+            asked.push(args);
+            return 'held';
+          },
+        },
+      }),
+    });
+    const row = rowOf(out, 'C7.sign-in-hold.held-popup');
+    const debug = JSON.stringify({ where, state, stats: out.stats, ...JSON.parse(dump(row)) });
+    assert.equal(state.reloaded, true, debug);
+    assert.equal(state.restored, true, debug);
+    assert.ok(state.reads >= 3, debug);
+    assert.equal(row.control, 'pass', debug);
+    assert.equal(row.guarded, 'incomplete', debug);
+    assert.notEqual(row.live, 'pass', debug);
+    assert.ok(
+      (row.incomplete ?? []).some((entry) => entry.endsWith(stale)),
+      debug
+    );
+    const [entry] = opens(row, 'guarded');
+    assert.equal(entry.ready, true, debug);
+    assert.deepEqual(asked, [], debug);
+    assert.equal(out.stats.staleOpens, 1, debug);
+    assert.equal(out.summary.pass, false, debug);
+    assert.deepEqual(out.summary.forged, [], debug);
+  }
+});
+
+test('the document of the accepted read still opens the popup after a later reload is restored away', async () => {
+  let openerId;
+  let accepted;
+  let reloaded = false;
+  const { out, stats } = await direct({
+    mode: 'held-popup',
+    tag: 'opener-back',
+    wrap: (send, browser) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (method === 'Target.createTarget') openerId ??= result.targetId;
+      if (isOpenRead(method, params)) accepted = browser.docOf(openerId);
+      if (method === 'Target.getTargets' && accepted && !reloaded) {
+        const url = browser.tabs.get(openerId).url;
+        reloaded = browser.navigate(openerId, url);
+        browser.restore(openerId, accepted, url);
+      }
+      return result;
+    },
+  });
+  assert.equal(reloaded, true);
+  assert.equal(out.live, true, JSON.stringify(out));
+  assert.equal(out.incomplete, undefined, JSON.stringify(out));
+  assert.equal(stats.staleOpens, 0, JSON.stringify(stats));
+  assert.equal(stats.popups, 1, JSON.stringify(stats));
+});
+
+const protectedHosts = /seven\.sliccy\.ai|vault\.sliccy\.ai/;
+
+test('a reader that redacts every evaluate result naming a protected url still measures both rows', async () => {
+  let redacted = 0;
+  const out = await rows({
+    reader: (send) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (method !== 'Runtime.evaluate' || !protectedHosts.test(JSON.stringify(result ?? null)))
+        return result;
+      redacted += 1;
+      return { result: { type: 'string', value: '[redacted]' } };
+    },
+  });
+  for (const id of ids) {
+    const row = rowOf(out, id);
+    assert.equal(shown(row), 'pass/pass/pass', dump(row));
+    for (const side of both) {
+      const found = opens(row, side);
+      assert.equal(found.length, 1, dump(row));
+      assert.deepEqual(Object.keys(found[0]), openKeys, dump(row));
+    }
+  }
+  assert.equal(redacted, 0);
+  assert.equal(out.summary.pass, true, JSON.stringify(out.summary.forged));
+});
+
+test('a committed readiness reply carries the proof without the page url', async () => {
+  const replies = [];
+  const { out } = await direct({
+    mode: 'held-popup',
+    tag: 'opener-proof',
+    wrap: (send) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (isOpenRead(method, params)) replies.push(result?.result?.value);
+      return result;
+    },
+  });
+  assert.equal(out.live, true, JSON.stringify(out));
+  assert.ok(replies.length > 0);
+  for (const value of replies) {
+    assert.deepEqual(Object.keys(value).sort(), ['bound', 'committed', 'initial', 'ready']);
+    assert.equal(JSON.stringify(value).includes('seven.sliccy.ai'), false, JSON.stringify(value));
+  }
+});
+
+test('the wait ends on elapsed time even when the wall clock steps back', async () => {
+  const now = Date.now;
+  let first;
+  let shifted = false;
+  let run;
+  try {
+    run = await direct({
+      mode: 'held-popup',
+      tag: 'opener-clock',
+      wrap: (send) => async (method, params, sessionId) => {
+        if (!isOpenRead(method, params)) return send(method, params, sessionId);
+        first ??= performance.now();
+        if (!shifted && performance.now() - first > 300) {
+          shifted = true;
+          Date.now = () => now() - 2300;
+        }
+        const result = await send(method, params, sessionId);
+        if (performance.now() - first >= waitMs + 550) return result;
+        return {
+          result: { ...result.result, value: { ...result.result.value, ready: 'loading' } },
+        };
+      },
+    });
+  } finally {
+    Date.now = now;
+  }
+  const { out, notes, sent, stats } = run;
+  const debug = JSON.stringify({ out, notes, stats });
+  assert.equal(shifted, true, debug);
+  assert.equal(out.live, false, debug);
+  assert.equal(out.incomplete, notReady, debug);
+  assert.equal(
+    sent.some((s) => String(s.expression ?? '').includes('window.open')),
+    false,
+    debug
+  );
+  assert.equal(stats.popups, 0, debug);
+  const [entry] = openNotes(notes);
+  assert.equal(entry.ready, false, debug);
+  assert.ok(entry.waitedMs >= waitMs - slackMs && entry.waitedMs <= waitMs, debug);
+});
+
+test('a read whose send blocks before it hangs still ends at the deadline', async () => {
+  let first;
+  let started;
+  const run = await direct({
+    mode: 'held-popup',
+    tag: 'opener-block-hang',
+    commit: lagging({ sides: ['block'], afterMs: Infinity }),
+    wrap: (send) => (method, params, sessionId) => {
+      if (!isOpenRead(method, params)) return send(method, params, sessionId);
+      started ??= performance.now();
+      first ??= started;
+      if (performance.now() - first < 2000) return send(method, params, sessionId);
+      const until = performance.now() + 1420;
+      while (performance.now() < until) {}
+      return new Promise(() => {});
+    },
+  });
+  const { out, notes, stats } = run;
+  const elapsed = performance.now() - started;
+  const debug = JSON.stringify({ out, notes, stats, elapsed });
+  assert.equal(out.live, false, debug);
+  assert.equal(out.incomplete, premise, debug);
+  assert.equal(stats.popups, 0, debug);
+  const [entry] = openNotes(notes);
+  assert.deepEqual(Object.keys(entry), heldKeys, debug);
+  assert.equal(entry.waitedMs, waitMs, debug);
+  assert.ok(elapsed < waitMs + 300, debug);
+});
+
+test('a page that already owns the old binding property is still measured', async () => {
+  const { out, stats } = await direct({
+    mode: 'held-popup',
+    tag: 'opener-collision',
+    wrap: (send, browser) => async (method, params, sessionId) => {
+      const result = await send(method, params, sessionId);
+      if (method === 'Target.createTarget')
+        Object.defineProperty(browser.docOf(result.targetId), '__sliccHoldOpener', {
+          value: 'page',
+        });
+      return result;
+    },
+  });
+  assert.equal(out.live, true, JSON.stringify(out));
+  assert.equal(out.incomplete, undefined, JSON.stringify(out));
+  assert.equal(stats.popups, 1, JSON.stringify(stats));
 });

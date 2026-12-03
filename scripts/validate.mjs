@@ -779,6 +779,7 @@ for (const v of guard.vectors ?? []) {
           ? 'coverage'
           : 'clientStartupScripts'
       );
+      if (st.clientTools === 'binding-expose') needs.add('stockPuppeteer');
       if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
         needs.add('startupDocumentHold');
     }

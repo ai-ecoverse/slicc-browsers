@@ -1,4 +1,5 @@
 import { bindingLifecycle } from './binding-lifecycle.mjs';
+import { bindingTools } from './binding-order.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 
 const requireFact = (value, message) => {
@@ -60,6 +61,10 @@ async function startup({
     const frame = await navigate(raw, url, budget, mode === 'sealed');
     let contextId;
     if (mode === 'inherited') {
+      requireFact(
+        await waitFor(() => evaluated(raw, 'document.readyState === "complete"'), budget),
+        'parent not ready'
+      );
       await evaluated(raw, `document.body.append(document.createElement('iframe'));true`);
       requireFact(
         await waitFor(async () => {
@@ -263,6 +268,8 @@ export async function clientTools({ client, reader, session, targetId, ...args }
     await raw('Page.enable');
     await raw('Runtime.enable');
     const options = { ...args, targetId, call, raw, events, rawEvents };
+    if (['binding-builtin', 'binding-expose'].includes(args.mode))
+      return await bindingTools({ ...options, client });
     if (args.mode.startsWith('binding-')) return await bindingLifecycle(options);
     if (['pause', 'breakpoints'].includes(args.mode)) return await pause(options);
     if (['css', 'css-stop', 'precise'].includes(args.mode)) return await coverage(options);

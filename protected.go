@@ -68,12 +68,13 @@ type ProtectedOrigins struct {
 }
 
 type ClientStartupScripts struct {
-	Methods        []string          `json:"methods"`
-	Ordinary       string            `json:"ordinary"`
-	Install        map[string]string `json:"install"`
-	Binding        string            `json:"binding"`
-	Identifier     string            `json:"identifier"`
-	PrivateScripts string            `json:"privateScripts"`
+	Methods              []string          `json:"methods"`
+	Ordinary             string            `json:"ordinary"`
+	Install              map[string]string `json:"install"`
+	Binding              string            `json:"binding"`
+	ReservedBindingNames []string          `json:"reservedBindingNames,omitempty"`
+	Identifier           string            `json:"identifier"`
+	PrivateScripts       string            `json:"privateScripts"`
 }
 
 type Coverage struct {

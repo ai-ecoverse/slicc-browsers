@@ -72,6 +72,10 @@ test('measure first-load and median startup cost in ordinary, ten-frame and stri
   for (const scenario of ['ordinary', 'frames', 'csp']) {
     const baseline = await measure(browser.client, origins(fixture).ordinary, scenario, false);
     const wrapped = await measure(browser.client, origins(fixture).ordinary, scenario, true);
-    console.log('guard-prefix-cost', JSON.stringify({ scenario, loads: 7, baseline, wrapped }));
+    const stats = { scenario, loads: 7, baseline, wrapped };
+    console.log('guard-prefix-cost', JSON.stringify(stats));
+    await t.test('guard-prefix-cost ' + JSON.stringify(stats), () => {
+      assert.ok(stats.wrapped.perDocument.medianMs >= 0);
+    });
   }
 });

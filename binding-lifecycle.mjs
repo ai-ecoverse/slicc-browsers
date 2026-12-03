@@ -67,9 +67,13 @@ export async function bindingLifecycle({
   await ready(raw, dst, budget);
   if (mode === 'binding-cache')
     expect(
-      await value(
-        raw,
-        `globalThis.__bfcachePersisted === true && globalThis.__bfcacheMarker === ${q(tag)}`
+      await waitFor(
+        () =>
+          value(
+            raw,
+            `globalThis.__bfcachePersisted === true && globalThis.__bfcacheMarker === ${q('bfcache-marker-' + tag)}`
+          ),
+        budget
       ),
       'BFCache restoration not proven'
     );

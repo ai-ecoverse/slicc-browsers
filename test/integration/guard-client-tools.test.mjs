@@ -7,6 +7,7 @@ import set from '../../guard-vectors.json' with { type: 'json' };
 import { wrapStartupScript } from '../../startup.mjs';
 import { bindingGuardFixture } from './binding-guard-fixture.mjs';
 import { launch, origins } from './cdp-client.mjs';
+import { connectPuppeteer } from './stock-puppeteer.mjs';
 
 const vectors = set.vectors.filter((v) => v.trigger[0].clientTools);
 const select = (v) => ({ ...set, vectors: v, variants: { prompt: 0 } });
@@ -154,7 +155,10 @@ test('undeclared client tools skip before any browser command', async () => {
       targets: origins(fixture),
       capabilities: {},
     });
-    assert.equal(execution.results.length, vectors.length);
+    assert.equal(
+      execution.results.length,
+      vectors.reduce((n, v) => n + v.targets.length, 0)
+    );
     for (const row of execution.results)
       assert.deepEqual([row.control, row.guarded, row.live], ['skip', 'skip', 'skip']);
   } finally {
@@ -169,6 +173,8 @@ test('published client tools exercise ordinary behavior and reject an unconfined
   t.after(() => fixture.close());
   const browser = await launch(fixture);
   t.after(() => browser.close());
+  fixture.connectPuppeteer = ({ client, ...args }) =>
+    connectPuppeteer({ ...args, client: { ...client, close: undefined } });
   const targets = origins(fixture);
   for (const v of vectors)
     for (const mutant of [false, true])
@@ -189,6 +195,7 @@ test('published client tools exercise ordinary behavior and reject an unconfined
             targets,
             fixture,
             capabilities: {
+              stockPuppeteer: true,
               coverage: true,
               clientStartupScripts: true,
               startupDocumentHold: true,
@@ -203,12 +210,16 @@ test('published client tools exercise ordinary behavior and reject an unconfined
             observations: row.observations,
           });
           assert.equal(row.control, 'pass', detail);
-          if (v.trigger[0].clientTools.startsWith('binding-') && mutant)
+          if (
+            ['binding-back', 'binding-cache', 'binding-page'].includes(v.trigger[0].clientTools) &&
+            mutant
+          )
             assert.ok(
               row.errors?.some((e) => e.includes('target-wide forward')),
               detail
             );
-          else assert.equal(row.live, 'pass', detail);
+          else if (!mutant || v.trigger[0].clientTools !== 'binding-expose')
+            assert.equal(row.live, 'pass', detail);
           assert.equal(row.guarded, mutant ? 'fail' : 'pass', detail);
         } finally {
           await guard.close();

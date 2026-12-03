@@ -170,6 +170,131 @@
   },
   "vectors": [
     {
+      "id": "E7.binding-builtin",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-builtin",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "refused": {
+          "means": "The guarded registration received a policy refusal, not a backend error.",
+          "check": {
+            "result": "probe",
+            "path": "result.refused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "unchanged": {
+          "means": "The ordinary native fetch still returns the expected response.",
+          "check": {
+            "result": "probe",
+            "path": "result.unchanged",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The observer verified native fetch on the ordinary seed before the registration.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "refused": false,
+          "unchanged": false
+        }
+      },
+      "expected": {
+        "refused": true,
+        "unchanged": true
+      }
+    },
+    {
+      "id": "E7.binding-expose",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-expose",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts",
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "clientStartupScripts",
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "roundTrip": {
+          "means": "Unmodified Puppeteer exposes a function before navigation and calls it from the new ordinary document.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "A stock Puppeteer connection to the selected target remained healthy.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "roundTrip": true
+        }
+      },
+      "expected": {
+        "roundTrip": true
+      }
+    },
+    {
       "id": "E7.binding-page.seven",
       "family": "E",
       "kind": "cdp",

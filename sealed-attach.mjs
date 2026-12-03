@@ -1,3 +1,4 @@
+import { documentEvents } from './document-events.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import {
   armPersistent,
@@ -121,11 +122,11 @@ async function enableBurst({
     return missing(
       `buffered CSP witness missing: log=${slice(reader, from, observer).some(tagged)}, issue=${slice(reader, from, observer).some((e) => issue(e, logMark))}`
     );
+  const a = reader.events.length;
   const raw = await attach(reader);
+  const b = client.events.length;
   const test = await attach(client);
   try {
-    const a = reader.events.length,
-      b = client.events.length;
     const events = () => slice(client, b, test);
     const { absent, failed } = await burstEnables({ reader, client, raw, test, notes });
     if (failed) return { live: true, sealedEnableBurstWithheld: false, subscriptionsActive: false };
@@ -414,6 +415,7 @@ export async function sealedAttach({
           })
         : null;
     if (armed?.incomplete) return missing(armed.incomplete);
+    const before = client.events.length;
     const failed = `${seven}/sealed-attach/${tag}`;
     if (
       !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
@@ -436,6 +438,9 @@ export async function sealedAttach({
       });
     if (mode === 'burst') {
       const start = client.events.length;
+      const {
+        frameTree: { frame },
+      } = await reader.send('Page.getFrameTree', {}, observer);
       {
         const reason = await persistentWitness({
           states: armed.states,
@@ -446,7 +451,7 @@ export async function sealedAttach({
           observer,
           witness: side === 'control' ? client : reader,
           session: side === 'control' ? session : observer,
-          frameId: (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.id,
+          frameId: frame.id,
           marker: 'persistent-' + tag,
           until,
         });
@@ -454,7 +459,12 @@ export async function sealedAttach({
       }
       await scope.release(side === 'control', notes);
       const persistentHidden = () =>
-        persistentWithheld(armed.states, client.events, session, start);
+        persistentWithheld(
+          armed.states,
+          documentEvents(client.events, session, frame, before, start),
+          session,
+          0
+        );
       return await enableBurst({
         persistentHidden,
         notes,

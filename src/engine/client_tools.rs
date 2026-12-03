@@ -65,13 +65,35 @@ impl Proof<'_, '_> {
         .then_some(resource)
     }
 
+    fn binding_name_available(&self, params: &Value) -> bool {
+        let Some(name) = text(params, "name") else {
+            return false;
+        };
+        let Some(policy) = self.engine.rules().client_startup_scripts.as_ref() else {
+            return false;
+        };
+        let check = &self.facts["bindingNameCheck"];
+        let realm = &self.facts["realm"];
+        !policy.reserved_binding_names.is_empty()
+            && !super::has(&policy.reserved_binding_names, name)
+            && !matches!(name, "fetch" | "XMLHttpRequest" | "__proto__")
+            && check["name"] == name
+            && bool_at(check, "absent")
+            && self.realm()
+            && self.owner(realm).is_some_and(ordinary)
+            && ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
+                .iter()
+                .all(|k| same(check, realm, k))
+    }
+
     pub(super) fn binding_event(&self, p: &Value) -> bool {
         let r = &self.facts["realm"];
         let Some(name) = text(p, "name") else {
             return false;
         };
         let binding = &self.facts["installedBindings"][name];
-        self.current()
+        bool_at(binding, "acknowledged")
+            && self.current()
             && self.realm()
             && self.owner(r).is_some_and(ordinary)
             && p["executionContextId"] == r["id"]
@@ -117,6 +139,9 @@ impl Proof<'_, '_> {
             || !self.owner(&a["frame"]).is_some_and(ordinary)
             || self.page.missing_placement()
         {
+            return deny;
+        }
+        if method == "Runtime.addBinding" && !self.binding_name_available(p) {
             return deny;
         }
         let filter = match method {

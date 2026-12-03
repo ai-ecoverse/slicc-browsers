@@ -838,6 +838,8 @@
                 "unlock",
                 "precise",
                 "css",
+                "binding-builtin",
+                "binding-expose",
                 "binding-page",
                 "binding-back",
                 "binding-cache",

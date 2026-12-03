@@ -318,7 +318,15 @@
         "clientStartupScripts": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["methods", "ordinary", "install", "binding", "identifier", "privateScripts"],
+          "required": [
+            "methods",
+            "ordinary",
+            "install",
+            "binding",
+            "reservedBindingNames",
+            "identifier",
+            "privateScripts"
+          ],
           "properties": {
             "methods": {
               "const": [
@@ -337,9 +345,16 @@
                 "prefixed": { "$ref": "#/$defs/name" }
               }
             },
+            "reservedBindingNames": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Fixed minimum denylist: fresh Window, WorkerGlobalScope and inherited ECMAScript names. Independently require absence on the live verified realm; unknown evidence refuses."
+            },
             "binding": {
               "$ref": "#/$defs/name",
-              "description": "Target-wide registration is emulated, never forwarded. Before release install by executionContextId only. Remove every installed copy and restore any shadowed global."
+              "description": "Never forward target-wide registration. Reject name collisions. Before release, await the scoped addBinding reply and reconfirm unique context, frame and loader. A backend replay into a new renderer reusing the number is potentially misplaced, not authorization: at most an inert non-shadowing function; no bindingCalled delivery or startup release."
             },
             "identifier": { "$ref": "#/$defs/name" },
             "privateScripts": { "$ref": "#/$defs/name" }

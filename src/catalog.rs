@@ -272,6 +272,8 @@ pub struct ClientStartupScripts {
     pub ordinary: String,
     pub install: std::collections::BTreeMap<String, String>,
     pub binding: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reserved_binding_names: Vec<String>,
     pub identifier: String,
     pub private_scripts: String,
 }

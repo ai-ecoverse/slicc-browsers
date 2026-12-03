@@ -435,7 +435,11 @@
         "clientScriptIdentifier": { "type": "string", "minLength": 1 },
         "installedBindings": {
           "type": "object",
-          "description": "Current guard-owned binding receipts keyed by registered name; each binds sessionId, revision, frameId, loaderId and uniqueId for the event realm. A queued event also needs the matching observed bindingGeneration."
+          "description": "Current guard-owned binding receipts keyed by registered name. acknowledged:true is issued only after the scoped command replied and the guard reverified sessionId, revision, frameId, loaderId and uniqueId. A pending or stale receipt is never a release. A queued event also needs the matching observed bindingGeneration."
+        },
+        "bindingNameCheck": {
+          "type": "object",
+          "description": "Attestation that the named property is absent (name in globalThis is false), bound to the guard-verified sessionId, revision, frameId, loaderId and uniqueId immediately before registration. Repeat for every scoped installation. A fixed platform name always refuses."
         },
         "bindingScoped": {
           "type": "boolean",

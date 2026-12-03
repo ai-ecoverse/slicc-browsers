@@ -14,6 +14,7 @@ export const charCodeAt = method(String.prototype.charCodeAt);
 export const wellFormed = method(String.prototype.toWellFormed);
 export const startsWith = method(String.prototype.startsWith);
 export const exec = method(RegExp.prototype.exec);
+export const { isArray } = Array;
 export const includes = method(Array.prototype.includes);
 export const every = method(Array.prototype.every);
 export const weakGet = method(WeakMap.prototype.get);

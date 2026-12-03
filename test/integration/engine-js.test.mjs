@@ -34,6 +34,36 @@ test('the init-script bundle keeps its intrinsics when the page replaces globals
   ]);
 });
 
+test('invalid extra-origin configurations reject across the JS bindings and standalone matchers', async () => {
+  for (const { extraOrigins, error } of vectors.configErrors) {
+    for (const api of [wasm, js]) {
+      assert.throws(() => api.engine({ extraOrigins }), { message: error });
+      await assert.rejects(api.loadEngine({ extraOrigins }), { message: error });
+    }
+    for (const api of [protectedWasm, standalone]) {
+      assert.throws(() => api.protectedOrigins(catalog.protectedOrigins, extraOrigins), {
+        message: error,
+      });
+    }
+  }
+  for (const api of [protectedWasm, standalone]) {
+    for (const invalid of [{}, [null], [42]]) {
+      assert.throws(() => api.protectedOrigins(catalog.protectedOrigins, invalid), /extraOrigins/);
+    }
+  }
+});
+
+test('standalone extra-origin checks use the array predicate captured at import', (t) => {
+  const rules = structuredClone(catalog.protectedOrigins);
+  const extra = 'https://extra.example';
+  for (const api of [protectedWasm, standalone]) api.protectedOrigins(rules, [extra]);
+  t.mock.method(Array, 'isArray', () => false);
+  for (const api of [protectedWasm, standalone]) {
+    assert.equal(api.protectedOrigins(rules, [extra]).cookieDomain('extra.example'), true);
+    assert.throws(() => api.protectedOrigins(rules, {}), /extraOrigins must be an array/);
+  }
+});
+
 function compare(calls) {
   const config = { extraOrigins: vectors.origins };
   const a = js.engine(config);

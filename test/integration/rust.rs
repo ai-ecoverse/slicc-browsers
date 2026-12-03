@@ -170,7 +170,10 @@ fn the_protected_vectors_parse_and_round_trip() {
     assert_eq!(v.schema, slicc_browsers::SCHEMA);
     assert!(!v.origins.is_empty() && !v.urls.is_empty() && !v.targets.is_empty());
     let raw: Value = serde_json::from_str(PROTECTED).unwrap();
-    assert_eq!(strip_nulls(serde_json::to_value(&v).unwrap()), raw);
+    let all: protected::VectorsWithConfigErrors = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(all.vectors, v);
+    assert!(!all.config_errors.is_empty());
+    assert_eq!(strip_nulls(serde_json::to_value(all).unwrap()), raw);
     let openers = [
         protected::OPENER_PROTECTED,
         protected::OPENER_UNPROTECTED,
@@ -435,7 +438,9 @@ fn the_kept_origins_stay_optional() {
             "kept": true
         }]
     });
-    let mut old: Value = serde_json::from_str(PROTECTED).unwrap();
+    let mut raw: Value = serde_json::from_str(PROTECTED).unwrap();
+    raw.as_object_mut().unwrap().remove("configErrors");
+    let mut old = raw.clone();
     let fields = old.as_object_mut().unwrap();
     fields.insert("kept".into(), rows["kept"].clone());
     fields.insert("keptTargets".into(), rows["keptTargets"].clone());
@@ -458,7 +463,6 @@ fn the_kept_origins_stay_optional() {
         }]
     );
     assert_eq!(strip_nulls(serde_json::to_value(&parsed).unwrap()), old);
-    let raw: Value = serde_json::from_str(PROTECTED).unwrap();
     assert_eq!(strip_nulls(serde_json::to_value(&v).unwrap()), raw);
 }
 

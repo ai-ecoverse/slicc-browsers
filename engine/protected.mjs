@@ -4,6 +4,7 @@ import { engine, loadEngine } from '../engine.mjs';
 import {
   deref,
   forEachEntry,
+  isArray,
   list,
   mapDelete,
   mapGet,
@@ -33,11 +34,11 @@ function facts(input) {
 }
 
 export function protectedOrigins(rules, extraOrigins = []) {
-  const origins = list(
-    extraOrigins,
-    (v) => v,
-    (o) => typeof o === 'string'
-  );
+  if (!isArray(extraOrigins)) throw new TypeError('extraOrigins must be an array');
+  const origins = list(extraOrigins, (origin) => {
+    if (typeof origin !== 'string') throw new TypeError('extraOrigins entries must be strings');
+    return origin;
+  });
   const key = JSON.stringify(origins);
   let entries = weakGet(cache, rules);
   if (!entries) weakSet(cache, rules, (entries = { byOrigins: new Map(), current: null }));

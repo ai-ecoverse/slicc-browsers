@@ -400,6 +400,11 @@ test('an uninitialized instance and failed reinitialization never produce a deci
   assert.equal(typeof exchange('engine_call', request).error, 'string');
   assert.deepEqual(exchange('engine_init', '{}'), { ok: true });
   assert.deepEqual(exchange('engine_call', request), { ok: true });
+  for (const { extraOrigins, error } of vectors.configErrors) {
+    assert.deepEqual(exchange('engine_init', '{}'), { ok: true });
+    assert.deepEqual(exchange('engine_init', JSON.stringify({ extraOrigins })), { error });
+    assert.equal(typeof exchange('engine_call', request).error, 'string');
+  }
   assert.equal(typeof exchange('engine_init', '{').error, 'string');
   assert.equal(typeof exchange('engine_call', request).error, 'string');
 });

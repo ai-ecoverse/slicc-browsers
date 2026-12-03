@@ -8,6 +8,14 @@
   "unparseable": "protected",
   "unparseableRefusal": "slicc: refused: slicc can't parse this URL, so it could be a protected page",
   "origins": ["http://127.0.0.1:5710", "https://seven.example.test", "moz-extension://own.test"],
+  "configErrors": [
+    {
+      "extraOrigins": ["https://allowed.example", "https://xn--a.example.com"],
+      "error": "invalid extraOrigins[1]"
+    },
+    { "extraOrigins": ["not a URL"], "error": "invalid extraOrigins[0]" },
+    { "extraOrigins": ["data:text/plain,opaque"], "error": "invalid extraOrigins[0]" }
+  ],
   "urls": [
     { "url": "wss://seven.example.test/", "protected": true, "readOnly": true },
     { "url": "wss://seven.example.test:443/socket", "protected": true, "readOnly": true },

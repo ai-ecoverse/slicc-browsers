@@ -87,7 +87,7 @@ pub extern "C" fn engine_init(ptr: u32, len: u32) -> u64 {
         } else {
             Engine::embedded()?
         };
-        ENGINE.set(Some(base.with_extra_origins(&config.extra_origins)));
+        ENGINE.set(Some(base.try_with_extra_origins(&config.extra_origins)?));
         Ok(Value::Bool(true))
     })
 }

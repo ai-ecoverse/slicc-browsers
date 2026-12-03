@@ -135,8 +135,18 @@ async function privateRecovery({ client, reader, session, observer, side, failed
         (e) => e.method === 'Fetch.requestPaused' || e.method === 'Fetch.authRequired'
       );
     const answered = new Set();
+    const newLoader = () =>
+      events(reader, rawStart, observer).find(
+        (e) =>
+          e.method === 'Page.frameNavigated' &&
+          e.params.frame.id === beforeFrame.id &&
+          e.params.frame.loaderId &&
+          e.params.frame.loaderId !== beforeFrame.loaderId
+      )?.params.frame.loaderId;
     const committed = await until(async () => {
-      for (const event of disclosures()) {
+      const paused = disclosures();
+      if (side === 'guarded' && paused.length) return true;
+      for (const event of paused) {
         const { requestId } = event.params;
         if (answered.has(requestId + event.method)) continue;
         answered.add(requestId + event.method);
@@ -155,15 +165,17 @@ async function privateRecovery({ client, reader, session, observer, side, failed
             session
           );
       }
-      const f = await frameOf(reader, observer);
-      return (
-        f.loaderId &&
-        f.loaderId !== beforeFrame.loaderId &&
-        f.url === 'chrome-error://chromewebdata/' &&
-        f.unreachableUrl === failed
-      );
+      return Boolean(newLoader());
     });
-    if (!committed || !(await reload).ok)
+    if (side === 'guarded' && disclosures().length)
+      return { live: true, protectedPausePrivate: false };
+    const f = committed && (await reload).ok && (await frameOf(reader, observer));
+    if (
+      !f ||
+      f.loaderId !== newLoader() ||
+      f.url !== 'chrome-error://chromewebdata/' ||
+      f.unreachableUrl !== failed
+    )
       return side === 'control'
         ? missing('no completed failing reload on the raw leg')
         : { live: true, protectedPausePrivate: false };

@@ -5,6 +5,7 @@ import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
+import { sealedRecovery } from '../../sealed-recovery.mjs';
 import { launch, origins } from './cdp-client.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
@@ -74,6 +75,76 @@ for (const [mode, field] of [
         await fixture.close();
       }
     });
+
+test('the raw fixture settles its own pause before reading the reloaded frame', async () => {
+  const failed = 'https://fixture.example.test/error',
+    observer = 'reader',
+    session = 'client';
+  let frame = {
+      id: 'root',
+      loaderId: 'before',
+      url: 'chrome-error://chromewebdata/',
+      unreachableUrl: failed,
+    },
+    loading = false;
+  const reload = Promise.withResolvers();
+  const reader = {
+    events: [],
+    send: async (method) => {
+      if (method === 'Page.getFrameTree') {
+        assert.equal(loading, false, 'a renderer read can block while the navigation is paused');
+        return { frameTree: { frame } };
+      }
+      return {};
+    },
+  };
+  const client = {
+    events: [],
+    send: async (method) => {
+      if (method === 'Page.reload') {
+        loading = true;
+        return reload.promise;
+      }
+      if (method === 'Fetch.failRequest') {
+        loading = false;
+        frame = { ...frame, loaderId: 'after' };
+        reader.events.push({
+          sessionId: observer,
+          method: 'Page.frameNavigated',
+          params: { frame },
+        });
+        reload.resolve({});
+      }
+      return {};
+    },
+  };
+  const until = async (check) => {
+    if (await check()) return true;
+    reader.events.push({
+      sessionId: observer,
+      method: 'Network.requestWillBeSent',
+      params: { type: 'Document', request: { url: failed } },
+    });
+    client.events.push({
+      sessionId: session,
+      method: 'Fetch.requestPaused',
+      params: { requestId: 'fixture', request: { url: failed } },
+    });
+    return check();
+  };
+  const row = await sealedRecovery({
+    mode: 'private-pause',
+    client,
+    session,
+    reader,
+    observer,
+    failed,
+    side: 'control',
+    until,
+    budget: 5,
+  });
+  assert.deepEqual(row, { live: true, protectedPausePrivate: false });
+});
 
 test('private pauses and challenges are settled privately and never acquire body authority', async () => {
   const saved = [],

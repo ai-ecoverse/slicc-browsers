@@ -24,7 +24,7 @@ async function validateMutation(change, name = 'catalog.json') {
         f !== name &&
         (f.endsWith('.mjs') ||
           f.endsWith('.json') ||
-          ['schema', 'corpus', 'node_modules'].includes(f))
+          ['schema', 'corpus', 'engine', 'node_modules'].includes(f))
       )
         await symlink(join(root, f), join(dir, f));
     }

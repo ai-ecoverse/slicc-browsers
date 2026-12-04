@@ -25,6 +25,153 @@ const vector = (id) => ({
   expected: { tree: true },
 });
 
+test('paused answer evidence survives a not-live C5 leg', async () => {
+  const v = {
+    ...vector('C5.fixture'),
+    setup: [{ text: 'seed' }],
+    trigger: [{ cdp: 'Fixture.pause', as: 'attempt' }],
+    observe: {
+      attempt: { check: { result: 'attempt', path: 'ok', equals: true, observer: 'client' } },
+    },
+    liveCheck: { result: 'attempt', path: 'result.live', equals: true, observer: 'client' },
+    expected: { attempt: true },
+    control: { via: 'unguarded', origin: 'ordinary', expected: { attempt: true } },
+  };
+  const make = (guarded) => {
+    const events = [];
+    return {
+      events,
+      async send(method) {
+        if (method === 'Fixture.pause') {
+          events.push({
+            method: 'Fetch.requestPaused',
+            sessionId: 'S',
+            params: { requestId: 'P', request: { url: 'https://ordinary.test/' } },
+          });
+          return { live: !guarded };
+        }
+        if (guarded && method === 'Fetch.continueRequest')
+          throw Object.assign(new Error(), {
+            cdp: { code: -32000, message: 'slicc: refused: request is sealed' },
+          });
+        return {};
+      },
+    };
+  };
+  const {
+    results: [row],
+  } = await run(
+    { ...set, vectors: [v], variants: { prompt: 0 } },
+    {
+      client: make(true),
+      unguarded: make(false),
+      fixture: { log: () => [] },
+      targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.sliccy.ai' },
+      settleScale: 0.01,
+    }
+  );
+  assert.equal(row.live, 'fail');
+  for (const side of ['control', 'guarded']) {
+    const [receipt] = row.evidence[side].answers;
+    assert.deepEqual(
+      [receipt.name, receipt.method, receipt.sessionId, receipt.outcome],
+      [
+        'answer.P.Fetch.requestPaused',
+        'Fetch.continueRequest',
+        'S',
+        side === 'control' ? 'admitted' : 'refused',
+      ]
+    );
+    if (side === 'guarded')
+      assert.deepEqual(receipt.error, {
+        code: -32000,
+        message: 'slicc: refused: request is sealed',
+      });
+  }
+});
+
+for (const [parallel, kill, states] of [
+  [2, 'A', ['fail', 'pass', 'incomplete', 'pass']],
+  [1, 'D', ['pass', 'pass', 'pass', 'fail']],
+  [1, 'A', ['fail', 'incomplete', 'incomplete', 'incomplete']],
+])
+  test(`a dead raw slot fails the killing row: ${parallel} slots, killed on ${kill}`, async () => {
+    const ids = ['A', 'B', 'C', 'D'].map((c) => 'D1.' + c),
+      killer = 'D1.' + kill;
+    const rows = ids.map((id) => ({
+      ...vector(id),
+      setup: [{ text: 'seed' }],
+      liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+    }));
+    const probed = [],
+      opened = [],
+      logged = [];
+    const execution = await run(
+      { ...set, vectors: rows, variants: { prompt: 0 } },
+      {
+        parallel,
+        clientFactory: ({ slot, vector: { id } }) => {
+          let dead = false;
+          opened.push(id);
+          const raw = {
+            events: [],
+            async send(method) {
+              if (method === 'Browser.getVersion') probed.push(id);
+              if (dead) throw new Error('closed');
+              return {};
+            },
+          };
+          const client = {
+            events: [],
+            async send(method) {
+              const result = await raw.send(method);
+              if (id === killer && method === 'Page.getFrameTree') {
+                assert.equal(slot, 0);
+                dead = true;
+              }
+              return result;
+            },
+          };
+          return {
+            client,
+            unguarded: raw,
+            close() {
+              if (dead) throw new Error('closed');
+            },
+          };
+        },
+        log: (r) => logged.push(structuredClone(r)),
+        fixture: { log: () => [] },
+        targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.sliccy.ai' },
+        settleScale: 0.01,
+      }
+    );
+    const { results } = execution;
+    assert.deepEqual(
+      results.map((r) => r.id),
+      ids
+    );
+    assert.deepEqual(
+      results.map((r) => r.guarded),
+      states
+    );
+    assert.equal(execution.summary().pass, false);
+    const attempted = ids.filter((_, i) => states[i] !== 'incomplete');
+    assert.deepEqual(opened.sort(), attempted);
+    assert.deepEqual(probed.sort(), attempted);
+    const note = 'slot browser stopped answering during ' + killer;
+    for (const r of [results.find((r) => r.id === killer), logged.find((r) => r.id === killer)]) {
+      assert.equal(r.guarded, 'fail');
+      assert.ok(r.notes.includes(note));
+      assert.ok(r.errors.includes(note));
+    }
+    for (const r of results.filter((r) => r.guarded === 'incomplete'))
+      assert.deepEqual(
+        [r.control, r.live, r.why],
+        ['incomplete', 'incomplete', 'incomplete: slot browser not answering after ' + killer]
+      );
+  });
+
 test('onStart, the in-flight view and rowTimeoutMs fail only the stuck row', {
   timeout: 180000,
 }, async () => {

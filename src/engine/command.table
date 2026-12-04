@@ -41,6 +41,11 @@ Log.enable ack
 Log.disable ack
 Fetch.enable ack patterns? handleAuthRequests?
 Fetch.disable ack
+Network.emulateNetworkConditions conditions offline latency downloadThroughput uploadThroughput connectionType? packetLoss? packetQueueLength? packetReordering?
+Network.overrideNetworkState conditions offline latency downloadThroughput uploadThroughput connectionType?
+Network.emulateNetworkConditionsByRule networkRules matchedNetworkConditions offline? emulateOfflineServiceWorker?
+Network.setCacheDisabled cacheSetting cacheDisabled
+Fetch.fulfillRequest fulfill requestId responseCode responsePhrase? responseHeaders? binaryResponseHeaders? body?
 Page.bringToFront top
 Page.close top
 Page.stopLoading top
@@ -79,7 +84,7 @@ Storage.clearDataForOrigin clearOrigin origin storageTypes
 Network.getRequestPostData request requestId
 Network.getResponseBody request requestId
 Fetch.getResponseBody pauseBody requestId
-Fetch.continueRequest pause requestId
+Fetch.continueRequest pause requestId url? method? headers? postData? interceptResponse?
 Fetch.continueResponse pause requestId
 Fetch.failRequest pause requestId errorReason
 Fetch.continueWithAuth auth requestId authChallengeResponse

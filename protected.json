@@ -2280,6 +2280,38 @@
     { "domain": ".ai", "protected": true }
   ],
   "storageKeys": [
+    { "key": "http://a%2Ab.example.test/", "role": "ordinary", "protected": false },
+    { "key": "https://%2A%2A.sliccy.ai:8443/", "role": "slicc", "protected": true },
+    { "key": "chrome://a%2Ab/", "role": "browser", "protected": true },
+    { "key": "https://widget.example/^0http://a%2Ab.test", "role": "ordinary", "protected": false },
+    { "key": "https://widget.example/^0https://%2A.sliccy.ai", "role": "slicc", "protected": true },
+    {
+      "key": "https://widget.example/^41^52^6https://a%2Ab.test:8443",
+      "role": "ordinary",
+      "protected": false
+    },
+    {
+      "key": "https://widget.example/^41^52^6file://a%2Ab.test",
+      "role": "ordinary",
+      "protected": false
+    },
+    { "key": "file://a%2Ab.test/", "role": "unparseable", "protected": true },
+    {
+      "key": "https://widget.example/^0file://a%2Ab.test",
+      "role": "unparseable",
+      "protected": true
+    },
+    { "key": "http://a*b.example.test/", "role": "unparseable", "protected": true },
+    { "key": "http://a%2ab.example.test/", "role": "unparseable", "protected": true },
+    { "key": "http://a%252Ab.example.test/", "role": "unparseable", "protected": true },
+    { "key": "http://a%20b.example.test/", "role": "unparseable", "protected": true },
+    { "key": "http://a%2Ab%2Eexample.test/", "role": "unparseable", "protected": true },
+    { "key": "https://widget.example/^0http://a*b.test", "role": "unparseable", "protected": true },
+    {
+      "key": "https://widget.example/^41^52^6https://a%2ab.test",
+      "role": "unparseable",
+      "protected": true
+    },
     {
       "key": "https://widget.example/^0https://example.org:443",
       "role": "unparseable",

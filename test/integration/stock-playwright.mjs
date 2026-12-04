@@ -1,8 +1,8 @@
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { WebSocket, WebSocketServer } from 'ws';
-
 import { noteRootDelivery } from './failed-child-root-trace.mjs';
+import { publishedStockPage } from './stock-page-selection.mjs';
 
 export async function matchStockPage(page, targetId, stage) {
   const step = async (work, fail) => {
@@ -29,7 +29,14 @@ export async function matchStockPage(page, targetId, stage) {
     stage?.('extra-detached');
   }
 }
-export async function connectPlaywright({ client, targetId, rootContextDelivered, rootSelection }) {
+export async function connectPlaywright({
+  client,
+  targetId,
+  rootContextDelivered,
+  rootSelection,
+  fixturePage,
+}) {
+  const evidence = fixturePage ? publishedStockPage(targetId, fixturePage) : undefined;
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await once(server, 'listening');
   let peer,
@@ -43,6 +50,7 @@ export async function connectPlaywright({ client, targetId, rootContextDelivered
     while (peer?.readyState === WebSocket.OPEN && cursor < client.events.length) {
       const ev = client.events[cursor++];
       peer.send(JSON.stringify(ev));
+      evidence?.event(ev);
       noteRootDelivery(rootContextDelivered, ev);
     }
   };
@@ -57,7 +65,11 @@ export async function connectPlaywright({ client, targetId, rootContextDelivered
       const { id, method, params, sessionId } = JSON.parse(bytes.toString());
       let packet;
       try {
-        packet = { result: await client.send(method, params ?? {}, sessionId) };
+        const receipt = evidence?.request(method, params ?? {}, sessionId);
+        const result = await client.send(method, params ?? {}, sessionId);
+        flush();
+        receipt?.(result);
+        packet = { result };
       } catch (e) {
         refused.add(method);
         packet = { error: { code: e.cdp?.code ?? -32000, message: e.message } };
@@ -86,6 +98,12 @@ export async function connectPlaywright({ client, targetId, rootContextDelivered
       timeout: 15000,
     });
     rootSelection?.('browser-connected');
+    if (evidence) {
+      rootSelection?.('checking-published-page');
+      const selected = await evidence.select(browser);
+      rootSelection?.('published-page-selected');
+      return { ...selected, close, clean: async () => !errors.length };
+    }
     const contexts = browser.contexts();
     const selected = Promise.withResolvers();
     const candidate = (page) =>

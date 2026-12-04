@@ -23,11 +23,117 @@ import {
   stockFixtureClient,
 } from './failed-child-root-trace.mjs';
 import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
+import { publishedStockPage } from './stock-page-selection.mjs';
 import { matchStockPage } from './stock-playwright.mjs';
 
 const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
 const until = () => performance.now() + 1000;
+test('stock page selection needs unique published page, session, loader and default realm evidence', async () => {
+  const target = 'row-target',
+    sid = 'row-session',
+    wanted = {
+      id: 'root-frame',
+      loaderId: 'L',
+      url: 'https://ordinary.test/blank?n=fixture',
+      origin: 'https://ordinary.test',
+      verify: async () => true,
+    };
+  const page = { isClosed: () => false, url: () => wanted.url },
+    pages = [page],
+    browser = { contexts: () => [{ pages: () => pages }] };
+  const e = publishedStockPage(target, wanted),
+    event = (method, params, sessionId) => e.event({ method, params, sessionId });
+  const attach = (id, ss, url) =>
+    event('Target.attachedToTarget', {
+      sessionId: ss,
+      targetInfo: { type: 'page', targetId: id, url },
+    });
+  attach(target, sid, wanted.url);
+  e.request('Page.enable', {}, sid)({});
+  e.request('Runtime.enable', {}, sid)({});
+  await assert.rejects(e.select(browser), /incomplete/);
+  e.request('Page.getFrameTree', {}, sid)({ frameTree: { frame: wanted } });
+  await assert.rejects(e.select(browser), /incomplete/);
+  event(
+    'Runtime.executionContextCreated',
+    {
+      context: {
+        id: 7,
+        uniqueId: 'realm',
+        origin: wanted.origin,
+        auxData: { isDefault: true, frameId: wanted.id },
+      },
+    },
+    sid
+  );
+  const chosen = await e.select(browser);
+  assert.equal(chosen.page, page);
+  await chosen.prove(async () => {
+    const received = e.request('Runtime.evaluate', { contextId: 7 }, sid);
+    received({ result: { type: 'object', objectId: 'ordinary' } });
+    e.request(
+      'Runtime.callFunctionOn',
+      { objectId: 'ordinary' },
+      sid
+    )({ result: { type: 'string', value: 'marker' } });
+  });
+  await assert.rejects(
+    chosen.prove(async () => {}),
+    /incomplete/
+  );
+  await assert.rejects(
+    chosen.prove(async () => e.request('Runtime.evaluate', { contextId: 8 }, sid)),
+    /incomplete/
+  );
+  await assert.rejects(
+    chosen.prove(async () => e.request('Runtime.evaluate', { contextId: 7 }, 'other')),
+    /incomplete/
+  );
+  pages.push({ ...page });
+  await assert.rejects(e.select(browser), /incomplete/);
+  pages.pop();
+  attach('other', 'another', wanted.url);
+  await assert.rejects(e.select(browser), /incomplete/);
+  event('Target.targetDestroyed', { targetId: 'other' });
+  attach(target, 'duplicate', wanted.url);
+  await assert.rejects(e.select(browser), /incomplete/);
+  event('Target.detachedFromTarget', { sessionId: 'duplicate' });
+  assert.ok(chosen.valid());
+  await assert.rejects(
+    chosen.prove(async () => {
+      const release = e.request('Runtime.evaluate', { uniqueContextId: 'realm' }, sid);
+      event('Runtime.executionContextsCleared', {}, sid);
+      release({ result: { value: 'marker' } });
+    }),
+    /incomplete/
+  );
+  assert.equal(chosen.valid(), false);
+});
+test('an unanswered tree or a frame-tree reply spanning a commit cannot select a stock page', async () => {
+  const root = {
+      id: 'frame',
+      loaderId: 'current',
+      url: 'https://ordinary.test/',
+      origin: 'https://ordinary.test',
+      verify: async () => true,
+    },
+    p = publishedStockPage('T', root),
+    page = { url: () => root.url, isClosed: () => false },
+    b = { contexts: () => [{ pages: () => [page] }] };
+  const e = (method, params) => p.event({ sessionId: 's', method, params });
+  e('Target.attachedToTarget', {
+    sessionId: 's',
+    targetInfo: { type: 'page', targetId: 'T', url: root.url },
+  });
+  const stale = p.request('Page.getFrameTree', {}, 's');
+  e('Page.frameNavigated', { frame: { ...root, loaderId: 'different' } });
+  stale({ frameTree: { frame: root } });
+  e('Runtime.executionContextCreated', {
+    context: { id: 2, uniqueId: 'u', auxData: { frameId: 'frame', isDefault: true } },
+  });
+  await assert.rejects(p.select(b), /incomplete/);
+});
 test('stock bridge cleanup cannot close a borrowed runner connection', async () => {
   let closed = false;
   const c = {
@@ -307,6 +413,66 @@ test('stock evidence marks stale, refused and truncated measurements without log
     })
   );
   assert.equal(t.snapshot().control.factory, 'failed');
+});
+
+test('stock startup evidence separates the browser, an attached tab and the selected page without logging route IDs', async () => {
+  const t = rootTrace(),
+    backend = { events: [] },
+    client = {
+      events: [],
+      send: async (m, p, s) => {
+        if (s === 'tab-s') {
+          t.routeAudit(m, s, 'guard-tab');
+          t.routeAudit(m, s, 'mixed');
+          t.routeAudit(m, s, 'renderer-tree');
+          throw Object.assign(Error('fixture-private-message'), { cdp: { code: -32601 } });
+        }
+        return {};
+      },
+    };
+  t.placed('selected', { id: 'root', loaderId: 'L', url: 'https://row.test/' });
+  const stock = await t.stock(
+    { leg: 'guarded', targetId: 'selected', client },
+    backend,
+    async ({ client: wire, rootContextDelivered: seen }) => {
+      await wire.send('Target.setAutoAttach', {});
+      noteRootDelivery(seen, {
+        method: 'Target.attachedToTarget',
+        params: {
+          sessionId: 'tab-s',
+          targetInfo: { type: 'tab', targetId: 'tab-t', url: 'https://row.test/' },
+        },
+      });
+      await assert.rejects(wire.send('Target.setAutoAttach', {}, 'tab-s'));
+      noteRootDelivery(seen, {
+        method: 'Target.attachedToTarget',
+        sessionId: 'tab-s',
+        params: {
+          sessionId: 'page-s',
+          targetInfo: { type: 'page', targetId: 'selected', url: 'https://row.test/' },
+        },
+      });
+      await wire.send('Runtime.runIfWaitingForDebugger', {}, 'page-s');
+      noteRootDelivery(seen, {
+        method: 'Target.detachedFromTarget',
+        params: { sessionId: 'tab-s' },
+      });
+      return { page: {}, close: async () => {} };
+    }
+  );
+  await stock.close();
+  const r = t.snapshot().guarded.setupRoutes;
+  assert.deepEqual(
+    r.map((v) => [v.parent, v.route, v.result]),
+    [
+      [null, 'browser', 'ack'],
+      ['browser', 'tab', 'unsupported'],
+      ['tab', 'page', 'ack'],
+    ]
+  );
+  assert.deepEqual(r[1].stages, ['guard-tab', 'mixed', 'renderer-tree']);
+  assert.equal(r[2].fixture, 'target');
+  assert.doesNotMatch(JSON.stringify(r), /tab-s|tab-t|page-s|fixture-private|row\.test/);
 });
 
 test('stock diagnostic failures are capped method/outcome labels, never backend error text', async () => {

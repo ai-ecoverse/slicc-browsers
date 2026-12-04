@@ -206,6 +206,7 @@ async function chromiumCases(t, selected, stages) {
           {
             protectedOrigins: catalog.protectedOrigins,
             originReadFault: true,
+            stockRouteAudit: trace?.routeAudit,
             failedChildAudit: (a) => {
               trace?.audit(a);
               stockAdmitted ||= !!(
@@ -247,6 +248,7 @@ async function chromiumCases(t, selected, stages) {
               childOriginRead: fault.inject,
               childReplyFence,
               childRootPreflight: trace?.preflight,
+              childStockStep: trace?.step,
               stockUploadFile: fileURLToPath(
                 new URL('./fixtures/stock-upload.txt', import.meta.url)
               ),

@@ -1625,6 +1625,15 @@ function emulatedGuardPlain(browser, options = {}) {
         : method === 'Target.attachToTarget' && (await keepClosed(targetId)))
     )
       throw refusal('protected target');
+    options.stockRouteAudit?.(
+      method,
+      sessionId,
+      tabSessions.has(sessionId)
+        ? 'guard-tab'
+        : sessions.has(sessionId)
+          ? 'guard-mapped'
+          : 'guard-unmapped'
+    );
     if (
       catalog &&
       !options.catalogAttachOnly &&
@@ -2891,6 +2900,15 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         sessionId
       );
     }
+    options.stockRouteAudit?.(
+      method,
+      sessionId,
+      tabSessions.has(sessionId)
+        ? 'guard-tab'
+        : sessions.has(sessionId)
+          ? 'guard-mapped'
+          : 'guard-unmapped'
+    );
     const startup =
       options.resumeUnexposed &&
       (method === 'Runtime.runIfWaitingForDebugger' ||

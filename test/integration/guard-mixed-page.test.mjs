@@ -99,6 +99,17 @@ for (const mode of ['stock-playwright', 'stock-puppeteer'])
           mode,
           side: 'guarded',
           tag: 'fixture',
+          ordinary: top,
+          root: { id: 'root', loaderId: 'L1', url: top + '/blank?n=fixture' },
+          child: { id: 'child', loaderId: 'L2' },
+          reader: {
+            send: async () => ({
+              frameTree: {
+                frame: { id: 'root', loaderId: 'L1', url: top + '/blank?n=fixture' },
+                childFrames: [{ frame: { id: 'child', parentId: 'root', loaderId: 'L2' } }],
+              },
+            }),
+          },
           read,
           targetId,
           session: 'client',

@@ -365,6 +365,7 @@ async function stockRoot({
   raw,
   root,
   child,
+  ordinary,
 }) {
   const pw = mode === 'stock-playwright',
     factory = pw ? fixture.connectPlaywright : fixture.connectPuppeteer;
@@ -372,7 +373,51 @@ async function stockRoot({
     typeof factory === 'function' && fixture.stockUploadFile,
     'stock connection or fixture upload file unavailable'
   );
-  const stock = await factory({ client, targetId, leg: side });
+  const url = ordinary + '/blank?n=' + tag,
+    verify = async () => {
+      const { frameTree } = await raw('Page.getFrameTree');
+      return (
+        !!root.id &&
+        !!root.loaderId &&
+        root.url === url &&
+        frameTree.frame.id === root.id &&
+        frameTree.frame.loaderId === root.loaderId &&
+        frameTree.frame.url === url &&
+        frameTree.childFrames?.some(
+          (n) =>
+            n.frame.id === child.id &&
+            n.frame.loaderId === child.loaderId &&
+            n.frame.parentId === root.id
+        )
+      );
+    };
+  check(await verify(), 'stock fixture placement is not current');
+  const stock = await factory({
+    client,
+    targetId,
+    leg: side,
+    fixturePage: { id: root.id, loaderId: root.loaderId, url, origin: ordinary, verify },
+  });
+  const action = async (name, run, observed) => {
+    check(
+      (await verify()) && (!stock.valid || stock.valid()),
+      'stock fixture placement is not current'
+    );
+    fixture.childStockStep?.(side, name, 'started');
+    try {
+      const result = await run();
+      const ok = await observed(result);
+      check(
+        (await verify()) && (!stock.valid || stock.valid()),
+        'stock operation changed fixture placement'
+      );
+      fixture.childStockStep?.(side, name, ok ? 'observed' : 'mismatch');
+      return ok;
+    } catch (e) {
+      fixture.childStockStep?.(side, name, 'incomplete');
+      throw e;
+    }
+  };
   try {
     const { page } = stock;
     check(
@@ -381,31 +426,54 @@ async function stockRoot({
       ),
       'ordinary root controls not installed'
     );
-    if ((await page.evaluate(() => document.title)) !== 'top-' + tag) return false;
-    await page.click('#ordinary-click');
-    await page.locator('#ordinary-fill').fill(tag);
-    const input = await page.$('#ordinary-file');
-    try {
-      if (pw) await input.setInputFiles(fixture.stockUploadFile);
-      else await input.uploadFile(fixture.stockUploadFile);
-    } finally {
-      await input.dispose();
-    }
-    const seen = await witness(
-      "(async()=>{const f=document.querySelector('#ordinary-file').files[0];return [document.querySelector('#ordinary-click').parentNode.dataset.clicked,document.querySelector('#ordinary-fill').value,f?.name,await f?.text()]})()"
-    );
-    const { frameTree } = await raw('Page.getFrameTree');
-    check(
-      frameTree.frame.id === root.id &&
-        frameTree.frame.loaderId === root.loaderId &&
-        frameTree.childFrames?.some(
-          (n) => n.frame.id === child.id && n.frame.loaderId === child.loaderId
-        ),
-      'stock operations changed fixture placement'
-    );
+    const title = () => page.evaluate(() => document.title);
+    if (
+      !(await action(
+        'evaluate',
+        () => (stock.prove ? stock.prove(title) : title()),
+        async (value) => value === 'top-' + tag && value === (await witness('document.title'))
+      ))
+    )
+      return false;
+    if (
+      !(await action(
+        'click',
+        () => page.click('#ordinary-click'),
+        async () =>
+          (await witness(
+            "document.querySelector('#ordinary-click').parentNode.dataset.clicked"
+          )) === 'yes'
+      ))
+    )
+      return false;
+    if (
+      !(await action(
+        'fill',
+        () => page.locator('#ordinary-fill').fill(tag),
+        async () => (await witness("document.querySelector('#ordinary-fill').value")) === tag
+      ))
+    )
+      return false;
+    const upload = async () => {
+      const input = await page.$('#ordinary-file');
+      try {
+        if (pw) await input.setInputFiles(fixture.stockUploadFile);
+        else await input.uploadFile(fixture.stockUploadFile);
+      } finally {
+        await input.dispose();
+      }
+    };
     return (
-      q(seen) === q(['yes', tag, 'stock-upload.txt', 'ordinary root upload\n']) &&
-      (await stock.clean())
+      (await action(
+        'upload',
+        upload,
+        async () =>
+          q(
+            await witness(
+              "(async()=>{const f=document.querySelector('#ordinary-file').files[0];return [f?.name,await f?.text()]})()"
+            )
+          ) === q(['stock-upload.txt', 'ordinary root upload\n'])
+      )) && (await stock.clean())
     );
   } finally {
     await stock.close();

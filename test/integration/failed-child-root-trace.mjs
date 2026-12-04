@@ -19,6 +19,8 @@ const fresh = () => ({
   selection: [],
   selectionAck: false,
   stockEvaluate: 'not-run',
+  operations: { evaluate: 'not-run', click: 'not-run', fill: 'not-run', upload: 'not-run' },
+  setupRoutes: [],
   overflow: false,
 });
 export function auditDecision(audit, phase, method, p, state, decision) {
@@ -59,6 +61,22 @@ export function auditDecision(audit, phase, method, p, state, decision) {
 export function noteRootDelivery(notify, event) {
   if (!notify) return;
   const { method, sessionId: s, params: p } = event;
+  if (method === 'Target.attachedToTarget') {
+    notify(
+      'attached',
+      s,
+      p.targetInfo?.type,
+      p.sessionId,
+      p.targetInfo?.targetId,
+      undefined,
+      p.targetInfo?.url
+    );
+    return;
+  }
+  if (method === 'Target.detachedFromTarget') {
+    notify('detached', s, undefined, p.sessionId);
+    return;
+  }
   if (method === 'Runtime.executionContextCreated') {
     const c = p.context;
     notify('created', s, c.auxData?.frameId, c.id, c.uniqueId, c.auxData?.isDefault);
@@ -116,10 +134,36 @@ function errorKind(e) {
 export function rootTrace() {
   const legs = { control: fresh(), guarded: fresh() },
     placements = new Map(),
-    refresh = {};
+    refresh = {},
+    pending = new Map();
+  function routeAudit(method, sid, phase) {
+    const r = pending.get(JSON.stringify([component(method), sid]));
+    if (
+      r &&
+      !r.stages.includes(phase) &&
+      [
+        'guard-tab',
+        'guard-mapped',
+        'guard-unmapped',
+        'mixed',
+        'observer-attach',
+        'renderer-tree',
+        'renderer-tree-ok',
+        'forward',
+      ].includes(phase)
+    )
+      r.stages.push(phase);
+  }
+  function component(m) {
+    return m === 'Target.setAutoAttach'
+      ? 'auto-attach'
+      : m === 'Runtime.runIfWaitingForDebugger'
+        ? 'resume'
+        : null;
+  }
   function placed(target, frame) {
     if (placements.size < limit || placements.has(target))
-      placements.set(target, { frame: frame.id, loader: frame.loaderId });
+      placements.set(target, { frame: frame.id, loader: frame.loaderId, url: frame.url });
   }
   function audit(a) {
     if (!a.failed) return;
@@ -164,7 +208,8 @@ export function rootTrace() {
       root = placements.get(targetId),
       enabled = new Set(),
       offered = new Map(),
-      stale = new Set();
+      stale = new Set(),
+      routes = new Map();
     stage.factory = 'entered';
     stage.fixtureRoot = Boolean(root?.frame && root.loader);
     const backendStart = backend.events.length,
@@ -201,6 +246,25 @@ export function rootTrace() {
     };
     refresh[leg] = summarize;
     const delivered = (kind, s, frame, id, unique, isDefault, loader) => {
+      if (kind === 'attached') {
+        const parent = s ? (routes.get(s)?.label ?? 'unknown') : 'browser',
+          type = ['page', 'iframe', 'tab', 'browser'].includes(frame) ? frame : 'other';
+        remember(routes, id, {
+          label: type,
+          parent,
+          fixture:
+            unique === targetId
+              ? 'target'
+              : root?.url && loader === root.url
+                ? 'url-match'
+                : 'other',
+        });
+        return;
+      }
+      if (kind === 'detached') {
+        routes.delete(id);
+        return;
+      }
       if (kind === 'commit' && root && frame === root.frame && loader !== root.loader)
         remember(stale, s);
       if (kind === 'created') {
@@ -241,17 +305,39 @@ export function rootTrace() {
             [...offered.values()].some((v) => v.s === s && v.unique === p.uniqueContextId),
           use = ['Runtime.evaluate', 'Runtime.callFunctionOn'].includes(m) && (numeric || unique);
         if (use) stage.stockSelectedRoot = true;
+        let setup, keyForSetup;
+        const cmd = component(m);
+        if (cmd) {
+          const r = routes.get(s);
+          if (stage.setupRoutes.length < 24) {
+            setup = {
+              command: cmd,
+              parent: r?.parent ?? null,
+              route: s ? (r?.label ?? 'unknown') : 'browser',
+              fixture: r?.fixture ?? null,
+              result: 'pending',
+              stages: [],
+            };
+            stage.setupRoutes.push(setup);
+            keyForSetup = JSON.stringify([cmd, s]);
+            if (leg === 'guarded') pending.set(keyForSetup, setup);
+          } else stage.overflow = true;
+        }
         let result;
         try {
           result = await client.send(m, p, s);
         } catch (error) {
+          if (setup) setup.result = errorKind(error);
           const code = (wireLabels.has(m) ? m : 'other') + ':' + errorKind(error);
           if (!stage.wireFailures.includes(code)) {
             if (stage.wireFailures.length < 12) stage.wireFailures.push(code);
             else stage.overflow = true;
           }
           throw error;
+        } finally {
+          if (keyForSetup && pending.get(keyForSetup) === setup) pending.delete(keyForSetup);
         }
+        if (setup) setup.result = 'ack';
         if (m === 'Runtime.enable') stage.enableAck = true;
         if (use && !result?.exceptionDetails) stage.selectionAck = true;
         return result;
@@ -273,6 +359,8 @@ export function rootTrace() {
             'extra-detach-failed',
             'waiting-target',
             'target-selected',
+            'checking-published-page',
+            'published-page-selected',
             'page-acquired',
             'candidate-deadline',
           ].includes(label)
@@ -324,6 +412,14 @@ export function rootTrace() {
   }
   return {
     placed,
+    routeAudit,
+    step: (leg, name, state) => {
+      if (
+        Object.hasOwn(legs[leg].operations, name) &&
+        ['started', 'observed', 'mismatch', 'incomplete'].includes(state)
+      )
+        legs[leg].operations[name] = state;
+    },
     audit,
     preflight,
     stock,

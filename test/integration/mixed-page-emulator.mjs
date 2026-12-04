@@ -172,7 +172,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
   const handles = sessionReceipts(browser, send);
-  async function observe(session, measure, needNodes = false) {
+  async function observe(session, measure, needNodes = false, routeMethod) {
+    if (routeMethod) options.stockRouteAudit?.(routeMethod, session, 'observer-attach');
     const targetId = required(sessions.get(session)),
       measurementGeneration = generation(session);
     const { sessionId: privateSession } = await send('Target.attachToTarget', {
@@ -180,7 +181,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       flatten: true,
     });
     try {
+      if (routeMethod) options.stockRouteAudit?.(routeMethod, session, 'renderer-tree');
       const { frameTree } = await send('Page.getFrameTree', {}, privateSession);
+      if (routeMethod) options.stockRouteAudit?.(routeMethod, session, 'renderer-tree-ok');
       const frames = flatten(frameTree).map(
         ({ id, loaderId, parentId, url, securityOrigin, unreachableUrl }) => ({
           id,
@@ -408,7 +411,12 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       revision: before.page.revision,
     };
   }
-  async function command(method, p, session, forward) {
+  async function command(method, p, session, run) {
+    options.stockRouteAudit?.(method, session, 'mixed');
+    const forward = (...args) => {
+      options.stockRouteAudit?.(method, session, 'forward');
+      return run(...args);
+    };
     if (method !== 'Target.attachToTarget' || !guardedRoutes(options))
       return dispatch(method, p, session, forward);
     const intent = beginAttach(sessions, session, p.targetId, browser.client);
@@ -537,7 +545,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       guarded &&
       (method.startsWith('DOM.') ||
         ['Runtime.callFunctionOn', 'Runtime.getProperties', 'Runtime.evaluate'].includes(method));
-    const before = await observe(session, measure, needNodes);
+    const before = await observe(session, measure, needNodes, method);
     if (guarded && !specialized) {
       if (!document && !attribution && !before.failedChild) return forward();
       if (

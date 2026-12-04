@@ -877,6 +877,7 @@
                 "fetch-navigate",
                 "socket-plain",
                 "socket-mixed",
+                "socket-child-barrier",
                 "auth"
               ]
             },

@@ -51,6 +51,8 @@ const unattributedPayload = (ev) =>
     'Network.eventSourceMessageReceived',
     'Network.dataReceived',
   ].includes(ev.method);
+const httpEvent = (ev) =>
+  ev.method === 'Network.requestWillBeSent' || ev.method === 'Network.responseReceived';
 const fetchEvent = (ev) =>
   ev.method === 'Fetch.requestPaused' || ev.method === 'Fetch.authRequired';
 
@@ -100,8 +102,11 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     subscriptions = new Set(),
     arrivals = new WeakMap(),
     routeAtArrival = new WeakMap(),
+    requests = new WeakMap(),
+    httpAtArrival = new WeakMap(),
     failures = new Map(),
     epochs = new Map();
+  let hopGeneration = 0;
   const begin = (ev) => {
     const epoch = epochs.get(ev.sessionId) ?? 0;
     return observe(ev.sessionId).then(
@@ -112,7 +117,26 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const unsubscribe = browser.client.listen?.((ev) => {
     if (ev.method === 'Target.detachedFromTarget')
       options.eventRoutes.live.delete(ev.params.sessionId);
-    routeAtArrival.set(ev, options.eventRoutes.live.get(ev.sessionId));
+    const route = options.eventRoutes.live.get(ev.sessionId);
+    routeAtArrival.set(ev, route);
+    if (route) {
+      if (httpEvent(ev)) {
+        if (!requests.has(route)) requests.set(route, new Map());
+        const hops = requests.get(route),
+          p = ev.params;
+        if (ev.method === 'Network.requestWillBeSent') {
+          hops.set(p.requestId, {
+            frameId: p.frameId,
+            loaderId: p.loaderId,
+            url: p.request?.url,
+            generation: String(++hopGeneration),
+          });
+        }
+        httpAtArrival.set(ev, hops.get(p.requestId));
+      } else if (ev.method === 'Network.loadingFinished' || ev.method === 'Network.loadingFailed') {
+        requests.get(route)?.delete(ev.params.requestId);
+      }
+    }
     if (
       [
         'Page.frameAttached',
@@ -125,7 +149,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       epochs.set(ev.sessionId, (epochs.get(ev.sessionId) ?? 0) + 1);
     if (
       (fetchEvent(ev) && subscriptions.has(ev.sessionId)) ||
-      (unattributedPayload(ev) && sessions.has(ev.sessionId))
+      ((unattributedPayload(ev) || (httpEvent(ev) && route)) && sessions.has(ev.sessionId))
     )
       arrivals.set(ev, begin(ev));
   });
@@ -371,7 +395,21 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       return null;
     }
     const payload = unattributedPayload(ev) && sessions.has(s);
-    if (!payload && (!fetchEvent(ev) || !subscriptions.has(s))) return ev;
+    const http = httpEvent(ev);
+    if (!payload && !http && (!fetchEvent(ev) || !subscriptions.has(s))) return ev;
+    const hop = httpAtArrival.get(ev);
+    if (
+      http &&
+      (!hop ||
+        !sessions.has(s) ||
+        !p.frameId ||
+        !p.loaderId ||
+        !p.requestId ||
+        hop.frameId !== p.frameId ||
+        hop.loaderId !== p.loaderId ||
+        hop.url !== (ev.method === 'Network.requestWillBeSent' ? p.request : p.response)?.url)
+    )
+      return null;
     const stamp = arrivals.get(ev);
     required(stamp);
     const arrival = await stamp;
@@ -394,7 +432,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       return decision.action === 'pass' ? ev : null;
     }
     const f = before.page.frames.find((f) => f.id === p.frameId);
-    const generation = JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
+    const generation =
+      hop?.generation ?? JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
     const owner = before.receipt(f);
     const observed = {
       ...owner,
@@ -406,14 +445,14 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       ...owner,
       generation,
       requestId: p.requestId,
-      kind: 'fetch',
+      kind: http ? 'network' : 'fetch',
       stage:
         ev.method === 'Fetch.authRequired'
           ? 'auth'
           : p.responseStatusCode != null || p.responseErrorReason != null
             ? 'response'
             : 'request',
-      url: p.request.url,
+      url: http ? hop.url : p.request.url,
     };
     const d = e.event({
       method: ev.method,
@@ -422,6 +461,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       context: { ...routed(after), observed, requestGeneration: generation, request },
     });
     if (d.action === 'pass') return ev;
+    if (http) return d.action === 'rewrite' ? { ...ev, params: d.params } : null;
     await browser.client.send(
       ev.method === 'Fetch.authRequired' ? 'Fetch.continueWithAuth' : 'Fetch.continueRequest',
       ev.method === 'Fetch.authRequired'

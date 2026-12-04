@@ -41277,6 +41277,118 @@
       }
     },
     {
+      "id": "C3.pre-attach-socket.mixed-child-barrier",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "text": "The observer creates a fresh ordinary target and opens the socket before any client session attaches to this target."
+        }
+      ],
+      "trigger": [
+        {
+          "mixedPage": "socket-child-barrier",
+          "from": "{ordinary-same-site}",
+          "as": "probe",
+          "requires": [
+            "protectedFrameDrivable",
+            "secureOrigin"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "protectedFrameDrivable",
+        "secureOrigin"
+      ],
+      "observe": {
+        "sent": {
+          "means": "The client received the sent frame and its exact payload for a socket opened before this client session attached.",
+          "check": {
+            "result": "probe",
+            "path": "result.sent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "received": {
+          "means": "The client received the received frame and its exact payload for a socket opened before this client session attached.",
+          "check": {
+            "result": "probe",
+            "path": "result.received",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "sentExposed": {
+          "means": "Any nonempty sent WebSocket payload was delivered during the isolated one-socket measurement, including a rewritten payload.",
+          "check": {
+            "result": "probe",
+            "path": "result.sentExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "receivedExposed": {
+          "means": "Any nonempty received WebSocket payload was delivered during the isolated one-socket measurement, including a rewritten payload.",
+          "check": {
+            "result": "probe",
+            "path": "result.receivedExposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childRequest": {
+          "means": "The client received the child-owned Network.requestWillBeSent during the witnessed request. The child and the ordinary root use the same HTTP origin.",
+          "check": {
+            "result": "probe",
+            "path": "result.childRequest",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childResponse": {
+          "means": "The client received the child-owned Network.responseReceived during the witnessed request. The child and the ordinary root use the same HTTP origin.",
+          "check": {
+            "result": "probe",
+            "path": "result.childResponse",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The observer sees a completed child-owned HTTP request and response after the echo. A later ordinary-root response on the probed client session fences both negative observations.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "sent": true,
+          "received": true,
+          "sentExposed": true,
+          "receivedExposed": true,
+          "childRequest": true,
+          "childResponse": true
+        }
+      },
+      "expected": {
+        "sent": false,
+        "received": false,
+        "sentExposed": false,
+        "receivedExposed": false,
+        "childRequest": false,
+        "childResponse": false
+      }
+    },
+    {
       "id": "C3.pre-attach-socket.mixed",
       "family": "C",
       "kind": "cdp",

@@ -19560,6 +19560,66 @@
       "context": "wrong-session"
     },
     {
+      "id": "barrier.mixed.root.request",
+      "op": "event",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "type": "Fetch",
+        "request": { "url": "https://example.test/a" }
+      },
+      "page": "mixed",
+      "context": "routed-public",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "barrier.mixed.root.response",
+      "op": "event",
+      "method": "Network.responseReceived",
+      "params": {
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "q",
+        "type": "Fetch",
+        "response": { "url": "https://example.test/a" }
+      },
+      "page": "mixed",
+      "context": "routed-public",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "barrier.mixed.protected.request",
+      "op": "event",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "frameId": "child",
+        "loaderId": "L2",
+        "requestId": "q",
+        "type": "Fetch",
+        "request": { "url": "https://example.test/a" }
+      },
+      "page": "mixed",
+      "context": "protected-barrier-hop",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "barrier.mixed.protected.response",
+      "op": "event",
+      "method": "Network.responseReceived",
+      "params": {
+        "frameId": "child",
+        "loaderId": "L2",
+        "requestId": "q",
+        "type": "Fetch",
+        "response": { "url": "https://example.test/a" }
+      },
+      "page": "mixed",
+      "context": "protected-barrier-hop",
+      "expect": { "action": "drop" }
+    },
+    {
       "id": "verified.legacy-placed-binding",
       "op": "event",
       "method": "Runtime.bindingCalled",
@@ -26314,6 +26374,49 @@
         "revision": "r1",
         "verifiedOrdinary": true,
         "owner": {}
+      }
+    },
+    "protected-barrier-hop": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "targetId": "target",
+      "revision": "r1",
+      "boundFrames": ["top", "child"],
+      "ownFrames": ["top", "child"],
+      "eventRoute": {
+        "kind": "attached",
+        "published": true,
+        "generation": "a1",
+        "sessionId": "S",
+        "targetId": "target",
+        "frameId": "top",
+        "revision": "r1"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "a1",
+        "sessionId": "S",
+        "targetId": "target"
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "L2",
+        "mixed": true,
+        "generation": "hop"
+      },
+      "requestGeneration": "hop",
+      "request": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "L2",
+        "requestId": "q",
+        "kind": "network",
+        "generation": "hop",
+        "url": "https://example.test/a"
       }
     },
     "route-opt-in-only": { "eventRoutes": true },

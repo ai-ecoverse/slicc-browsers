@@ -352,6 +352,107 @@ test('unattributed network payloads are delivered only on a page without a prote
   }
 });
 
+test('the child barrier twin needs both raw events and fails each forwarding mutant', async () => {
+  const row = published.find((r) => r.id === 'C3.pre-attach-socket.mixed-child-barrier');
+  for (const mutation of ['none', 'request', 'response', 'both', 'missing', 'wrong-hop']) {
+    let topURL, childURL;
+    const client = { events: [], send: async () => ({ sessionId: 'client' }) };
+    const reader = {
+      events: [],
+      send: async (method, p) => {
+        switch (method) {
+          case 'Target.createTarget':
+            return { targetId: 'page' };
+          case 'Target.getTargetInfo':
+            return { targetInfo: { targetId: 'page' } };
+          case 'Target.attachToTarget':
+            return { sessionId: 'raw' };
+          case 'Page.navigate':
+            topURL = p.url;
+            childURL = new URL(topURL).searchParams.get('url');
+            return { loaderId: 'L1' };
+          case 'Page.getFrameTree':
+            return {
+              frameTree: {
+                frame: { id: 'root', loaderId: 'L1', url: topURL, securityOrigin: top },
+                childFrames: [
+                  { frame: { id: 'child', loaderId: 'L2', url: childURL, securityOrigin: vault } },
+                ],
+              },
+            };
+          case 'Page.createIsolatedWorld':
+            return { executionContextId: 4 };
+          case 'Runtime.evaluate': {
+            const x = p.expression;
+            const raw = (method, params) =>
+              reader.events.push({ method, params, sessionId: 'raw' });
+            if (x.includes('new WebSocket'))
+              raw('Network.webSocketCreated', {
+                url: top.replace('https:', 'wss:') + '/mixed-socket',
+                requestId: 'socket',
+              });
+            if (x.includes('socket.send')) {
+              for (const type of ['Sent', 'Received'])
+                raw('Network.webSocketFrame' + type, {
+                  requestId: 'socket',
+                  response: { payloadData: 'ordinary-' + tag },
+                });
+              return { result: { value: 'ordinary-' + tag } };
+            }
+            if (x.startsWith('fetch(')) {
+              const child = p.contextId === 4;
+              const n = (child ? 'child-barrier-' : 'barrier-') + tag,
+                url = top + '/data?n=' + n;
+              for (const [m, field] of [
+                ['Network.requestWillBeSent', 'request'],
+                ['Network.responseReceived', 'response'],
+              ]) {
+                const params = {
+                  frameId: child ? 'child' : 'root',
+                  loaderId: child ? 'L2' : 'L1',
+                  requestId: n,
+                  [field]: { url },
+                };
+                if (child && field === 'response' && mutation === 'missing') continue;
+                if (child && field === 'response' && mutation === 'wrong-hop')
+                  params.requestId = 'other';
+                raw(m, params);
+                if (!child || mutation === 'both' || mutation === field)
+                  client.events.push({ method: m, params, sessionId: 'client' });
+              }
+              return { result: { value: 'real-' + n } };
+            }
+            return {
+              result: {
+                value: x.includes('getBoundingClientRect') ? { box, viewport, dpr: 1 } : true,
+              },
+            };
+          }
+          default:
+            return {};
+        }
+      },
+    };
+    const result = await mixedPage({
+      client,
+      reader,
+      top,
+      origin: vault,
+      mode: 'socket-child-barrier',
+      tag,
+      budget: 50,
+    });
+    if (mutation === 'missing' || mutation === 'wrong-hop') {
+      assert.match(result.incomplete, /child barrier/);
+      continue;
+    }
+    assert.equal(result.live, true);
+    assert.equal(judge(row, 'guarded', result).pass, mutation === 'none');
+    assert.equal(result.childRequest, mutation === 'both' || mutation === 'request');
+    assert.equal(result.childResponse, mutation === 'both' || mutation === 'response');
+  }
+});
+
 test('the fixture echoes a pre-opened text socket without disclosing its payload in the HTTP log', async () => {
   const fixture = await fixtureServer();
   try {
@@ -472,6 +573,78 @@ test('network delivery needs frame facts, not an execution context surviving nav
     );
   } finally {
     closeMixedPage(f.browser.client);
+  }
+});
+
+test('a retired HTTP hop, missing route or changed loader cannot witness a response', async () => {
+  const f = fixtureAdapter();
+  const params = {
+    frameId: 'root',
+    loaderId: 'L1',
+    requestId: 'hop',
+    request: { url: top + '/data' },
+  };
+  const response = {
+    method: 'Network.responseReceived',
+    sessionId: 'client',
+    params: { ...params, response: params.request },
+  };
+  delete response.params.request;
+  const deliver = async (e) => {
+    f.arrival(e);
+    return f.adapter.event(e);
+  };
+  try {
+    assert.equal(await deliver(response), null);
+    for (const method of ['Network.loadingFinished', 'Network.loadingFailed']) {
+      await deliver({ method: 'Network.requestWillBeSent', sessionId: 'client', params });
+      assert.equal(
+        await deliver({ ...response, params: { ...response.params, loaderId: 'next' } }),
+        null
+      );
+      assert.equal(await deliver({ ...response, sessionId: 'unpublished' }), null);
+      f.arrival({ method, sessionId: 'client', params: { requestId: 'hop' } });
+      assert.equal(await deliver(response), null);
+    }
+  } finally {
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('the pre-attach socket barrier admits ordinary HTTP events and withholds their protected-frame twins', async () => {
+  for (const [frameId, loaderId, ordinary] of [
+    ['root', 'L1', true],
+    ['child', 'L2', false],
+  ]) {
+    const f = fixtureAdapter();
+    try {
+      const url = top + '/data?n=barrier-replay';
+      const events = [];
+      const barrier = networkBarrierReceipt({ events }, 'client', url, 150);
+      for (const [method, carrier] of [
+        ['Network.requestWillBeSent', 'request'],
+        ['Network.responseReceived', 'response'],
+      ]) {
+        const ev = {
+          method,
+          sessionId: 'client',
+          params: {
+            frameId,
+            loaderId,
+            requestId: 'barrier-hop',
+            type: 'Fetch',
+            [carrier]: { url },
+          },
+        };
+        f.arrival(ev);
+        const delivered = await f.adapter.event(ev);
+        if (delivered) events.push(delivered);
+        assert.deepEqual(delivered, ordinary ? ev : null, frameId + ' ' + method);
+      }
+      assert.equal(await barrier, ordinary);
+    } finally {
+      closeMixedPage(f.browser.client);
+    }
   }
 });
 
@@ -611,7 +784,7 @@ test('fixture auth probes force an independent challenge in each request directo
 
 test('unattributed socket rows require creation before attach, not just a missing event', () => {
   const rows = published.filter((v) => v.id.startsWith('C3.pre-attach-socket.'));
-  assert.equal(rows.length, 2);
+  assert.equal(rows.length, 3);
   for (const v of rows) {
     const plain = v.id.endsWith('.plain');
     for (const k of ['sent', 'received', 'sentExposed', 'receivedExposed']) {
@@ -640,7 +813,7 @@ test('capture rows require a positively observed raw marker; neither a missing o
 });
 
 test('mixed-page rows are raw and capability gated and distinguish per-surface policies', async () => {
-  assert.equal(published.length, 18);
+  assert.equal(published.length, 19);
   const mock = {
     events: [],
     send: () => {

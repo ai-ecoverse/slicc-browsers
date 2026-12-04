@@ -20,6 +20,8 @@ export function openTranscript(fixture, name, options) {
 
 const ordinary = 'https://echo.sliccy.ai';
 const protectedOrigin = 'https://vault.sliccy.ai';
+const secretUrl = (tag) =>
+  protectedOrigin + '/path-' + tag + '?q=query-' + tag + '#fragment-' + tag;
 const event = (sessionId, method, params) => ({ sessionId, method, params });
 const same = (a, b) => {
   if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return a === b;
@@ -30,8 +32,9 @@ const same = (a, b) => {
   );
 };
 
-function created(session, id, uniqueId, frameId, origin, named = false) {
+function created(session, id, uniqueId, frameId, origin, named = false, marker) {
   const auxData = { isDefault: !named };
+  if (marker) auxData.description = marker;
   if (frameId !== undefined) auxData.frameId = frameId;
   return event(session, 'Runtime.executionContextCreated', {
     context: { id, uniqueId, origin, name: named ? 'slicc-replay' : '', auxData },
@@ -86,7 +89,8 @@ function timeline(name, seed, r) {
     id: child,
     parentId: root.id,
     loaderId: tag + '-child-loader',
-    url: protectedOrigin + '/child',
+    url: secretUrl(tag),
+    name: 'title-' + tag,
     securityOrigin: protectedOrigin,
   };
   const steps = [
@@ -109,9 +113,11 @@ function timeline(name, seed, r) {
       nav(s, {
         id: root.id,
         loaderId: tag + '-next',
-        url: protectedOrigin + '/next',
+        url: secretUrl(tag),
+        name: 'title-' + tag,
         securityOrigin: protectedOrigin,
-      })
+      }),
+      'drop'
     );
     for (const e of call(tag + '-after')) put(e, 'drop');
   } else if (name === 'foreign-target' || name === 'unrecorded-session') {
@@ -127,7 +133,7 @@ function routeSteps(name, r, root, tag, nav, put) {
   const popup = {
     id: tag + '-popup',
     loaderId: tag + '-popup-loader',
-    url: (name === 'foreign-target' ? ordinary : protectedOrigin) + '/popup',
+    url: name === 'foreign-target' ? ordinary + '/popup' : secretUrl(tag),
   };
   put(
     event(undefined, 'Target.targetCreated', {
@@ -135,11 +141,12 @@ function routeSteps(name, r, root, tag, nav, put) {
         targetId: popup.id,
         type: 'page',
         url: popup.url,
-        title: '',
+        title: name === 'unrecorded-session' ? 'title-' + tag : '',
         attached: false,
         openerId: tag,
       },
-    })
+    }),
+    name === 'unrecorded-session' ? 'redact' : 'setup'
   );
   if (name === 'foreign-target') {
     put(
@@ -167,7 +174,9 @@ function routeSteps(name, r, root, tag, nav, put) {
       17,
       tag + '-other-frame',
       name === 'foreign-target' ? root.id : popup.id,
-      ordinary
+      ordinary,
+      false,
+      'context-content-' + tag
     ),
     'drop'
   );
@@ -183,6 +192,7 @@ function frameSteps(name, r, child, root, tag, secret, nav, put) {
     put(
       nav(s, {
         ...secret,
+        name: '',
         url: ordinary + '/child',
         securityOrigin: ordinary,
         loaderId: tag + '-ordinary-child',
@@ -194,7 +204,8 @@ function frameSteps(name, r, child, root, tag, secret, nav, put) {
     tag + '-hidden',
     name === 'missing-frame' ? undefined : child,
     ordinary,
-    true
+    true,
+    'context-content-' + tag
   );
   put(hidden, name === 'private-only' ? 'private' : 'drop');
   if (name === 'private-only') put(nav(s, secret), 'drop');
@@ -204,28 +215,65 @@ function frameSteps(name, r, child, root, tag, secret, nav, put) {
   if (name !== 'known-protected' && name !== 'private-only') put(nav(s, secret), 'drop');
 }
 
+function contentMarkers({ params }) {
+  const url = params.frame?.url ?? params.targetInfo?.url;
+  const markers = [
+    params.frame?.name,
+    params.targetInfo?.title,
+    params.context?.auxData?.description,
+    params.payload,
+    params.args?.[0]?.value,
+    params.exceptionDetails?.text,
+    params.object?.value,
+    params.message?.text,
+    params.entry?.text,
+  ];
+  if (url) {
+    const parsed = new URL(url);
+    markers.push(
+      url,
+      parsed.pathname.slice(1),
+      ...parsed.searchParams.values(),
+      parsed.hash.slice(1)
+    );
+  }
+  return markers.filter(Boolean);
+}
+
+function exposes(event, { raw, markers }) {
+  if (raw.method === event.method && same(raw.params, event.params)) return true;
+  const content = JSON.stringify(event);
+  return markers.some((marker) => content.includes(marker));
+}
+
 async function measureEvents(r, steps, wire, side, budget) {
   let leaked = false;
   const withheld = [];
-  const scan = (window) =>
-    window.some((actual) =>
-      withheld.some((raw) => raw.method === actual.method && same(raw.params, actual.params))
-    );
+  const scan = (from) =>
+    r.client.events
+      .slice(from)
+      .some((actual, offset) =>
+        withheld.some((record) => from + offset >= record.start && exposes(actual, record))
+      );
   for (const [raw, verdict] of steps) {
     const from = wire.length,
       start = r.client.events.length;
     const envelope = structuredClone(raw);
     if (envelope.sessionId === undefined) delete envelope.sessionId;
-    if (verdict === 'drop' || verdict === 'private') withheld.push(envelope);
+    if (['drop', 'private', 'redact'].includes(verdict))
+      withheld.push({ raw: envelope, start, markers: contentMarkers(envelope) });
     await within(r.emit(structuredClone(envelope)), budget, 'emit ' + raw.method);
     await within(r.drain(), budget, 'drain ' + raw.method);
     if (!wire.slice(from).some((m) => same(m, envelope)))
       return { reason: 'unwitnessed backend delivery: ' + raw.method };
     const window = r.client.events.slice(start);
-    if (scan(window)) leaked = true;
+    if (scan(start)) leaked = true;
     const observed = window.filter((e) => e.method === raw.method);
     const exact = observed.some((e) => same(e, envelope));
-    if ((verdict === 'pass' || (verdict === 'drop' && side === 'control')) && !exact)
+    if (
+      (verdict === 'pass' || (['drop', 'redact'].includes(verdict) && side === 'control')) &&
+      !exact
+    )
       return { reason: 'public positive control missing: ' + raw.method };
     if (
       verdict === 'attach' &&
@@ -238,7 +286,7 @@ async function measureEvents(r, steps, wire, side, budget) {
       return { reason: 'ordinary popup attachment was not published' };
     if ((verdict === 'drop' || verdict === 'private') && observed.length) leaked = true;
   }
-  return { leaks: () => leaked || scan(r.client.events) };
+  return { leaks: () => leaked || scan(0) };
 }
 
 export async function eventTranscript(fixture, side, name, tag, budget) {

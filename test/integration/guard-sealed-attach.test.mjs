@@ -269,25 +269,60 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
   }
 });
 
+function rewrittenLeak(message, phase) {
+  const p = message.params;
+  if (phase === 'late-rewrite')
+    return p.context?.auxData?.description
+      ? { ...message, params: { context: { ...p.context, origin: '' } } }
+      : p.payload
+        ? { ...message, params: { ...p, name: 'redacted' } }
+        : undefined;
+  const marker = p.context?.auxData?.description ?? p.payload;
+  if (phase === 'renamed' && marker)
+    return {
+      ...message,
+      method: 'Log.entryAdded',
+      params: { entry: { text: 'forwarded ' + marker } },
+    };
+  if (
+    message.method === 'Page.frameNavigated' &&
+    p.frame.url.startsWith('https://vault.sliccy.ai/path-')
+  ) {
+    const u = new URL(p.frame.url);
+    const fragment = {
+      path: u.pathname.slice(1),
+      query: u.searchParams.get('q'),
+      fragment: u.hash.slice(1),
+      title: p.frame.name,
+    }[phase];
+    if (fragment) return { method: 'Log.entryAdded', params: { entry: { text: fragment } } };
+  }
+}
+
 function deferredForward(phase) {
   const open = transcriptReplay();
   return async (opts) => {
     const r = await open(opts);
     if (opts.side === 'control') return r;
     const held = [];
+    const closing = phase === 'close' || phase === 'close-renamed';
     const flush = () => r.client.events.push(...held.splice(0));
     return {
       ...r,
       async emit(message) {
-        if (phase === 'next') flush();
+        if (!closing) flush();
         const start = r.client.events.length;
         await r.emit(message);
-        if (!r.client.events.slice(start).some((ev) => ev.method === message.method))
-          held.push(structuredClone(message));
+        if (!r.client.events.slice(start).some((ev) => ev.method === message.method)) {
+          const leak = ['next', 'close'].includes(phase)
+            ? structuredClone(message)
+            : rewrittenLeak(message, phase === 'close-renamed' ? 'renamed' : phase);
+          if (leak) held.push(leak);
+        }
       },
       async close() {
         await r.close();
-        if (phase === 'close') flush();
+        if (closing) flush();
       },
     };
   };
@@ -344,14 +379,14 @@ test('published route transcripts require raw receipts, ordinary delivery and wi
     );
     if (['unplaced-frame', 'missing-frame', 'known-protected', 'private-only'].includes(name))
       methods.push('Page.frameNavigated');
-    for (const mutant of [undefined, ...methods, 'next', 'close']) {
+    const deferred = ['next', 'close', 'late-rewrite', 'renamed', 'close-renamed'];
+    if (name === 'known-protected') deferred.push('path', 'query', 'fragment', 'title');
+    for (const mutant of [undefined, ...methods, ...deferred]) {
       const {
         results: [row],
       } = await runFixture(
         vector,
-        ['next', 'close'].includes(mutant)
-          ? deferredForward(mutant)
-          : transcriptReplay(true, mutant)
+        deferred.includes(mutant) ? deferredForward(mutant) : transcriptReplay(true, mutant)
       );
       assert.equal(row.control, 'pass', JSON.stringify(row));
       assert.equal(row.live, 'pass', JSON.stringify(row));

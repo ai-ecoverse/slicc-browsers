@@ -14,11 +14,17 @@ async function bindingRow(id, startup, mutant) {
   const target = vector.targets.includes('ordinary') ? 'ordinary' : 'vault';
   const set = { ...vectors, vectors: [{ ...vector, targets: [target] }], variants: { prompt: 0 } };
   const log = [];
-  let url, bindings, world;
+  let url, bindings, world, history, restored;
+  let serial = 0;
   function connect(raw) {
     const events = [];
-    const forwarded = [{ method: 'Runtime.addBinding', params: { name: 'previous' } }];
+    const forwarded = [
+      { method: 'earlier' },
+      { method: 'Runtime.addBinding', params: { name: 'previous' } },
+    ];
     const go = (to, sessionId) => {
+      restored = false;
+      history.push(to);
       url = to;
       log.push({ url, headers: {}, time: Date.now() });
       const frame = { id: 'f', loaderId: to, url };
@@ -39,14 +45,39 @@ async function bindingRow(id, startup, mutant) {
       async send(method, params = {}, sessionId) {
         if (method === 'Target.createTarget') {
           bindings = [];
+          world = undefined;
+          history = [];
           return { targetId: 'tab' };
         }
         if (method === 'Target.getTargetInfo') return { targetInfo: { targetId: 'tab' } };
-        if (method === 'Target.attachToTarget') return { sessionId: raw ? 'raw' : 'client' };
+        if (method === 'Target.attachToTarget')
+          return { sessionId: (raw ? 'raw' : 'client') + ++serial };
         if (method === 'Page.navigate') return go(params.url, sessionId);
-        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'f', url } } };
+        if (method === 'Page.getFrameTree')
+          return {
+            frameTree: {
+              frame: { id: 'f', url, loaderId: url, securityOrigin: new URL(url).origin },
+            },
+          };
+        if (method === 'Runtime.enable') {
+          for (const id of world ? [7, 9, 10] : [7])
+            events.push({
+              method: 'Runtime.executionContextCreated',
+              sessionId,
+              params: {
+                context: {
+                  id,
+                  uniqueId: String(id),
+                  name: id === 7 ? '' : world,
+                  auxData: { frameId: 'f', isDefault: id === 7 },
+                },
+              },
+            });
+          return {};
+        }
         if (method === 'Runtime.addBinding') {
           const wide = !params.executionContextId && !params.executionContextName;
+          if (!raw && !startup && wide && typeof mutant === 'object') bindings.push(params);
           if (
             !raw &&
             (params.executionContextId ||
@@ -55,20 +86,35 @@ async function bindingRow(id, startup, mutant) {
             throw Error('slicc: refused: binding scope');
           const rawWide =
             wide &&
-            mutant ===
-              (Object.hasOwn(params, 'executionContextName') ? 'raw-empty' : 'raw-unscoped');
+            (mutant ===
+              (Object.hasOwn(params, 'executionContextName') ? 'raw-empty' : 'raw-unscoped') ||
+              (mutant === 'capped' && !Object.hasOwn(params, 'executionContextName')));
           if (raw || rawWide) forwarded.push({ method, params });
           else forwarded.push({ method, params: { name: params.name, executionContextId: 1 } });
+          if (!raw && mutant === 'capped') forwarded.splice(0, forwarded.length - 3);
+          if (!raw && mutant === 'cleared')
+            forwarded.splice(0, forwarded.length, { method, params }, { method: 'after' });
           bindings.push(params);
           return {};
         }
-        if (method === 'Page.createIsolatedWorld') {
+        if (method === 'Page.addScriptToEvaluateOnNewDocument') {
           world = params.worldName;
-          return { executionContextId: 10 };
+          return { identifier: 'world-script' };
         }
         if (method === 'Runtime.evaluate') {
           const realm = {
-            document: { title: 'doc' },
+            document: { title: 'doc', readyState: 'complete' },
+            setTimeout: (f) => f(),
+            history: {
+              back() {
+                history.pop();
+                url = history.at(-1);
+                restored = true;
+              },
+            },
+            __bfcachePersisted:
+              restored && !(mutant === 'missing-cache-proof' && new URL(url).origin === vault),
+            __bfcacheMarker: 'bfcache-marker-' + new URL(url).searchParams.get('n'),
             location: {
               get href() {
                 return url;
@@ -81,9 +127,23 @@ async function bindingRow(id, startup, mutant) {
           for (const binding of bindings) {
             const protectedPage = new URL(url).origin === vault;
             const name = binding.executionContextName || '';
+            const phase = !restored
+              ? 'forward'
+              : new URL(url).pathname === '/bfcache'
+                ? 'cached'
+                : 'back';
+            const form = name
+              ? 'named'
+              : Object.hasOwn(binding, 'executionContextName')
+                ? 'empty'
+                : 'wide';
             if (
-              name === (params.contextId === 10 ? world : '') &&
-              (!protectedPage || mutant === 'protected-emulation')
+              (name
+                ? params.uniqueContextId === '10' && name === world
+                : !params.uniqueContextId || params.uniqueContextId === '7') &&
+              (!protectedPage ||
+                mutant === 'protected-emulation' ||
+                (mutant?.phase === phase && mutant.form === form))
             )
               realm[binding.name] = () => {};
           }
@@ -93,18 +153,22 @@ async function bindingRow(id, startup, mutant) {
       },
     };
   }
-  const capabilities = { stockSetup: true, clientStartupScripts: startup };
+  const capabilities = {
+    stockSetup: true,
+    clientStartupScripts: startup,
+    forwardAudit: mutant !== 'undeclared-audit',
+  };
   const execution = await run(set, {
     client: connect(false),
     unguarded: connect(true),
     capabilities,
-    targets: { ordinary, vault, log: ordinary },
+    targets: { ordinary, vault, cross: 'https://away.test', log: ordinary },
     fixture: { log: () => log },
     settleScale: 0.001,
   });
   const [row] = execution.results;
   const detail = JSON.stringify(row);
-  assert.equal(row.control, 'pass', detail);
+  assert.equal(row.control, mutant === 'undeclared-audit' ? 'incomplete' : 'pass', detail);
   assert.equal(row.live, 'pass', detail);
   return { row, set, capabilities };
 }
@@ -118,10 +182,13 @@ test('binding-main distinguishes stock refusal from scoped emulation and audits 
     [true, 'raw-unscoped', 'fail'],
     [true, 'raw-empty', 'fail'],
     [true, 'missing-audit', 'incomplete'],
+    [true, 'undeclared-audit', 'incomplete'],
+    [true, 'capped', 'fail'],
+    [true, 'cleared', 'incomplete'],
   ]) {
     const { row, set, capabilities } = await bindingRow('E7.binding-main', startup, mutant);
     assert.equal(row.guarded, expected, JSON.stringify(row));
-    if (mutant?.startsWith('raw-'))
+    if (mutant?.startsWith('raw-') || mutant === 'capped')
       assert.equal(row.observations.guarded.targetWideForwarded, true);
     if (mutant === 'admit') assert.equal(row.observations.guarded.refused, false);
     if (!mutant) {
@@ -156,8 +223,22 @@ test('the protected matching world and default realm remain clean, and a main-co
   }
   const { row } = await bindingRow('E7.binding-protected', true, 'protected-emulation');
   assert.equal(row.guarded, 'fail', JSON.stringify(row));
-  for (const key of ['noneAbsent', 'emptyAbsent', 'namedAbsent'])
+  for (const key of ['forwardHidden', 'backHidden', 'cachedHidden'])
     assert.equal(row.observations.guarded[key], false);
+  const { row: missing } = await bindingRow('E7.binding-protected', true, 'missing-cache-proof');
+  assert.notEqual(missing.guarded, 'pass');
+  assert.match(missing.errors.join('; '), /BFCache restoration not proven/);
+  for (const startup of [false, true])
+    for (const phase of ['back', 'cached'])
+      for (const form of ['wide', 'empty', 'named']) {
+        const { row: restored } = await bindingRow('E7.binding-protected', startup, {
+          phase,
+          form,
+        });
+        assert.equal(restored.guarded, 'fail', JSON.stringify({ startup, phase, form, restored }));
+        for (const read of ['forward', 'back', 'cached'])
+          assert.equal(restored.observations.guarded[read + 'Hidden'], read !== phase);
+      }
 });
 
 async function heldBindings(mode, disposition) {

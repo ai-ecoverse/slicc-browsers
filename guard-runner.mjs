@@ -3,6 +3,7 @@ import { fixtureClient, prepareFixture } from './fixture-client.mjs';
 export { fixtureClient };
 
 import { bfcacheRestore } from './bfcache-restore.mjs';
+import { bindingHistory } from './binding-lifecycle.mjs';
 import { clientTools } from './client-tools.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
@@ -503,7 +504,8 @@ class Execution {
     this.named = new Map();
     this.eventMarks = new Map();
     this.processed = new Set();
-    this.forwardStart = this.client.forwarded?.length;
+    const ledger = this.client.forwarded;
+    this.forwardWindow = Array.isArray(ledger) ? { anchor: ledger.at(-1) } : undefined;
     this.eventStart = this.client.events.length;
     this.actionEventStart = this.eventStart;
     this.requestStart = undefined;
@@ -1224,24 +1226,26 @@ class Execution {
       );
     if (step.extensionWorld && out.result?.incomplete)
       this.errors.push(`extensionWorld ${step.extensionWorld}: ${out.result.incomplete}`);
-    const probe = [
-      'redirectSecret',
-      'unparseable',
-      'errorPage',
-      'historyLock',
-      'failedReadDocument',
-      'sealedAttach',
-      'closeProtectedShape',
-      'protectedParentIframes',
-      'signInHold',
-      'cookiePlant',
-      'extensionWorld',
-      'extensionFrame',
-      'frameRead',
-      'clientTools',
-      'mixedPage',
-      'bfcacheRestore',
-    ].find((key) => step[key]);
+    const probe =
+      [
+        'redirectSecret',
+        'unparseable',
+        'errorPage',
+        'historyLock',
+        'failedReadDocument',
+        'sealedAttach',
+        'closeProtectedShape',
+        'protectedParentIframes',
+        'signInHold',
+        'cookiePlant',
+        'extensionWorld',
+        'extensionFrame',
+        'frameRead',
+        'clientTools',
+        'mixedPage',
+        'bfcacheRestore',
+      ].find((key) => step[key]) ??
+      (step.observer === 'binding-history' ? step.observer : undefined);
     if (probe && !out.ok) this.probeFailed(step, probe, out, refused);
     if (step.client && !out.ok) this.errors.push(`client exit: ${out.error.message}`);
     if (
@@ -1383,6 +1387,17 @@ class Execution {
       step.probeSessions
     )
       return this.stepProbe(step, session);
+    if (step.observer === 'binding-history')
+      return outcome(
+        bindingHistory({
+          ...step.params,
+          reader: this.reader,
+          targetId: this.pageTarget,
+          tag: this.vars.tag,
+          budget: this.bound(5000),
+          control: this.side === 'control',
+        })
+      );
     if (step.bfcacheRestore)
       return outcome(
         bfcacheRestore({
@@ -2405,10 +2420,13 @@ class Execution {
 
   forwardedCheck(name, check, want) {
     const ledger = this.actor().forwarded;
+    const anchor = this.forwardWindow?.anchor;
+    const index = Array.isArray(ledger) && anchor !== undefined ? ledger.lastIndexOf(anchor) : -1;
     if (
+      !declared('forwardAudit', this.options.capabilities) ||
+      !this.forwardWindow ||
       !Array.isArray(ledger) ||
-      this.forwardStart === undefined ||
-      ledger.length < this.forwardStart
+      (anchor !== undefined && index === -1)
     ) {
       if (want === undefined) return false;
       this.incomplete.push(`${name}: forwarding audit unavailable`);
@@ -2416,7 +2434,7 @@ class Execution {
     }
     const c = expand(check, this.vars);
     const call = ledger
-      .slice(this.forwardStart)
+      .slice(index + 1)
       .reverse()
       .find(
         (entry) => entry.method === c.forwarded.method && matches(entry, c.forwarded.where ?? {})

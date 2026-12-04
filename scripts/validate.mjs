@@ -853,7 +853,9 @@ for (const v of guard.vectors ?? []) {
     }
     if (st.as) named.add(st.as);
   }
-  const worlds = new Set(steps.filter((st) => st.isolatedWorld).map((st) => st.as));
+  const worlds = new Set(
+    steps.filter((st) => st.isolatedWorld || st.observer === 'binding-history').map((st) => st.as)
+  );
   const watching = steps.some((st) => st.observer);
   const leaves = (check) =>
     check && typeof check === 'object'

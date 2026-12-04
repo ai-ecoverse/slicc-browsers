@@ -240,6 +240,7 @@ test('Puppeteer file selectors must still name the same ordinary input before a 
     file = fileURLToPath(fixture),
     effects = new Map();
   let mapped = 11,
+    adopted = false,
     rootLoader = 'L1',
     routeLoader = 'L1',
     duringFrame,
@@ -262,7 +263,7 @@ test('Puppeteer file selectors must still name the same ordinary input before a 
           nodeName: '#document',
           nodeType: 9,
           children: [
-            { nodeId: 2, backendNodeId: 11, nodeName: 'INPUT', nodeType: 1 },
+            { nodeId: 2, backendNodeId: adopted ? 91 : 11, nodeName: 'INPUT', nodeType: 1 },
             { nodeId: 3, backendNodeId: 12, nodeName: 'INPUT', nodeType: 1 },
             {
               nodeId: 4,
@@ -275,7 +276,9 @@ test('Puppeteer file selectors must still name the same ordinary input before a 
                 backendNodeId: 14,
                 nodeType: 9,
                 nodeName: '#document',
-                children: [{ nodeId: 6, backendNodeId: 91, nodeName: 'INPUT', nodeType: 1 }],
+                children: [
+                  { nodeId: 6, backendNodeId: adopted ? 11 : 91, nodeName: 'INPUT', nodeType: 1 },
+                ],
               },
             },
           ],
@@ -332,6 +335,9 @@ test('Puppeteer file selectors must still name the same ordinary input before a 
     };
     await refused({ ...pair, backendNodeId: 12 });
     await refused({ ...pair, backendNodeId: 91 });
+    adopted = true;
+    await refused();
+    adopted = false;
     await refused({ ...pair, objectId: 'missing' });
     await assert.rejects(
       f.adapter.command(
@@ -363,6 +369,13 @@ test('Puppeteer file selectors must still name the same ordinary input before a 
     mapped = 12;
     await refused();
     mapped = 11;
+    duringFrame = () => {
+      f.setFault(false);
+      f.setFault(true);
+    };
+    await refused();
+    duringFrame = undefined;
+    await issue();
     routeLoader = 'new-route-loader';
     await refused();
     routeLoader = 'L1';

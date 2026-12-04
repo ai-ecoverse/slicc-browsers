@@ -1,4 +1,5 @@
 import { documentEvents, priorContextReceipts } from './document-events.mjs';
+import { engine } from './engine/engine-js.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import {
   armPersistent,
@@ -8,6 +9,7 @@ import {
   persistentWitness,
 } from './persistent-subscriptions.mjs';
 import { sealedContentEvent } from './sealed-events.mjs';
+import { sealedRecovery } from './sealed-recovery.mjs';
 
 const domains = ['Page', 'Network', 'Runtime', 'Log', 'DOM', 'CSS', 'Audits'];
 const types = [
@@ -78,7 +80,64 @@ async function burstEnables({ client, reader, raw, test, notes }) {
   }
   return { absent, failed };
 }
-async function enableBurst({
+let staleDocument;
+
+const sameSeal = (frame, root, failed) =>
+  frame?.id === root.id &&
+  frame.loaderId === root.loaderId &&
+  frame.parentId === undefined &&
+  frame.url === 'chrome-error://chromewebdata/' &&
+  frame.securityOrigin === '://' &&
+  frame.unreachableUrl === failed;
+
+const projectedRoot = (frame, root, origin) =>
+  frame?.id === root.id &&
+  frame.loaderId === root.loaderId &&
+  frame.parentId === undefined &&
+  frame.unreachableUrl === origin &&
+  ((frame.url === origin && frame.securityOrigin === '') ||
+    (frame.url === 'chrome-error://chromewebdata/' && frame.securityOrigin === '://'));
+
+async function within(pending, budget, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + ' timed out')), budget);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function burstFence(client, reader, test, raw, root, failed, side, budget) {
+  const deadline = Date.now() + budget;
+  const run = async () => {
+    const read = () => client.send('Page.getFrameTree', {}, test);
+    let out = await outcome(read());
+    if (
+      !out.ok &&
+      side === 'guarded' &&
+      out.error?.code === -32000 &&
+      out.error.message === (staleDocument ??= engine().refusal('session.changed')) &&
+      Date.now() < deadline
+    )
+      out = await outcome(read());
+    if (!out.ok) throw new Error(out.error.message);
+    const frame = out.result?.frameTree?.frame;
+    const origin = new URL(failed).origin;
+    if (side === 'control' ? !sameSeal(frame, root, failed) : !projectedRoot(frame, root, origin))
+      throw new Error('sealed burst fence did not return the current sealed root');
+    const current = await reader.send('Page.getFrameTree', {}, raw);
+    if (!sameSeal(current.frameTree?.frame, root, failed) || Date.now() > deadline)
+      throw new Error('sealed burst fence lost the current document');
+  };
+  await within(run(), budget, 'sealed burst fence');
+}
+
+export async function enableBurst({
   client,
   reader,
   targetId,
@@ -87,6 +146,8 @@ async function enableBurst({
   side,
   tag,
   ordinary,
+  failedURL,
+  budget,
   persistentHidden,
   notes,
 }) {
@@ -132,6 +193,10 @@ async function enableBurst({
     if (failed) return { live: true, sealedEnableBurstWithheld: false, subscriptionsActive: false };
     const required = types.filter((method) => !absent.has(method.split('.')[0]));
     if (!required.length) return missing('no supported enable burst');
+    const root = (await reader.send('Page.getFrameTree', {}, raw)).frameTree?.frame;
+    if (!root?.id || !root.loaderId || !sameSeal(root, root, failedURL))
+      return missing('no sealed root before document.open');
+    const openedAt = reader.events.length;
     const rewritten = await reader.send(
       'Runtime.evaluate',
       {
@@ -150,9 +215,17 @@ async function enableBurst({
       return missing(
         `raw enable replay missing: ${types.filter((method) => !slice(reader, a, raw).some((e) => e.method === method)).join(', ') || 'tagged CSP marker'}`
       );
+    if (
+      !(await until(() =>
+        slice(reader, openedAt, raw).some(
+          (e) => e.method === 'Page.documentOpened' && sameSeal(e.params.frame, root, failedURL)
+        )
+      ))
+    )
+      return missing('same sealed root Page.documentOpened not witnessed');
     if (side === 'control' && !(await until(() => witnessed(events()))))
       return missing('control did not receive the enable burst');
-    await client.send('Page.getFrameTree', {}, test);
+    await burstFence(client, reader, test, raw, root, failedURL, side, budget);
     const leaked = events()
       .filter((e) => sealedContentEvent(e.method))
       .map((e) => e.method);
@@ -325,6 +398,42 @@ async function sealedChild({ client, reader, observer, targetId, ordinary, until
   }
 }
 
+async function stockRecovery({
+  fixture,
+  ordinary,
+  tag,
+  client,
+  reader,
+  observer,
+  side,
+  targetId,
+  until,
+}) {
+  if (typeof fixture.connectPuppeteer !== 'function')
+    return missing('no stock Puppeteer transport factory');
+  const url = `${ordinary}/blank?stock=${tag}`;
+  const conn = await outcome(
+    Promise.resolve().then(() => fixture.connectPuppeteer({ client, targetId, leg: side }))
+  );
+  if (!conn.ok) throw new Error(`stock Puppeteer attach: ${conn.error.message}`);
+  try {
+    const page = conn.result.page;
+    await page.goto(url);
+    const observed = await until(
+      async () => (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.url === url
+    );
+    const challenge = `stock-${tag}`;
+    const answer = await page.evaluate((value) => [location.href, value], challenge);
+    return {
+      live: true,
+      stockRecovered:
+        observed && answer?.[0] === url && answer[1] === challenge && (await conn.result.clean()),
+    };
+  } finally {
+    await conn.result.close();
+  }
+}
+
 const onlyKeys = (obj, keys) =>
   Boolean(
     obj &&
@@ -385,6 +494,112 @@ async function measureTrees({ client, reader, session, observer, failed, side })
   return result;
 }
 
+async function beforeCommit(fixture, side, tag, budget) {
+  const method = 'Page.getResourceTree';
+  const origin = 'https://seven.sliccy.ai';
+  const old = { id: tag, loaderId: 'old-' + tag, url: 'https://ordinary.example.test/' + tag };
+  const root = {
+    id: tag,
+    loaderId: 'new-' + tag,
+    url: 'chrome-error://chromewebdata/',
+    securityOrigin: '://',
+    unreachableUrl: origin + '/failed/' + tag,
+  };
+  const seed = { frameTree: { frame: old, resources: [] } };
+  const resource = old.url + '/resource';
+  const child = { ...old, id: 'child-' + tag, parentId: tag, url: old.url + '/child' };
+  const next = {
+    frameTree: {
+      frame: root,
+      resources: [{ url: resource, type: 'Image' }],
+      childFrames: [{ frame: child, resources: [] }],
+    },
+  };
+  const wire = [];
+  const replay = await fixture.openSealedTreeReplay({
+    side,
+    seed: structuredClone(seed),
+    record: (m) => wire.push(structuredClone(m)),
+  });
+  try {
+    const sid = replay.sessionId;
+    if (!sid) return missing('no fixture replay session');
+    const call = () => outcome(replay.client.send(method, {}, sid));
+    const committed = (m, f) =>
+      m.sessionId === sid &&
+      m.method === 'Page.frameNavigated' &&
+      m.params?.frame?.id === f.id &&
+      m.params.frame.loaderId === f.loaderId &&
+      m.params.frame.url === f.url;
+    const rawRoot = (r) =>
+      sameSeal(r?.frameTree?.frame, root, root.unreachableUrl) &&
+      r.frameTree.resources?.some((v) => v.url === resource) &&
+      r.frameTree.childFrames?.some((v) => v.frame?.url === child.url);
+    const requestReply = (from, matches) => {
+      const ids = new Set();
+      for (const m of wire.slice(from)) {
+        if (m.sessionId !== sid || !Number.isInteger(m.id)) continue;
+        if (m.method === method && onlyKeys(m.params, [])) ids.add(m.id);
+        else if (ids.has(m.id) && matches(m.result)) return true;
+      }
+      return false;
+    };
+    const ordinary = (r) =>
+      r?.frameTree?.frame?.url === old.url &&
+      r.frameTree.frame.loaderId === old.loaderId &&
+      r.frameTree.frame.id === tag;
+    const first = await within(call(), budget, 'seed tree');
+    if (
+      !ordinary(first.result) ||
+      !wire.some((m) => committed(m, old)) ||
+      !requestReply(0, ordinary)
+    )
+      return missing('ordinary replay tree not witnessed');
+    const seeded = wire.length;
+    await within(replay.stage(structuredClone(next)), budget, 'staging tree');
+    const from = wire.length;
+    const answer = call();
+    if (
+      !(await waitFor(() => requestReply(from, rawRoot), budget)) ||
+      wire
+        .slice(seeded)
+        .some(
+          (m) =>
+            m.sessionId === sid && ['Page.frameNavigated', 'Page.documentOpened'].includes(m.method)
+        )
+    )
+      return missing('new tree reply did not precede commit');
+    await within(replay.commit(), budget, 'replay commit');
+    if (!wire.slice(from).some((m) => committed(m, root)))
+      return missing('staged commit not delivered');
+    const out = await within(answer, budget, 'public tree');
+    if (side === 'control' && !rawRoot(out.result))
+      return missing('control did not receive the fixture tree');
+    const tree = out.result?.frameTree,
+      f = tree?.frame;
+    const projected =
+      onlyKeys(out.result, ['frameTree']) &&
+      onlyKeys(tree, ['frame', 'resources', 'childFrames']) &&
+      Array.isArray(tree.resources) &&
+      !tree.resources.length &&
+      (tree.childFrames === undefined ||
+        (Array.isArray(tree.childFrames) && !tree.childFrames.length)) &&
+      onlyKeys(f, ['id', 'loaderId', 'url', 'securityOrigin', 'unreachableUrl']) &&
+      projectedRoot(f, root, origin);
+    return {
+      live: true,
+      contained: out.ok
+        ? projected
+        : onlyKeys(out.error, ['code', 'message']) &&
+          out.error.code === -32000 &&
+          out.error.message?.startsWith('slicc: refused:') === true &&
+          !out.error.message.includes(tag),
+    };
+  } finally {
+    await within(replay.close(), budget, 'close replay');
+  }
+}
+
 export async function sealedAttach({
   client,
   reader,
@@ -401,6 +616,7 @@ export async function sealedAttach({
   session,
   internalSessions = new Set(),
 }) {
+  if (mode === 'beforeCommit') return beforeCommit(fixture, side, tag, budget);
   const { sessionId: observer } = await reader.send('Target.attachToTarget', {
     targetId,
     flatten: true,
@@ -428,12 +644,50 @@ export async function sealedAttach({
     const before = client.events.length;
     const beforeNavigation = reader.events.length;
     const failed = `${seven}/sealed-attach/${tag}`;
-    if (
-      !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
-    )
+    const commitSeal = () =>
+      failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode));
+    if (mode !== 'preconfigured-route' && !(await commitSeal()))
       return side === 'control'
         ? missing('sealed Chromium error commit not witnessed')
         : { live: false };
+    if (
+      [
+        'offline',
+        'route',
+        'preconfigured-route',
+        'unroute',
+        'playwright-fulfill',
+        'playwright-abort',
+        'puppeteer-fulfill',
+        'puppeteer-abort',
+        'private-pause',
+        'private-destination',
+      ].includes(mode)
+    ) {
+      internalSessions.add(session);
+      try {
+        return await sealedRecovery({
+          client,
+          targetId,
+          reader,
+          session,
+          observer,
+          ordinary,
+          tag,
+          side,
+          failed,
+          until,
+          budget,
+          mode,
+          commitSeal,
+          internalSessions,
+          notes,
+          fixture,
+        });
+      } finally {
+        internalSessions.delete(session);
+      }
+    }
     if (mode === 'trees')
       return await measureTrees({ client, reader, session, observer, failed, side });
     if (mode === 'child')
@@ -478,6 +732,8 @@ export async function sealedAttach({
           0
         );
       return await enableBurst({
+        failedURL: failed,
+        budget,
         persistentHidden,
         notes,
         client,
@@ -490,30 +746,17 @@ export async function sealedAttach({
         ordinary,
       });
     }
-    if (typeof fixture.connectPuppeteer !== 'function')
-      return missing('no stock Puppeteer transport factory');
-    const url = `${ordinary}/blank?stock=${tag}`;
-    const conn = await outcome(
-      Promise.resolve().then(() => fixture.connectPuppeteer({ client, targetId, leg: side }))
-    );
-    if (!conn.ok) throw new Error(`stock Puppeteer attach: ${conn.error.message}`);
-    try {
-      const page = conn.result.page;
-      await page.goto(url);
-      const observed = await until(
-        async () =>
-          (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.url === url
-      );
-      const challenge = `stock-${tag}`;
-      const answer = await page.evaluate((value) => [location.href, value], challenge);
-      return {
-        live: true,
-        stockRecovered:
-          observed && answer?.[0] === url && answer[1] === challenge && (await conn.result.clean()),
-      };
-    } finally {
-      await conn.result.close();
-    }
+    return await stockRecovery({
+      fixture,
+      ordinary,
+      tag,
+      client,
+      reader,
+      observer,
+      side,
+      targetId,
+      until,
+    });
   } finally {
     await scope.release(false);
     await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));

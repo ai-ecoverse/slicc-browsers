@@ -54,6 +54,7 @@ const (
 	GuardCapOriginReadFault         = "originReadFault"
 	GuardCapPersistentSubscriptions = "persistentSubscriptions"
 	GuardCapStockPuppeteer          = "stockPuppeteer"
+	GuardCapStockPlaywright         = "stockPlaywright"
 	GuardCapSecureOrigin            = "secureOrigin"
 	GuardCapForwardAudit            = "forwardAudit"
 	GuardCapFrameOwnershipProbe     = "frameOwnershipProbe"

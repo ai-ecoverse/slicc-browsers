@@ -147,7 +147,9 @@
           "description": "Probe each ordinary-page persistent subscription independently. A declared guard admits every raw-supported method; an undeclared guard may refuse individual subscriptions. For any seed enable, gated or not, only matching raw and client CDP -32601 results on the same transport establish browser-unsupported:<domain>; other non-gated refusals fail on an unlocked seed. Under a proved document lock, sealedAllowed subscriptions remain required; policy refusal of any other subscription skips only its witness (not-supported-while-locked:<domain>). Admitted subscriptions must not leak locked content, including replay."
         },
         "stockPuppeteer": { "type": "string", "minLength": 1 },
+        "stockPlaywright": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
+        "sealedTreeReplay": { "type": "string", "minLength": 1 },
         "inboundDelay": {
           "type": "string",
           "minLength": 1
@@ -251,7 +253,9 @@
         "siteIsolationOff",
         "inboundDelay",
         "originReadFault",
+        "sealedTreeReplay",
         "stockPuppeteer",
+        "stockPlaywright",
         "persistentSubscriptions",
         "secureOrigin",
         "forwardAudit",
@@ -653,9 +657,35 @@
           "additionalProperties": false,
           "required": ["sealedAttach", "as"],
           "properties": {
-            "sealedAttach": { "enum": ["burst", "puppeteer", "child", "trees"] },
+            "sealedAttach": {
+              "enum": [
+                "burst",
+                "puppeteer",
+                "child",
+                "trees",
+                "beforeCommit",
+                "offline",
+                "route",
+                "preconfigured-route",
+                "private-pause",
+                "private-destination",
+                "unroute",
+                "puppeteer-fulfill",
+                "puppeteer-abort",
+                "playwright-fulfill",
+                "playwright-abort"
+              ]
+            },
             "as": { "$ref": "#/$defs/name" },
-            "requires": { "enum": [["stockPuppeteer"], ["iframeAutoAttach"]] }
+            "requires": {
+              "enum": [
+                ["stockPuppeteer"],
+                ["stockPlaywright"],
+                ["iframeAutoAttach"],
+                ["sealedTreeReplay"],
+                ["requestInterception", "fetchInterception"]
+              ]
+            }
           }
         },
         {
@@ -1347,6 +1377,29 @@
             "on": {
               "$ref": "#/$defs/on"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["observer", "params", "as", "requires"],
+          "properties": {
+            "observer": { "const": "binding-history" },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["origin", "away", "world", "wide", "empty", "named"],
+              "properties": {
+                "origin": { "type": "string", "minLength": 1 },
+                "away": { "type": "string", "minLength": 1 },
+                "world": { "type": "string", "minLength": 1 },
+                "wide": { "type": "string", "minLength": 1 },
+                "empty": { "type": "string", "minLength": 1 },
+                "named": { "type": "string", "minLength": 1 }
+              }
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["stockSetup"] }
           }
         },
         {

@@ -98,7 +98,27 @@ export function projectSealedTraffic(event) {
       },
     };
   }
-  return { ...event, params: metadata(params) };
+  const projected = metadata(params);
+  const response =
+    method === 'Network.responseReceived'
+      ? projected.response
+      : method === 'Network.requestWillBeSent'
+        ? projected.redirectResponse
+        : undefined;
+  if (response) {
+    response.statusText = '';
+    response.headers = {};
+  }
+  if (method === 'Network.loadingFailed')
+    projected.errorText = [
+      'net::ERR_FAILED',
+      'net::ERR_ABORTED',
+      'net::ERR_INTERNET_DISCONNECTED',
+      'net::ERR_BLOCKED_BY_CLIENT',
+    ].includes(params.errorText)
+      ? params.errorText
+      : '';
+  return { ...event, params: projected };
 }
 
 export function originReadEvidence(source) {

@@ -734,7 +734,7 @@ test('mutant: a driver without the browser rules accepts the forged skips', asyn
   const mod = await mutant(
     'guard-driver.mjs',
     swap(
-      "    if (['browserSession', 'browserStorage'].includes(cap) && !needsBrowser(vector, cap, declared))\n      return `skip with not-supported:${cap} on a row that does not need ${cap}`;\n",
+      '    if (scopedCapabilities.includes(cap) && !needsCapability(vector, cap, declared))\n      return `skip with not-supported:${cap} on a row that does not need ${cap}`;\n',
       ''
     )
   );
@@ -749,10 +749,7 @@ test('mutant: a driver without the browser rules accepts the forged skips', asyn
 test('mutant: a driver that ignores a declared browserSession or browserStorage accepts the skip', async () => {
   const mod = await mutant(
     'guard-driver.mjs',
-    swap(
-      "['extensionFrame', 'explicitAttach', 'browserSession', 'browserStorage']",
-      "['extensionFrame', 'explicitAttach']"
-    )
+    swap('...scopedCapabilities]', "'stockSetup', 'clientStartupScripts']")
   );
   const value = report(
     byId('C6.clear-cookies'),
@@ -967,10 +964,7 @@ test('a not-supported:browserStorage skip of a C6 cookie row is forged when brow
 test('mutant: a driver without the declared-browserStorage rule accepts that skip', async () => {
   const mod = await mutant(
     'guard-driver.mjs',
-    swap(
-      "['extensionFrame', 'explicitAttach', 'browserSession', 'browserStorage']",
-      "['extensionFrame', 'explicitAttach', 'browserSession']"
-    )
+    swap('...scopedCapabilities]', "...scopedCapabilities.filter((c) => c !== 'browserStorage')]")
   );
   assert.throws(() => forgesDeclared(mod.summary), assert.AssertionError);
 });

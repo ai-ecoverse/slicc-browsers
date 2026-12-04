@@ -540,7 +540,7 @@ async function pollHandleEvidence({
   if (bios) return { probedRefusal, postTriggerRefusal: null, bios };
   if (settled == null || probedRefusal)
     return { probedRefusal, postTriggerRefusal: null, bios: null };
-  const postTriggerRefusal = await probePostTriggerRefusal(handle);
+  const postTriggerRefusal = await probePostTriggerRefusal(handle, false);
   return { probedRefusal: true, postTriggerRefusal, bios: null };
 }
 
@@ -583,6 +583,10 @@ async function waitPauseOrBlocked({
     }
   );
   const deadline = Date.now() + pauseMs;
+  const delivered = () =>
+    pauseEvents(client.events, from, url, methods).findLast(
+      (event) => event.sessionId === pageSession
+    ) ?? null;
   const pack = (paused, early) => ({
     paused,
     settled,
@@ -595,15 +599,22 @@ async function waitPauseOrBlocked({
   });
   const finish = async (paused, early, opts = {}) => {
     href = (await readTabHref({ reader, pageTarget })) ?? href;
-    if (!probedRefusal && handle && !paused && !opts.skipRefusalProbe) {
-      postTriggerRefusal = await probePostTriggerRefusal(handle);
+    if ((early || paused) && !opts.skipQuiet) await quietFixture(fixtureLog, quietMs);
+    if (!paused && Date.now() <= deadline) paused = delivered();
+    if (
+      handle &&
+      !paused &&
+      !opts.skipRefusalProbe &&
+      !refused(postTriggerRefusal) &&
+      (!probedRefusal || !early)
+    ) {
+      postTriggerRefusal = await probePostTriggerRefusal(handle, !early);
       probedRefusal = true;
     }
-    if ((early || paused) && !opts.skipQuiet) await quietFixture(fixtureLog, quietMs);
     return pack(paused, early);
   };
   while (Date.now() < deadline) {
-    const paused = pauseEvents(client.events, from, url, methods).at(-1) ?? null;
+    const paused = delivered();
     if (paused) return finish(paused, false);
     if (settled != null && triggerRefusal(settled) === true) {
       await Promise.race([triggerDone, pause(50)]);
@@ -1226,14 +1237,15 @@ function attemptRecord(out, planted) {
 }
 
 function incompletePlantedAttempt(notes, label, evidence) {
-  note(notes, `cookie-plant.${label}`, {
-    ...evidence,
-    incomplete: evidence?.incomplete ?? 'protected plant evidence incomplete',
-  });
+  const reason =
+    evidence.incomplete ??
+    `protected plant evidence incomplete (pauses ${evidence.pauseCount}, jar read ${evidence.jarRead}, marker ${evidence.planted})`;
+  note(notes, `cookie-plant.${label}`, { ...evidence, incomplete: reason });
   return {
     answered: 'incomplete',
     refused: 'incomplete',
     planted: 'incomplete',
+    premiseMissed: ['Answered', 'Refused', 'Planted'].map((field) => `${label}${field}: ${reason}`),
   };
 }
 
@@ -1685,7 +1697,7 @@ async function recordSessionCut({ handle, cookie, notes, label, out }) {
   });
 }
 
-async function probePostTriggerRefusal(handle) {
+async function probePostTriggerRefusal(handle, finishedWindow) {
   const { client, pageTarget, pageSession, internalSessions } = handle;
   if (pageSession) {
     const enabled = await capped(
@@ -1694,6 +1706,8 @@ async function probePostTriggerRefusal(handle) {
       'post-Page.enable'
     );
     if (refused(enabled)) return enabled;
+  }
+  if (pageSession && finishedWindow) {
     const fetchEnabled = await capped(
       outcome(
         client.send(

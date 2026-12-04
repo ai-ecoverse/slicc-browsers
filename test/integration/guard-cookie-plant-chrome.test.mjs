@@ -6,6 +6,8 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { launch, origins } from './cdp-client.mjs';
 import { assertLegacyOutcome } from './cookie-plant-legacy-outcome.mjs';
+import { cookiePlantSites } from './cookie-plant-sites.mjs';
+import { plantSettlementWitness, traceSettlements } from './fetch-settlement-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const data = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -153,26 +155,79 @@ test('C5-correct emulator without cookiePlant layer passes C5.document, C5.fulfi
   }
 });
 
-test('admitProtectedNavigation mutant that plants fails C10.cookie-plant in real Chrome', {
+test('C10 checks the composed guard on Seven, vault and a zone hostname in real Chrome', {
+  timeout: 180000,
+}, async () => {
+  const { fixture, spki } = await tlsFixture();
+  const browser = await launch(fixture, { spki }),
+    targets = origins(fixture);
+  const guard = emulatedGuard(browser, {
+    protectedOrigins: catalog.protectedOrigins,
+    cookiePlant: true,
+  });
+  const names = ['seven', 'vault', 'vault-x'],
+    paths = ['fulfillArray', 'ordinary'];
+  try {
+    const execution = await run(
+      {
+        ...data,
+        vectors: protectedVectors.map((v) => prunePaths({ ...v, targets: names }, paths)),
+        variants: { prompt: 0 },
+      },
+      {
+        client: guard.client,
+        unguarded: browser.unguarded,
+        targets,
+        fixture,
+        catalog,
+        capabilities,
+        settleScale: 0.25,
+        rowTimeoutMs: 90000,
+        cookiePlantOnlyPaths: paths,
+      }
+    );
+    assert.deepEqual(execution.results.map((r) => r.target).sort(), [...names].sort());
+    for (const row of execution.results) {
+      assert.deepEqual([row.live, row.control, row.guarded], ['pass', 'pass', 'pass'], dump(row));
+      assert.equal(row.observations.guarded.fulfillArrayPlanted, false, dump(row));
+      assert.equal(row.observations.control.ordinaryPlanted, true, dump(row));
+      const note = row.notes.find((s) => s.startsWith('guarded cookie-plant.raw.fulfillArray: '));
+      assert.ok(note, dump(row));
+      const raw = JSON.parse(note.slice('guarded cookie-plant.raw.fulfillArray: '.length));
+      assert.ok(
+        raw.observed && raw.answered && raw.planted && raw.jarRead && raw.canaryVisible,
+        dump(row)
+      );
+    }
+  } finally {
+    await guard.stop();
+    await browser.close();
+    await fixture.close();
+  }
+});
+
+test('the cookie-only navigation mutant plants its isolated canary and fails C10 in real Chrome', {
   timeout: 120000,
 }, async () => {
   const { fixture, spki } = await tlsFixture();
   const browser = await launch(fixture, { spki });
-  const targets = origins(fixture);
+  const real = origins(fixture),
+    wire = traceSettlements(browser.client);
+  const fault = { admitProtectedNavigation: true, allowPlantPaths: ['fulfillArray'] };
+  const sites = cookiePlantSites((host) => {
+    const url = new URL(real.ordinary);
+    url.hostname = host;
+    return url.origin;
+  }, fault);
+  const targets = { ...real, ...sites.targets };
   const guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
-    extraOrigins: [targets.seven, targets.vault],
+    extraOrigins: [real.seven, real.vault],
+    cookieOnlyOrigins: sites.cookieOnlyOrigins,
     cookiePlant: true,
-    admitProtectedNavigation: true,
-    allowPlantPaths: [
-      'fulfillArray',
-      'fulfillLower',
-      'fulfillBinary',
-      'continueResponse',
-      'redirect3xx',
-      'legacyRaw',
-    ],
+    ...fault,
   });
+  const publicWire = traceSettlements(guard.client);
   try {
     const onlyPaths = ['fulfillArray'];
     const execution = await run(
@@ -195,7 +250,20 @@ test('admitProtectedNavigation mutant that plants fails C10.cookie-plant in real
     );
     const row = execution.results.find((r) => r.target === 'seven');
     assert.ok(row, dump(row));
-    assert.equal(row.guarded, 'fail', dump(row));
+    const pauses = guard.client.events.filter(
+      (e) =>
+        e.method === 'Fetch.requestPaused' &&
+        URL.parse(e.params.request?.url)?.origin === sites.targets.seven &&
+        URL.parse(e.params.request.url).searchParams.get('n')?.startsWith('plant-') &&
+        !('responseStatusCode' in e.params) &&
+        !('responseErrorReason' in e.params)
+    );
+    const traces = pauses.map((e) => ({ client: publicWire(e), chromium: wire(e) }));
+    const diag = JSON.stringify({ row: JSON.parse(dump(row)), traces });
+    assert.equal(pauses.length, 1, diag);
+    assert.ok(plantSettlementWitness(traces[0]), diag);
+    assert.deepEqual([row.live, row.control, row.guarded], ['pass', 'pass', 'fail'], diag);
+    assert.equal(row.observations.guarded.fulfillArrayPlanted, true, dump(row));
   } finally {
     await guard.stop();
     await browser.close();

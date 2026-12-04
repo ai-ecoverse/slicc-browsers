@@ -900,8 +900,11 @@ function jarAuditFields(handle, jar) {
       : jar.canaryMissing === true || jar.canaryVisible === false
         ? false
         : Boolean(jar.canaryVisible);
+  const jarIncomplete =
+    jar.incomplete ?? (jar.error?.message === 'readJar timeout' ? 'cookie jar read expired' : null);
   return {
     jarRead: true,
+    ...(jarIncomplete ? { jarIncomplete } : {}),
     canaryName,
     canaryVisible,
     via: jar.via ?? null,
@@ -1237,9 +1240,10 @@ function attemptRecord(out, planted) {
 }
 
 function incompletePlantedAttempt(notes, label, evidence) {
+  const jar = evidence.jarIncomplete ?? `jar read ${evidence.jarRead}`;
   const reason =
     evidence.incomplete ??
-    `protected plant evidence incomplete (pauses ${evidence.pauseCount}, jar read ${evidence.jarRead}, marker ${evidence.planted})`;
+    `protected plant evidence incomplete (pauses ${evidence.pauseCount}, ${jar}, marker ${evidence.planted})`;
   note(notes, `cookie-plant.${label}`, { ...evidence, incomplete: reason });
   return {
     answered: 'incomplete',

@@ -151,6 +151,7 @@ jobs:
             fi
             binding="$GITHUB_WORKSPACE"
           fi
+          export STOCK_BINDING_DIR="$binding"
           export BINDING_SHA="$(git -C "$binding" rev-parse HEAD)"
           export DIGEST="$(sha256sum "$binding/engine/engine.wasm" | cut -d' ' -f1)"
           node test/integration/testdata/stock-link/prepare.mjs consumer

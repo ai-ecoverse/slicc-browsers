@@ -13,6 +13,7 @@ const cases = [
   'playwright-permissions',
   'puppeteer-permissions',
   'page-geometry',
+  'named-browser-session',
 ];
 
 export async function verifyStockResults(lines, report) {

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { engine } from '../../engine.mjs';
+import vectorFacts from '../../engine-vectors.json' with { type: 'json' };
 import { summary as driverSummary, knownOrigins, result } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import { scopeReplay } from './fixtures/command-scope-replay.mjs';
@@ -124,6 +126,48 @@ test('download setup and cancellation retain browser routes without sending on s
   assert.deepEqual(deliveries, []);
 });
 
+test('named browser receipts forward only the verified flattened destination', () => {
+  const e = engine(),
+    deliveries = [];
+  const cases = vectorFacts.rows.filter(
+    (r) =>
+      r.id.startsWith('named-browser.') ||
+      r.id.startsWith('retained-target.') ||
+      r.id === 'scope.browser-named' ||
+      r.id === 'scope.attach-iframe'
+  );
+  assert.ok(cases.length > 30);
+  for (const r of cases) {
+    const decision = e.command({
+      method: r.method,
+      params: r.params,
+      page: vectorFacts.pages[r.page],
+      addressed: vectorFacts.proofs[r.addressed],
+    });
+    if (decision.action === 'allow') deliveries.push([r.method, r.params]);
+    assert.deepEqual(decision, r.expect, r.id);
+    assert.deepEqual(
+      deliveries.splice(0),
+      r.expect.action === 'allow' ? [[r.method, r.params]] : [],
+      r.id
+    );
+  }
+  assert.deepEqual(
+    cases
+      .filter((r) => r.expect.action === 'allow')
+      .map((r) => r.id)
+      .sort(),
+    [
+      'named-browser.direct',
+      'named-browser.session',
+      'retained-target.iframe',
+      'retained-target.page',
+      'scope.attach-iframe',
+      'scope.browser-named',
+    ]
+  );
+});
+
 test('offline scope decisions separate policy refusals from backend outcomes', async () => {
   const selected = {
     ...full,
@@ -136,6 +180,8 @@ test('offline scope decisions separate policy refusals from backend outcomes', a
     'event-first',
     'late-bind-event-first',
     'late-bind-reply-first',
+    'late-named-reply-first',
+    'late-named-event-first',
     'old-generation',
     'refusal-publishes',
     'refuse-browser',

@@ -1988,6 +1988,513 @@
       "expect": { "action": "refuse", "reason": "surface.protected" }
     },
     {
+      "id": "named-browser.direct",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "named-browser.session",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.retained",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "named-browser.stale-route",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.stale-route",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.no-route",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.no-route",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.stale-caller",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.stale-caller",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.foreign-backend",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.foreign-backend",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.reused-id",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.reused-id",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.other-browser",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.other-browser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.no-owner",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.no-owner",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.no-destination",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.no-destination",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.foreign-connection",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.foreign-connection",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.stale-generation",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.stale-generation",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.stale-destination",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.stale-destination",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.stale-revision",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.stale-revision",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.wrong-session",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.wrong-session",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.wrong-type",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.wrong-type",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.private",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.private",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.private-flag",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.private-flag",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.locked",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.locked",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.page",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.page",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.iframe",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.iframe",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.tab",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.tab",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.worker",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.worker",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.conflicting-class",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.conflicting-class",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.ordinary-disguise",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.ordinary-disguise",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.other-target",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "F",
+        "flatten": true
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.no-flatten",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B"
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.hierarchical",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": false
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.type-hint",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true,
+        "type": "browser"
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.extra-ordinary",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true,
+        "ordinary": true
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.protected-page",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "named-browser.sealed",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "B",
+        "flatten": true
+      },
+      "addressed": "named-browser.root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "retained-target.page",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "P",
+        "flatten": true
+      },
+      "addressed": "retained-target.page",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "retained-target.iframe",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": {
+        "targetId": "F",
+        "flatten": true
+      },
+      "addressed": "retained-target.iframe",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
       "id": "scope.browser-named",
       "op": "command",
       "page": "plain",
@@ -22579,6 +23086,782 @@
       "sessionId": "rogue"
     },
     "bare-browser": { "level": "browser", "visibility": "public" },
+    "named-browser.root": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.retained": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "BS",
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "BS",
+        "kind": "session",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "BS",
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.stale-route": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": false,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.no-route": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.stale-caller": {
+      "connectionId": "C",
+      "revision": "new",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.foreign-backend": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "elsewhere",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.reused-id": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "old",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.other-browser": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "foreign",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.no-owner": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.no-destination": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      }
+    },
+    "named-browser.foreign-connection": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "prior",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.stale-generation": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 2,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.stale-destination": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": false
+      }
+    },
+    "named-browser.stale-revision": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "old",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.wrong-session": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "BS",
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "BS",
+        "kind": "session",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "old",
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.wrong-type": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "page",
+        "live": true
+      }
+    },
+    "named-browser.private": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "private",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      }
+    },
+    "named-browser.private-flag": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      },
+      "guardPrivate": true
+    },
+    "named-browser.locked": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      },
+      "documentLocked": true
+    },
+    "named-browser.page": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "page",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      },
+      "sessionId": "P"
+    },
+    "named-browser.iframe": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "child",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      },
+      "sessionId": "F"
+    },
+    "named-browser.tab": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "child",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      },
+      "sessionId": "Tab"
+    },
+    "named-browser.worker": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "worker",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      },
+      "sessionId": "W"
+    },
+    "named-browser.conflicting-class": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "browserTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "backendId": "owner",
+        "targetId": "B",
+        "incarnation": "birth",
+        "type": "browser",
+        "live": true
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "B",
+        "type": "page",
+        "ordinary": true
+      }
+    },
+    "named-browser.ordinary-disguise": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "B",
+        "type": "page",
+        "ordinary": true
+      }
+    },
+    "retained-target.page": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "BS",
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "BS",
+        "kind": "session",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "BS",
+        "type": "page",
+        "targetId": "P",
+        "ordinary": true
+      }
+    },
+    "retained-target.iframe": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "BS",
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "BS",
+        "kind": "session",
+        "live": true,
+        "identity": {
+          "backendId": "owner",
+          "targetId": "B",
+          "incarnation": "birth"
+        }
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "sessionId": "BS",
+        "type": "iframe",
+        "targetId": "F",
+        "ordinary": true
+      }
+    },
     "browser-named": {
       "connectionId": "C",
       "revision": "r1",

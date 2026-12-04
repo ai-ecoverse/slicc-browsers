@@ -69,11 +69,38 @@ fn browser(f: &DispatchFacts) -> bool {
     let r = &a["browserRoute"];
     current(f)
         && a["level"] == "browser"
-        && super::dispatch::keys(r, "kind live connectionId revision generation sessionId?")
+        && super::dispatch::keys(
+            r,
+            "kind live connectionId revision generation sessionId? identity?",
+        )
         && bound(a, r)
         && r["live"] == true
         && ((r["kind"] == "root" && a.get("sessionId").is_none())
             || (r["kind"] == "session" && text(a, "sessionId").is_some()))
+}
+fn named_browser(f: &DispatchFacts) -> bool {
+    let a = &f.addressed;
+    let identity = &a["browserRoute"]["identity"];
+    let dest = &a["browserTarget"];
+    let p = &f.params;
+    browser(f)
+        && a.get("documentLocked")
+            .is_none_or(|v| v.as_bool() == Some(false))
+        && a.get("attachTarget").is_none()
+        && super::dispatch::keys(p, "targetId flatten")
+        && p["flatten"] == true
+        && super::dispatch::keys(identity, "backendId targetId incarnation")
+        && super::dispatch::keys(
+            dest,
+            "connectionId revision generation sessionId? backendId targetId incarnation type live",
+        )
+        && bound(a, dest)
+        && dest["type"] == "browser"
+        && dest["live"] == true
+        && same(dest, p, "targetId")
+        && ["backendId", "targetId", "incarnation"]
+            .iter()
+            .all(|k| same(identity, dest, k))
 }
 impl Engine {
     pub(super) fn known_domain(&self, method: &str) -> bool {
@@ -83,6 +110,11 @@ impl Engine {
     }
     fn scoped_attach(&self, f: &DispatchFacts) -> bool {
         let a = &f.addressed;
+        if a.get("browserTarget").is_some()
+            || same(&a["browserRoute"]["identity"], &f.params, "targetId")
+        {
+            return named_browser(f);
+        }
         let r = &a["attachTarget"];
         let root = browser(f);
         let page_route = current(f)

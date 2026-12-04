@@ -10,6 +10,11 @@ export function scopeReplay(mode = 'engine') {
       frames: [{ id: 'fixture-frame', loaderId: 'fixture-loader', url: 'https://ordinary.test/' }],
       revision: stamp.revision,
     };
+    const identity = {
+      backendId: 'fixture-backend',
+      targetId: destinations.browser,
+      incarnation: 'fixture-birth',
+    };
     let late;
     return {
       dispatch(packet) {
@@ -22,8 +27,15 @@ export function scopeReplay(mode = 'engine') {
             ...caller,
             kind: route === routes.browser ? 'root' : 'session',
             live: true,
+            ...(identity.targetId ? { identity: { ...identity } } : {}),
           };
-        if (destination)
+        if (
+          destination === destinations.browser &&
+          destination !== undefined &&
+          mode !== 'refuse-browser'
+        )
+          addressed.browserTarget = { ...caller, ...identity, type: 'browser', live: true };
+        else if (destination)
           addressed.attachTarget = {
             ...caller,
             targetId: destination,
@@ -46,7 +58,7 @@ export function scopeReplay(mode = 'engine') {
         }
         if (
           mode === 'refuse-browser' &&
-          method === 'Target.attachToBrowserTarget' &&
+          (method === 'Target.attachToBrowserTarget' || addressed.browserTarget) &&
           level === 'browser'
         )
           throw new Error('slicc: refused: fixture browser route');
@@ -58,7 +70,9 @@ export function scopeReplay(mode = 'engine') {
         }
         const out = forward(packet);
         if (out.session) {
-          const browser = method === 'Target.attachToBrowserTarget';
+          const browser =
+            method === 'Target.attachToBrowserTarget' ||
+            addressed.browserTarget?.type === 'browser';
           const { session, generation } = out;
           const bind = () => {
             const boundLevel = browser && mode !== 'unbound' ? 'browser' : 'page';
@@ -73,7 +87,11 @@ export function scopeReplay(mode = 'engine') {
           };
           const deliver = (kind) => publish({ kind, id: packet.id, session, generation });
           const ordered = mode.includes('event-first') ? ['event', 'reply'] : ['reply', 'event'];
-          if (browser && mode.startsWith('late-bind-')) {
+          if (
+            browser &&
+            (mode.startsWith('late-bind-') ||
+              (addressed.browserTarget && mode.startsWith('late-named-')))
+          ) {
             deliver(ordered[0]);
             bind();
             deliver(ordered[1]);

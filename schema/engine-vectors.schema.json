@@ -533,6 +533,43 @@
             "revision": { "type": "string", "minLength": 1 },
             "sessionId": { "type": "string", "minLength": 1 },
             "kind": { "enum": ["root", "session"] },
+            "identity": {
+              "description": "Authenticated backend browser identity established by the adapter on its own browser connection, not from the requested target. Retained browser routes inherit only that connection’s live identity. Pin a non-reusable incarnation; invalidate on backend replacement, reconnect, target retirement or reclassification, including same-ID reuse.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["backendId", "targetId", "incarnation"],
+              "properties": {
+                "backendId": { "type": "string", "minLength": 1 },
+                "targetId": { "type": "string", "minLength": 1 },
+                "incarnation": { "type": "string", "minLength": 1 }
+              }
+            },
+            "live": { "type": "boolean" }
+          }
+        },
+        "browserTarget": {
+          "description": "Separate live destination receipt from the adapter’s verified backend target registry. Match the route’s pinned backend, browser target and incarnation, as well as the exact current caller session, revision and generation. Never attest from client params, a caller type hint, a list without an authenticated owner, or the target ID alone. A named browser attachment requires flatten:true, without an ordinary attachTarget receipt. Recheck on delivery; register the actual returned session as browser-level before the first client-visible reply or event, never as an ordinary page. Without this proof refuse locally.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "connectionId",
+            "revision",
+            "generation",
+            "backendId",
+            "targetId",
+            "incarnation",
+            "type",
+            "live"
+          ],
+          "properties": {
+            "connectionId": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "sessionId": { "type": "string", "minLength": 1 },
+            "backendId": { "type": "string", "minLength": 1 },
+            "targetId": { "type": "string", "minLength": 1 },
+            "incarnation": { "type": "string", "minLength": 1 },
+            "type": { "type": "string", "minLength": 1 },
             "live": { "type": "boolean" }
           }
         },

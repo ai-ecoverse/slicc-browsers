@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,13 +11,35 @@ import (
 )
 
 func TestStockLinkContract(t *testing.T) {
-	for _, name := range []string{"default-connect", "accept-downloads", "deny-downloads", "cancel-download", "playwright-permissions", "puppeteer-permissions", "page-geometry"} {
+	for _, name := range []string{"default-connect", "accept-downloads", "deny-downloads", "cancel-download", "playwright-permissions", "puppeteer-permissions", "page-geometry", "named-browser-session"} {
 		t.Run(name, func(t *testing.T) {
 			trace := filepath.Join(t.TempDir(), "records")
 			if err := os.WriteFile(trace, nil, 0600); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("STOCK_TRACE", trace)
+			if name == "named-browser-session" {
+				t.Setenv("STOCK_NAMED", "1")
+				data, err := os.ReadFile(filepath.Join(os.Getenv("STOCK_BINDING_DIR"), "schema", "engine-vectors.schema.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var spec struct {
+					Defs struct {
+						Proof struct {
+							Properties map[string]any `json:"properties"`
+						} `json:"proof"`
+					} `json:"$defs"`
+				}
+				if err := json.Unmarshal(data, &spec); err != nil {
+					t.Fatal(err)
+				}
+				expected := "allow"
+				if os.Getenv("BINDING") == "baseline" && spec.Defs.Proof.Properties["browserTarget"] == nil {
+					expected = "refuse"
+				}
+				t.Setenv("STOCK_NAMED_EXPECT", expected)
+			}
 			env := setupProtect(t)
 			fixture := stockFixture(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

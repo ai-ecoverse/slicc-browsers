@@ -109,6 +109,13 @@ async function download(page) {
   if (deny) assert.equal(existsSync(join(setting.downloadPath, guid)), false);
 }
 
+if (which === 'named-browser-session') {
+  const { namedSession } = await import('./named.mjs');
+  await namedSession(endpoint, rows, process.env.STOCK_NAMED_EXPECT);
+  console.log(which + ' ok');
+  process.exit(0);
+}
+
 const pptr = which === 'puppeteer-permissions';
 const browser = pptr
   ? await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null })

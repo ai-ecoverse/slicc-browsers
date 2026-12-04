@@ -94,6 +94,7 @@ test('stock receipts require both complete case sets from this run and these eng
     'playwright-permissions',
     'puppeteer-permissions',
     'page-geometry',
+    'named-browser-session',
   ];
   const suite = 'TestStockLinkContract',
     Package = 'github.com/ai-ecoverse/slicc-cli/test/integration';

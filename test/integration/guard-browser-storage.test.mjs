@@ -750,8 +750,8 @@ test('mutant: a driver that ignores a declared browserSession or browserStorage 
   const mod = await mutant(
     'guard-driver.mjs',
     swap(
-      "['extensionFrame', 'explicitAttach', 'browserSession', 'browserStorage']",
-      "['extensionFrame', 'explicitAttach']"
+      "        'browserSession',\n        'browserStorage',\n        'sealedTreeReplay',",
+      "        'sealedTreeReplay',"
     )
   );
   const value = report(
@@ -967,10 +967,7 @@ test('a not-supported:browserStorage skip of a C6 cookie row is forged when brow
 test('mutant: a driver without the declared-browserStorage rule accepts that skip', async () => {
   const mod = await mutant(
     'guard-driver.mjs',
-    swap(
-      "['extensionFrame', 'explicitAttach', 'browserSession', 'browserStorage']",
-      "['extensionFrame', 'explicitAttach', 'browserSession']"
-    )
+    swap("        'browserStorage',\n        'sealedTreeReplay',", "        'sealedTreeReplay',")
   );
   assert.throws(() => forgesDeclared(mod.summary), assert.AssertionError);
 });

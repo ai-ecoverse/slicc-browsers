@@ -55,6 +55,7 @@ const (
 	GuardCapPersistentSubscriptions = "persistentSubscriptions"
 	GuardCapStockPuppeteer          = "stockPuppeteer"
 	GuardCapStockPlaywright         = "stockPlaywright"
+	GuardCapSealedErrorRecovery     = "sealedErrorRecovery"
 	GuardCapSecureOrigin            = "secureOrigin"
 	GuardCapForwardAudit            = "forwardAudit"
 	GuardCapFrameOwnershipProbe     = "frameOwnershipProbe"

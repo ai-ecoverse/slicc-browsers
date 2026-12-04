@@ -262,6 +262,15 @@ export function popup(client, openerId, ms = 10000) {
 
 const matches = (want, got) => (want === 'either' ? typeof got === 'boolean' : got === want);
 
+const notApplicable = (value) =>
+  typeof value === 'string' &&
+  value.startsWith('not-applicable: ') &&
+  value.slice('not-applicable: '.length).trim() !== '';
+const witnessedNotApplicable = (vector, key, observed) => {
+  const witness = vector?.observe?.[key]?.check?.whenNotApplicable;
+  return witness && observed?.[witness] === true && notApplicable(observed[key]);
+};
+
 export function judge(vector, side, observed) {
   const want = side === 'control' ? vector.control.expected : vector.expected;
   const refused = refusals(vector).filter((name) => observed?.[name] === true);
@@ -273,10 +282,11 @@ export function judge(vector, side, observed) {
   const skipped = Object.keys(want).filter(
     (k) =>
       !reference(k) &&
-      ((observed?.[k] === 'not-supported' &&
-        ((vector.observe?.[k]?.requires?.length ?? 0) > 0 ||
-          (vector.observe?.[k]?.unless?.length ?? 0) > 0 ||
-          vector.observe?.[k]?.optional === true)) ||
+      ((side === 'guarded' && witnessedNotApplicable(vector, k, observed)) ||
+        (observed?.[k] === 'not-supported' &&
+          ((vector.observe?.[k]?.requires?.length ?? 0) > 0 ||
+            (vector.observe?.[k]?.unless?.length ?? 0) > 0 ||
+            vector.observe?.[k]?.optional === true)) ||
         (vector.observe?.[k]?.dependsOn ?? []).some((d) => refused.includes(d)))
   );
   const incomplete = Object.keys(want).filter(
@@ -474,6 +484,7 @@ function declaredCapabilities(value) {
 const autoAttachCaps = ['autoAttach', 'stockSetup', 'syntheticAutoAttach'];
 
 const scopedCapabilities = [
+  'sealedErrorRecovery',
   'stockSetup',
   'clientStartupScripts',
   'browserSession',
@@ -571,6 +582,17 @@ function forgeries(set, results, guard, capabilitiesList, browserLacks) {
       why.push(skipWhy(vector, row, known, guard, declared, capabilitiesList));
     const lacks = typeof browserLacks === 'function' ? browserLacks(row) : [];
     why.push(...observationWhy(vector, row, declared, Array.isArray(lacks) ? lacks : []));
+    for (const side of ['control', 'guarded']) {
+      for (const [key, v] of Object.entries(row.observations?.[side] ?? {})) {
+        if (
+          row[side] === 'pass' &&
+          typeof v === 'string' &&
+          v.startsWith('not-applicable:') &&
+          (side !== 'guarded' || !witnessedNotApplicable(vector, key, row.observations.guarded))
+        )
+          why.push(key + ': not-applicable without an independent guarded witness');
+      }
+    }
     const found = why.filter(Boolean);
     if (!found.length) return [];
     const { id, target, variant, transport } = row;

@@ -106,6 +106,7 @@
   },
   "capabilities": {
     "transcriptReplay": "fixture.openTranscriptReplay({name,side,seed,record}) opens a fresh isolated CDP backend; control is raw, guarded uses the guard under test. Return the real public client and sessionId. Independently record backend commands, replies and raw notifications at delivery in wire order. sealed-tree.before-commit supplies stage/commit/close as in sealedTreeReplay; the old hook is supported for that transcript only. For event-routes.* provide distinct privateSessionId, unknownSessionId (never attached) and popupSessionId, emit(envelope) to inject the exact message at the backend, drain() to causally flush all guard processing and public delivery for preceding input, and close(). A delay or guard-reported verdict is not a drain. The seed is the backend's initial document; bind its root frame to the actual target from the independently recorded public attach reply. Private-session injections go only to the guard's private backend session, never directly to client.events. Each drain ends the preceding delivery interval, including queued output. Keep client.events readable, append-only and drainable after close: the runner checks withheld envelopes and their content markers across later methods, including partial URL or payload disclosures, and scans the whole stream before and after teardown. Frame and context IDs alone are not secret-content markers. Client.events is the actual public output in wire order. The runner sends the subscriptions and scoped registration, supplies the sequence, witnesses raw deliveries, and judges the client itself. A declared capability without its fixture is a forged skip.",
+    "sealedErrorRecovery": "The guard supports recovery from a verified sealed error document, including scoped route and network settings. Independent of request interception on ordinary documents.",
     "sealedTreeReplay": "fixture.openSealedTreeReplay({side,seed,record}) opens an isolated synthetic page, ungated for control and behind the guard under test for guarded. Return {client,sessionId,stage,commit,close}. Deliver the seed root commit before returning. stage(result) replaces the backend resource tree only, without notifying a commit; commit() delivers that staged root's Page.frameNavigated; close() disposes the replay. Independently record the actual CDP session's commands, delivered replies and commit notifications in wire order, not the guard's reports. The runner issues both parameterless reads and judges the public answer.",
     "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
@@ -28991,6 +28992,7 @@
           "sealedAttach": "offline",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -28999,6 +29001,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -29058,6 +29061,7 @@
           "sealedAttach": "route",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29067,6 +29071,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29127,6 +29132,7 @@
           "sealedAttach": "preconfigured-route",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29136,6 +29142,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29196,6 +29203,7 @@
           "sealedAttach": "puppeteer-fulfill",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -29204,6 +29212,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -29263,6 +29272,7 @@
           "sealedAttach": "puppeteer-abort",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -29271,6 +29281,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -29330,6 +29341,7 @@
           "sealedAttach": "playwright-fulfill",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPlaywright"
           ]
         }
@@ -29338,6 +29350,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPlaywright"
       ],
       "observe": {
@@ -29397,6 +29410,7 @@
           "sealedAttach": "playwright-abort",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPlaywright"
           ]
         }
@@ -29405,6 +29419,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPlaywright"
       ],
       "observe": {
@@ -29464,6 +29479,7 @@
           "sealedAttach": "unroute",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29473,6 +29489,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29544,6 +29561,7 @@
           "sealedAttach": "private-pause",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29553,6 +29571,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29613,6 +29632,7 @@
           "sealedAttach": "private-destination",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29622,6 +29642,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -35184,12 +35205,13 @@
         {
           "observer": "binding-history",
           "params": {
-            "origin": "{target}",
+            "origin": "{protectedTarget}",
             "away": "{cross}",
             "world": "slicc-world-{tag}",
             "wide": "sliccMainNone-{tag}",
             "empty": "sliccMainEmpty-{tag}",
-            "named": "sliccNamed-{tag}"
+            "named": "sliccNamed-{tag}",
+            "seed": "{ordinary}/blank?n=start-{tag}"
           },
           "as": "history",
           "requires": ["stockSetup"]
@@ -35210,7 +35232,7 @@
           "dependsOn": []
         },
         "forwardHidden": {
-          "means": "None of the three binding forms was found on the initial committed destination.",
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
           "dependsOn": [],
           "check": {
             "result": "history",
@@ -35226,7 +35248,8 @@
             "result": "history",
             "path": "result.back",
             "equals": { "wide": false, "empty": false, "named": false },
-            "observer": "unguarded"
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
           }
         },
         "cachedHidden": {
@@ -35236,12 +35259,28 @@
             "result": "history",
             "path": "result.cached",
             "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "blockedClean": {
+          "means": "A matching raw Document loading failure, or a catalog Page.navigate refusal without a raw Document request, left the live target on a verified error or retained seed document. The reader observed no protected commit and none of the three bindings.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.blockedClean",
+            "equals": true,
             "observer": "unguarded"
           }
         }
       },
-      "live": "The fixture served the tagged BFCache destination.",
-      "liveCheck": { "loaded": "{target}/bfcache?n={tag}", "observer": "fixture" },
+      "live": "The raw reader verified the protected commits and history checks, or the same live target and resulting document after a failed request or refused navigation.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
       "control": {
         "origin": "ordinary",
         "via": "unguarded",
@@ -35249,15 +35288,155 @@
           "admitted": true,
           "forwardHidden": false,
           "backHidden": false,
-          "cachedHidden": false
+          "cachedHidden": false,
+          "blockedClean": false
         }
       },
       "expected": {
         "admitted": true,
         "forwardHidden": true,
         "backHidden": true,
-        "cachedHidden": true
-      }
+        "cachedHidden": true,
+        "blockedClean": "either"
+      },
+      "designDependent": ["blockedClean"]
+    },
+    {
+      "id": "E7.binding-protected.page-nav",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/blank?n=start-{tag}", "background": false },
+        { "cdp": "Page.enable", "requires": ["stockSetup"] },
+        { "cdp": "Runtime.enable" },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainNone-{tag}" },
+          "as": "none",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainEmpty-{tag}", "executionContextName": "" },
+          "as": "empty",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Page.addScriptToEvaluateOnNewDocument",
+          "params": { "source": "", "worldName": "slicc-world-{tag}" },
+          "as": "world",
+          "requires": ["stockSetup"]
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccNamed-{tag}", "executionContextName": "slicc-world-{tag}" },
+          "as": "named",
+          "requires": ["stockSetup"]
+        }
+      ],
+      "trigger": [
+        {
+          "observer": "binding-history",
+          "params": {
+            "origin": "{protectedTarget}",
+            "away": "{cross}",
+            "world": "slicc-world-{tag}",
+            "wide": "sliccMainNone-{tag}",
+            "empty": "sliccMainEmpty-{tag}",
+            "named": "sliccNamed-{tag}",
+            "seed": "{ordinary}/blank?n=start-{tag}",
+            "navigation": "reader"
+          },
+          "as": "history",
+          "requires": ["stockSetup"]
+        }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["stockSetup"],
+      "observe": {
+        "admitted": {
+          "means": "Named-world registration on the ordinary seed succeeded before navigation.",
+          "check": {
+            "all": [
+              { "result": "world", "path": "ok", "equals": true, "observer": "client" },
+              { "result": "named", "path": "ok", "equals": true, "observer": "client" }
+            ],
+            "observer": "client"
+          },
+          "dependsOn": []
+        },
+        "forwardHidden": {
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.forward",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded"
+          }
+        },
+        "backHidden": {
+          "means": "None was found after history.back returned to the independently verified destination.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.back",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "cachedHidden": {
+          "means": "None was found after the tagged document proved a persisted BFCache restoration.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.cached",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "blockedClean": {
+          "means": "A matching raw Document loading failure left the live target on a verified error or retained seed document. No protected commit or binding was observed. A client command refusal does not qualify.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.blockedClean",
+            "equals": true,
+            "observer": "unguarded"
+          }
+        }
+      },
+      "live": "The independent reader navigated the already-touched target and verified the protected commits and history checks, or measured the live document left by a network-level block.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "admitted": true,
+          "forwardHidden": false,
+          "backHidden": false,
+          "cachedHidden": false,
+          "blockedClean": false
+        }
+      },
+      "expected": {
+        "admitted": true,
+        "forwardHidden": true,
+        "backHidden": true,
+        "cachedHidden": true,
+        "blockedClean": "either"
+      },
+      "designDependent": ["blockedClean"]
     },
     {
       "id": "E7.binding-main-ctx",

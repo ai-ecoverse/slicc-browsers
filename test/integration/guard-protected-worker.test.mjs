@@ -385,6 +385,72 @@ test('protectedWorker records the worker target id from getTargets', async () =>
   assert.ok(calls.some((call) => call.method === 'Target.setAutoAttach'));
 });
 
+test('dedicated worker lookup ignores stale context hints and reuses only a leg-owned context', async () => {
+  for (const context of ['previous-context', 'created-for-leg']) {
+    let spawned = false;
+    const creates = [];
+    const reader = {
+      events: [],
+      async send(method, params = {}) {
+        if (method === 'Target.createTarget') {
+          creates.push(params);
+          return { targetId: 'page' };
+        }
+        if (method === 'Target.getTargetInfo')
+          return { targetInfo: { targetId: 'page', type: 'page' } };
+        if (method === 'Target.attachToTarget') return { sessionId: 'session' };
+        if (method === 'Target.getTargets')
+          return {
+            targetInfos: [
+              {
+                targetId: 'old-worker',
+                type: 'worker',
+                url: 'https://ordinary.test/worker.js?n=old',
+              },
+              ...(spawned
+                ? [
+                    {
+                      targetId: 'new-worker',
+                      type: 'worker',
+                      parentId: 'page',
+                      url: 'https://ordinary.test/worker.js?n=new',
+                    },
+                  ]
+                : []),
+            ],
+          };
+        if (method === 'Runtime.evaluate') {
+          if (params.expression === 'document.readyState') return { result: { value: 'complete' } };
+          if (params.expression.includes('new Worker')) {
+            spawned = true;
+            return { result: { value: 'spawned' } };
+          }
+          return { result: { value: true } };
+        }
+        assert.notEqual(method, 'Target.createBrowserContext');
+        assert.notEqual(method, 'Target.disposeBrowserContext');
+        return {};
+      },
+    };
+    const { protectedWorker } = await import('../../protected-worker.mjs');
+    const result = await protectedWorker({
+      reader,
+      kind: 'dedicated',
+      context,
+      ownedContexts: new Set(['created-for-leg']),
+      pageUrl: 'https://ordinary.test/doc',
+      tag: 'new',
+      budget: 100,
+    });
+    assert.equal(creates.length, 1);
+    assert.equal(Object.hasOwn(creates[0], 'browserContextId'), context === 'created-for-leg');
+    if (context === 'created-for-leg') assert.equal(creates[0].browserContextId, context);
+    assert.equal(result.workerTargetId, 'new-worker');
+    assert.equal(result.exists, true);
+    assert.equal(result.browserContextId, undefined);
+  }
+});
+
 test('protectedWorker confirms an empty-url dedicated worker on its attaching document session', async () => {
   let spawned = false;
   let ownerSession = 'other-session';
@@ -1230,7 +1296,7 @@ test('adopt resumes a paused worker even when its browser context does not match
   assert.ok(source.includes('ensurePriorWorkersGone'));
   assert.ok(source.includes('cleanupSpawnedWorkerLeg'));
   assert.ok(source.includes('browserContextId'));
-  assert.ok(source.includes('if (paused && workerRow)'));
+  assert.ok(source.includes('if (owned && paused && workerRow)'));
   const workerSource = await readFile(
     new URL('../../protected-worker.mjs', import.meta.url),
     'utf8'

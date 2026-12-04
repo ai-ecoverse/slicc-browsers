@@ -253,6 +253,7 @@ test('an abandoned row never replays a snapshot after closing its client', async
   const client = {
     events: [],
     send: (method) => {
+      if (method === 'Target.getTargets') return Promise.resolve({ targetInfos: [] });
       if (method === 'Browser.getVersion') {
         assert.equal(closed, false);
         healthReads++;

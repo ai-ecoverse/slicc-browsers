@@ -148,6 +148,7 @@
         },
         "stockPuppeteer": { "type": "string", "minLength": 1 },
         "stockPlaywright": { "type": "string", "minLength": 1 },
+        "sealedErrorRecovery": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
         "sealedTreeReplay": { "type": "string", "minLength": 1 },
         "transcriptReplay": { "type": "string", "minLength": 1 },
@@ -259,6 +260,7 @@
         "transcriptReplay",
         "stockPuppeteer",
         "stockPlaywright",
+        "sealedErrorRecovery",
         "persistentSubscriptions",
         "secureOrigin",
         "forwardAudit",
@@ -704,10 +706,11 @@
             "requires": {
               "enum": [
                 ["stockPuppeteer"],
-                ["stockPlaywright"],
+                ["sealedErrorRecovery", "stockPlaywright"],
+                ["sealedErrorRecovery", "stockPuppeteer"],
                 ["iframeAutoAttach"],
                 ["sealedTreeReplay"],
-                ["requestInterception", "fetchInterception"]
+                ["sealedErrorRecovery", "requestInterception", "fetchInterception"]
               ]
             }
           }
@@ -1417,6 +1420,12 @@
               "properties": {
                 "origin": { "type": "string", "minLength": 1 },
                 "away": { "type": "string", "minLength": 1 },
+                "seed": { "type": "string", "minLength": 1 },
+                "navigation": {
+                  "enum": ["client", "reader"],
+                  "default": "client",
+                  "description": "Which session issues the protected Page.navigate. A reader navigation runs independently on the touched target and has no client command-refusal outcome."
+                },
                 "world": { "type": "string", "minLength": 1 },
                 "wide": { "type": "string", "minLength": 1 },
                 "empty": { "type": "string", "minLength": 1 },
@@ -1663,6 +1672,10 @@
             },
             "equals": {
               "$ref": "#/$defs/predicate"
+            },
+            "whenNotApplicable": {
+              "$ref": "#/$defs/name",
+              "description": "Only on the guarded leg, a not-applicable result with a reason may be omitted from the verdict when this independent boolean observation is true. The control still measures it."
             },
             "observer": {
               "enum": ["client", "unguarded"]

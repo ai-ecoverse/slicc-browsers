@@ -39,6 +39,48 @@ const genuine = async () => {
   return execution;
 };
 
+test('sealed recovery skips must be undeclared and belong to a recovery row', () => {
+  for (const [id, caps, why] of [
+    ['C8.sealed-recovery.route', ['requestInterception', 'fetchInterception'], null],
+    [
+      'C8.sealed-recovery.route',
+      ['sealedErrorRecovery', 'requestInterception', 'fetchInterception'],
+      'while the run declared sealedErrorRecovery',
+    ],
+    [
+      'C10.cookie-plant',
+      ['requestInterception'],
+      'on a row that does not need sealedErrorRecovery',
+    ],
+  ]) {
+    const vector = full.vectors.find((v) => v.id === id),
+      target = vector.targets[0];
+    const report = driverSummary({
+      guard: 'reference',
+      sha: 'fixture',
+      set: { ...full, vectors: [{ ...vector, targets: [target] }], variants: { prompt: 0 } },
+      capabilities: caps,
+      results: [
+        {
+          id,
+          target,
+          variant: 'prompt',
+          transport: 'cdp',
+          control: 'skip',
+          guarded: 'skip',
+          live: 'skip',
+          reason: 'not-supported:sealedErrorRecovery',
+        },
+      ],
+    });
+    assert.equal(report.pass, why === null);
+    assert.deepEqual(
+      report.forged.map((r) => r.why),
+      why === null ? [] : ['skip with not-supported:sealedErrorRecovery ' + why]
+    );
+  }
+});
+
 test('a declared persistent witness cannot be forged as optional', () => {
   const vector = full.vectors.find((v) => v.id === 'C8.protected-error-page');
   const row = {

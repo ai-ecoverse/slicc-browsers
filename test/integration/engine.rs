@@ -536,6 +536,25 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
 }
 
 #[test]
+fn blob_resources_check_the_tuple_origin_without_catalog_unwrapping() {
+    let mut catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+    catalog["protectedOrigins"]["innerSchemes"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s != "blob");
+    let e = Engine::from_catalog(&catalog.to_string()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    for id in ["blob", "protected-blob"] {
+        let proof = &v["proofs"]["realm-resources"];
+        let script = &proof["scripts"][id];
+        assert!(!e.url(script["embedderName"].as_str().unwrap()));
+        let facts = json!({"method":"Debugger.getScriptSource","params":{"scriptId":id},"page":v["pages"]["mixed"],"addressed":proof});
+        let decision = e.command(&serde_json::from_value(facts).unwrap()).unwrap();
+        assert_eq!(json!(decision)["action"] == "allow", id == "blob", "{id}");
+    }
+}
+
+#[test]
 fn the_zone_protects_sliccy_ai_one_label_deep() {
     let e = Engine::embedded().unwrap();
     for (url, protected, role) in [

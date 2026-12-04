@@ -39,6 +39,7 @@ export const capabilities = {
   sealedTreeReplay: true,
   transcriptReplay: true,
   eventRoutes: true,
+  sealedErrorRecovery: true,
   autoAttach: true,
   browserSession: true,
   browserStorage: true,

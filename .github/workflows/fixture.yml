@@ -21,7 +21,7 @@ jobs:
   test:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 2
     strategy:
       matrix:
         shard: [0, 1]
@@ -30,7 +30,7 @@ jobs:
         env:
           ACTIVE: ${{ inputs.active }}
         run: |
-          if [ "$ACTIVE" = true ]; then sleep 46; fi
+          if [ "$ACTIVE" = true ]; then sleep 72; fi
           printf 'complete\n'
   integration:
     needs: [lint, test]

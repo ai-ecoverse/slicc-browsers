@@ -107,6 +107,9 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     frame: args(vectors.frames),
     frameClass: args(vectors.frames),
     sealed: args([...vectors.targets, ...vectors.frames]),
+    verifyErrorRoot: pages.errorRoots.flatMap(({ expected, rows }) =>
+      rows.map((r) => [r.targetId, r.frame, expected])
+    ),
     kept: args([...vectors.urls, ...(vectors.kept ?? []), ...fixture.kept], 'url'),
     keptTarget: args([...vectors.targets, ...(vectors.keptTargets ?? []), ...fixture.keptTargets]),
     zoneHost: args(vectors.zoneHosts, 'host'),

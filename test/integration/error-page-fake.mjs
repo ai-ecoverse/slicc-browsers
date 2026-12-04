@@ -39,6 +39,7 @@ export function chrome({ denyShapes = false } = {}) {
         params: targetInfo ? { ...params, targetInfo } : params,
         ...(sessionId ? { sessionId } : {}),
       };
+      conn.recordDelivery?.(event);
       conn.events.push(...[conn.pageEvent ? conn.pageEvent(event) : event].flat());
     }
   };
@@ -437,6 +438,12 @@ export function chrome({ denyShapes = false } = {}) {
     interceptors,
     attached,
     tabOf,
+    commitTree(targetId, frame) {
+      const tab = tabs.get(targetId);
+      tab.frame = frame;
+      tab.url = frame.unreachableUrl ?? frame.url;
+      onTab(tab, 'Page.frameNavigated', { frame });
+    },
     originReadFor: fault.originReadFor,
     failOriginRead: fault.failOriginRead,
     releaseSlow: (n) => {

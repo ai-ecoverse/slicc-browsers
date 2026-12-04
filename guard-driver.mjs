@@ -499,7 +499,9 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
     if (autoAttachCaps.includes(cap) && (vector?.requires ?? []).includes('explicitAttach'))
       return `skip with not-supported:${cap} on an explicitAttach row`;
     if (
-      ['extensionFrame', 'explicitAttach', ...scopedCapabilities].includes(cap) &&
+      ['extensionFrame', 'explicitAttach', 'sealedTreeReplay', ...scopedCapabilities].includes(
+        cap
+      ) &&
       declared.includes(cap)
     )
       return `skip with not-supported:${cap} while the run declared ${cap}`;

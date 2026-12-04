@@ -490,6 +490,7 @@ class Execution {
     this.notes = [];
     this.sharedNotes = Array.isArray(options.notes) ? options.notes : undefined;
     this.answers = [];
+    this.answerEvidence = [];
     this.internalSessions = new Set();
     this.attachSettings = new Map();
     this.tabSessions = new Set();
@@ -1150,7 +1151,13 @@ class Execution {
   async answer(event) {
     const p = event.params;
     const rule = this.rule(event);
-    if (rule?.hold) return;
+    const name = `answer.${p.requestId}.${event.method}`;
+    const entry = { name, event: event.method, sessionId: event.sessionId, requestId: p.requestId };
+    if (this.vector.id.startsWith('C5.')) this.answerEvidence.push(entry);
+    if (rule?.hold) {
+      entry.outcome = 'held';
+      return;
+    }
     const method =
       rule?.cdp ??
       (event.method === 'Fetch.authRequired'
@@ -1163,10 +1170,20 @@ class Execution {
       (event.method === 'Fetch.authRequired'
         ? { authChallengeResponse: { response: 'CancelAuth' } }
         : {});
+    entry.method = method;
+    entry.outcome = 'pending';
     const out = await outcome(
-      this.client.send(method, { ...params, requestId: p.requestId }, event.sessionId)
+      Promise.resolve().then(() =>
+        this.client.send(method, { ...params, requestId: p.requestId }, event.sessionId)
+      )
     );
-    this.calls[`answer.${p.requestId}.${event.method}`] = out;
+    entry.outcome = out.ok ? 'admitted' : protectedRefusal(out) ? 'refused' : 'error';
+    if (!out.ok)
+      entry.error = {
+        code: out.error?.code,
+        message: boundedError(out.error?.message ?? out.error),
+      };
+    this.calls[name] = out;
   }
 
   firstLoad(session, from) {
@@ -3074,13 +3091,16 @@ class Execution {
         unsupported: this.unsupported,
         browserLacks: this.browserLacks ?? [],
         calls: this.namedCallSummaries(),
-        evidence: Object.fromEntries(
-          Object.entries(this.calls)
-            .filter(
-              ([, out]) => (out?.result?.delay && out.result.probes) || out?.result?.diagnostics
-            )
-            .map(([name, out]) => [name, out.result.diagnostics ?? out.result])
-        ),
+        evidence: {
+          ...(this.answerEvidence.length ? { answers: this.answerEvidence } : {}),
+          ...Object.fromEntries(
+            Object.entries(this.calls)
+              .filter(
+                ([, out]) => (out?.result?.delay && out.result.probes) || out?.result?.diagnostics
+              )
+              .map(([name, out]) => [name, out.result.diagnostics ?? out.result])
+          ),
+        },
       };
     } catch (error) {
       this.noteClientTrace();
@@ -3424,11 +3444,16 @@ async function watch(work, ms, snapshot) {
   return stuck;
 }
 
-async function timedOut(stuck, base, made, work, opts, rowTimeoutMs) {
+function slotCleanup(work, alive) {
+  const pending = Promise.resolve().then(work);
+  return alive ? pending : watch(outcome(pending), 2000, () => true);
+}
+
+async function timedOut(stuck, base, made, work, opts, rowTimeoutMs, alive) {
   const close = made.close;
   made.close = undefined;
-  await close?.call(made);
   work.catch(() => {});
+  await slotCleanup(() => close?.call(made), alive);
   const ms = rowTimeoutMs ?? opts.rowTimeoutMs;
   const failed = {
     ...base,
@@ -3439,7 +3464,6 @@ async function timedOut(stuck, base, made, work, opts, rowTimeoutMs) {
     errors: [`row timed out after ${ms}ms: ${JSON.stringify(stuck)}`],
     inFlight: stuck,
   };
-  opts.log?.(failed);
   return failed;
 }
 
@@ -3451,7 +3475,19 @@ function probeEvidence(legs) {
     : {};
 }
 
-async function executeRow(job, opts, made, set, slot, index, flights) {
+function reportSlot(row, opts, alive) {
+  if (!alive) {
+    const reason = 'slot browser stopped answering during ' + row.id;
+    row.guarded = 'fail';
+    row.errors.push(reason);
+    (row.notes ??= []).push(reason);
+    row.why = [row.why, reason].filter(Boolean).join('; ');
+  }
+  opts.log?.(row);
+  return row;
+}
+
+async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const { target, variant } = job;
   const calls = new Map();
   const client = tracked(made.client, calls, 'client');
@@ -3527,17 +3563,20 @@ async function executeRow(job, opts, made, set, slot, index, flights) {
   const sides = runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed });
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
+  flight.abandoned = Boolean(stuck);
   for (const entry of flights) if (entry.flight === flight) flights.delete(entry);
-  await closeAll(renewed);
+  if (clients.unguarded) health.alive = await slotAnswers(clients.unguarded, rowTimeoutMs);
+  await slotCleanup(() => closeAll(renewed), health.alive);
   if (stuck) {
-    flight.abandoned = true;
-    return timedOut(stuck, base, made, sides, opts, rowTimeoutMs);
+    return reportSlot(
+      await timedOut(stuck, base, made, sides, opts, rowTimeoutMs, health.alive),
+      opts,
+      health.alive
+    );
   }
-  if (legs.control.unsupported === 'trustedEmulation')
+  if (health.alive && legs.control.unsupported === 'trustedEmulation')
     return skipRow(base, 'not-supported:trustedEmulation');
-  const row = finishRow(vector, base, legs, opts);
-  opts.log?.(row);
-  return row;
+  return reportSlot(finishRow(vector, base, legs, opts), opts, health.alive);
 }
 
 const browserLacks = new WeakMap();
@@ -3586,6 +3625,11 @@ function finishRow(vector, base, legs, opts) {
 
 function observerSkip(vector, opts, made, clients) {
   if (
+    vector.requires?.includes('sealedTreeReplay') &&
+    typeof opts.fixture.openSealedTreeReplay !== 'function'
+  )
+    return 'not-supported:sealedTreeReplay';
+  if (
     vector.requires?.includes('inboundDelay') &&
     typeof clients.client.inboundDelay !== 'function'
   )
@@ -3615,6 +3659,7 @@ async function runLegs({ vector, opts, clients, set, job, slot, index, legs, ren
         observed: {},
         live: false,
         errors: [...execution.errors, String(error.message ?? error)],
+        evidence: execution.answerEvidence.length ? { answers: execution.answerEvidence } : {},
         notes: execution.notes,
       };
     }
@@ -3752,6 +3797,25 @@ function validate(set, opts) {
   return variants;
 }
 
+async function slotAnswers(raw, rowTimeoutMs) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(() => raw.send('Browser.getVersion', {}))
+        .then(
+          (reply) => reply !== null && typeof reply === 'object',
+          () => false
+        ),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), Math.min(rowTimeoutMs || 2000, 2000));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function factoryClients(opts, set, job, slot) {
   return outcome(
     (async () =>
@@ -3781,8 +3845,7 @@ function normalize(made, opts) {
   return clients;
 }
 
-function unmade(job, message) {
-  const reason = `clientFactory: ${message}`;
+function unmade(job, reason) {
   return {
     id: job.vector.id,
     target: job.target,
@@ -3823,24 +3886,30 @@ async function runAll(set, options, flights) {
     vector.targets.flatMap((target) => variants.map((variant) => ({ vector, target, variant })))
   );
   const results = new Array(jobs.length);
-  let next = 0;
+  const width = opts.clientFactory ? opts.parallel : 1;
   let serial = Promise.resolve();
   let transport = 'cdp';
   const unmadeRows = [];
   const worker = async (slot) => {
-    for (;;) {
-      const index = next++;
-      if (index >= jobs.length) break;
+    let lostAfter;
+    for (let index = slot; index < jobs.length; index += width) {
       const job = jobs[index];
+      if (lostAfter) {
+        results[index] = unmade(job, 'slot browser not answering after ' + lostAfter);
+        unmadeRows.push(results[index]);
+        continue;
+      }
       const factory = await factoryClients(opts, set, job, slot);
       if (!factory.ok) {
-        results[index] = unmade(job, factory.error.message);
+        results[index] = unmade(job, `clientFactory: ${factory.error.message}`);
         unmadeRows.push(results[index]);
         continue;
       }
       const made = factory.result;
       transport = (typeof made?.send === 'function' ? made : made?.client)?.transport ?? transport;
       const clients = normalize(made, opts);
+      const health = { alive: true };
+      const execute = () => executeRow(job, opts, clients, set, slot, index, flights, health);
       try {
         const stateful = [...job.vector.setup, ...job.vector.trigger].some((s) =>
           /Cookie|Storage|IndexedDB|CacheStorage/.test(s.cdp ?? '')
@@ -3853,17 +3922,17 @@ async function runAll(set, options, flights) {
           });
           await previous;
           try {
-            results[index] = await executeRow(job, opts, clients, set, slot, index, flights);
+            results[index] = await execute();
           } finally {
             done();
           }
-        } else results[index] = await executeRow(job, opts, clients, set, slot, index, flights);
+        } else results[index] = await execute();
+        if (!health.alive) lostAfter = job.vector.id;
       } finally {
-        await clients.close?.();
+        await slotCleanup(() => clients.close?.(), health.alive);
       }
     }
   };
-  const width = opts.clientFactory ? opts.parallel : 1;
   await Promise.all(Array.from({ length: width }, (_, slot) => worker(slot)));
   for (const row of unmadeRows) {
     row.transport = transport;

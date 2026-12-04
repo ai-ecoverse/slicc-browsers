@@ -402,6 +402,7 @@ async function stockRoute({
   fixture,
   until,
   mode,
+  bindStockClient,
   internalSessions,
   notes = [],
 }) {
@@ -409,8 +410,11 @@ async function stockRoute({
     abort = mode.endsWith('-abort');
   const connect = playwright ? fixture.connectPlaywright : fixture.connectPuppeteer;
   if (typeof connect !== 'function') return missing('no stock route transport factory');
+  const bindClient = (connection) =>
+    stockTransport(bindStockClient ? bindStockClient(connection) : connection, internalSessions);
   const stock = await connect({
-      client: stockTransport(client, internalSessions),
+      client: bindClient(client),
+      bindClient,
       targetId,
       leg: side,
     }),

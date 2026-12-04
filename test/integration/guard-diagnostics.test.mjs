@@ -763,6 +763,61 @@ test('default-context stock tab, protected child and worker targets follow their
   );
 });
 
+test('a newly opened page’s opaque iframe can be confirmed by the final raw listing', async () => {
+  const closed = [],
+    seen = [],
+    client = {
+      events: [],
+      async send(m) {
+        if (m === 'Target.createTarget') return { targetId: 'page' };
+        if (m === 'Fixture.newtab') {
+          client.events.push({
+            method: 'Target.attachedToTarget',
+            params: { targetInfo: { type: 'iframe', targetId: 'iframe' }, sessionId: 'frame' },
+          });
+          seen.push('iframe');
+        }
+        return {};
+      },
+    };
+  const reader = {
+    events: [],
+    async send(m, p) {
+      if (m === 'Target.getTargets')
+        return {
+          targetInfos: seen.length
+            ? [{ type: 'iframe', targetId: 'iframe', parentId: 'page' }]
+            : [],
+        };
+      if (m === 'Target.closeTarget') {
+        closed.push(p.targetId);
+        if (p.targetId === 'iframe') seen.pop();
+      }
+      return {};
+    },
+  };
+  const v = {
+    ...vector('C8.newtab-owner'),
+    defaultContext: true,
+    setup: [{ cdp: 'Target.createTarget', params: { url: 'chrome://newtab' } }],
+    trigger: [{ cdp: 'Fixture.newtab', as: 'tree' }],
+    liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+  };
+  const {
+    results: [row],
+  } = await run(
+    { ...set, vectors: [v], variants: { prompt: 0 } },
+    {
+      client,
+      unguarded: reader,
+      fixture: { log: () => [] },
+      targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+    }
+  );
+  assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
+  assert.deepEqual(closed.sort(), ['iframe', 'iframe', 'page', 'page']);
+});
+
 for (const identity of ['selector', 'socket', 'observer'])
   test(
     'physical browser death does not poison another browser on the same worker: ' + identity,

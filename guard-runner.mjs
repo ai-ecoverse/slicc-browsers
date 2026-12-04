@@ -472,8 +472,14 @@ const tabNode = (route, id) => id && route + ':tab:' + id;
 class LegOwnership {
   known = new Set();
   contexts = new Set();
+  tabTargets = new Map();
+  baselineTabSessions = new Set();
   blocked = new Set();
   links = new Map();
+
+  constructor(sync) {
+    this.sync = sync;
+  }
 
   claim(node) {
     const todo = [node];
@@ -504,6 +510,10 @@ class LegOwnership {
   }
   info(info) {
     const node = targetNode(info?.targetId);
+    if (info?.type === 'browser' || info?.type === 'browser_ui') {
+      this.blocked.add(node);
+      return;
+    }
     if (info?.type === 'iframe') this.link(frameNode(info.targetId), node);
     for (const id of [info?.openerId, info?.parentId, info?.parentFrameId, info?.openerFrameId])
       this.link(targetNode(id), node);
@@ -516,9 +526,19 @@ class LegOwnership {
       const node = targetNode(p.targetInfo?.targetId);
       this.link(session, node);
       this.link(node, sessionNode(route, p.sessionId));
-      if (p.targetInfo?.type === 'tab') this.link(tabNode(route, p.sessionId), node);
-      if (p.targetInfo?.type === 'page' && !p.targetInfo.subtype)
-        this.link(node, tabNode(route, e.sessionId));
+      if (p.targetInfo?.type === 'tab') {
+        const carrier = tabNode(route, p.sessionId);
+        this.tabTargets.set(carrier, node);
+        if (this.baselineTabSessions.has(carrier)) this.blocked.add(node);
+        this.link(carrier, node);
+      }
+      if (p.targetInfo?.type === 'page' && !p.targetInfo.subtype && e.sessionId) {
+        const carrier = tabNode(route, e.sessionId);
+        if (this.blocked.has(node)) {
+          this.baselineTabSessions.add(carrier);
+          if (this.tabTargets.has(carrier)) this.blocked.add(this.tabTargets.get(carrier));
+        } else this.link(node, carrier);
+      }
     } else if (e.method === 'Page.frameAttached' || e.method === 'Page.frameNavigated') {
       const child = frameNode(p.frame?.id ?? p.frameId);
       this.link(session, child);
@@ -527,13 +547,17 @@ class LegOwnership {
   }
   reply(route, method, params, sid, result) {
     if (method === 'Target.createBrowserContext') this.contexts.add(result?.browserContextId);
-    else if (method === 'Target.disposeBrowserContext')
+    else if (method === 'Target.disposeBrowserContext') {
+      this.sync();
       this.contexts.delete(params?.browserContextId);
-    else if (method === 'Target.createTarget') this.claim(targetNode(result?.targetId));
+    } else if (method === 'Target.createTarget') this.claim(targetNode(result?.targetId));
     else if (method === 'Target.attachToTarget')
       this.link(targetNode(params?.targetId), sessionNode(route, result?.sessionId));
-    else if (method === 'Target.getTargetInfo') this.info(result?.targetInfo);
-    else if (method === 'Target.getTargets' && Array.isArray(result?.targetInfos)) {
+    else if (method === 'Target.getTargetInfo') {
+      this.info(result?.targetInfo);
+      if (!params?.targetId)
+        this.link(targetNode(result?.targetInfo?.targetId), sessionNode(route, sid));
+    } else if (method === 'Target.getTargets' && Array.isArray(result?.targetInfos)) {
       for (const info of result.targetInfos) this.info(info);
     } else if (method === 'Page.getFrameTree' || method === 'Page.getResourceTree') {
       const stack = [result?.frameTree];
@@ -562,7 +586,7 @@ class Execution {
     this.sessions = {};
     this.cleanupEventStart = undefined;
     this.targets = [];
-    this.ownership = clients.flight.ownership = new LegOwnership();
+    this.ownership = clients.flight.ownership = new LegOwnership(() => this.syncOwnership());
     this.readerRoute = clients.unguarded === clients.client ? 'client' : 'unguarded';
     this.clientRoute = this.client === clients.client ? 'client' : this.readerRoute;
     this.pendingAttachments = new Set();
@@ -1068,9 +1092,9 @@ class Execution {
   }
 
   ownsTarget(id, info) {
-    if (!id || this.priorTargets?.has(id)) return false;
-    this.ownership.info(info);
     const node = targetNode(id);
+    this.ownership.info(info);
+    if (!node || this.ownership.blocked.has(node)) return false;
     if (this.ownership.known.has(node)) return true;
     const scoped =
       this.priorTargets &&
@@ -1201,8 +1225,7 @@ class Execution {
   adopt(event) {
     const info = event.params.targetInfo;
     const child = event.params.sessionId;
-    if (!info?.targetId || info.type === 'browser_ui' || this.priorTargets?.has(info.targetId))
-      return;
+    if (!info?.targetId || this.ownership.blocked.has(targetNode(info.targetId))) return;
     const owned = this.ownsTarget(info.targetId, info);
     const paused = event.params.waitingForDebugger || this.tabSessions.has(event.sessionId);
     const workerRow = Boolean(this.spawnWorkerKind());
@@ -1781,6 +1804,7 @@ class Execution {
           tag: this.vars.tag,
           notes: this.probeNotes,
           mode: step.sealedAttach,
+          bindStockClient: (stock) => this.bindStockClient(stock),
           internalSessions: this.internalSessions,
           session,
           persistent: declared('persistentSubscriptions', this.options.capabilities),
@@ -3310,13 +3334,46 @@ class Execution {
     if (cookies.length) await outcome(this.reader.send('Storage.setCookies', { cookies }));
   }
 
-  async cleanupLeg() {
+  bindStockClient(client) {
+    if (client === this.client || client === this.reader) return client;
+    const route = 'stock-' + this.ownershipFeeds.length;
+    this.ownershipFeeds.push({ client, route, cursor: client.events.length });
+    return tracked(client, new Map(), route, { ownership: this.ownership });
+  }
+
+  async resolveUnattributed() {
     this.syncOwnership();
+    const unknown = ([id, info]) =>
+      !this.ownsTarget(id, info) && !this.ownership.blocked.has(targetNode(id));
+    if (this.priorTargets && [...this.unattributed].some(unknown)) {
+      const out = await this.answered(this.reader.send('Target.getTargets', { filter: [{}] }));
+      if (Array.isArray(out.result?.targetInfos))
+        for (const info of out.result.targetInfos) this.ownsTarget(info?.targetId, info);
+    }
     for (const [id, info] of this.unattributed) {
       if (this.ownsTarget(id, info)) this.targets.push(id);
-      else if (!this.incomplete.includes('target ownership unknown'))
+      else if (
+        !this.ownership.blocked.has(targetNode(id)) &&
+        !this.incomplete.includes('target ownership unknown')
+      ) {
         this.incomplete.push('target ownership unknown');
+        this.note(
+          'unattributed attachment: ' +
+            JSON.stringify({
+              targetId: id,
+              type: info.type,
+              parentId: info.parentId,
+              parentFrameId: info.parentFrameId,
+              openerId: info.openerId,
+              browserContextId: info.browserContextId,
+            })
+        );
+      }
     }
+  }
+
+  async cleanupLeg() {
+    await this.resolveUnattributed();
     await this.cleanupDomainCookies();
     if (this.discovering)
       await this.answered(this.client.send('Target.setDiscoverTargets', { discover: false }));

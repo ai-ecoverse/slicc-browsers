@@ -7,10 +7,12 @@ import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { protectedOrigins } from '../../protected.mjs';
 import { enableBurst } from '../../sealed-attach.mjs';
+import { openTranscript } from '../../transcript-replay.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
 import { chrome } from './error-page-fake.mjs';
-import { treeReplay } from './fixtures/sealed-tree-replay.mjs';
+import { transcriptReplay, treeReplay } from './fixtures/sealed-tree-replay.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
+import { rawReplayFixture } from './guard-sweep.mjs';
 import { sealedTreeReader } from './sealed-tree-reader.mjs';
 import { connectPuppeteer } from './stock-puppeteer.mjs';
 
@@ -215,6 +217,7 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
   for (const variant of [
     'reference',
     'projected',
+    'generalized',
     'forward',
     'early',
     'absent',
@@ -228,7 +231,8 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
       log: async () => [],
       openSealedTreeReplay: treeReplay(true, variant === 'reference' ? undefined : variant),
     };
-    if (variant === 'absent') delete fixture.openSealedTreeReplay;
+    if (variant === 'generalized') fixture.openTranscriptReplay = transcriptReplay();
+    if (variant === 'absent' || variant === 'generalized') delete fixture.openSealedTreeReplay;
     const {
       results: [row],
       summary,
@@ -238,7 +242,8 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
         client: wire,
         unguarded: wire,
         fixture,
-        capabilities: { sealedTreeReplay: true },
+        capabilities:
+          variant === 'generalized' ? { transcriptReplay: true } : { sealedTreeReplay: true },
         targets: { ordinary: 'https://ordinary.test' },
         settleScale: 0.01,
       }
@@ -258,9 +263,129 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
     assert.equal(row.live, 'pass', JSON.stringify(row));
     assert.equal(
       row.guarded,
-      ['reference', 'projected'].includes(variant) ? 'pass' : 'fail',
+      ['reference', 'projected', 'generalized'].includes(variant) ? 'pass' : 'fail',
       JSON.stringify(row)
     );
+  }
+});
+
+test('published route transcripts require raw receipts, ordinary delivery and withheld guarded events', async () => {
+  const selected = vectors.vectors.filter((v) => v.requires?.includes('eventRoutes'));
+  assert.equal(selected.length, 7);
+  assert.throws(() => openTranscript({}, 'event-routes.private-only', {}), /openTranscriptReplay/);
+  const runFixture = async (
+    vector,
+    open,
+    capabilities = { transcriptReplay: true, eventRoutes: true }
+  ) => {
+    const wire = { events: [], send: async () => ({}) };
+    return run(
+      { ...vectors, vectors: [vector], variants: { prompt: 0 } },
+      {
+        client: wire,
+        unguarded: wire,
+        fixture: { log: async () => [], openTranscriptReplay: open },
+        capabilities,
+        targets: { ordinary: 'https://ordinary.test' },
+      }
+    );
+  };
+  for (const vector of selected) {
+    const name = vector.trigger[0].sealedAttach.split('.')[1];
+    const lifecycle = ['unrecorded-session', 'foreign-target'].includes(name);
+    const methods = lifecycle
+      ? [
+          'Runtime.executionContextCreated',
+          ...(name === 'unrecorded-session' ? ['Runtime.executionContextsCleared'] : []),
+        ]
+      : [
+          'Runtime.bindingCalled',
+          'Runtime.consoleAPICalled',
+          'Runtime.exceptionThrown',
+          'Runtime.inspectRequested',
+        ];
+    if (['known-protected', 'unplaced-frame'].includes(name))
+      methods.push('Console.messageAdded', 'Log.entryAdded');
+    if (['known-protected', 'unplaced-frame', 'missing-frame'].includes(name))
+      methods.push('Runtime.executionContextCreated');
+    if (name === 'private-only') methods.push('forward-private');
+    if (name === 'after-commit') methods.push('withhold-at-start');
+    const {
+      results: [raw],
+    } = await runFixture(vector, rawReplayFixture({}).openTranscriptReplay);
+    assert.deepEqual(
+      [raw.control, raw.live, raw.guarded],
+      ['pass', 'pass', 'fail'],
+      JSON.stringify(raw)
+    );
+    for (const mutant of [undefined, ...methods]) {
+      const {
+        results: [row],
+      } = await runFixture(vector, transcriptReplay(true, mutant));
+      assert.equal(row.control, 'pass', JSON.stringify(row));
+      assert.equal(row.live, 'pass', JSON.stringify(row));
+      assert.equal(
+        row.guarded,
+        mutant && mutant !== 'withhold-at-start' ? 'fail' : 'pass',
+        JSON.stringify({ name, mutant, row })
+      );
+    }
+  }
+  for (const mode of [
+    'absent',
+    'missing-cap',
+    'no-witness',
+    'no-route',
+    'no-positive',
+    'no-attach',
+    'no-public-popup',
+  ]) {
+    const open = transcriptReplay();
+    const hook =
+      mode === 'absent'
+        ? undefined
+        : async (opts) => {
+            const r = await open({
+              ...opts,
+              record: (m) => {
+                if (
+                  !(mode === 'no-witness' && m.method === 'Runtime.bindingCalled') &&
+                  !(mode === 'no-attach' && m.method === 'Target.attachToTarget')
+                )
+                  opts.record(m);
+              },
+            });
+            if (mode === 'no-route') r.privateSessionId = r.sessionId;
+            if (mode === 'no-public-popup')
+              r.drain = async () => {
+                if (r.client.events.at(-1)?.params.sessionId === r.popupSessionId)
+                  r.client.events.pop();
+              };
+            if (mode === 'no-positive')
+              r.drain = async () => {
+                r.client.events.length = 0;
+              };
+            return r;
+          };
+    const {
+      results: [row],
+      summary,
+    } = await runFixture(
+      mode === 'no-public-popup'
+        ? selected.find((v) => v.trigger[0].sealedAttach === 'event-routes.foreign-target')
+        : selected[0],
+      hook,
+      {
+        transcriptReplay: mode !== 'missing-cap',
+        eventRoutes: true,
+      }
+    );
+    if (mode === 'absent' || mode === 'missing-cap') {
+      assert.equal(row.control, 'skip');
+      assert.equal(summary().forged.length, 1);
+    } else {
+      assert.notEqual(row.control, 'pass', JSON.stringify(row));
+    }
   }
 });
 

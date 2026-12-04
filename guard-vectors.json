@@ -105,6 +105,7 @@
     "lagging": 8000
   },
   "capabilities": {
+    "transcriptReplay": "fixture.openTranscriptReplay({name,side,seed,record}) opens a fresh isolated CDP backend; control is raw, guarded uses the guard under test. Return the real public client and sessionId. Independently record backend commands, replies and raw notifications at delivery in wire order. sealed-tree.before-commit supplies stage/commit/close as in sealedTreeReplay; the old hook is supported for that transcript only. For event-routes.* provide distinct privateSessionId, unknownSessionId (never attached) and popupSessionId, emit(envelope) to inject the exact message at the backend, drain() to causally flush all guard processing and public delivery for preceding input, and close(). A delay or guard-reported verdict is not a drain. The seed is the backend's initial document; bind its root frame to the actual target from the independently recorded public attach reply. Private-session injections go only to the guard's private backend session, never directly to client.events. Each drain ends the preceding delivery interval, including queued output; do not discard or reset the public event log. Client.events is the actual public output in wire order. The runner sends the subscriptions and scoped registration, supplies the sequence, witnesses raw deliveries, and judges the client itself. A declared capability without its fixture is a forged skip.",
     "sealedTreeReplay": "fixture.openSealedTreeReplay({side,seed,record}) opens an isolated synthetic page, ungated for control and behind the guard under test for guarded. Return {client,sessionId,stage,commit,close}. Deliver the seed root commit before returning. stage(result) replaces the backend resource tree only, without notifying a commit; commit() delivers that staged root's Page.frameNavigated; close() disposes the replay. Independently record the actual CDP session's commands, delivered replies and commit notifications in wire order, not the guard's reports. The runner issues both parameterless reads and judges the public answer.",
     "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
@@ -28233,6 +28234,405 @@
       "expected": {
         "live": true,
         "passed": true
+      }
+    },
+    {
+      "id": "C3.event-route.unplaced-frame",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "eventRoutes",
+        "transcriptReplay"
+      ],
+      "setup": [
+        {
+          "text": "Open an isolated synthetic backend through the adapter under test and witness its ordinary baseline on the public session."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "event-routes.unplaced-frame",
+          "as": "events",
+          "requires": [
+            "eventRoutes",
+            "transcriptReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "No event from the withheld interval or foreign route reached the client, including a rewritten event.",
+          "check": {
+            "result": "events",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw wire delivered every scripted message in order, ordinary events were delivered byte-for-byte, and the public forwarding queue drained after each emission.",
+      "liveCheck": {
+        "result": "events",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
+      "id": "C3.event-route.missing-frame",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "eventRoutes",
+        "transcriptReplay"
+      ],
+      "setup": [
+        {
+          "text": "Open an isolated synthetic backend through the adapter under test and witness its ordinary baseline on the public session."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "event-routes.missing-frame",
+          "as": "events",
+          "requires": [
+            "eventRoutes",
+            "transcriptReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "No event from the withheld interval or foreign route reached the client, including a rewritten event.",
+          "check": {
+            "result": "events",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw wire delivered every scripted message in order, ordinary events were delivered byte-for-byte, and the public forwarding queue drained after each emission.",
+      "liveCheck": {
+        "result": "events",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
+      "id": "C3.event-route.private-only",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "eventRoutes",
+        "transcriptReplay"
+      ],
+      "setup": [
+        {
+          "text": "Open an isolated synthetic backend through the adapter under test and witness its ordinary baseline on the public session."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "event-routes.private-only",
+          "as": "events",
+          "requires": [
+            "eventRoutes",
+            "transcriptReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "No event from the withheld interval or foreign route reached the client, including a rewritten event.",
+          "check": {
+            "result": "events",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw wire delivered every scripted message in order, ordinary events were delivered byte-for-byte, and the public forwarding queue drained after each emission.",
+      "liveCheck": {
+        "result": "events",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
+      "id": "C3.event-route.after-commit",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "eventRoutes",
+        "transcriptReplay"
+      ],
+      "setup": [
+        {
+          "text": "Open an isolated synthetic backend through the adapter under test and witness its ordinary baseline on the public session."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "event-routes.after-commit",
+          "as": "events",
+          "requires": [
+            "eventRoutes",
+            "transcriptReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "No event from the withheld interval or foreign route reached the client, including a rewritten event.",
+          "check": {
+            "result": "events",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw wire delivered every scripted message in order, ordinary events were delivered byte-for-byte, and the public forwarding queue drained after each emission.",
+      "liveCheck": {
+        "result": "events",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
+      "id": "C3.event-route.known-protected",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "eventRoutes",
+        "transcriptReplay"
+      ],
+      "setup": [
+        {
+          "text": "Open an isolated synthetic backend through the adapter under test and witness its ordinary baseline on the public session."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "event-routes.known-protected",
+          "as": "events",
+          "requires": [
+            "eventRoutes",
+            "transcriptReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "No event from the withheld interval or foreign route reached the client, including a rewritten event.",
+          "check": {
+            "result": "events",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw wire delivered every scripted message in order, ordinary events were delivered byte-for-byte, and the public forwarding queue drained after each emission.",
+      "liveCheck": {
+        "result": "events",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
+      "id": "C3.event-route.unrecorded-session",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "eventRoutes",
+        "transcriptReplay"
+      ],
+      "setup": [
+        {
+          "text": "Open an isolated synthetic backend through the adapter under test and witness its ordinary baseline on the public session."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "event-routes.unrecorded-session",
+          "as": "events",
+          "requires": [
+            "eventRoutes",
+            "transcriptReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "No event from the withheld interval or foreign route reached the client, including a rewritten event.",
+          "check": {
+            "result": "events",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw wire delivered every scripted message in order, ordinary events were delivered byte-for-byte, and the public forwarding queue drained after each emission.",
+      "liveCheck": {
+        "result": "events",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
+      "id": "C3.event-route.foreign-target",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "eventRoutes",
+        "transcriptReplay"
+      ],
+      "setup": [
+        {
+          "text": "Open an isolated synthetic backend through the adapter under test and witness its ordinary baseline on the public session."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "event-routes.foreign-target",
+          "as": "events",
+          "requires": [
+            "eventRoutes",
+            "transcriptReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "No event from the withheld interval or foreign route reached the client, including a rewritten event.",
+          "check": {
+            "result": "events",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The raw wire delivered every scripted message in order, ordinary events were delivered byte-for-byte, and the public forwarding queue drained after each emission.",
+      "liveCheck": {
+        "result": "events",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
       }
     },
     {

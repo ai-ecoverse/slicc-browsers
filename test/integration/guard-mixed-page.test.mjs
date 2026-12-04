@@ -576,6 +576,64 @@ test('network delivery needs frame facts, not an execution context surviving nav
   }
 });
 
+test('HTTP attribution never attaches to a paused OOPIF to deliver its ordinary parent request', async () => {
+  const f = fixtureAdapter(),
+    reader = f.browser.unguarded,
+    send = reader.send.bind(reader);
+  let childAttaches = 0;
+  reader.send = async (method, p, s) => {
+    if (method === 'Target.getTargets')
+      return {
+        targetInfos: [
+          { type: 'iframe', targetId: 'remote', parentFrameId: 'root', url: vault + '/child' },
+        ],
+      };
+    if (method === 'Target.attachToTarget' && p.targetId === 'remote') {
+      childAttaches++;
+      throw Error('paused OOPIF');
+    }
+    return send(method, p, s);
+  };
+  try {
+    await assert.rejects(
+      f.adapter.command('Page.captureScreenshot', {}, 'client', async () => ({})),
+      /paused OOPIF/
+    );
+    assert.equal(childAttaches, 1);
+    childAttaches = 0;
+    for (const [frameId, loaderId, expected] of [
+      ['root', 'L1', true],
+      ['remote', 'L2', false],
+      ['root', 'retired', false],
+    ]) {
+      const ev = {
+        method: 'Network.requestWillBeSent',
+        sessionId: 'client',
+        params: { frameId, loaderId, requestId: 'q', request: { url: top + '/data' } },
+      };
+      f.arrival(ev);
+      assert.deepEqual(await f.adapter.event(ev), expected ? ev : null);
+    }
+    const stale = {
+      method: 'Network.requestWillBeSent',
+      sessionId: 'client',
+      params: {
+        frameId: 'child',
+        loaderId: 'L2',
+        requestId: 'old',
+        request: { url: top + '/data' },
+      },
+    };
+    f.arrival(stale);
+    await new Promise((resolve) => setImmediate(resolve));
+    f.advance();
+    assert.equal(await f.adapter.event(stale), null);
+    assert.equal(childAttaches, 0);
+  } finally {
+    closeMixedPage(f.browser.client);
+  }
+});
+
 test('a retired HTTP hop, missing route or changed loader cannot witness a response', async () => {
   const f = fixtureAdapter();
   const params = {

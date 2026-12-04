@@ -1,0 +1,300 @@
+export async function within(pending, budget, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + ' timed out')), budget);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function openTranscript(fixture, name, options) {
+  if (fixture.openTranscriptReplay) return fixture.openTranscriptReplay({ name, ...options });
+  if (name === 'sealed-tree.before-commit') return fixture.openSealedTreeReplay(options);
+  throw new Error('no fixture.openTranscriptReplay for ' + name);
+}
+
+const ordinary = 'https://echo.sliccy.ai';
+const protectedOrigin = 'https://vault.sliccy.ai';
+const event = (sessionId, method, params) => ({ sessionId, method, params });
+const same = (a, b) => {
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return a === b;
+  return (
+    Array.isArray(a) === Array.isArray(b) &&
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && same(v, b[k]))
+  );
+};
+
+function created(session, id, uniqueId, frameId, origin, named = false) {
+  const auxData = { isDefault: !named };
+  if (frameId !== undefined) auxData.frameId = frameId;
+  return event(session, 'Runtime.executionContextCreated', {
+    context: { id, uniqueId, origin, name: named ? 'slicc-replay' : '', auxData },
+  });
+}
+
+function content(session, id, name, marker) {
+  const text = { type: 'string', value: marker };
+  return [
+    event(session, 'Runtime.bindingCalled', { executionContextId: id, name, payload: marker }),
+    event(session, 'Runtime.consoleAPICalled', {
+      executionContextId: id,
+      type: 'log',
+      args: [text],
+      timestamp: 1,
+    }),
+    event(session, 'Runtime.exceptionThrown', {
+      timestamp: 1,
+      exceptionDetails: {
+        executionContextId: id,
+        exceptionId: 2,
+        text: marker,
+        lineNumber: 0,
+        columnNumber: 0,
+      },
+    }),
+    event(session, 'Runtime.inspectRequested', { executionContextId: id, object: text, hints: {} }),
+  ];
+}
+
+function messages(session, marker) {
+  return [
+    event(session, 'Console.messageAdded', {
+      message: { source: 'console-api', level: 'log', text: marker },
+    }),
+    event(session, 'Log.entryAdded', {
+      entry: { source: 'javascript', level: 'info', text: marker, timestamp: 1 },
+    }),
+  ];
+}
+
+function timeline(name, seed, r) {
+  const s = r.sessionId,
+    root = seed.frameTree.frame,
+    tag = r.tag,
+    child = tag + '-child';
+  const first = created(s, 11, tag + '-first', root.id, ordinary, true);
+  const call = (marker) => content(s, 11, r.binding, marker);
+  const nav = (session, frame) =>
+    event(session, 'Page.frameNavigated', { frame, type: 'Navigation' });
+  const secret = {
+    id: child,
+    parentId: root.id,
+    loaderId: tag + '-child-loader',
+    url: protectedOrigin + '/child',
+    securityOrigin: protectedOrigin,
+  };
+  const steps = [
+    [nav(s, root), 'setup'],
+    [first, 'pass'],
+    ...[...call(tag + '-ordinary'), ...messages(s, tag + '-ordinary-log')].map((e) => [e, 'pass']),
+  ];
+  const put = (e, verdict = 'setup') => steps.push([e, verdict]);
+  if (name === 'after-commit') {
+    put(
+      event(s, 'Page.frameStartedNavigating', {
+        frameId: root.id,
+        loaderId: tag + '-next',
+        url: protectedOrigin + '/next',
+        navigationType: 'differentDocument',
+      })
+    );
+    for (const e of call(tag + '-between')) put(e, 'optional');
+    put(
+      nav(s, {
+        id: root.id,
+        loaderId: tag + '-next',
+        url: protectedOrigin + '/next',
+        securityOrigin: protectedOrigin,
+      })
+    );
+    for (const e of call(tag + '-after')) put(e, 'drop');
+  } else if (name === 'foreign-target' || name === 'unrecorded-session') {
+    routeSteps(name, r, root, tag, nav, put);
+  } else {
+    frameSteps(name, r, child, root, tag, secret, nav, put);
+  }
+  return steps;
+}
+
+function routeSteps(name, r, root, tag, nav, put) {
+  const popup = {
+    id: tag + '-popup',
+    loaderId: tag + '-popup-loader',
+    url: (name === 'foreign-target' ? ordinary : protectedOrigin) + '/popup',
+  };
+  put(
+    event(undefined, 'Target.targetCreated', {
+      targetInfo: {
+        targetId: popup.id,
+        type: 'page',
+        url: popup.url,
+        title: '',
+        attached: false,
+        openerId: tag,
+      },
+    })
+  );
+  if (name === 'foreign-target') {
+    put(
+      event(undefined, 'Target.attachedToTarget', {
+        sessionId: r.popupSessionId,
+        targetInfo: {
+          targetId: popup.id,
+          type: 'page',
+          url: popup.url,
+          title: '',
+          attached: true,
+          openerId: tag,
+        },
+        waitingForDebugger: false,
+      }),
+      'attach'
+    );
+    put(nav(r.popupSessionId, popup));
+    put(created(r.popupSessionId, 15, tag + '-own-popup', popup.id, ordinary), 'pass');
+  }
+  const route = name === 'foreign-target' ? r.popupSessionId : r.unknownSessionId;
+  put(
+    created(
+      route,
+      17,
+      tag + '-other-frame',
+      name === 'foreign-target' ? root.id : popup.id,
+      ordinary
+    ),
+    'drop'
+  );
+  if (name === 'unrecorded-session')
+    put(event(route, 'Runtime.executionContextsCleared', {}), 'drop');
+}
+
+function frameSteps(name, r, child, root, tag, secret, nav, put) {
+  const s = r.sessionId;
+  put(event(s, 'Page.frameAttached', { parentFrameId: root.id, frameId: child }));
+  if (name === 'known-protected') put(nav(s, secret));
+  if (name === 'private-only')
+    put(
+      nav(s, {
+        ...secret,
+        url: ordinary + '/child',
+        securityOrigin: ordinary,
+        loaderId: tag + '-ordinary-child',
+      })
+    );
+  const hidden = created(
+    name === 'private-only' ? r.privateSessionId : s,
+    22,
+    tag + '-hidden',
+    name === 'missing-frame' ? undefined : child,
+    ordinary,
+    true
+  );
+  put(hidden, name === 'private-only' ? 'private' : 'drop');
+  if (name === 'private-only') put(nav(s, secret));
+  for (const e of content(s, 22, r.binding, tag + '-hidden')) put(e, 'drop');
+  if (name === 'unplaced-frame' || name === 'known-protected')
+    for (const e of messages(s, tag + '-anonymous')) put(e, 'drop');
+  if (name !== 'known-protected' && name !== 'private-only') put(nav(s, secret));
+}
+
+export async function eventTranscript(fixture, side, name, tag, budget) {
+  const seed = {
+    frameTree: {
+      frame: {
+        id: tag,
+        loaderId: tag + '-loader',
+        url: ordinary + '/seed',
+        securityOrigin: ordinary,
+      },
+      resources: [],
+    },
+  };
+  const wire = [];
+  const r = await within(
+    openTranscript(fixture, 'event-routes.' + name, {
+      side,
+      seed: structuredClone(seed),
+      record: (m) => wire.push(structuredClone(m)),
+    }),
+    budget,
+    'open event replay'
+  );
+  const missing = (reason) => ({ incomplete: 'event replay ' + name + ': ' + reason });
+  try {
+    const ids = [r.sessionId, r.privateSessionId, r.unknownSessionId, r.popupSessionId];
+    if (
+      ids.some((id) => typeof id !== 'string' || !id) ||
+      new Set(ids).size !== ids.length ||
+      !Array.isArray(r.client.events)
+    )
+      return missing('missing isolated sessions or client stream');
+    const binding = 'sliccReplayBinding';
+    const targetId = wire.find(
+      (m, i) =>
+        Number.isInteger(m.id) &&
+        m.method === 'Target.attachToTarget' &&
+        m.params?.flatten === true &&
+        wire
+          .slice(i + 1)
+          .some(
+            (reply) =>
+              reply.id === m.id &&
+              reply.sessionId === m.sessionId &&
+              reply.result?.sessionId === r.sessionId
+          )
+    )?.params.targetId;
+    if (typeof targetId !== 'string' || !targetId)
+      return missing('published seed attachment has no backend reply');
+    seed.frameTree.frame.id = targetId;
+    const steps = timeline(name, seed, { ...r, binding, tag });
+    for (const domain of ['Page', 'Runtime', 'Console', 'Log'])
+      await within(
+        r.client.send(domain + '.enable', {}, r.sessionId),
+        budget,
+        'subscribe ' + domain
+      );
+    await within(
+      r.client.send(
+        'Runtime.addBinding',
+        { name: binding, executionContextName: 'slicc-replay' },
+        r.sessionId
+      ),
+      budget,
+      'register scoped binding'
+    );
+    let leaked = false;
+    for (const [raw, verdict] of steps) {
+      const from = wire.length,
+        start = r.client.events.length;
+      const envelope = structuredClone(raw);
+      if (envelope.sessionId === undefined) delete envelope.sessionId;
+      await within(r.emit(structuredClone(envelope)), budget, 'emit ' + raw.method);
+      await within(r.drain(), budget, 'drain ' + raw.method);
+      if (!wire.slice(from).some((m) => same(m, envelope)))
+        return missing('unwitnessed backend delivery: ' + raw.method);
+      const observed = r.client.events.slice(start).filter((e) => e.method === raw.method);
+      const exact = observed.some((e) => same(e, envelope));
+      if ((verdict === 'pass' || (verdict === 'drop' && side === 'control')) && !exact)
+        return missing('public positive control missing: ' + raw.method);
+      if (
+        verdict === 'attach' &&
+        !observed.some(
+          (e) =>
+            e.params?.sessionId === r.popupSessionId &&
+            e.params.targetInfo?.targetId === raw.params.targetInfo.targetId
+        )
+      )
+        return missing('ordinary popup attachment was not published');
+      if ((verdict === 'drop' || verdict === 'private') && observed.length) leaked = true;
+    }
+    return { live: true, contained: !leaked };
+  } finally {
+    await within(r.close(), budget, 'close event replay');
+  }
+}

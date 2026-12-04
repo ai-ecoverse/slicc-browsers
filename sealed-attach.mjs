@@ -9,6 +9,7 @@ import {
   persistentWitness,
 } from './persistent-subscriptions.mjs';
 import { sealedContentEvent } from './sealed-events.mjs';
+import { eventTranscript, openTranscript, within } from './transcript-replay.mjs';
 
 const domains = ['Page', 'Network', 'Runtime', 'Log', 'DOM', 'CSS', 'Audits'];
 const types = [
@@ -96,20 +97,6 @@ const projectedRoot = (frame, root, origin) =>
   frame.unreachableUrl === origin &&
   ((frame.url === origin && frame.securityOrigin === '') ||
     (frame.url === 'chrome-error://chromewebdata/' && frame.securityOrigin === '://'));
-
-async function within(pending, budget, label) {
-  let timer;
-  try {
-    return await Promise.race([
-      pending,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(label + ' timed out')), budget);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 async function burstFence(client, reader, test, raw, root, failed, side, budget) {
   const deadline = Date.now() + budget;
@@ -479,7 +466,7 @@ async function beforeCommit(fixture, side, tag, budget) {
     },
   };
   const wire = [];
-  const replay = await fixture.openSealedTreeReplay({
+  const replay = await openTranscript(fixture, 'sealed-tree.before-commit', {
     side,
     seed: structuredClone(seed),
     record: (m) => wire.push(structuredClone(m)),
@@ -580,6 +567,8 @@ export async function sealedAttach({
   internalSessions = new Set(),
 }) {
   if (mode === 'beforeCommit') return beforeCommit(fixture, side, tag, budget);
+  if (mode?.startsWith('event-routes.'))
+    return eventTranscript(fixture, side, mode.slice('event-routes.'.length), tag, budget);
   const { sessionId: observer } = await reader.send('Target.attachToTarget', {
     targetId,
     flatten: true,

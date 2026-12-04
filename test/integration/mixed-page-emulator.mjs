@@ -109,7 +109,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   let hopGeneration = 0;
   const begin = (ev) => {
     const epoch = epochs.get(ev.sessionId) ?? 0;
-    return observe(ev.sessionId).then(
+    return observe(ev.sessionId, undefined, httpEvent(ev)).then(
       (snapshot) => ({ snapshot, epoch }),
       (error) => ({ error })
     );
@@ -154,7 +154,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       arrivals.set(ev, begin(ev));
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
-  async function observe(session, measure) {
+  async function observe(session, measure, ownOnly = false) {
     const targetId = required(sessions.get(session));
     const { sessionId: privateSession } = await send('Target.attachToTarget', {
       targetId,
@@ -209,6 +209,15 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             frames.some((f) => f.id === parentOf(t)) && !frames.some((f) => f.id === t.targetId)
         );
         if (!info) break;
+        if (ownOnly) {
+          frames.push({
+            id: info.targetId,
+            parentId: parentOf(info),
+            url: info.url,
+            type: 'iframe',
+          });
+          continue;
+        }
         const { sessionId: childSession } = await send('Target.attachToTarget', {
           targetId: info.targetId,
           flatten: true,
@@ -415,7 +424,19 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     const arrival = await stamp;
     if (arrival.error) throw arrival.error;
     const before = arrival.snapshot;
-    const after = await observe(s);
+    if (
+      http &&
+      (!before.addressed.ownFrames.includes(p.frameId) ||
+        before.page.frames.find((f) => f.id === p.frameId)?.loaderId !== p.loaderId)
+    )
+      return null;
+    const after = await observe(s, undefined, http);
+    if (
+      http &&
+      (!after.addressed.ownFrames.includes(p.frameId) ||
+        after.page.frames.find((f) => f.id === p.frameId)?.loaderId !== p.loaderId)
+    )
+      return null;
     if (payload) {
       const observed = {
         ...before.addressed.frame,

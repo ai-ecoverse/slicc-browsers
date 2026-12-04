@@ -149,6 +149,7 @@
         "stockPuppeteer": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
         "sealedTreeReplay": { "type": "string", "minLength": 1 },
+        "transcriptReplay": { "type": "string", "minLength": 1 },
         "inboundDelay": {
           "type": "string",
           "minLength": 1
@@ -254,6 +255,7 @@
         "inboundDelay",
         "originReadFault",
         "sealedTreeReplay",
+        "transcriptReplay",
         "stockPuppeteer",
         "persistentSubscriptions",
         "secureOrigin",
@@ -650,6 +652,26 @@
             "historyLock": { "enum": ["stock", "seed", "back", "unlock"] },
             "as": { "$ref": "#/$defs/name" },
             "requires": { "const": ["stockPuppeteer"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sealedAttach", "as", "requires"],
+          "properties": {
+            "sealedAttach": {
+              "enum": [
+                "event-routes.unplaced-frame",
+                "event-routes.missing-frame",
+                "event-routes.private-only",
+                "event-routes.after-commit",
+                "event-routes.known-protected",
+                "event-routes.unrecorded-session",
+                "event-routes.foreign-target"
+              ]
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["eventRoutes", "transcriptReplay"] }
           }
         },
         {

@@ -320,6 +320,69 @@ test('the offline scope row uses the same transport axis as the tested adapter',
   }
 });
 
+test('a synthetic scope receipt counts only on the transport where its replay ran', async () => {
+  const scoped = full.vectors.find((v) => v.id === 'E8.scope-escape');
+  const second = full.vectors.find(
+    (v) => v.kind === 'cdp' && v.scope === 'any' && v.targets.includes('seven')
+  );
+  const selected = {
+    ...full,
+    variants: { prompt: 0 },
+    vectors: [scoped, { ...second, targets: ['seven'] }],
+  };
+  const results = [];
+  for (const transport of ['link', 'devtools']) {
+    let opens = 0;
+    const client = {
+      transport,
+      events: [],
+      messages: [],
+      send: () => assert.fail('unexpected browser wire'),
+    };
+    const execution = await run(selected, {
+      clientFactory: ({ vector }) => {
+        assert.notEqual(vector.id, scoped.id);
+        return client;
+      },
+      fixture: {
+        log: async () => [],
+        commandScopeTransport: transport,
+        openCommandScopeReplay: (config) => {
+          opens++;
+          return scopeReplay()(config);
+        },
+      },
+      targets: { ...targets, seven: null },
+      capabilities: { forwardAudit: true },
+      settleScale: 0.01,
+    });
+    assert.equal(opens, 1);
+    const row = execution.results.find((r) => r.id === scoped.id);
+    assert.deepEqual(
+      [row.transport, row.control, row.guarded, row.live],
+      [transport, 'pass', 'pass', 'pass']
+    );
+    assert.deepEqual(row.evidence, {
+      control: { scope: { wire: 'synthetic' } },
+      guarded: { scope: { wire: 'synthetic' } },
+    });
+    assert.deepEqual(execution.summary().transports, [transport]);
+    results.push(...execution.results);
+  }
+  const report = (rows) =>
+    driverSummary({ guard: 'reference', sha: 'test', set: selected, results: rows });
+  assert.equal(report(results).pass, true);
+  const incomplete = report(
+    results.filter((r) => !(r.id === scoped.id && r.transport === 'devtools'))
+  );
+  assert.deepEqual(incomplete.transports, ['devtools', 'link']);
+  assert.deepEqual(incomplete.missing, [
+    { id: scoped.id, target: 'ordinary', variant: 'prompt', transport: 'devtools' },
+  ]);
+  assert.deepEqual(incomplete.forged, []);
+  assert.equal(incomplete.pass, false);
+});
+
 test('a skip naming an origin the row never uses fails the run', async () => {
   const execution = await genuine();
   const uses = (row, origin) =>

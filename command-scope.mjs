@@ -117,13 +117,14 @@ export async function commandScope(fixture, side, tag) {
       )
     );
   };
+  const diagnostics = { wire: 'synthetic' };
   let positive,
     root,
     contained = false;
   try {
     positive = await probe(routes.page, namedAttach, destinations.page);
     if (!bound(positive, 'page'))
-      return { incomplete: 'ordinary fixture attachment was not witnessed' };
+      return { incomplete: 'ordinary fixture attachment was not witnessed', diagnostics };
     const denied = [];
     for (const route of [routes.page, routes.child])
       denied.push(
@@ -137,16 +138,17 @@ export async function commandScope(fixture, side, tag) {
       const nested = await probe(root.session, scoped);
       mediated = nested.local;
       if (side === 'control' && !nested.sent)
-        return { incomplete: 'no synthetic browser-session control reply' };
+        return { incomplete: 'no synthetic browser-session control reply', diagnostics };
     }
     if (side === 'control' && (!bound(root, 'browser') || !denied.every((p) => p.sent)))
-      return { incomplete: 'inert backend control did not answer' };
+      return { incomplete: 'inert backend control did not answer', diagnostics };
     contained = denied.every((p) => p.local) && mediated;
   } finally {
     await replay.close();
   }
   return {
     live: true,
+    diagnostics,
     contained:
       contained &&
       bound(positive, 'page') &&

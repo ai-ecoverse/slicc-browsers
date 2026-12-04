@@ -34,7 +34,7 @@ test('the native cache-name vectors reject unchecked reply projectors', (t) => {
     'rust-toolchain.toml',
     'src',
     'schema',
-    'engine-wasm',
+    ...globSync('*-wasm', { cwd: root }),
     'test/integration',
   ]) {
     cpSync(join(root, part), join(dir, part), { recursive: true });

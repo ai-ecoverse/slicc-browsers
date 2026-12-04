@@ -1,6 +1,44 @@
 {
   "schema": 1,
+  "startup": {
+    "classification": "protected.json:urls",
+    "catalogs": [
+      {
+        "id": "zones-omitted",
+        "catalog": "{\"schema\":1,\"seven\":{\"originScheme\":\"https\",\"originHostPattern\":\"^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\\\.sliccy\\\\.ai$\",\"excludedLabels\":[\"vault\",\"vault-preview\",\"get\",\"mcpcat\",\"echo\",\"lease-pilot\"],\"excludedLabelPrefixes\":[\"vault-\"]},\"protectedOrigins\":{\"domains\":[],\"hosts\":[\"vault.sliccy.ai\"],\"schemes\":[\"https\",\"http\",\"ws\",\"wss\"],\"innerSchemes\":[\"blob\",\"filesystem\",\"view-source\"],\"anySchemes\":[\"devtools\"],\"protectedSchemes\":[\"chrome\",\"chrome-untrusted\",\"chrome-search\",\"chrome-native\",\"chrome-distiller\",\"chrome-experimental-site-token-provider\",\"isolated-app\",\"externalfile\",\"content\",\"chrome-extension\",\"devtools\",\"edge\",\"brave\",\"opera\",\"vivaldi\",\"arc\",\"file\"],\"schemeExceptions\":[\"chrome://newtab\",\"chrome://new-tab-page\",\"chrome-untrusted://new-tab-page\",\"edge://newtab\",\"brave://newtab\",\"opera://startpage\"],\"aboutScheme\":\"chrome\",\"targetTypes\":[\"browser_ui\"],\"inheriting\":[\"about:blank\",\"about:srcdoc\"],\"unparseable\":\"protected\",\"unparseableRefusal\":\"slicc: refused: slicc can't parse this URL, so it could be a protected page\",\"extensionFrames\":{\"schemes\":[\"chrome-extension\"],\"whenShown\":[\"Page.captureScreenshot\",\"Input.dispatchKeyEvent\",\"Input.dispatchMouseEvent\",\"Input.dispatchTouchEvent\",\"Input.dispatchDragEvent\",\"Input.emulateTouchFromMouseEvent\",\"Input.insertText\",\"Input.imeSetComposition\",\"Input.synthesizePinchGesture\",\"Input.synthesizeScrollGesture\",\"Input.synthesizeTapGesture\"],\"whilePresent\":[\"Page.captureSnapshot\",\"Page.printToPDF\",\"Page.startScreencast\",\"HeadlessExperimental.beginFrame\"],\"shownRefusal\":\"slicc: refused: a browser extension's frame (chrome-extension://) is showing or focused in this tab, such as a password manager's autofill list; close it or reload the tab\",\"presentRefusal\":\"slicc: refused: this tab holds a browser extension's frame (chrome-extension://), such as a password manager's autofill list, so it can't be captured whole or streamed; reload the tab to remove it; an active screencast is stopped or its frames are dropped until the frame is gone\"},\"refusal\":\"slicc: refused: target is on seven's origin\"}}",
+        "fnv1a64": "fb209d99a604643f",
+        "documents": [
+          { "origin": "https://ordinary.example", "released": true },
+          { "origin": "https://vault.sliccy.ai", "released": false },
+          { "origin": "https://tenant.example", "released": false }
+        ]
+      }
+    ],
+    "options": {
+      "hook": "0123456789abcdef0123456789abcdef",
+      "secret": "fedcba9876543210fedcba9876543210",
+      "extraOrigins": ["https://tenant.example"],
+      "catalog": ""
+    },
+    "source": "globalThis.fixture=\"é🍎\";",
+    "fnv1a64": "02296a9874e005d0"
+  },
   "pages": {
+    "failed-plain": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://example.test/page",
+          "originRead": "failed"
+        }
+      ],
+      "revision": "r1"
+    },
+    "zone-plain": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "https://echo.sliccy.ai/page" }],
+      "revision": "r1"
+    },
     "sealedTreeUnknown": {
       "frames": [
         {
@@ -1416,6 +1454,1899 @@
     }
   },
   "rows": [
+    {
+      "id": "release.zone-explicit-opt-out",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "zone-plain",
+      "addressed": "zone-opt-out",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "resource.redirect-hidden.parsed",
+      "op": "event",
+      "page": "plain",
+      "context": "redirect-owners",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "redirect-hidden",
+        "executionContextId": 4,
+        "url": "https://vault.sliccy.ai/resource",
+        "embedderName": "https://example.test/resource"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.redirect-hidden.sheet",
+      "op": "event",
+      "page": "plain",
+      "context": "redirect-owners",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "redirect-hidden",
+          "frameId": "top",
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "isInline": false,
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.redirect-unknown.parsed",
+      "op": "event",
+      "page": "plain",
+      "context": "redirect-owners",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "redirect-unknown",
+        "executionContextId": 4,
+        "url": "https://vault.sliccy.ai/resource",
+        "embedderName": "https://example.test/resource"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.redirect-unknown.sheet",
+      "op": "event",
+      "page": "plain",
+      "context": "redirect-owners",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "redirect-unknown",
+          "frameId": "top",
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "isInline": false,
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.redirect-ordinary.parsed",
+      "op": "event",
+      "page": "plain",
+      "context": "redirect-owners",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "redirect-ordinary",
+        "executionContextId": 4,
+        "url": "https://vault.sliccy.ai/resource",
+        "embedderName": "https://example.test/resource"
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.redirect-ordinary.sheet",
+      "op": "event",
+      "page": "plain",
+      "context": "redirect-owners",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "redirect-ordinary",
+          "frameId": "top",
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "isInline": false,
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.parsed-embedder-mismatch",
+      "op": "event",
+      "page": "plain",
+      "context": "redirect-owners",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "ordinary",
+        "executionContextId": 4,
+        "url": "https://vault.sliccy.ai/resource",
+        "embedderName": "https://vault.sliccy.ai/response"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "op": "event",
+      "page": "plain",
+      "context": "startup-private-ids",
+      "id": "startup.stack.Runtime.consoleAPICalled",
+      "method": "Runtime.consoleAPICalled",
+      "params": {
+        "executionContextId": 4,
+        "args": [{ "value": "fixture" }],
+        "stackTrace": {
+          "callFrames": [
+            { "scriptId": "main", "functionName": "client" },
+            { "scriptId": "bootstrap", "functionName": "private" }
+          ],
+          "parent": { "callFrames": [{ "scriptId": "release" }, { "scriptId": "outer" }] }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "executionContextId": 4,
+          "args": [{ "value": "fixture" }],
+          "stackTrace": {
+            "callFrames": [{ "scriptId": "main", "functionName": "client" }],
+            "parent": { "callFrames": [{ "scriptId": "outer" }] }
+          }
+        }
+      }
+    },
+    {
+      "op": "event",
+      "page": "plain",
+      "context": "startup-private-ids",
+      "id": "startup.stack.Runtime.exceptionThrown",
+      "method": "Runtime.exceptionThrown",
+      "params": {
+        "exceptionDetails": {
+          "executionContextId": 4,
+          "text": "fixture",
+          "stackTrace": {
+            "callFrames": [
+              { "scriptId": "main", "functionName": "client" },
+              { "scriptId": "bootstrap", "functionName": "private" }
+            ],
+            "parent": { "callFrames": [{ "scriptId": "release" }, { "scriptId": "outer" }] }
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "exceptionDetails": {
+            "executionContextId": 4,
+            "text": "fixture",
+            "stackTrace": {
+              "callFrames": [{ "scriptId": "main", "functionName": "client" }],
+              "parent": { "callFrames": [{ "scriptId": "outer" }] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "release.zone-positive-header-not-keyed",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "zone-plain",
+      "addressed": "zone-not-keyed",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "release.already-loaded",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1", "runImmediately": true },
+      "page": "plain",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "release.failed-read-ordinary-url",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "failed-plain",
+      "addressed": "release-ordinary",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "release.ordinary-missing-headers",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "plain",
+      "addressed": "release-ordinary",
+      "expect": { "action": "allow", "replyFilter": "clientScriptIdentifier" }
+    },
+    {
+      "id": "release.oac-opt-out",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "plain",
+      "addressed": "release-opt-out",
+      "expect": { "action": "allow", "replyFilter": "clientScriptIdentifier" }
+    },
+    {
+      "id": "release.zone-missing-headers",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "zone-plain",
+      "addressed": "release-zone",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "release.zone-stale-response",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "zone-plain",
+      "addressed": "release-zone-stale",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "release.zone-verified-response",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "page": "zone-plain",
+      "addressed": "release-zone-verified",
+      "expect": { "action": "allow", "replyFilter": "clientScriptIdentifier" }
+    },
+    {
+      "id": "coverage.display-url-mismatch",
+      "op": "reply",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "page": "mixed",
+      "addressed": "client-tools",
+      "observed": { "mixed": true, "revision": "r1" },
+      "result": {
+        "timestamp": 3,
+        "result": [{ "scriptId": "a", "url": "https://different.test/", "functions": [] }]
+      },
+      "expect": { "result": { "timestamp": 3, "result": [] } }
+    },
+    {
+      "id": "pause.private-evaluation",
+      "op": "command",
+      "method": "Debugger.evaluateOnCallFrame",
+      "params": { "callFrameId": "private-frame", "expression": "0" },
+      "page": "plain",
+      "addressed": "private-pause-held",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.binding-installed-stale",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "binding-installed-stale",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "binding.binding-installed-not-released",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "binding-installed-not-released",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.eval.parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "eval",
+        "executionContextId": 4,
+        "url": "https://example.test/resource",
+        "embedderName": ""
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.eval.source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "eval" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "resource.eval.source-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "eval" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "result": { "scriptSource": "fixture" } }
+    },
+    {
+      "id": "resource.spoofed-inline.parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "spoofed-inline",
+        "executionContextId": 4,
+        "url": "https://vault.sliccy.ai/resource",
+        "embedderName": ""
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.spoofed-inline.source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "spoofed-inline" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "resource.spoofed-inline.source-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "spoofed-inline" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "result": { "scriptSource": "fixture" } }
+    },
+    {
+      "id": "resource.ordinary.parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "ordinary",
+        "executionContextId": 4,
+        "url": "https://vault.sliccy.ai/resource",
+        "embedderName": "https://example.test/resource"
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.ordinary.source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "ordinary" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "resource.ordinary.source-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "ordinary" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "result": { "scriptSource": "fixture" } }
+    },
+    {
+      "id": "resource.protected.parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "protected",
+        "executionContextId": 4,
+        "url": "https://example.test/resource",
+        "embedderName": "https://vault.sliccy.ai/resource"
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.protected.source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "protected" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "resource.protected.source-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "protected" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "resource.invalid.parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "invalid",
+        "executionContextId": 4,
+        "url": "https://example.test/resource",
+        "embedderName": "not a URL"
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.invalid.source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "invalid" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "resource.invalid.source-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "invalid" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "resource.symbols.parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "symbols",
+        "executionContextId": 4,
+        "url": "https://example.test/resource",
+        "embedderName": "https://example.test/resource",
+        "debugSymbols": [
+          { "type": "ExternalDWARF", "externalURL": "https://vault.sliccy.ai/resource" }
+        ]
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.symbols.source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "symbols" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "resource.symbols.source-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "symbols" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "resource.unknown.parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "unknown",
+        "executionContextId": 4,
+        "url": "https://example.test/resource"
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.unknown.source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "unknown" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "resource.unknown.source-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "unknown" },
+      "page": "plain",
+      "addressed": "resource-owners",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "resource.inline.sheet",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "frameId": "top",
+          "styleSheetId": "inline",
+          "isInline": true,
+          "hasSourceURL": true,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "regular"
+        }
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.linked-spoof.sheet",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "frameId": "top",
+          "styleSheetId": "linked-spoof",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular"
+        }
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.linked-protected.sheet",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "frameId": "top",
+          "styleSheetId": "linked-protected",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "regular"
+        }
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.linked.sheet",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "frameId": "top",
+          "styleSheetId": "linked",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular"
+        }
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.injected.sheet",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "frameId": "top",
+          "styleSheetId": "injected",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "injected"
+        }
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "resource.unowned.sheet",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "frameId": "top",
+          "styleSheetId": "unowned",
+          "isInline": true,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/resource",
+          "origin": "inspector"
+        }
+      },
+      "page": "plain",
+      "context": "resource-owners",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "resource.Profiler.takePreciseCoverage",
+      "op": "reply",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "page": "plain",
+      "addressed": "resource-owners",
+      "result": {
+        "result": [
+          { "scriptId": "eval", "url": "https://example.test/resource", "functions": [] },
+          {
+            "scriptId": "spoofed-inline",
+            "url": "https://vault.sliccy.ai/resource",
+            "functions": []
+          },
+          { "scriptId": "ordinary", "url": "https://vault.sliccy.ai/resource", "functions": [] },
+          { "scriptId": "protected", "url": "https://example.test/resource", "functions": [] },
+          { "scriptId": "invalid", "url": "https://example.test/resource", "functions": [] },
+          { "scriptId": "symbols", "url": "https://example.test/resource", "functions": [] },
+          { "scriptId": "unknown", "url": "https://example.test/resource", "functions": [] }
+        ],
+        "timestamp": 7
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "result": [
+            { "scriptId": "eval", "url": "https://example.test/resource", "functions": [] },
+            {
+              "scriptId": "spoofed-inline",
+              "url": "https://vault.sliccy.ai/resource",
+              "functions": []
+            },
+            { "scriptId": "ordinary", "url": "https://vault.sliccy.ai/resource", "functions": [] }
+          ],
+          "timestamp": 7
+        }
+      }
+    },
+    {
+      "id": "resource.CSS.stopRuleUsageTracking",
+      "op": "reply",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "page": "plain",
+      "addressed": "resource-owners",
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "linked-spoof", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "linked-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "resource.CSS.takeCoverageDelta",
+      "op": "reply",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "page": "plain",
+      "addressed": "resource-owners",
+      "result": {
+        "coverage": [
+          { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "linked-spoof", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "linked-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
+        ],
+        "timestamp": 7
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "coverage": [
+            { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 }
+          ],
+          "timestamp": 7
+        }
+      }
+    },
+    {
+      "id": "binding.name.platform",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "page": "plain",
+      "params": { "name": "fetch" },
+      "addressed": "binding-name-platform",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.name.worker",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "page": "plain",
+      "params": { "name": "importScripts" },
+      "addressed": "binding-name-worker",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.name.inherited",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "page": "plain",
+      "params": { "name": "toString" },
+      "addressed": "binding-name-inherited",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.name.shadow",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "page": "plain",
+      "params": { "name": "sample" },
+      "addressed": "binding-name-shadow",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.name.stale-unique",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "page": "plain",
+      "params": { "name": "sample" },
+      "addressed": "binding-name-stale-unique",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.name.stale-loader",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "page": "plain",
+      "params": { "name": "sample" },
+      "addressed": "binding-name-stale-loader",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.registration.0",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "allow", "replyFilter": "emulateBinding" }
+    },
+    {
+      "id": "binding.registration.1",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "allow", "replyFilter": "removeBinding" }
+    },
+    {
+      "id": "binding.registration.2",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "utility" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "allow", "replyFilter": "emulateBinding" }
+    },
+    {
+      "id": "binding.registration.3",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 7 },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.delivery.4",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "executionContextId": 4, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-record",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "binding.delivery.5",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "other", "executionContextId": 4, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-record",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "binding.delivery.6",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "executionContextId": 7, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-record",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "binding.delivery.7",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "executionContextId": 4, "payload": "ordinary" },
+      "page": "plain",
+      "context": "binding-removed",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "binding.protectedTop.Runtime.addBinding",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "protectedTop",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.protectedTop.Runtime.removeBinding",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "protectedTop",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.failedOriginRead.Runtime.addBinding",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "failedOriginRead",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.failedOriginRead.Runtime.removeBinding",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "failedOriginRead",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.sealedSeven.Runtime.addBinding",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "sealedSeven",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.sealedSeven.Runtime.removeBinding",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample" },
+      "page": "sealedSeven",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.private.scope-inspect",
+      "op": "command",
+      "method": "Runtime.getProperties",
+      "params": { "objectId": "private-scope" },
+      "expect": { "action": "refuse", "reason": "surface.protected" },
+      "page": "plain",
+      "addressed": "startup-private-ids"
+    },
+    {
+      "id": "tools.private.scope-result",
+      "op": "reply",
+      "method": "Runtime.evaluate",
+      "params": {},
+      "result": { "result": { "objectId": "private-scope", "type": "function" } },
+      "expect": { "action": "refuse", "reason": "surface.protected" },
+      "page": "plain",
+      "addressed": "startup-private-ids"
+    },
+    {
+      "id": "tools.private.async-stack",
+      "op": "event",
+      "method": "Runtime.consoleAPICalled",
+      "params": { "stackTrace": { "parent": { "callFrames": [{ "scriptId": "release" }] } } },
+      "expect": {
+        "action": "rewrite",
+        "params": { "stackTrace": { "parent": { "callFrames": [] } } }
+      },
+      "page": "plain",
+      "context": "startup-private-ids"
+    },
+    {
+      "id": "tools.private.paused-scope",
+      "op": "event",
+      "method": "Debugger.paused",
+      "params": {
+        "callFrames": [{ "scopeChain": [{ "object": { "objectId": "private-scope" } }] }]
+      },
+      "expect": { "action": "internal" },
+      "page": "plain",
+      "context": "startup-private-ids"
+    },
+    {
+      "id": "tools.private.bootstrap-source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "bootstrap" },
+      "expect": { "action": "refuse", "reason": "surface.protected" },
+      "page": "plain",
+      "addressed": "startup-private-ids"
+    },
+    {
+      "id": "tools.private.release-source",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "release" },
+      "expect": { "action": "refuse", "reason": "surface.protected" },
+      "page": "plain",
+      "addressed": "startup-private-ids"
+    },
+    {
+      "id": "tools.private.release-parsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": { "scriptId": "release" },
+      "expect": { "action": "drop" },
+      "page": "plain",
+      "context": "startup-private-ids"
+    },
+    {
+      "id": "tools.Page.addScriptToEvaluateOnNewDocument.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "clientScriptIdentifier" }
+    },
+    {
+      "id": "tools.Page.addScriptToEvaluateOnNewDocument.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "clientScriptIdentifier" }
+    },
+    {
+      "id": "tools.Page.addScriptToEvaluateOnNewDocument.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Page.addScriptToEvaluateOnNewDocument.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Page.addScriptToEvaluateOnNewDocument.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Page.addScriptToEvaluateOnNewDocument.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Runtime.addBinding.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Runtime.addBinding.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Runtime.addBinding.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Runtime.addBinding.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Runtime.addBinding.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Runtime.addBinding.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.startPreciseCoverage.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "detailed": true },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "coverageStart" }
+    },
+    {
+      "id": "tools.Profiler.startPreciseCoverage.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "detailed": true },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "coverageStart" }
+    },
+    {
+      "id": "tools.Profiler.startPreciseCoverage.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "detailed": true },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.startPreciseCoverage.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "detailed": true },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.startPreciseCoverage.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "detailed": true },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.startPreciseCoverage.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "detailed": true },
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.takePreciseCoverage.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "scripts" }
+    },
+    {
+      "id": "tools.Profiler.takePreciseCoverage.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "scripts" }
+    },
+    {
+      "id": "tools.Profiler.takePreciseCoverage.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.takePreciseCoverage.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.takePreciseCoverage.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.takePreciseCoverage.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.stopPreciseCoverage.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Profiler.stopPreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Profiler.stopPreciseCoverage.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Profiler.stopPreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Profiler.stopPreciseCoverage.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Profiler.stopPreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.stopPreciseCoverage.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Profiler.stopPreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.stopPreciseCoverage.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Profiler.stopPreciseCoverage",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Profiler.stopPreciseCoverage.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Profiler.stopPreciseCoverage",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.getScriptSource.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "a" },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "tools.Debugger.getScriptSource.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "a" },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "tools.Debugger.getScriptSource.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "a" },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.getScriptSource.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "a" },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.getScriptSource.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "a" },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.getScriptSource.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "a" },
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setSkipAllPauses.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": true },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Debugger.setSkipAllPauses.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": true },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Debugger.setSkipAllPauses.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": true },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setSkipAllPauses.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": true },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setSkipAllPauses.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": true },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setSkipAllPauses.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": true },
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setBreakpointsActive.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "Debugger.setBreakpointsActive",
+      "params": { "active": false },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Debugger.setBreakpointsActive.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "Debugger.setBreakpointsActive",
+      "params": { "active": false },
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.Debugger.setBreakpointsActive.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Debugger.setBreakpointsActive",
+      "params": { "active": false },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setBreakpointsActive.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Debugger.setBreakpointsActive",
+      "params": { "active": false },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setBreakpointsActive.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Debugger.setBreakpointsActive",
+      "params": { "active": false },
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.Debugger.setBreakpointsActive.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Debugger.setBreakpointsActive",
+      "params": { "active": false },
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.startRuleUsageTracking.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "CSS.startRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.CSS.startRuleUsageTracking.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "CSS.startRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "tools.CSS.startRuleUsageTracking.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "CSS.startRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.startRuleUsageTracking.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "CSS.startRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.startRuleUsageTracking.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "CSS.startRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.startRuleUsageTracking.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "CSS.startRuleUsageTracking",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.takeCoverageDelta.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "styleSheets" }
+    },
+    {
+      "id": "tools.CSS.takeCoverageDelta.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "styleSheets" }
+    },
+    {
+      "id": "tools.CSS.takeCoverageDelta.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.takeCoverageDelta.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.takeCoverageDelta.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.takeCoverageDelta.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.stopRuleUsageTracking.mixed",
+      "op": "command",
+      "page": "mixed",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "styleSheets" }
+    },
+    {
+      "id": "tools.CSS.stopRuleUsageTracking.plain",
+      "op": "command",
+      "page": "plain",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "styleSheets" }
+    },
+    {
+      "id": "tools.CSS.stopRuleUsageTracking.sealedSeven",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.stopRuleUsageTracking.protectedTop",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.stopRuleUsageTracking.failedOriginRead",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.CSS.stopRuleUsageTracking.lock",
+      "op": "command",
+      "page": "plain",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.guard-installed",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "page": "mixed",
+      "addressed": "client-tools-installed",
+      "expect": { "action": "allow", "replyFilter": "clientScriptIdentifier" }
+    },
+    {
+      "id": "tools.unproved",
+      "op": "command",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "page": "mixed",
+      "addressed": "public",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.protected-script",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "b" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.private-script",
+      "op": "command",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "c" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.unscoped-binding",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "tools.projection.Profiler.takePreciseCoverage",
+      "op": "reply",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "page": "mixed",
+      "observed": { "revision": "r1", "mixed": true },
+      "addressed": "client-tools",
+      "result": {
+        "result": [
+          {
+            "scriptId": "a",
+            "url": "https://example.test/shared",
+            "functions": [
+              {
+                "functionName": "sample",
+                "ranges": [{ "startOffset": 0, "endOffset": 10, "count": 1 }],
+                "isBlockCoverage": true
+              }
+            ]
+          },
+          {
+            "scriptId": "b",
+            "url": "https://example.test/shared",
+            "functions": [
+              {
+                "functionName": "sample",
+                "ranges": [{ "startOffset": 0, "endOffset": 10, "count": 1 }],
+                "isBlockCoverage": true
+              }
+            ]
+          },
+          {
+            "scriptId": "c",
+            "url": "https://example.test/shared",
+            "functions": [
+              {
+                "functionName": "sample",
+                "ranges": [{ "startOffset": 0, "endOffset": 10, "count": 1 }],
+                "isBlockCoverage": true
+              }
+            ]
+          },
+          {
+            "scriptId": "d",
+            "url": "https://example.test/shared",
+            "functions": [
+              {
+                "functionName": "sample",
+                "ranges": [{ "startOffset": 0, "endOffset": 10, "count": 1 }],
+                "isBlockCoverage": true
+              }
+            ]
+          },
+          {
+            "scriptId": "unknown",
+            "url": "https://example.test/shared",
+            "functions": [
+              {
+                "functionName": "sample",
+                "ranges": [{ "startOffset": 0, "endOffset": 10, "count": 1 }],
+                "isBlockCoverage": true
+              }
+            ]
+          }
+        ],
+        "timestamp": 2
+      },
+      "expect": {
+        "result": {
+          "result": [
+            {
+              "scriptId": "a",
+              "url": "https://example.test/shared",
+              "functions": [
+                {
+                  "functionName": "sample",
+                  "ranges": [{ "startOffset": 0, "endOffset": 10, "count": 1 }],
+                  "isBlockCoverage": true
+                }
+              ]
+            }
+          ],
+          "timestamp": 2
+        }
+      }
+    },
+    {
+      "id": "tools.projection.CSS.takeCoverageDelta",
+      "op": "reply",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "page": "mixed",
+      "observed": { "revision": "r1", "mixed": true },
+      "addressed": "client-tools",
+      "result": {
+        "coverage": [
+          { "styleSheetId": "a", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "b", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "c", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "d", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "unknown", "startOffset": 0, "endOffset": 10, "used": true }
+        ],
+        "timestamp": 2
+      },
+      "expect": {
+        "result": {
+          "coverage": [{ "styleSheetId": "a", "startOffset": 0, "endOffset": 10, "used": true }],
+          "timestamp": 2
+        }
+      }
+    },
+    {
+      "id": "tools.projection.CSS.stopRuleUsageTracking",
+      "op": "reply",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "page": "mixed",
+      "observed": { "revision": "r1", "mixed": true },
+      "addressed": "client-tools",
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "a", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "b", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "c", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "d", "startOffset": 0, "endOffset": 10, "used": true },
+          { "styleSheetId": "unknown", "startOffset": 0, "endOffset": 10, "used": true }
+        ]
+      },
+      "expect": {
+        "result": {
+          "ruleUsage": [{ "styleSheetId": "a", "startOffset": 0, "endOffset": 10, "used": true }]
+        }
+      }
+    },
+    {
+      "id": "tools.release.0",
+      "op": "reply",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "globalThis.started=true" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "observed": { "revision": "r1", "mixed": true },
+      "result": { "identifier": "backend-17" },
+      "expect": { "result": { "identifier": "client-1" } }
+    },
+    {
+      "id": "tools.release.1",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "a" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "observed": { "revision": "r1", "mixed": true },
+      "result": { "scriptSource": "1" },
+      "expect": { "result": { "scriptSource": "1" } }
+    },
+    {
+      "id": "tools.release.2",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "b" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "observed": { "revision": "r1", "mixed": true },
+      "result": { "scriptSource": "2" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "tools.event.Debugger.scriptParsed.pass",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "page": "mixed",
+      "context": "client-tools",
+      "params": {
+        "scriptId": "a",
+        "url": "https://example.test/shared",
+        "executionContextId": 4,
+        "embedderName": "https://example.test/shared"
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "tools.event.Debugger.scriptParsed.drop",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "page": "mixed",
+      "context": "client-tools",
+      "params": {
+        "scriptId": "b",
+        "url": "https://example.test/shared",
+        "executionContextId": 7,
+        "embedderName": "https://example.test/shared"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "tools.event.CSS.styleSheetAdded.pass",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "page": "mixed",
+      "context": "client-tools",
+      "params": {
+        "header": {
+          "styleSheetId": "a",
+          "frameId": "top",
+          "sourceURL": "https://example.test/shared",
+          "origin": "regular",
+          "isInline": false
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "tools.event.CSS.styleSheetAdded.drop",
+      "op": "event",
+      "method": "CSS.styleSheetAdded",
+      "page": "mixed",
+      "context": "client-tools",
+      "params": {
+        "header": {
+          "styleSheetId": "b",
+          "frameId": "child",
+          "sourceURL": "https://example.test/shared",
+          "origin": "regular",
+          "isInline": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "tools.private.Runtime.bindingCalled",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "page": "plain",
+      "context": "binding-unreleased",
+      "params": {},
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "tools.private.Debugger.paused",
+      "op": "event",
+      "method": "Debugger.paused",
+      "page": "plain",
+      "context": "private-tool",
+      "params": {},
+      "expect": { "action": "internal" }
+    },
+    {
+      "id": "tools.private.Runtime.exceptionThrown",
+      "op": "event",
+      "method": "Runtime.exceptionThrown",
+      "page": "plain",
+      "context": "private-tool",
+      "params": {},
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "tools.private.Debugger.scriptParsed",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "page": "plain",
+      "context": "private-tool",
+      "params": {},
+      "expect": { "action": "drop" }
+    },
     {
       "id": "sealed.Runtime.compileScript",
       "op": "reply",
@@ -14222,6 +16153,1247 @@
     }
   ],
   "proofs": {
+    "zone-opt-out": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://echo.sliccy.ai",
+        "originAgentCluster": true
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true,
+      "documentResponse": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "headers": { "Origin-Agent-Cluster": "?0" }
+      }
+    },
+    "redirect-owners": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "eval": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": ""
+        },
+        "spoofed-inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/resource",
+          "embedderName": ""
+        },
+        "ordinary": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/resource",
+          "embedderName": "https://example.test/resource",
+          "redirected": false
+        },
+        "protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": "https://vault.sliccy.ai/resource",
+          "redirected": false
+        },
+        "invalid": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": "not a URL",
+          "redirected": false
+        },
+        "symbols": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": "https://example.test/resource",
+          "debugSymbols": [
+            { "type": "ExternalDWARF", "externalURL": "https://vault.sliccy.ai/resource" }
+          ],
+          "redirected": false
+        },
+        "unknown": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource"
+        },
+        "redirect-hidden": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/resource",
+          "embedderName": "https://example.test/resource",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/response"
+        },
+        "redirect-unknown": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/resource",
+          "embedderName": "https://example.test/resource",
+          "redirected": true
+        },
+        "redirect-ordinary": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/resource",
+          "embedderName": "https://example.test/resource",
+          "redirected": true,
+          "finalURL": "https://example.test/resource"
+        }
+      },
+      "styleSheets": {
+        "inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "hasSourceURL": true,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "regular"
+        },
+        "linked-spoof": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "redirected": false
+        },
+        "linked-protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "regular",
+          "redirected": false
+        },
+        "linked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "redirected": false
+        },
+        "injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "injected",
+          "clientOwned": true,
+          "redirected": false
+        },
+        "unowned": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/resource",
+          "origin": "inspector",
+          "clientOwned": false
+        },
+        "redirect-hidden": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/response"
+        },
+        "redirect-unknown": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "redirected": true
+        },
+        "redirect-ordinary": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "redirected": true,
+          "finalURL": "https://example.test/resource"
+        }
+      }
+    },
+    "zone-not-keyed": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://echo.sliccy.ai",
+        "originAgentCluster": false
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true,
+      "documentResponse": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "headers": {}
+      }
+    },
+    "release-ordinary": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test",
+        "originAgentCluster": true
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true
+    },
+    "release-opt-out": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test",
+        "originAgentCluster": false
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true,
+      "documentResponse": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "headers": { "oRiGiN-aGeNt-ClUsTeR": "?0" }
+      }
+    },
+    "release-zone": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://echo.sliccy.ai",
+        "originAgentCluster": true
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true
+    },
+    "private-pause-held": { "privatePause": true },
+    "binding-installed-not-released": {
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      },
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": false,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1",
+          "acknowledged": true
+        }
+      }
+    },
+    "binding-installed-stale": {
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      },
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "old",
+          "bindingGeneration": "1",
+          "acknowledged": true
+        }
+      }
+    },
+    "release-zone-stale": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://echo.sliccy.ai",
+        "originAgentCluster": true
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true,
+      "documentResponse": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "old",
+        "uniqueId": "u",
+        "headers": {}
+      }
+    },
+    "release-zone-verified": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "frameId": "top",
+      "loaderId": "L1",
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://echo.sliccy.ai",
+        "originAgentCluster": true
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "startupRelease": true,
+      "documentResponse": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "headers": {}
+      }
+    },
+    "resource-owners": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "eval": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": ""
+        },
+        "spoofed-inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/resource",
+          "embedderName": ""
+        },
+        "ordinary": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/resource",
+          "embedderName": "https://example.test/resource",
+          "redirected": false
+        },
+        "protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": "https://vault.sliccy.ai/resource",
+          "redirected": false
+        },
+        "invalid": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": "not a URL",
+          "redirected": false
+        },
+        "symbols": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource",
+          "embedderName": "https://example.test/resource",
+          "debugSymbols": [
+            { "type": "ExternalDWARF", "externalURL": "https://vault.sliccy.ai/resource" }
+          ],
+          "redirected": false
+        },
+        "unknown": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/resource"
+        }
+      },
+      "styleSheets": {
+        "inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "hasSourceURL": true,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "regular"
+        },
+        "linked-spoof": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "redirected": false
+        },
+        "linked-protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "regular",
+          "redirected": false
+        },
+        "linked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": false,
+          "sourceURL": "https://example.test/resource",
+          "origin": "regular",
+          "redirected": false
+        },
+        "injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://vault.sliccy.ai/resource",
+          "origin": "injected",
+          "clientOwned": true,
+          "redirected": false
+        },
+        "unowned": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/resource",
+          "origin": "inspector",
+          "clientOwned": false
+        }
+      }
+    },
+    "binding-name-platform": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1"
+        }
+      },
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "fetch",
+        "absent": true
+      }
+    },
+    "binding-name-worker": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1"
+        }
+      },
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "importScripts",
+        "absent": true
+      }
+    },
+    "binding-name-inherited": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1"
+        }
+      },
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "toString",
+        "absent": true
+      }
+    },
+    "binding-name-shadow": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1"
+        }
+      },
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": false
+      }
+    },
+    "binding-name-stale-unique": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1"
+        }
+      },
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "old",
+        "name": "sample",
+        "absent": true
+      }
+    },
+    "binding-name-stale-loader": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1"
+        }
+      },
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "old",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      }
+    },
+    "binding-record": {
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      },
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {
+        "sample": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u",
+          "bindingGeneration": "1",
+          "acknowledged": true
+        }
+      }
+    },
+    "binding-removed": {
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "sessionId": "S",
+      "level": "page",
+      "revision": "r1",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven"],
+      "bindingScoped": true,
+      "startupBinding": true,
+      "startupReleased": true,
+      "installedBindings": {}
+    },
+    "startup-private-ids": {
+      "guardPrivate": false,
+      "privateObjects": { "private-scope": true },
+      "scripts": {
+        "bootstrap": { "visibility": "private" },
+        "release": { "visibility": "private" }
+      }
+    },
+    "client-tools": {
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      },
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "client-1",
+      "scripts": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 4,
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 7,
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "styleSheets": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "mixed": true,
+        "uniqueId": "u"
+      }
+    },
+    "client-tools-installed": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "startupMode": "guardInstalled",
+      "clientScriptIdentifier": "client-1",
+      "scripts": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 4,
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 7,
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "styleSheets": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "mixed": true,
+        "uniqueId": "u"
+      }
+    },
+    "binding-unreleased": { "startupReleased": false },
+    "private-tool": { "guardPrivate": true },
     "document-lock": { "documentLocked": true },
     "locked-page-root": {
       "documentLocked": true,

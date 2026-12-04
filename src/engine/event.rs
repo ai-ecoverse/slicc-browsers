@@ -129,12 +129,21 @@ impl Engine {
                 || bool_at(&f.context["observed"], "documentLocked"),
         )?;
         let c = &f.context;
-        let p = &f.params;
+        let cleaned = super::client_tools::trim_private_stack(&f.method, &f.params, c);
+        let p = cleaned.as_ref().unwrap_or(&f.params);
         let pause = matches!(
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
         );
-        let withhold = || if pause { Event::Internal } else { Event::Drop };
+        let private_pause = f.method == "Debugger.paused"
+            && (bool_at(c, "guardPrivate") || super::client_tools::private_reference(p, c));
+        let withhold = || {
+            if pause || private_pause {
+                Event::Internal
+            } else {
+                Event::Drop
+            }
+        };
         if f.method.is_empty() || !p.is_object() {
             return Err("invalid event facts".into());
         }
@@ -143,6 +152,15 @@ impl Engine {
             "Target.attachedToTarget" | "Target.detachedFromTarget"
         );
         if page.protected_root()
+            || bool_at(c, "guardPrivate")
+            || super::client_tools::private_reference(p, c)
+            || f.method == "Profiler.preciseCoverageDeltaUpdate"
+            || (f.method == "Runtime.bindingCalled"
+                && bool_at(c, "startupBinding")
+                && (!bool_at(c, "startupReleased")
+                    || (bool_at(c, "queued") && !bool_at(&c["observed"], "startupReleased"))))
+            || (f.method == "Runtime.bindingCalled"
+                && c.get("startupReleased").is_some_and(|v| v != true))
             || (page.root_sealed() && (pause || self.sealed_content_event(&f.method)))
             || c.get("visibility").is_some_and(|s| s != "public")
             || (routed_child && c["child"].get("visibility").is_some_and(|s| s != "public"))
@@ -183,7 +201,11 @@ impl Engine {
                 }
             }
             let Some(key) = container else {
-                return Event::Pass;
+                return cleaned
+                    .as_ref()
+                    .map_or(Event::Pass, |params| Event::Rewrite {
+                        params: params.clone(),
+                    });
             };
             let bound = |raw: &Value| {
                 let id = if key == "frame" {
@@ -238,6 +260,27 @@ impl Engine {
             facts: c,
             revision: &f.page.revision,
         };
+        if f.method == "Runtime.bindingCalled"
+            && bool_at(c, "startupBinding")
+            && !proof.binding_event(p)
+        {
+            return Ok(Event::Drop);
+        }
+        if matches!(
+            f.method.as_str(),
+            "Debugger.scriptParsed" | "CSS.styleSheetAdded"
+        ) {
+            return Ok(
+                if proof.current()
+                    && (!mixed || bool_at(&c["observed"], "mixed"))
+                    && proof.resource_event(&f.method, p)
+                {
+                    delivery()
+                } else {
+                    Event::Drop
+                },
+            );
+        }
         if !mixed {
             if routed_child
                 && self.plain_child(&proof, p, f.method == "Target.attachedToTarget") != Some(true)

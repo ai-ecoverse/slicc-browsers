@@ -70,7 +70,8 @@ npm install @ai-ecoverse/slicc-browsers
 | --- | --- |
 | `.`, `./catalog.json`, `./corpus.json`, `./protected.json`, `./guard-vectors.json`, `./debugger-stage1.json` | the data |
 | `./schema/<name>.schema.json` | the schemas |
-| `./protected.mjs` | the protected-origin matcher |
+| `./protected.mjs` | protected-origin matcher |
+| `./classifier` | `classifierSource(rules?, extraOrigins?)`: standalone expression yielding synchronous `classify(url)` |
 | `./seven.mjs` | `isSevenLabel(seven, label)`: whether a `sliccy.ai` host label can be a seven instance |
 | `./guard-runner`, `./guard-driver.mjs` | the guard vector runner and its helpers |
 | `./fixture`, `./fixture-client` | the test server (Node only) and a client for a remote one |
@@ -191,7 +192,7 @@ For stock Playwright, Puppeteer and raw CDP clients, a guard that declares `stoc
 - `Page.createIsolatedWorld` on a frame the guard already classifies as ordinary: strip `grantUniveralAccess` and `contentSecurityPolicy`, return no `executionContextId` for any other frame; `Runtime.addBinding` scoped to such a world by a non-empty `executionContextName` or its `executionContextId`, with `Runtime.bindingCalled` only from those worlds;
 - `Target.setAutoAttach`: either narrow the filter to tab targets or hide per target; no protected-origin page, iframe or worker may reach the client; ordinary-origin children of a protected parent do reach it. A reported inherited origin is the frame’s own; pages under the tab are held like pages (same URL redaction in `targetInfo`); a transport that synthesizes it declares `syntheticAutoAttach`.
 
-The strip holds whether or not a given Chrome lets that world reach another origin. Code init scripts, main-world bindings and other overrides stay refused or harmless. Admitted display overrides and no-code init scripts must not remain in effect on a protected document — refuse that navigation, or clear them before it runs. Undeclared, they skip, never pass.
+Clear admitted overrides and no-code scripts before protected navigation, or refuse it. With `clientStartupScripts` or `coverage`, guards release code and disclose scripts and styles only for verified ordinary, unlocked documents.
 
 ### Running them
 

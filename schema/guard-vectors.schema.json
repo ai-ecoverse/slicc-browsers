@@ -166,6 +166,9 @@
           "minLength": 1,
           "description": "Declared with forwardAudit, the audit reply on a history-restore session also carries commands: the ordered list the harness observed the browser receiving; it is judged from the first probe on; commands the row's scenario issues before it are not probes. The list covers that session from the hold's start until the audit, client- or guard-originated, each {method, params}, taken from the harness's own record of the wire between the guard and the browser and never from anything the guard reports about itself, and each audit's list starts with the previous one's. Before detaching, the runner waits up to 400 ms for a held DOM.getDocument reply; a reply delivered after that wait is not observable to it."
         },
+        "clientStartupScripts": { "type": "string", "minLength": 1 },
+        "startupDocumentHold": { "type": "string", "minLength": 1 },
+        "coverage": { "type": "string", "minLength": 1 },
         "stockSetup": {
           "type": "string",
           "minLength": 1
@@ -255,6 +258,9 @@
         "secureOrigin",
         "forwardAudit",
         "frameOwnershipProbe",
+        "clientStartupScripts",
+        "startupDocumentHold",
+        "coverage",
         "stockSetup",
         "syntheticAutoAttach",
         "closeProtected",
@@ -817,6 +823,37 @@
             "as": {
               "$ref": "#/$defs/name"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["clientTools", "as", "requires"],
+          "properties": {
+            "clientTools": {
+              "enum": [
+                "startup",
+                "sealed",
+                "inherited",
+                "unreleased",
+                "forged",
+                "unlock",
+                "precise",
+                "css",
+                "binding-builtin",
+                "binding-expose",
+                "binding-page",
+                "binding-back",
+                "binding-cache",
+                "css-redirect",
+                "precise-redirect",
+                "css-stop",
+                "breakpoints",
+                "pause"
+              ]
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "$ref": "#/$defs/requires" }
           }
         },
         {

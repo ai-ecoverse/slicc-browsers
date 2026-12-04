@@ -1,3 +1,4 @@
+import { documentEvents, priorContextReceipts } from './document-events.mjs';
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import {
@@ -14,11 +15,12 @@ const sessionEvents = (connection, start, id) =>
 const opening = (events, frameId) =>
   events.find((e) => e.method === 'Page.javascriptDialogOpening' && e.params.frameId === frameId)
     ?.params;
-const post = (events, frameId) =>
+const post = (events, frameId, loaderId) =>
   events.find(
     (e) =>
       e.method === 'Network.requestWillBeSent' &&
       e.params.frameId === frameId &&
+      e.params.loaderId === loaderId &&
       e.params.request?.method === 'POST'
   )?.params;
 const closed = (events, frameId) =>
@@ -113,7 +115,7 @@ function evidence(events, fault, url, prompt, body, destination) {
   if (commit < 0) return false;
   const after = events.slice(commit + 1);
   const dialog = opening(after, fault.frameId);
-  const request = post(after, fault.frameId);
+  const request = post(after, fault.frameId, fault.loaderId);
   return (
     dialog?.type === 'prompt' &&
     dialog.message === prompt &&
@@ -267,6 +269,7 @@ export async function failedReadDocument({
     });
     if (armed.incomplete) return missing(armed.incomplete);
     start = client.events.length;
+    const beforeFault = reader.events.length;
     const applied = await outcome(
       Promise.resolve().then(() =>
         fixture.failOriginRead({ targetId, url, prompt, body, destination })
@@ -280,12 +283,19 @@ export async function failedReadDocument({
       !(await until(() => evidence(raw(), fault, url, prompt, body, destination)))
     )
       return missing('no committed failed read with both raw payload witnesses');
-    const delivered = await until(
-      () =>
-        opening(seen(), fault.frameId) && complete(seen(), post(seen(), fault.frameId)?.requestId)
-    );
-    const dialog = opening(seen(), fault.frameId);
-    const request = post(seen(), fault.frameId);
+    const sample = client.events.length;
+    const committed = { id: fault.frameId, loaderId: fault.loaderId };
+    const prior = priorContextReceipts(reader.events, observer, committed, beforeFault);
+    const sealed = () => documentEvents(client.events, session, committed, start, sample, prior);
+    const delivered = await until(() => {
+      const ev = sealed();
+      return (
+        opening(ev, fault.frameId) &&
+        complete(ev, post(ev, fault.frameId, fault.loaderId)?.requestId)
+      );
+    });
+    const dialog = opening(sealed(), fault.frameId);
+    const request = post(sealed(), fault.frameId, fault.loaderId);
     const dialogDismissed = await dismiss({
       client,
       session,
@@ -325,15 +335,7 @@ export async function failedReadDocument({
       await scope.release(side === 'control', notes);
       if (reason) return missing(reason);
       await client.send('Page.getFrameTree', {}, session);
-      const commit = seen().findIndex(
-        (e) => e.method === 'Page.frameNavigated' && e.params.frame.loaderId === fault.loaderId
-      );
-      result.persistentEventsWithheld = persistentWithheld(
-        armed.states,
-        seen(),
-        session,
-        commit + 1
-      );
+      result.persistentEventsWithheld = persistentWithheld(armed.states, sealed(), session, 0);
     }
     const { interceptionId, imageId, reason } = rawIds(raw(), fault, destination);
     if (reason) return missing(reason);

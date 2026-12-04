@@ -545,6 +545,10 @@ impl Engine {
             return Err("invalid command facts".into());
         }
         if page.protected_root()
+            || bool_at(&f.addressed, "guardPrivate")
+            || (bool_at(&f.addressed, "privatePause")
+                && (f.params.get("callFrameId").is_some() || f.method.starts_with("Debugger.")))
+            || super::client_tools::private_reference(&f.params, &f.addressed)
             || self.sealed_refusal(&page, &f.method, &f.params)
             || super::sealed::retained_request(&f.method, &f.params, &f.addressed)
             || f.addressed.get("visibility").is_some_and(|v| v != "public")
@@ -570,6 +574,15 @@ impl Engine {
             return Ok(Command::Refuse {
                 reason: "storage.unscoped",
             });
+        }
+        if self.client_tool(&f.method, &f.params) {
+            return Ok(Proof {
+                engine: self,
+                page: &page,
+                facts: &f.addressed,
+                revision: &f.page.revision,
+            }
+            .client_command(&f.method, &f.params));
         }
         if !page.mixed() {
             let reply_filter = if !page.root_sealed() {

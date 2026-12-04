@@ -19,6 +19,10 @@
           "method": { "$ref": "#/$defs/name" },
           "lifetime": { "enum": ["persistent", "document", "cleanup", "pause-control", "unknown"] },
           "admitted": { "type": "boolean" },
+          "conditionalAdmission": {
+            "const": "coverage.publicScriptSource",
+            "description": "Outside the five unconditional Stage1 methods, require the coverage rule and a verified ordinary public script receipt."
+          },
           "ownedInstrumentationOnly": { "type": "boolean" }
         }
       }

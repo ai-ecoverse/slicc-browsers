@@ -579,6 +579,9 @@ impl Engine {
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }
+        if let Some(reason) = self.scope_refusal(f) {
+            return Ok(Command::Refuse { reason });
+        }
         if f.method.starts_with("Fetch.")
             && f.params.get("requestId").is_some()
             && !page.root_sealed()
@@ -641,6 +644,11 @@ impl Engine {
             .client_command(&f.method, &f.params));
         }
         if !page.mixed() {
+            if !self.known_domain(&f.method) {
+                return Ok(Command::Refuse {
+                    reason: "session.unsupported",
+                });
+            }
             let reply_filter = if !page.root_sealed() {
                 None
             } else if let Some(filter) = super::sealed::metadata_filter(&f.method) {

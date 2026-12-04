@@ -42,6 +42,22 @@ test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI',
   const e = engine();
   const js = jsEngine();
   const standalone = protectedOrigins(catalog.protectedOrigins);
+  for (const { page, addressed } of vectors.commandMatrix.routes) {
+    for (const method of vectors.commandMatrix.methods) {
+      const request = {
+        method,
+        params: {},
+        page: vectors.pages[page],
+        addressed: vectors.proofs[addressed],
+      };
+      for (const binding of [e, js, standalone])
+        assert.deepEqual(
+          binding.command(request),
+          vectors.commandMatrix.expect,
+          method + ' ' + page + ' ' + addressed
+        );
+    }
+  }
   for (const { expected, rows } of vectors.errorRoots) {
     for (const { id, targetId, frame, verified } of rows) {
       for (const binding of [e, js, standalone])

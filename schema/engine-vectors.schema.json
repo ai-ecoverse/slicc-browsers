@@ -54,6 +54,34 @@
         "fnv1a64": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
       }
     },
+    "commandMatrix": {
+      "type": "object",
+      "required": ["methods", "routes", "expect"],
+      "additionalProperties": false,
+      "properties": {
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" }
+        },
+        "routes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["page", "addressed"],
+            "properties": {
+              "page": { "type": "string", "minLength": 1 },
+              "addressed": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "expect": { "const": { "action": "refuse", "reason": "surface.protected" } }
+      }
+    },
     "pages": { "type": "object", "additionalProperties": { "$ref": "#/$defs/page" } },
     "rows": {
       "type": "array",
@@ -488,7 +516,28 @@
     "proof": {
       "type": "object",
       "properties": {
-        "level": { "enum": ["browser", "page", "child"] },
+        "level": {
+          "enum": ["browser", "page", "child"],
+          "description": "Guard-owned routing classification, never a client parameter. A browser attachment is permitted only on an explicitly public browser connection or an already verified browser session. A guard may refuse instead. Before exposing an admitted session or an attached event, bind its ID to the verified destination kind and enforce the same rules on every nested command; a browser destination always remains browser-level. Invalidate bindings on detach or reconnect."
+        },
+        "ownedBrowserContextId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Live guard-owned context bound to the requesting route; not a client-supplied context ID. Download settings and cancellation require an exact match."
+        },
+        "attachTarget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["targetId", "type", "ordinary", "sessionId", "revision"],
+          "properties": {
+            "targetId": { "type": "string", "minLength": 1 },
+            "type": { "type": "string" },
+            "ordinary": { "type": "boolean" },
+            "sessionId": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 }
+          },
+          "description": "Independent current classification of the named destination. A page/child attach needs an ordinary, permitted non-browser destination bound to this exact public calling session and current page revision. Invalidate on destination type, origin, visibility or lifetime changes. An absent, ambiguous, stale or client-provided receipt conveys no authority. This check does not override mixed/sealed, private-session or destination checks."
+        },
         "visibility": { "enum": ["public", "private", "quarantined", "tombstone"] },
         "startupRelease": {
           "type": "boolean",

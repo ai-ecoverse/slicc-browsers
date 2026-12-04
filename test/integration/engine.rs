@@ -198,6 +198,51 @@ fn mixed_page_vectors_run_through_native_decisions() {
 }
 
 #[test]
+fn an_ordinary_root_does_not_replace_any_context_event_receipt() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let controls: Vec<_> = v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| {
+            let id = r["id"].as_str().unwrap();
+            id.starts_with("placement.")
+                && (id.ends_with(".ordinary") || id.ends_with(".old-before-commit"))
+        })
+        .collect();
+    assert_eq!(controls.len(), 8);
+    for row in controls {
+        let mut facts = row.clone();
+        facts["page"] = v["pages"]["plain"].clone();
+        facts["context"] = v["proofs"][row["context"].as_str().unwrap()].clone();
+        let decision = |f| json!(e.event(&serde_json::from_value(f).unwrap()).unwrap());
+        assert_eq!(
+            decision(facts.clone()),
+            json!({"action":"pass"}),
+            "{}",
+            row["method"]
+        );
+        for (path, value) in [
+            ("/context/boundFrames", json!([])),
+            ("/context/realm/frameId", json!("missing")),
+            ("/context/realm/sessionId", json!("private")),
+            ("/page/frames/0/loaderId", json!("next")),
+            ("/page/revision", json!("next")),
+        ] {
+            let mut changed = facts.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert_eq!(
+                decision(changed),
+                json!({"action":"drop"}),
+                "{} {path}",
+                row["method"]
+            );
+        }
+    }
+}
+
+#[test]
 fn cdp_client_can_construct_both_target_fact_literals() {
     let engine = Engine::embedded().unwrap();
     let partial = TargetFacts {

@@ -514,7 +514,15 @@
         },
         "sessionId": { "type": "string", "minLength": 1 },
         "revision": { "type": "string", "minLength": 1 },
-        "boundFrames": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "boundFrames": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Only frames whose placement on this session and in the measured page tree the guard has accepted. A contextCreated, claimed frameId, or observation on another session does not place a frame. Supply the current committed frame and loader in page.frames. A navigation start is not a commit: the old placement may remain valid until commit, or the adapter may withdraw it sooner. Never relabel an old realm with the replacement loader."
+        },
+        "realm": {
+          "type": "object",
+          "description": "For a context-attributed event on any page, resolve its numeric ID on the receiving public session to one live uniqueId, bound to that sessionId, revision, frameId, loaderId, origin and isDefault. Verify the current document is ordinary. A non-default realm also needs its matching confinedWorld receipt. published:true means the guard actually delivered that unique executionContextCreated to this client on this session; private discovery or publication on a sibling session is not publication here. The created event itself checks placement before publication. Pin an observed event to the original frameId, loaderId and uniqueId. For queued content from an already published realm also retain observed.published:true from that moment. Never promote an event from an unpublished or unplaced realm when placement later arrives; a placement or publication change invalidates the old revision. Retire publication on destruction, clear, detach and document replacement, including when the numeric ID is reused. Binding registration or startup release does not substitute for placement."
+        },
         "observed": { "type": "object" },
         "child": {
           "type": "object",
@@ -526,7 +534,7 @@
         },
         "queued": {
           "type": "boolean",
-          "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. At nonzero protectedGeneration even an immediate event must carry context.observed.protectedGeneration equal to the current mark, along with the observed mixed flag, sessionId and revision. Only an immediate event on a never-mixed, generation-zero page needs no receipt. A withheld Fetch pause is settled privately (internal), not dropped."
+          "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. At nonzero protectedGeneration even an immediate event must carry context.observed.protectedGeneration equal to the current mark, along with the observed mixed flag, sessionId and revision. Only an immediate event on a never-mixed, generation-zero page may omit the observation stamp; it still needs any method-specific current realm, document and resource receipts. A withheld Fetch pause is settled privately (internal), not dropped."
         }
       },
       "additionalProperties": true

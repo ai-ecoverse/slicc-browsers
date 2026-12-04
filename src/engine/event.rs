@@ -12,6 +12,55 @@ pub enum Event {
     Rewrite { params: Value },
 }
 
+impl Proof<'_, '_> {
+    fn context_event(&self, method: &str, class: &str, p: &Value) -> bool {
+        let c = self.facts;
+        let r = &c["realm"];
+        let Some(owner) = self.owner(r) else {
+            return false;
+        };
+        if !self.current()
+            || !self.realm_in(owner, true)
+            || !std::iter::successors(Some(owner), |p| {
+                self.page.frames.get(p.facts.parent_id.as_deref()?)
+            })
+            .any(|p| Some(p.facts.id.as_str()) == self.page.root)
+            || c.get("observed").is_some_and(|at| {
+                ["frameId", "loaderId", "uniqueId"]
+                    .iter()
+                    .any(|key| !same(at, r, key))
+            })
+        {
+            return false;
+        }
+        if class == "created" {
+            let realm = &p["context"];
+            return same(realm, r, "uniqueId")
+                && realm["id"] == r["id"]
+                && realm["origin"] == r["origin"]
+                && realm["auxData"]["isDefault"] == r["isDefault"]
+                && same(&realm["auxData"], r, "frameId");
+        }
+        let id = if class == "exception" {
+            &p["exceptionDetails"]
+        } else {
+            p
+        };
+        bool_at(r, "published")
+            && (!bool_at(c, "queued") || bool_at(&c["observed"], "published"))
+            && id["executionContextId"] == r["id"]
+            && match class {
+                "destroyed" => text(p, "executionContextUniqueId") == text(r, "uniqueId"),
+                "script" | "failedScript" => self.resource_event(method, p),
+                _ => {
+                    method != "Runtime.bindingCalled"
+                        || !bool_at(c, "startupBinding")
+                        || self.binding_event(p)
+                }
+            }
+    }
+}
+
 impl Engine {
     fn event_urls(&self, params: &Value) -> bool {
         let mut stack = vec![params];
@@ -260,16 +309,23 @@ impl Engine {
             facts: c,
             revision: &f.page.revision,
         };
-        if f.method == "Runtime.bindingCalled"
-            && bool_at(c, "startupBinding")
-            && !proof.binding_event(p)
+        let event_rule = rule(EVENTS, &f.method);
+        if let Some((
+            class @ ("created" | "destroyed" | "realm" | "exception" | "script" | "failedScript"),
+            _,
+        )) = event_rule
         {
-            return Ok(Event::Drop);
+            return Ok(
+                if (!mixed || (class != "failedScript" && bool_at(&c["observed"], "mixed")))
+                    && proof.context_event(&f.method, class, p)
+                {
+                    delivery()
+                } else {
+                    Event::Drop
+                },
+            );
         }
-        if matches!(
-            f.method.as_str(),
-            "Debugger.scriptParsed" | "CSS.styleSheetAdded"
-        ) {
+        if f.method == "CSS.styleSheetAdded" {
             return Ok(
                 if proof.current()
                     && (!mixed || bool_at(&c["observed"], "mixed"))
@@ -292,18 +348,11 @@ impl Engine {
         if !proof.current() || !bool_at(&c["observed"], "mixed") {
             return Ok(withhold());
         }
-        let Some((class, arg)) = rule(EVENTS, &f.method) else {
+        let Some((class, arg)) = event_rule else {
             return Ok(Event::Drop);
         };
-        let r = &c["realm"];
         let req = &c["request"];
         let child = &c["child"];
-        let shown = |id: &Value| {
-            proof.realm()
-                && same(&c["observed"], r, "uniqueId")
-                && bool_at(r, "published")
-                && r["id"] == *id
-        };
         let child_session = || {
             text(child, "sessionId").is_some_and(|id| text(p, "sessionId") == Some(id))
                 && text(child, "parentSessionId") == text(c, "sessionId")
@@ -320,23 +369,6 @@ impl Engine {
             return Ok(withhold());
         }
         let attributed = match class {
-            "created" => {
-                let realm = &p["context"];
-                proof.realm()
-                    && same(observed, r, "uniqueId")
-                    && observed_owner(r)
-                    && same(realm, r, "uniqueId")
-                    && realm["id"] == r["id"]
-                    && realm["origin"] == r["origin"]
-                    && realm["auxData"]["isDefault"] == r["isDefault"]
-                    && same(&realm["auxData"], r, "frameId")
-            }
-            "destroyed" => {
-                shown(&p["executionContextId"])
-                    && text(p, "executionContextUniqueId") == text(r, "uniqueId")
-            }
-            "realm" => shown(&p[arg]),
-            "exception" => shown(&p["exceptionDetails"]["executionContextId"]),
             "empty" => {
                 keys(p, "") && observed_owner(&c["frame"]) && proof.owner(&c["frame"]).is_some()
             }

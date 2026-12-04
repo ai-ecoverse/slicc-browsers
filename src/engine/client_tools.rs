@@ -209,11 +209,7 @@ impl Proof<'_, '_> {
         };
         let binding = &self.facts["installedBindings"][name];
         bool_at(binding, "acknowledged")
-            && self.current()
-            && self.realm()
             && self.owner(r).is_some_and(ordinary)
-            && p["executionContextId"] == r["id"]
-            && bool_at(r, "published")
             && bool_at(self.facts, "startupReleased")
             && ["sessionId", "frameId", "loaderId", "uniqueId", "revision"]
                 .iter()
@@ -226,10 +222,10 @@ impl Proof<'_, '_> {
 
     pub(super) fn resource_event(&self, method: &str, p: &Value) -> bool {
         match method {
-            "Debugger.scriptParsed" => text(p, "scriptId")
+            "Debugger.scriptParsed" | "Debugger.scriptFailedToParse" => text(p, "scriptId")
                 .and_then(|id| self.public_resource("scripts", id))
                 .is_some_and(|r| {
-                    r["executionContextId"].as_u64().is_some_and(|id| id > 0)
+                    same(r, &self.facts["realm"], "frameId")
                         && r["executionContextId"] == p["executionContextId"]
                         && r["url"] == p["url"]
                         && r["embedderName"] == p["embedderName"]

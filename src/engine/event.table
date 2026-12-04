@@ -4,6 +4,8 @@ Runtime.consoleAPICalled realm executionContextId
 Runtime.bindingCalled realm executionContextId
 Runtime.exceptionThrown exception
 Runtime.inspectRequested realm executionContextId
+Debugger.scriptParsed script
+Debugger.scriptFailedToParse failedScript
 Runtime.executionContextsCleared empty
 DOM.documentUpdated empty
 Page.frameNavigated frame

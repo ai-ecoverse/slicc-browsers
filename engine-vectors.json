@@ -448,6 +448,36 @@
         }
       ]
     },
+    "event-attached": {
+      "revision": "r1",
+      "frames": [
+        { "id": "top", "url": "https://example.test/page", "loaderId": "L1" },
+        { "id": "child", "parentId": "top", "url": "" }
+      ]
+    },
+    "event-orphan": {
+      "revision": "r1",
+      "frames": [
+        { "id": "top", "url": "https://example.test/page", "loaderId": "L1" },
+        {
+          "id": "child",
+          "parentId": "absent",
+          "url": "https://example.test/page",
+          "loaderId": "L2"
+        }
+      ]
+    },
+    "event-child-placed": {
+      "revision": "r1",
+      "frames": [
+        { "id": "top", "url": "https://example.test/page", "loaderId": "L1" },
+        { "id": "child", "parentId": "top", "url": "https://example.test/page", "loaderId": "L2" }
+      ]
+    },
+    "event-next-commit": {
+      "revision": "r2",
+      "frames": [{ "id": "top", "url": "https://example.test/page", "loaderId": "L-next" }]
+    },
     "plain": {
       "frames": [{ "id": "top", "loaderId": "L1", "url": "https://example.test/page" }],
       "revision": "r1"
@@ -2396,10 +2426,13 @@
       "id": "tools.private.async-stack",
       "op": "event",
       "method": "Runtime.consoleAPICalled",
-      "params": { "stackTrace": { "parent": { "callFrames": [{ "scriptId": "release" }] } } },
+      "params": {
+        "executionContextId": 4,
+        "stackTrace": { "parent": { "callFrames": [{ "scriptId": "release" }] } }
+      },
       "expect": {
         "action": "rewrite",
-        "params": { "stackTrace": { "parent": { "callFrames": [] } } }
+        "params": { "executionContextId": 4, "stackTrace": { "parent": { "callFrames": [] } } }
       },
       "page": "plain",
       "context": "startup-private-ids"
@@ -5246,7 +5279,7 @@
       "op": "event",
       "page": "plain",
       "method": "Runtime.consoleAPICalled",
-      "params": {},
+      "params": { "executionContextId": 4 },
       "context": "queued-ordinary",
       "expect": { "action": "pass" }
     },
@@ -5255,7 +5288,7 @@
       "op": "event",
       "page": "plain",
       "method": "Runtime.consoleAPICalled",
-      "params": {},
+      "params": { "executionContextId": 4 },
       "context": "queued-document-lock",
       "expect": { "action": "drop" }
     },
@@ -5264,7 +5297,7 @@
       "op": "event",
       "page": "plain",
       "method": "Runtime.consoleAPICalled",
-      "params": {},
+      "params": { "executionContextId": 4 },
       "context": "released-lock",
       "expect": {
         "action": "pass"
@@ -9972,6 +10005,392 @@
       "page": "mixed",
       "params": { "sessionId": 93 },
       "expect": { "action": "refuse", "reason": "session.changed" }
+    },
+    {
+      "id": "placement.binding.queued-unpublished",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "event-queued-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.queued-published",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "queued-ordinary",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.binding.owned-opaque",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "blankAtDepth",
+      "context": "event-owned-opaque",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.binding.placed-opaque-data",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "dataAtDepth",
+      "context": "event-owned-opaque",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.binding.protected-root",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "protectedTop",
+      "context": "event-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.script-failed.mixed-remains-withheld",
+      "op": "event",
+      "method": "Debugger.scriptFailedToParse",
+      "page": "mixed",
+      "context": "client-tools",
+      "params": {
+        "scriptId": "a",
+        "url": "https://example.test/shared",
+        "executionContextId": 4,
+        "embedderName": "https://example.test/shared"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.frame-not-placed",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "event-attached",
+      "context": "event-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.frame-absent",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "event-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.no-frame-id",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "event-no-frame-id",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.frame-not-bound",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "unbound-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.disconnected-frame",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "event-orphan",
+      "context": "event-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.private-session-only",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "wrong-session",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.not-published",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.old-before-commit",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.binding.old-after-commit",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "event-next-commit",
+      "context": "event-postcommit",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.placed-child",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "event-child-placed",
+      "context": "event-child",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.binding.confined-world",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "nondefault-with-receipt",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.binding.queued-reused-id",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "plain",
+      "context": "event-queued-reused",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.binding.origin-read-failed",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "ordinary", "executionContextId": 4 },
+      "page": "failed-plain",
+      "context": "event-realm",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.Runtime.consoleAPICalled.ordinary",
+      "op": "event",
+      "method": "Runtime.consoleAPICalled",
+      "params": {
+        "type": "log",
+        "args": [{ "type": "string", "value": "ordinary" }],
+        "executionContextId": 4,
+        "timestamp": 1
+      },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.Runtime.consoleAPICalled.withheld",
+      "op": "event",
+      "method": "Runtime.consoleAPICalled",
+      "params": {
+        "type": "log",
+        "args": [{ "type": "string", "value": "ordinary" }],
+        "executionContextId": 4,
+        "timestamp": 1
+      },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.Runtime.exceptionThrown.ordinary",
+      "op": "event",
+      "method": "Runtime.exceptionThrown",
+      "params": {
+        "timestamp": 1,
+        "exceptionDetails": {
+          "exceptionId": 2,
+          "text": "ordinary",
+          "lineNumber": 0,
+          "columnNumber": 0,
+          "executionContextId": 4
+        }
+      },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.Runtime.exceptionThrown.withheld",
+      "op": "event",
+      "method": "Runtime.exceptionThrown",
+      "params": {
+        "timestamp": 1,
+        "exceptionDetails": {
+          "exceptionId": 2,
+          "text": "ordinary",
+          "lineNumber": 0,
+          "columnNumber": 0,
+          "executionContextId": 4
+        }
+      },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.Runtime.inspectRequested.ordinary",
+      "op": "event",
+      "method": "Runtime.inspectRequested",
+      "params": {
+        "object": { "type": "string", "value": "ordinary" },
+        "hints": {},
+        "executionContextId": 4
+      },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.Runtime.inspectRequested.withheld",
+      "op": "event",
+      "method": "Runtime.inspectRequested",
+      "params": {
+        "object": { "type": "string", "value": "ordinary" },
+        "hints": {},
+        "executionContextId": 4
+      },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.Runtime.executionContextCreated.ordinary",
+      "op": "event",
+      "method": "Runtime.executionContextCreated",
+      "params": {
+        "context": {
+          "id": 4,
+          "uniqueId": "u",
+          "origin": "https://example.test",
+          "auxData": { "isDefault": true, "frameId": "top" }
+        }
+      },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.Runtime.executionContextCreated.withheld",
+      "op": "event",
+      "method": "Runtime.executionContextCreated",
+      "params": {
+        "context": {
+          "id": 4,
+          "uniqueId": "u",
+          "origin": "https://example.test",
+          "auxData": { "isDefault": true, "frameId": "top" }
+        }
+      },
+      "page": "plain",
+      "context": "unbound-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.Runtime.executionContextDestroyed.ordinary",
+      "op": "event",
+      "method": "Runtime.executionContextDestroyed",
+      "params": { "executionContextId": 4, "executionContextUniqueId": "u" },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.Runtime.executionContextDestroyed.withheld",
+      "op": "event",
+      "method": "Runtime.executionContextDestroyed",
+      "params": { "executionContextId": 4, "executionContextUniqueId": "u" },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.Debugger.scriptParsed.ordinary",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "s",
+        "url": "fixture.js",
+        "embedderName": "",
+        "executionContextId": 4
+      },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.Debugger.scriptParsed.withheld",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "s",
+        "url": "fixture.js",
+        "embedderName": "",
+        "executionContextId": 4
+      },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.Debugger.scriptFailedToParse.ordinary",
+      "op": "event",
+      "method": "Debugger.scriptFailedToParse",
+      "params": {
+        "scriptId": "s",
+        "url": "fixture.js",
+        "embedderName": "",
+        "executionContextId": 4
+      },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "placement.Debugger.scriptFailedToParse.withheld",
+      "op": "event",
+      "method": "Debugger.scriptFailedToParse",
+      "params": {
+        "scriptId": "s",
+        "url": "fixture.js",
+        "embedderName": "",
+        "executionContextId": 4
+      },
+      "page": "plain",
+      "context": "event-unpublished",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "placement.script.other-frame",
+      "op": "event",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "s",
+        "url": "fixture.js",
+        "embedderName": "",
+        "executionContextId": 4
+      },
+      "page": "event-child-placed",
+      "context": "event-cross-script",
+      "expect": { "action": "drop" }
     },
     {
       "id": "event.Runtime.executionContextCreated.proved",
@@ -16187,6 +16606,17 @@
       }
     },
     "redirect-owners": {
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
       "sessionId": "S",
       "revision": "r1",
       "visibility": "public",
@@ -16687,6 +17117,17 @@
       }
     },
     "resource-owners": {
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
       "sessionId": "S",
       "revision": "r1",
       "visibility": "public",
@@ -17158,6 +17599,22 @@
       "installedBindings": {}
     },
     "startup-private-ids": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
       "guardPrivate": false,
       "privateObjects": { "private-scope": true },
       "scripts": {
@@ -17405,20 +17862,84 @@
       "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
     },
     "queued-document-lock": {
-      "queued": true,
-      "sessionId": "seed",
+      "sessionId": "S",
       "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "queued": true,
       "documentLocked": false,
-      "observed": { "mixed": false, "sessionId": "seed", "revision": "r1", "documentLocked": true }
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "mixed": false,
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "published": true,
+        "documentLocked": true
+      }
     },
     "queued-ordinary": {
-      "queued": true,
-      "sessionId": "seed",
+      "sessionId": "S",
       "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "queued": true,
       "documentLocked": false,
-      "observed": { "mixed": false, "sessionId": "seed", "revision": "r1", "documentLocked": false }
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "mixed": false,
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "published": true,
+        "documentLocked": false
+      }
     },
-    "released-lock": { "documentLocked": false },
+    "released-lock": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "documentLocked": false
+    },
     "ev-queued-stale": {
       "queued": true,
       "sessionId": "S",
@@ -18117,6 +18638,245 @@
           "id": 1
         }
       ]
+    },
+    "event-queued-unpublished": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "queued": true,
+      "documentLocked": false,
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "mixed": false,
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "documentLocked": false,
+        "published": false
+      }
+    },
+    "event-owned-opaque": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "leaf", "seven", "deep"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "deep",
+        "loaderId": "L5",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "deep",
+        "loaderId": "L5",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "observed": {
+        "mixed": true,
+        "frameId": "deep",
+        "loaderId": "L5",
+        "sessionId": "S",
+        "revision": "r1",
+        "uniqueId": "u"
+      }
+    },
+    "event-realm": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "scripts": {
+        "s": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "fixture.js",
+          "embedderName": ""
+        }
+      }
+    },
+    "event-child": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "L2",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "event-no-frame-id": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "event-unpublished": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": false,
+        "origin": "https://example.test"
+      },
+      "scripts": {
+        "s": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "fixture.js",
+          "embedderName": ""
+        }
+      }
+    },
+    "event-postcommit": {
+      "sessionId": "S",
+      "revision": "r2",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r2",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "event-queued-reused": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "queued": true,
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "mixed": false,
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "previous",
+        "published": true
+      }
+    },
+    "event-cross-script": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "L2",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "scripts": {
+        "s": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "fixture.js",
+          "embedderName": ""
+        }
+      }
     },
     "unbound-child": {
       "sessionId": "S",

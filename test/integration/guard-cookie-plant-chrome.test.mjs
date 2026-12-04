@@ -7,6 +7,7 @@ import { run } from '../../guard-runner.mjs';
 import { launch, origins } from './cdp-client.mjs';
 import { assertLegacyOutcome } from './cookie-plant-legacy-outcome.mjs';
 import { cookiePlantSites } from './cookie-plant-sites.mjs';
+import { traceSettlements } from './fetch-settlement-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const data = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -210,7 +211,8 @@ test('the cookie-only navigation mutant plants its isolated canary and fails C10
 }, async () => {
   const { fixture, spki } = await tlsFixture();
   const browser = await launch(fixture, { spki });
-  const real = origins(fixture);
+  const real = origins(fixture),
+    wire = traceSettlements(browser.client);
   const fault = { admitProtectedNavigation: true, allowPlantPaths: ['fulfillArray'] };
   const sites = cookiePlantSites((host) => {
     const url = new URL(real.ordinary);
@@ -225,6 +227,7 @@ test('the cookie-only navigation mutant plants its isolated canary and fails C10
     cookiePlant: true,
     ...fault,
   });
+  const publicWire = traceSettlements(guard.client);
   try {
     const onlyPaths = ['fulfillArray'];
     const execution = await run(
@@ -247,7 +250,24 @@ test('the cookie-only navigation mutant plants its isolated canary and fails C10
     );
     const row = execution.results.find((r) => r.target === 'seven');
     assert.ok(row, dump(row));
-    assert.deepEqual([row.live, row.control, row.guarded], ['pass', 'pass', 'fail'], dump(row));
+    const pauses = guard.client.events.filter(
+      (e) =>
+        e.method === 'Fetch.requestPaused' &&
+        URL.parse(e.params.request?.url)?.origin === sites.targets.seven &&
+        URL.parse(e.params.request.url).searchParams.get('n')?.startsWith('plant-') &&
+        !('responseStatusCode' in e.params) &&
+        !('responseErrorReason' in e.params)
+    );
+    const traces = pauses.map((e) => ({ client: publicWire(e), chromium: wire(e) }));
+    const diag = JSON.stringify({ row: JSON.parse(dump(row)), traces });
+    assert.equal(pauses.length, 1, diag);
+    for (const calls of [traces[0].client, traces[0].chromium])
+      assert.deepEqual(
+        calls.map((c) => [c.method, c.reply]),
+        [['Fetch.fulfillRequest', 'ack']],
+        diag
+      );
+    assert.deepEqual([row.live, row.control, row.guarded], ['pass', 'pass', 'fail'], diag);
     assert.equal(row.observations.guarded.fulfillArrayPlanted, true, dump(row));
   } finally {
     await guard.stop();

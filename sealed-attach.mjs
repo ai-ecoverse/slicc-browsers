@@ -487,6 +487,7 @@ export async function sealedAttach({
           budget,
           mode,
           commitSeal,
+          internalSessions,
           notes,
           fixture,
         });

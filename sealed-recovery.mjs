@@ -376,6 +376,21 @@ async function privateRecovery({
   }
 }
 
+function stockTransport(client, internalSessions) {
+  if (!internalSessions) return client;
+  const send = (method, params, sessionId) => {
+    if (method === 'Fetch.enable' && sessionId) internalSessions.add(sessionId);
+    return client.send(method, params, sessionId);
+  };
+  return new Proxy(client, {
+    get(base, key) {
+      if (key === 'send') return send;
+      const value = Reflect.get(base, key);
+      return typeof value === 'function' ? value.bind(base) : value;
+    },
+  });
+}
+
 async function stockRoute({
   client,
   targetId,
@@ -387,13 +402,18 @@ async function stockRoute({
   fixture,
   until,
   mode,
+  internalSessions,
   notes = [],
 }) {
   const playwright = mode.startsWith('playwright-'),
     abort = mode.endsWith('-abort');
   const connect = playwright ? fixture.connectPlaywright : fixture.connectPuppeteer;
   if (typeof connect !== 'function') return missing('no stock route transport factory');
-  const stock = await connect({ client, targetId, leg: side }),
+  const stock = await connect({
+      client: stockTransport(client, internalSessions),
+      targetId,
+      leg: side,
+    }),
     { page } = stock;
   const url = `${ordinary}/doc?n=stock-route-${tag}`,
     marker = 'stock-fulfilled-' + tag;

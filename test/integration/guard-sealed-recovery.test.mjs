@@ -7,6 +7,7 @@ import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { sealedRecovery } from '../../sealed-recovery.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
+import { traceSettlements } from './fetch-settlement-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
 import { connectPlaywright } from './stock-playwright.mjs';
@@ -60,6 +61,8 @@ for (const [mode, field] of [
       const fixture = await fixtureServer();
       try {
         const browser = await launch(fixture);
+        const stockRoute = mode.endsWith('-fulfill') || mode.endsWith('-abort');
+        const wire = stockRoute && traceSettlements(browser.client);
         const decisions = [];
         let teardownObserved = false,
           stockSettlement = false,
@@ -161,22 +164,7 @@ for (const [mode, field] of [
               return answer;
             };
           }
-          const stockRoute = mode.endsWith('-fulfill') || mode.endsWith('-abort');
-          let acceptedStockSettlements = 0;
-          if (stockRoute) {
-            const send = guard.client.send;
-            guard.client.send = async (m, p, s) => {
-              const answer = await send(m, p, s);
-              if (
-                (mode.endsWith('-fulfill') &&
-                  m === 'Fetch.fulfillRequest' &&
-                  p.responseCode === 201) ||
-                (mode.endsWith('-abort') && m === 'Fetch.failRequest' && p.errorReason === 'Failed')
-              )
-                acceptedStockSettlements++;
-              return answer;
-            };
-          }
+          const publicWire = stockRoute && traceSettlements(guard.client);
           const selected = vectors.vectors.filter((row) => row.id === 'C8.sealed-recovery.' + mode);
           const execution = await run(
             { ...vectors, vectors: selected, variants: { prompt: 0 } },
@@ -216,13 +204,46 @@ for (const [mode, field] of [
               'stock client must actually settle a recovery route: ' +
                 JSON.stringify(execution.results[0])
             );
-          if (stockRoute)
-            assert.equal(
-              acceptedStockSettlements,
-              1,
-              'stock settlement must receive one acknowledgement: ' +
-                JSON.stringify(execution.results[0])
+          if (stockRoute) {
+            const delivered = guard.client.events.filter(
+              (e) =>
+                e.method === 'Fetch.requestPaused' &&
+                e.params.resourceType === 'Document' &&
+                e.params.request?.url?.startsWith(
+                  origins(fixture).ordinary + '/doc?n=stock-route-'
+                ) &&
+                !('responseStatusCode' in e.params) &&
+                !('responseErrorReason' in e.params)
             );
+            const traces = delivered.map((e) => ({ client: publicWire(e), chromium: wire(e) }));
+            const diag = JSON.stringify({ row: execution.results[0], traces });
+            assert.equal(delivered.length, 1, diag);
+            assert.ok(
+              typeof delivered[0].params.networkId === 'string' &&
+                delivered[0].params.networkId.length,
+              diag
+            );
+            const expected = mode.endsWith('-fulfill')
+              ? 'Fetch.fulfillRequest'
+              : 'Fetch.failRequest';
+            for (const [key, method] of [
+              ['client', expected],
+              ['chromium', mutant ? 'Fetch.continueRequest' : expected],
+            ]) {
+              const calls = traces[0][key];
+              assert.deepEqual(
+                calls.map((c) => [c.method, c.reply]),
+                [[method, 'ack']],
+                diag
+              );
+              if (method === 'Fetch.failRequest') assert.ok(calls[0].failed, diag);
+              if (method === 'Fetch.fulfillRequest')
+                assert.ok(
+                  calls[0].status === 201 && calls[0].body && calls[0].headers !== 'none',
+                  diag
+                );
+            }
+          }
           if (stockSettings)
             assert.ok(
               stockSettings(),

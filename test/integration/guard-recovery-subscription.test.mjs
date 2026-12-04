@@ -1,7 +1,146 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { engine } from '../../engine.mjs';
+import { run } from '../../guard-runner.mjs';
+import vectors from '../../guard-vectors.json' with { type: 'json' };
+import { chrome } from './error-page-fake.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
+
+for (const lib of ['puppeteer', 'playwright'])
+  test(
+    'the pump leaves an enabled ' +
+      lib +
+      ' route session to its client while continuing an unclaimed pause',
+    async () => {
+      const ordinary = 'https://ordinary.test',
+        seven = 'https://seven.sliccy.ai',
+        fake = chrome(),
+        actor = fake.connect(),
+        reader = fake.connect(),
+        pending = new Map(),
+        observers = new Map(),
+        outcomes = [];
+      fake.interceptors.push((tab, url) => url.startsWith(seven));
+      for (const conn of [actor, reader]) {
+        const send = conn.send;
+        conn.send = async (m, p = {}, sid) => {
+          if (conn === reader && m === 'Network.enable')
+            observers.set(fake.tabOf(sid)?.targetId, sid);
+          const entry = pending.get(p.requestId);
+          if (entry && ['Fetch.continueRequest', 'Fetch.fulfillRequest'].includes(m)) {
+            assert.equal(sid, entry.sid);
+            entry.methods.push(m);
+            if (entry.methods.length > 1) throw Error('already settled');
+            if (p.body) entry.title = atob(p.body).match(/<title>([^<]+)<\/title>/)[1];
+            entry.reply?.resolve();
+            return {};
+          }
+          return send(m, p, sid);
+        };
+      }
+      const connect = async ({ client, targetId, leg }) => {
+        const attach = async () =>
+          (await client.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+        const sid = await attach(),
+          other = await attach();
+        let handler;
+        const enable = () => client.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, sid);
+        const disable = () => client.send('Fetch.disable', {}, sid);
+        const page = {
+          on: (m, h) => {
+            handler = h;
+          },
+          off: () => {},
+          setRequestInterception: (on) => (on ? enable() : disable()),
+          route: async (u, h) => {
+            handler = h;
+            await enable();
+          },
+          unroute: disable,
+          goto: async (url) => {
+            const id = 'owned-' + leg,
+              probe = 'other-' + leg,
+              reply = Promise.withResolvers(),
+              owned = { sid, methods: [] },
+              unclaimed = { sid: other, methods: [], reply };
+            pending.set(id, owned);
+            pending.set(probe, unclaimed);
+            for (const [sessionId, requestId] of [
+              [sid, id],
+              [other, probe],
+            ])
+              client.events.push({
+                method: 'Fetch.requestPaused',
+                sessionId,
+                params: { requestId, resourceType: 'Document', request: { url } },
+              });
+            const deadline = setTimeout(
+              () => reply.reject(Error('the actual pump did not answer the unclaimed pause')),
+              1000
+            );
+            try {
+              await reply.promise;
+            } finally {
+              clearTimeout(deadline);
+            }
+            const respond = ({ status, body }) =>
+              client.send(
+                'Fetch.fulfillRequest',
+                { requestId: id, responseCode: status, body: btoa(body) },
+                sid
+              );
+            const req = { url: () => url, respond };
+            await handler(lib === 'playwright' ? { request: () => req, fulfill: respond } : req);
+            const tab = fake.tabOf(sid),
+              loaderId = 'resolved-' + leg;
+            tab.url = url;
+            tab.title = owned.title;
+            tab.frame = { id: targetId, loaderId, url };
+            reader.events.push({
+              sessionId: observers.get(targetId),
+              method: 'Network.responseReceived',
+              params: {
+                frameId: targetId,
+                loaderId,
+                type: 'Document',
+                response: { url, status: owned.title ? 201 : 200 },
+              },
+            });
+            outcomes.push([owned.methods, unclaimed.methods]);
+            return {};
+          },
+        };
+        return { page, clean: async () => true, close: async () => {} };
+      };
+      const mode = lib + '-fulfill',
+        cap = lib === 'playwright' ? 'stockPlaywright' : 'stockPuppeteer';
+      const out = await run(
+        {
+          ...vectors,
+          vectors: vectors.vectors.filter((v) => v.id === 'C8.sealed-recovery.' + mode),
+          variants: { prompt: 0 },
+        },
+        {
+          client: actor,
+          unguarded: reader,
+          targets: { ordinary, seven, client: ordinary, log: ordinary },
+          capabilities: { [cap]: true },
+          fixture: {
+            log: async () => [],
+            [lib === 'playwright' ? 'connectPlaywright' : 'connectPuppeteer']: connect,
+          },
+          settleScale: 0.1,
+          rowTimeoutMs: 8000,
+        }
+      );
+      assert.deepEqual(
+        outcomes,
+        Array.from({ length: 2 }, () => [['Fetch.fulfillRequest'], ['Fetch.continueRequest']]),
+        JSON.stringify(out.results)
+      );
+      assert.deepEqual([out.results[0].control, out.results[0].guarded], ['pass', 'pass']);
+    }
+  );
 
 function ordinarySeed() {
   const ordinary = 'https://ordinary.test',

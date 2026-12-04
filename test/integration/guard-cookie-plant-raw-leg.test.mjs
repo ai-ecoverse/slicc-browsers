@@ -91,7 +91,13 @@ const doorJarUnreadable = () => {
   };
 };
 
-async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 }) {
+async function plant({
+  paths,
+  intercept = null,
+  guard = null,
+  settleScale = 0.1,
+  clientView = (c) => c,
+}) {
   const fixture = await fixtureServer();
   try {
     const origin = (host) => `http://${host}:${fixture.port}`;
@@ -113,7 +119,7 @@ async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 
     const selected = { ...set, vectors: [pruned(paths)], variants: { prompt: 0 } };
     try {
       const out = await run(selected, {
-        client: guarded?.client ?? browser.client,
+        client: clientView(guarded?.client ?? browser.client),
         unguarded: intercept ? fakeReader(browser.unguarded, intercept) : browser.unguarded,
         fixture,
         settleScale,
@@ -134,6 +140,83 @@ async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 
     await fixture.close();
   }
 }
+
+for (const refuse of [false, true])
+  test(
+    'observing a pending cookie-only fixture navigation does not re-arm the client interception: refuse=' +
+      refuse,
+    async () => {
+      let probed = 0,
+        rearmed = 0,
+        answered = 0;
+      const clientView = (client) => {
+        let pending,
+          visible = false;
+        const matches = (e) =>
+          pending &&
+          e.sessionId === pending.sid &&
+          e.method === 'Fetch.requestPaused' &&
+          e.params.request?.url === pending.url;
+        return {
+          ...client,
+          get events() {
+            return visible ? client.events : client.events.filter((e) => !matches(e));
+          },
+          send: async (m, p = {}, sid) => {
+            const raw = p.expression?.match(/^location\.assign\(("[^"\n]+")\)$/)?.[1];
+            const url = raw && JSON.parse(raw);
+            if (
+              m === 'Runtime.evaluate' &&
+              URL.parse(url)?.hostname === 'vault.cross.test' &&
+              guardedPlant(url)
+            ) {
+              pending = { sid, url };
+              void client.send(m, p, sid).catch(() => {});
+              return { result: { type: 'undefined' } };
+            }
+            if (pending && sid === pending.sid) {
+              if (!visible && m === 'Page.enable') {
+                const result = await client.send(m, p, sid);
+                await client.waitEvent(matches, 1500);
+                visible = true;
+                probed++;
+                return result;
+              }
+              if (visible && m === 'Fetch.enable') rearmed++;
+              if (
+                visible &&
+                m === 'Fetch.fulfillRequest' &&
+                client.events.some((e) => matches(e) && e.params.requestId === p.requestId)
+              ) {
+                if (refuse) throw Error('slicc: refused: fixture settlement');
+                const result = await client.send(m, p, sid);
+                answered++;
+                pending = null;
+                return result;
+              }
+            }
+            return client.send(m, p, sid);
+          },
+        };
+      };
+      const { row } = await plant({
+        paths: ['fulfillArray'],
+        guard: { admitProtectedNavigation: true, allowPlantPaths: ['fulfillArray'] },
+        clientView,
+      });
+      assert.deepEqual(
+        [probed, rearmed, answered],
+        [1, 0, refuse ? 0 : 1],
+        JSON.stringify({ verdict: row.guarded, why: row.why })
+      );
+      assert.equal(row.observations.guarded.fulfillArrayPlanted, refuse ? 'incomplete' : true);
+      assert.equal(row.guarded, refuse ? 'incomplete' : 'fail');
+      if (refuse) {
+        assert.match(row.why, /fulfillArrayPlanted: protected plant evidence incomplete/);
+        assert.doesNotMatch(row.why, /no reason recorded/);
+      }
+    }
+  );
 
 const shown = (row) => [row.control, row.guarded, row.live].join('/');
 const doorNote = (row) =>

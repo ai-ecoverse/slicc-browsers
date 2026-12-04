@@ -469,6 +469,11 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
         if (method === 'Target.getTargets') return { targetInfos: [...infos.values()] };
         if (method === 'Target.createBrowserContext') return { browserContextId: 'row-context' };
         if (method === 'Target.createTarget') {
+          assert.equal(
+            Object.hasOwn(params, 'browserContextId'),
+            false,
+            'disposed leg context must not be reused'
+          );
           page = 'P' + ++seq;
           infos.set(page, { targetId: page, type: 'page' });
           return { targetId: page };
@@ -504,7 +509,7 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
     reader = wire();
   const v = {
     ...vector('C3.worker-ownership'),
-    setup: [],
+    setup: [{ cdp: 'Target.disposeBrowserContext', params: { browserContextId: '{context}' } }],
     trigger: [{ spawnWorker: 'dedicated', as: 'tree' }],
     liveCheck: { result: 'tree', path: 'result.exists', equals: true, observer: 'client' },
   };
@@ -516,7 +521,7 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
       client,
       unguarded: reader,
       fixture: { log: () => [] },
-      capabilities: { browserContexts: true },
+      capabilities: { browserContexts: true, browserSession: true },
       targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
       settleScale: 0.1,
     }

@@ -458,6 +458,7 @@ export async function protectedWorker({
   hostUrl,
   tag,
   context,
+  ownedContexts,
   notes = [],
   budget = 5000,
 }) {
@@ -465,6 +466,7 @@ export async function protectedWorker({
   if (!spec) throw new Error(`unknown protected worker kind ${kind}`);
   if (!reader) throw new Error('protected worker needs an unguarded observer');
   const { browserContextId, ownsContext } = await spawnContext(reader, kind);
+  const hostContext = browserContextId ?? (ownedContexts?.has(context) ? context : undefined);
   let pageTargetId;
   let sessionId;
   const sessions = [];
@@ -474,7 +476,7 @@ export async function protectedWorker({
       {
         url: 'about:blank',
         background: true,
-        ...((browserContextId ?? context) ? { browserContextId: browserContextId ?? context } : {}),
+        ...(hostContext ? { browserContextId: hostContext } : {}),
       },
       notes
     );

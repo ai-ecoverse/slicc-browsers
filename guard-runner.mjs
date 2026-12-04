@@ -527,6 +527,8 @@ class LegOwnership {
   }
   reply(route, method, params, sid, result) {
     if (method === 'Target.createBrowserContext') this.contexts.add(result?.browserContextId);
+    else if (method === 'Target.disposeBrowserContext')
+      this.contexts.delete(params?.browserContextId);
     else if (method === 'Target.createTarget') this.claim(targetNode(result?.targetId));
     else if (method === 'Target.attachToTarget')
       this.link(targetNode(params?.targetId), sessionNode(route, result?.sessionId));
@@ -2000,6 +2002,7 @@ class Execution {
         hostUrl,
         tag: this.vars.tag,
         context: this.vars.context,
+        ownedContexts: this.ownership.contexts,
         notes: this.notes,
         budget: this.bound(5000),
       })

@@ -18,17 +18,48 @@ const mutants = [
     'self.final_resource(r, "embedderName", r["embedderName"] == document)',
     ['script.fetched-document'],
   ],
-  ['proof["scriptRequestObserved"] == false', 'true', ['script.script-request']],
+  [
+    'proof["scriptRequestObserved"] == false',
+    'true',
+    ['script.script-request', 'script.late-request-release'],
+  ],
   [
     'proof["scriptRequestObserved"] == false',
     'proof["scriptRequestObserved"] != true',
     ['script.unknown-request'],
   ],
   ['proof["networkFromBeforeCommit"] == true', 'true', ['script.late-observer']],
-  ['same(proof, r, k)', 'true', ['script.old-loader']],
+  ...Object.entries({
+    sessionId: 'old-session',
+    revision: 'old-revision',
+    frameId: 'other-frame',
+    loaderId: 'old-loader',
+  }).map(([key, row]) => [
+    'same(proof, r, k)',
+    '*k == ' + JSON.stringify(key) + ' || same(proof, r, k)',
+    ['script.' + row],
+  ]),
+  [
+    "document.split_once('#').map_or(document, |(url, _)| url)",
+    'document',
+    ['script.committed-fragment'],
+  ],
   ['proof["documentURL"] == document', 'true', ['script.other-document']],
   ['r["embedderName"] == document', 'r["url"] == document', ['script.display-document']],
-  ['"data" => true', '"data" => false', ['script.data', 'sheet.data']],
+  ['r["embedderName"] == document', 'true', ['script.after-push-state']],
+  ['field == "embedderName"', 'false', ['script.data']],
+  ['r["ownerNode"].as_u64().is_some_and(|id| id > 0)', 'false', ['sheet.data-link']],
+  [
+    'r["ownerNode"].as_u64().is_some_and(|id| id > 0)',
+    'true',
+    ['sheet.imported-data', 'CSS.takeCoverageDelta'],
+  ],
+  ['h.get("ownerNode") == Some(node)', 'true', ['sheet.unmatched-owner-node']],
+  [
+    'origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())',
+    'origin.is_tuple()',
+    ['custom-catalog'],
+  ],
   [
     'origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())',
     'false',
@@ -92,6 +123,7 @@ test('the native resource rows distinguish each proof rule', (t) => {
     assert.equal(source.split(from).length, 2, from);
     writeFileSync(file, source.replace(from, to));
     for (const name of rows) {
+      const custom = name === 'custom-catalog';
       const id = 'realm.' + name;
       const run = spawnSync(
         'cargo',
@@ -101,7 +133,9 @@ test('the native resource rows distinguish each proof rule', (t) => {
           '--all-features',
           '--test',
           'engine',
-          'mixed_page_vectors_run_through_native_decisions',
+          custom
+            ? 'blob_resources_check_the_tuple_origin_without_catalog_unwrapping'
+            : 'mixed_page_vectors_run_through_native_decisions',
           '--',
           '--exact',
         ],
@@ -114,7 +148,9 @@ test('the native resource rows distinguish each proof rule', (t) => {
       const output = run.stdout + run.stderr;
       assert.equal(run.status, 101, id + '\n' + output);
       assert.ok(
-        output.includes('assertion `left == right` failed: ' + JSON.stringify(id)),
+        output.includes(
+          'assertion `left == right` failed: ' + (custom ? 'protected-blob' : JSON.stringify(id))
+        ),
         id + '\n' + output
       );
     }

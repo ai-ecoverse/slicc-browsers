@@ -103,7 +103,10 @@ impl Proof<'_, '_> {
                 realm_owned
                     || source.is_empty()
                     || parsed.is_ok_and(|url| match url.scheme() {
-                        "data" => true,
+                        "data" => {
+                            field == "embedderName"
+                                || r["ownerNode"].as_u64().is_some_and(|id| id > 0)
+                        }
                         "blob" => {
                             let origin = url.origin();
                             origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())
@@ -115,6 +118,7 @@ impl Proof<'_, '_> {
     }
 
     fn public_script(&self, r: &Value, document: &str) -> bool {
+        let document = document.split_once('#').map_or(document, |(url, _)| url);
         let proof = &r["inlineProof"];
         let inline = r["embedderName"] == document
             && proof["documentURL"] == document
@@ -267,6 +271,8 @@ impl Proof<'_, '_> {
                     .and_then(|id| self.public_resource("styleSheets", id))
                     .is_some_and(|r| {
                         same(r, h, "frameId")
+                            && r.get("ownerNode")
+                                .is_none_or(|node| h.get("ownerNode") == Some(node))
                             && ["sourceURL", "isInline", "hasSourceURL", "origin"]
                                 .iter()
                                 .all(|k| r.get(*k) == h.get(*k))

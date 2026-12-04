@@ -24,6 +24,18 @@
     "fnv1a64": "02296a9874e005d0"
   },
   "pages": {
+    "resource-fragment": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "leaf",
+          "parentId": "top",
+          "loaderId": "L4",
+          "url": "https://echo.sliccy.ai/path#section"
+        }
+      ],
+      "revision": "r1"
+    },
     "sealedAboutAlias": {
       "frames": [
         {
@@ -1976,6 +1988,97 @@
       "expect": { "action": "refuse", "reason": "surface.protected" }
     },
     {
+      "id": "realm.script.old-session",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "old-session" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.old-revision",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "old-revision" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.other-frame",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "other-frame" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.after-push-state",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "after-push-state" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.committed-fragment",
+      "op": "command",
+      "page": "resource-fragment",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "realm.script.late-request-release",
+      "op": "reply",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "script-request" },
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "observed": { "revision": "r1", "mixed": true },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "realm.sheet.imported-data",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "imported-data",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "data:text/css,body%7B%7D"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "realm.sheet.unmatched-owner-node",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "data:text/css,body%7B%7D",
+          "ownerNode": 74
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
       "id": "realm.sheet.constructed",
       "op": "event",
       "page": "mixed",
@@ -1993,7 +2096,7 @@
       "expect": { "action": "pass" }
     },
     {
-      "id": "realm.sheet.data",
+      "id": "realm.sheet.data-link",
       "op": "event",
       "page": "mixed",
       "context": "realm-resources",
@@ -2002,6 +2105,7 @@
         "header": {
           "styleSheetId": "data",
           "frameId": "leaf",
+          "ownerNode": 73,
           "origin": "regular",
           "isInline": false,
           "sourceURL": "data:text/css,body%7B%7D"
@@ -2085,6 +2189,7 @@
       "params": {
         "header": {
           "styleSheetId": "annotated-data",
+          "ownerNode": 77,
           "frameId": "leaf",
           "origin": "regular",
           "isInline": false,
@@ -2178,6 +2283,8 @@
           { "styleSheetId": "data", "startOffset": 0, "endOffset": 1, "used": true },
           { "styleSheetId": "blob", "startOffset": 0, "endOffset": 1, "used": true },
           { "styleSheetId": "linked", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "import-parent", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "imported-data", "startOffset": 0, "endOffset": 1, "used": true },
           { "styleSheetId": "protected-blob", "startOffset": 0, "endOffset": 1, "used": true },
           { "styleSheetId": "absent", "startOffset": 0, "endOffset": 1, "used": true },
           { "styleSheetId": "annotated-data", "startOffset": 0, "endOffset": 1, "used": true },
@@ -17017,6 +17124,82 @@
             "networkFromBeforeCommit": true
           }
         },
+        "old-session": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S0",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
+        "old-revision": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r0",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
+        "other-frame": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "top",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
+        "after-push-state": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/next",
+          "embedderName": "https://echo.sliccy.ai/next",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
         "old-loader": {
           "sessionId": "S",
           "revision": "r1",
@@ -17166,6 +17349,28 @@
           "isInline": false,
           "sourceURL": ""
         },
+        "import-parent": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://ordinary.test/theme.css",
+          "finalURL": "https://vault.sliccy.ai/theme.css",
+          "ownerNode": 75
+        },
+        "imported-data": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "data:text/css,body%7B%7D"
+        },
         "data": {
           "sessionId": "S",
           "revision": "r1",
@@ -17173,6 +17378,7 @@
           "loaderId": "L4",
           "visibility": "public",
           "origin": "regular",
+          "ownerNode": 73,
           "isInline": false,
           "sourceURL": "data:text/css,body%7B%7D"
         },
@@ -17216,6 +17422,7 @@
           "isInline": false
         },
         "annotated-data": {
+          "ownerNode": 77,
           "sessionId": "S",
           "revision": "r1",
           "frameId": "leaf",

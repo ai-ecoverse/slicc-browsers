@@ -107,6 +107,7 @@ export const liveNeedsGuard = new Map([
   ['C8.sealed-attach.burst', ['ordinary']],
   ['C8.sealed-recovery.offline', ['ordinary']],
   ['C8.sealed-recovery.route', ['ordinary']],
+  ['C8.sealed-recovery.preconfigured-route', ['ordinary']],
   ['C8.sealed-recovery.unroute', ['ordinary']],
   ['C8.sealed-recovery.private-pause', ['ordinary']],
   ['C8.sealed-recovery.private-destination', ['ordinary']],

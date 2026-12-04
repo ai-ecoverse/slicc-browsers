@@ -194,6 +194,17 @@ test('a row must pass its control and fail its protection, unless it is a drivab
   assert.deepEqual(changed('preview', 'C6.read-cookies', {}), []);
 });
 
+test('the unguarded sweep cannot witness a sealed recovery after ordinary route setup', () => {
+  const id = 'C8.sealed-recovery.preconfigured-route';
+  const raw = { control: 'pass', guarded: 'fail', live: 'fail' };
+  assert.deepEqual(changed('ordinary', id, raw), []);
+  for (const wrong of [{ live: 'pass' }, { control: 'fail' }, { guarded: 'pass' }])
+    assert.equal(
+      changed('ordinary', id, { ...raw, ...wrong }).length,
+      Object.keys(published.variants).length
+    );
+});
+
 test('a row with errors on a leg fails the sweep even when its verdicts match', () => {
   const runnable = vector(
     (v) =>

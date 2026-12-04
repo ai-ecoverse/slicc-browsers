@@ -490,7 +490,13 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
   if (reason.startsWith('not-supported:')) {
     const cap = reason.slice('not-supported:'.length);
     if (
-      ['extensionFrame', 'explicitAttach', 'browserSession', 'browserStorage'].includes(cap) &&
+      [
+        'extensionFrame',
+        'explicitAttach',
+        'browserSession',
+        'browserStorage',
+        'sealedTreeReplay',
+      ].includes(cap) &&
       declared.includes(cap)
     )
       return `skip with not-supported:${cap} while the run declared ${cap}`;

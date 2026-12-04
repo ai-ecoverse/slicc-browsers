@@ -1,3 +1,4 @@
+import { engine } from './engine/engine-js.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import {
   armPersistent,
@@ -77,8 +78,7 @@ async function burstEnables({ client, reader, raw, test, notes }) {
   }
   return { absent, failed };
 }
-const staleDocument =
-  "slicc: refused: the target committed Chrome's error page for a protected URL while this command ran, so slicc dropped its answer";
+let staleDocument;
 
 const sameSeal = (frame, root, failed) =>
   frame?.id === root.id &&
@@ -119,7 +119,7 @@ async function burstFence(client, reader, test, raw, root, failed, side, budget)
       !out.ok &&
       side === 'guarded' &&
       out.error?.code === -32000 &&
-      out.error.message === staleDocument &&
+      out.error.message === (staleDocument ??= engine().refusal('session.changed')) &&
       Date.now() < deadline
     )
       out = await outcome(read());

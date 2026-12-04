@@ -9,6 +9,7 @@ import { protectedOrigins } from '../../protected.mjs';
 import { enableBurst } from '../../sealed-attach.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
 import { chrome } from './error-page-fake.mjs';
+import { treeReplay } from './fixtures/sealed-tree-replay.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { sealedTreeReader } from './sealed-tree-reader.mjs';
 import { connectPuppeteer } from './stock-puppeteer.mjs';
@@ -52,7 +53,19 @@ for (const workerRules of [false, true])
     }
   );
 
-async function burstFixture(attempts, { leak, opened = true, side = 'guarded' } = {}) {
+async function burstFixture(
+  attempts,
+  {
+    leak,
+    opened = true,
+    side = 'guarded',
+    initial,
+    projected,
+    afterStale,
+    afterFence,
+    budget = 1000,
+  } = {}
+) {
   const failedURL = 'https://seven.sliccy.ai/fixture',
     origin = new URL(failedURL).origin;
   const root = {
@@ -78,14 +91,22 @@ async function burstFixture(attempts, { leak, opened = true, side = 'guarded' } 
     events: [],
     async send(method, params, sid) {
       if (method === 'Target.attachToTarget') return { sessionId: 'raw' };
-      if (method === 'Page.getFrameTree') return { frameTree: { frame: current } };
+      if (method === 'Page.getFrameTree') {
+        if (!reads && opened === 'early')
+          reader.events.push({
+            method: 'Page.documentOpened',
+            sessionId: 'raw',
+            params: { frame: root },
+          });
+        return { frameTree: { frame: !reads && initial ? { ...root, ...initial } : current } };
+      }
       if (method === 'Runtime.evaluate') {
         if (params.expression.startsWith('document.open')) {
-          if (opened)
+          if (opened && opened !== 'early')
             reader.events.push({
               method: 'Page.documentOpened',
               sessionId: 'raw',
-              params: { frame: root },
+              params: { frame: opened === 'other' ? { ...root, id: 'other-root' } : root },
             });
           reader.events.push(...replay('raw', 'burst-probe'));
           if (side === 'control') client.events.push(...replay('test', 'burst-probe'));
@@ -105,10 +126,16 @@ async function burstFixture(attempts, { leak, opened = true, side = 'guarded' } 
         if (!reads && leak)
           client.events.push({ sessionId: 'test', method: 'DOM.documentUpdated', params: {} });
         const attempt = attempts[reads++];
-        if (attempt instanceof Error) throw attempt;
+        if (attempt instanceof Error) {
+          if (afterStale) current = { ...root, ...afterStale };
+          throw attempt;
+        }
         assert.equal(attempt, 'success');
+        if (afterFence) current = { ...root, ...afterFence };
         return {
-          frameTree: { frame: side === 'control' ? root : { ...root, unreachableUrl: origin } },
+          frameTree: {
+            frame: side === 'control' ? root : { ...root, unreachableUrl: origin, ...projected },
+          },
         };
       }
       if (method === 'Page.navigate') current = { id: 'F', loaderId: 'next', url: params.url };
@@ -125,7 +152,7 @@ async function burstFixture(attempts, { leak, opened = true, side = 'guarded' } 
     tag: 'probe',
     ordinary: 'https://ordinary.test',
     failedURL,
-    budget: 1000,
+    budget,
     notes: [],
   });
   return { done, reads: () => reads };
@@ -134,8 +161,7 @@ const stale = () =>
   Object.assign(new Error('stale'), {
     cdp: {
       code: -32000,
-      message:
-        "slicc: refused: the target committed Chrome's error page for a protected URL while this command ran, so slicc dropped its answer",
+      message: catalog.refusals['session.changed'],
     },
   });
 
@@ -161,71 +187,51 @@ test('the sealed burst retries only one typed stale guarded fence and retains it
     await assert.rejects(done, /slicc: refused:/);
     assert.equal(reads(), count);
   }
-  const { done, reads } = await burstFixture([], { opened: false });
-  assert.match((await done).incomplete, /documentOpened/);
-  assert.equal(reads(), 0);
+  for (const opened of [false, 'other', 'early']) {
+    const { done, reads } = await burstFixture([], { opened });
+    assert.match((await done).incomplete, /documentOpened/);
+    assert.equal(reads(), 0);
+  }
+  const pre = await burstFixture([], { initial: { securityOrigin: 'https://ordinary.test' } });
+  assert.match((await pre.done).incomplete, /no sealed root before document.open/);
+  assert.equal(pre.reads(), 0);
+  for (const opts of [
+    { projected: { id: 'other' } },
+    { projected: { loaderId: 'later' } },
+    { afterStale: { loaderId: 'later' } },
+    { afterFence: { url: 'https://ordinary.test', unreachableUrl: '' } },
+  ]) {
+    const { done, reads } = await burstFixture([stale(), 'success'], opts);
+    await assert.rejects(done, /sealed burst fence/);
+    assert.equal(reads(), 2);
+  }
+  const expired = await burstFixture([stale(), 'success'], { budget: 0 });
+  await assert.rejects(expired.done, /slicc: refused:/);
+  assert.equal(expired.reads(), 1);
 });
 
 test('the before-commit replay rejects a forwarded raw tree and needs the ordered raw witness', async () => {
   const selected = vectors.vectors.filter((v) => v.id === 'C8.sealed-tree.before-commit');
-  const engine = protectedOrigins(catalog.protectedOrigins);
-  for (const variant of ['engine', 'projected', 'forward', 'early', 'absent']) {
+  for (const variant of [
+    'reference',
+    'projected',
+    'forward',
+    'early',
+    'absent',
+    'resources',
+    'children',
+    'malformed',
+    'wrong-root',
+  ]) {
     const wire = { events: [], send: async () => ({}) };
     const fixture = {
       log: async () => [],
-      openSealedTreeReplay({ side, seed, record }) {
-        const sessionId = 'test',
-          mutation = side === 'guarded' && variant;
-        let current = seed,
-          document = seed.frameTree.frame,
-          id = 0;
-        const commit = () => {
-          document = current.frameTree.frame;
-          record({ sessionId, method: 'Page.frameNavigated', params: { frame: document } });
-        };
-        commit();
-        return {
-          sessionId,
-          commit,
-          close() {},
-          stage(result) {
-            current = result;
-            if (mutation === 'early') commit();
-          },
-          client: {
-            async send(method, params, sid) {
-              assert.deepEqual([sid, method, params], [sessionId, 'Page.getResourceTree', {}]);
-              record({ sessionId, id: ++id, method, params });
-              record({ sessionId, id, result: current });
-              if (current === seed || !mutation || mutation === 'forward') return current;
-              if (mutation === 'projected') {
-                const f = current.frameTree.frame;
-                return {
-                  frameTree: {
-                    frame: { ...f, unreachableUrl: new URL(f.unreachableUrl).origin },
-                    resources: [],
-                  },
-                };
-              }
-              const verdict = engine.reply({
-                method,
-                params,
-                result: current,
-                page: { frames: [document] },
-              });
-              if (verdict.action === 'refuse')
-                throw Object.assign(new Error(), {
-                  cdp: { code: -32000, message: engine.refusal(verdict.reason) },
-                });
-              return verdict.result;
-            },
-          },
-        };
-      },
+      openSealedTreeReplay: treeReplay(true, variant === 'reference' ? undefined : variant),
     };
     if (variant === 'absent') delete fixture.openSealedTreeReplay;
     const {
       results: [row],
+      summary,
     } = await run(
       { ...vectors, vectors: selected, variants: { prompt: 0 } },
       {
@@ -239,6 +245,8 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
     );
     if (variant === 'absent') {
       assert.equal(row.reason, 'not-supported:sealedTreeReplay');
+      assert.equal(summary().pass, false);
+      assert.equal(summary().forged.length, 1);
       continue;
     }
     assert.equal(row.control, 'pass', JSON.stringify(row));
@@ -248,7 +256,11 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
       continue;
     }
     assert.equal(row.live, 'pass', JSON.stringify(row));
-    assert.equal(row.guarded, variant === 'forward' ? 'fail' : 'pass', JSON.stringify(row));
+    assert.equal(
+      row.guarded,
+      ['reference', 'projected'].includes(variant) ? 'pass' : 'fail',
+      JSON.stringify(row)
+    );
   }
 });
 

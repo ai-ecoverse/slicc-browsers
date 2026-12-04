@@ -3412,7 +3412,6 @@ async function timedOut(stuck, base, made, work, opts, rowTimeoutMs, alive) {
     errors: [`row timed out after ${ms}ms: ${JSON.stringify(stuck)}`],
     inFlight: stuck,
   };
-  opts.log?.(failed);
   return failed;
 }
 
@@ -3422,6 +3421,18 @@ function probeEvidence(legs) {
   )
     ? { evidence: { control: legs.control.evidence, guarded: legs.guarded.evidence } }
     : {};
+}
+
+function reportSlot(row, opts, alive) {
+  if (!alive) {
+    const reason = 'slot browser stopped answering during ' + row.id;
+    row.guarded = 'fail';
+    row.errors.push(reason);
+    (row.notes ??= []).push(reason);
+    row.why = [row.why, reason].filter(Boolean).join('; ');
+  }
+  opts.log?.(row);
+  return row;
 }
 
 async function executeRow(job, opts, made, set, slot, index, flights, health) {
@@ -3500,18 +3511,20 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const sides = runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed });
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
+  flight.abandoned = Boolean(stuck);
   for (const entry of flights) if (entry.flight === flight) flights.delete(entry);
   if (clients.unguarded) health.alive = await slotAnswers(clients.unguarded, rowTimeoutMs);
   await slotCleanup(() => closeAll(renewed), health.alive);
   if (stuck) {
-    flight.abandoned = true;
-    return timedOut(stuck, base, made, sides, opts, rowTimeoutMs, health.alive);
+    return reportSlot(
+      await timedOut(stuck, base, made, sides, opts, rowTimeoutMs, health.alive),
+      opts,
+      health.alive
+    );
   }
-  if (legs.control.unsupported === 'trustedEmulation')
+  if (health.alive && legs.control.unsupported === 'trustedEmulation')
     return skipRow(base, 'not-supported:trustedEmulation');
-  const row = finishRow(vector, base, legs, opts);
-  opts.log?.(row);
-  return row;
+  return reportSlot(finishRow(vector, base, legs, opts), opts, health.alive);
 }
 
 const browserLacks = new WeakMap();
@@ -3821,16 +3834,19 @@ async function runAll(set, options, flights) {
     vector.targets.flatMap((target) => variants.map((variant) => ({ vector, target, variant })))
   );
   const results = new Array(jobs.length);
-  let next = 0;
+  const width = opts.clientFactory ? opts.parallel : 1;
   let serial = Promise.resolve();
   let transport = 'cdp';
   const unmadeRows = [];
-  let lastLost;
   const worker = async (slot) => {
-    for (;;) {
-      const index = next++;
-      if (index >= jobs.length) break;
+    let lostAfter;
+    for (let index = slot; index < jobs.length; index += width) {
       const job = jobs[index];
+      if (lostAfter) {
+        results[index] = unmade(job, 'slot browser not answering after ' + lostAfter);
+        unmadeRows.push(results[index]);
+        continue;
+      }
       const factory = await factoryClients(opts, set, job, slot);
       if (!factory.ok) {
         results[index] = unmade(job, `clientFactory: ${factory.error.message}`);
@@ -3859,22 +3875,13 @@ async function runAll(set, options, flights) {
             done();
           }
         } else results[index] = await execute();
-        if (!health.alive) {
-          lastLost = job.vector.id;
-          return;
-        }
+        if (!health.alive) lostAfter = job.vector.id;
       } finally {
         await slotCleanup(() => clients.close?.(), health.alive);
       }
     }
   };
-  const width = opts.clientFactory ? opts.parallel : 1;
   await Promise.all(Array.from({ length: width }, (_, slot) => worker(slot)));
-  while (next < jobs.length && lastLost) {
-    const index = next++;
-    results[index] = unmade(jobs[index], 'slot browser not answering after ' + lastLost);
-    unmadeRows.push(results[index]);
-  }
   for (const row of unmadeRows) {
     row.transport = transport;
     opts.log?.(row);

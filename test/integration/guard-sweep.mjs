@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
+import { treeReplay } from './fixtures/sealed-tree-replay.mjs';
 
 export const published = JSON.parse(
   await readFile(new URL('../../guard-vectors.json', import.meta.url), 'utf8')
@@ -30,6 +31,7 @@ export const partitions = {
 };
 
 export const capabilities = {
+  sealedTreeReplay: true,
   autoAttach: true,
   browserSession: true,
   browserStorage: true,
@@ -295,7 +297,7 @@ async function once(name, fixture, spki) {
       capabilities,
       parallel: width,
       variant: Object.keys(published.variants),
-      fixture,
+      fixture: { ...fixture, openSealedTreeReplay: treeReplay(false) },
     });
     return { set, execution, timeouts };
   } finally {

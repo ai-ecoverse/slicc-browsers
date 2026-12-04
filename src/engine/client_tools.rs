@@ -225,7 +225,8 @@ impl Proof<'_, '_> {
             "Debugger.scriptParsed" | "Debugger.scriptFailedToParse" => text(p, "scriptId")
                 .and_then(|id| self.public_resource("scripts", id))
                 .is_some_and(|r| {
-                    same(r, &self.facts["realm"], "frameId")
+                    (!self.routed() && self.facts.get("realm").is_none()
+                        || same(r, &self.facts["realm"], "frameId"))
                         && r["executionContextId"] == p["executionContextId"]
                         && r["url"] == p["url"]
                         && r["embedderName"] == p["embedderName"]

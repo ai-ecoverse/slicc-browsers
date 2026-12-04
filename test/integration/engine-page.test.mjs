@@ -54,6 +54,25 @@ test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI',
   );
 });
 
+test('sealed payload projection has no delivery fallback', () => {
+  const params = {
+    frameId: 'f',
+    url: 'https://example.test/private',
+    message: 'fixture',
+    type: 'alert',
+  };
+  for (const e of [engine(), jsEngine(), protectedOrigins(catalog.protectedOrigins)]) {
+    assert.deepEqual(e.projectSealedPayload('Page.javascriptDialogOpening', params), {
+      frameId: 'f',
+      url: 'https://example.test',
+      message: '',
+      defaultPrompt: '',
+      type: 'alert',
+    });
+    assert.equal(e.projectSealedPayload('Runtime.consoleAPICalled', params), null);
+  }
+});
+
 test('every mixed allowlist entry has a positive and a missing-proof row, with no prefix rules', () => {
   for (const op of ['command', 'event']) {
     const names = readFileSync(new URL(`../../src/engine/${op}.table`, import.meta.url), 'utf8')

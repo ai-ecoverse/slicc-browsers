@@ -3,11 +3,31 @@ use super::page::Placed;
 use serde_json::Value;
 
 impl Proof<'_, '_> {
-    fn under_frame(&self, frame: &Placed<'_>, id: Option<&str>) -> bool {
+    pub(super) fn under_frame(&self, frame: &Placed<'_>, id: Option<&str>) -> bool {
         std::iter::successors(Some(frame), |p| {
             self.page.frames.get(p.facts.parent_id.as_deref()?)
         })
         .any(|p| Some(p.facts.id.as_str()) == id)
+    }
+
+    pub(super) fn routed(&self) -> bool {
+        let c = self.facts;
+        c.get("eventRoute").is_some() || c.get("eventArrival").is_some() || c["eventRoutes"] == true
+    }
+
+    pub(super) fn anchor(&self) -> Option<&str> {
+        if self.routed() {
+            text(&self.facts["eventRoute"], "frameId")
+        } else {
+            self.page.root
+        }
+    }
+
+    pub(super) fn owns(&self, id: &str) -> bool {
+        Some(id) == self.anchor()
+            || self.facts["ownFrames"]
+                .as_array()
+                .map_or(!self.routed(), |ids| ids.iter().any(|v| v == id))
     }
 
     pub(super) fn event_route(&self, method: &str) -> bool {
@@ -47,7 +67,7 @@ impl Proof<'_, '_> {
     }
 
     pub(super) fn on_event_route(&self, frame: &Placed<'_>) -> bool {
-        self.under_frame(frame, text(&self.facts["eventRoute"], "frameId"))
+        self.under_frame(frame, self.anchor()) && self.owns(&frame.facts.id)
     }
 
     pub(super) fn ordinary_event_frame(&self, id: &Value, sealed_envelope: bool) -> bool {
@@ -55,16 +75,14 @@ impl Proof<'_, '_> {
             return false;
         };
         if !self.on_event_route(frame)
-            || !self.facts["boundFrames"]
-                .as_array()
-                .is_some_and(|a| a.contains(id))
+            || !self.facts.get("boundFrames").map_or(!self.routed(), |a| {
+                a.as_array().is_some_and(|ids| ids.contains(id))
+            })
         {
             return false;
         }
         if frame.class.sealed || frame.class.protected || frame.failed_read {
-            return sealed_envelope
-                && frame.class.sealed
-                && self.facts["eventRoute"]["frameId"] == *id;
+            return sealed_envelope && frame.class.sealed && self.anchor() == id.as_str();
         }
         frame
             .facts
@@ -80,11 +98,12 @@ impl Proof<'_, '_> {
     pub(super) fn event_claims(&self, method: &str, params: &Value, rewritten: bool) -> bool {
         let route = &self.facts["eventRoute"];
         let sealed = rewritten && self.page.root_sealed();
-        if sealed && text(route, "frameId") != self.page.root {
+        if sealed && self.anchor() != self.page.root {
             return false;
         }
         let request = &self.facts["request"];
-        if rewritten
+        if self.routed()
+            && rewritten
             && !sealed
             && super::sealed::retained_request(method, params, self.facts)
             && !["sessionId", "targetId", "frameId"]
@@ -101,13 +120,16 @@ impl Proof<'_, '_> {
         {
             return false;
         }
-        if matches!(method, "Page.frameNavigated" | "Page.documentOpened")
+        let transition = self.frame_transition(method, params);
+        if !transition
+            && matches!(method, "Page.frameNavigated" | "Page.documentOpened")
             && !self.ordinary_event_frame(&params["frame"]["id"], sealed)
         {
             return false;
         }
         let envelope = sealed
-            && (method.starts_with("Network.")
+            && (super::sealed::frame_notice(method)
+                || method.starts_with("Network.")
                 || matches!(
                     method,
                     "Page.javascriptDialogOpening"
@@ -120,7 +142,9 @@ impl Proof<'_, '_> {
                 Value::Array(items) => todo.extend(items),
                 Value::Object(map) => {
                     if map.get("frameId").is_some_and(|id| {
-                        !self.ordinary_event_frame(id, envelope && std::ptr::eq(params, raw))
+                        let direct = std::ptr::eq(params, raw);
+                        !(transition && direct && method != "Page.frameNavigated"
+                            || self.ordinary_event_frame(id, envelope && direct))
                     }) {
                         return false;
                     }

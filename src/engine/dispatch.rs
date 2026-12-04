@@ -108,8 +108,7 @@ impl Proof<'_, '_> {
         let Some(origin) = r["origin"].as_str() else {
             return false;
         };
-        if (require_document && (p.class.sealed || p.failed_read))
-            || text(r, "uniqueId").is_none()
+        if text(r, "uniqueId").is_none()
             || !r["id"].as_u64().is_some_and(|n| n > 0)
             || (origin != "about://" && self.engine.url(origin))
         {

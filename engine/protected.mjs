@@ -68,6 +68,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
     target: (input) => target(facts(input)),
     command: matcher.command,
     event: matcher.event,
+    projectSealedPayload: matcher.projectSealedPayload,
     har: matcher.har,
     page: matcher.page,
     capture: matcher.capture,

@@ -124,7 +124,83 @@ fn network(value: &Value, depth: u8) -> Value {
     Value::Object(out)
 }
 
-pub(super) fn payload(method: &str, params: &Value) -> Option<Value> {
+pub(super) fn legacy_projector(f: &super::DispatchFacts) -> bool {
+    let empty = |v: &Value| v.is_null() || super::dispatch::keys(v, "");
+    if !empty(&f.addressed)
+        || f.page.revision.is_some()
+        || f.page.protected_generation.is_some()
+        || f.page.viewport.is_some()
+        || !f.page.evidence.is_empty()
+    {
+        return false;
+    }
+    match &f.page.frames[..] {
+        [m] => {
+            let p = &m.frame;
+            empty(&f.context)
+                && p.id == "root"
+                && p.url == "about:blank"
+                && m.origin_read == super::OriginRead::Failed
+                && !m.initial_document
+                && m.document_box.is_none()
+                && p.parent_id.is_none()
+                && p.loader_id.is_none()
+                && p.security_origin.is_none()
+                && p.default_context.is_none()
+                && p.unreachable_url.is_none()
+                && p.kind.is_none()
+                && p.shown.is_none()
+                && p.bounds.is_none()
+        }
+        [] => {
+            super::dispatch::keys(&f.context, "request")
+                && super::dispatch::keys(&f.context["request"], "sealed requestId? interceptionId?")
+                && bool_at(&f.context["request"], "sealed")
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn frame_notice(method: &str) -> bool {
+    matches!(
+        method,
+        "Page.lifecycleEvent"
+            | "Page.frameStartedLoading"
+            | "Page.frameStoppedLoading"
+            | "Page.navigatedWithinDocument"
+            | "Page.frameRequestedNavigation"
+            | "Page.frameStartedNavigating"
+    )
+}
+
+pub(super) fn notice(method: &str, raw: &Value, origin: &str) -> Option<Value> {
+    let mut p = json!({"frameId":text(raw, "frameId")?});
+    if let Some(loader) = text(raw, "loaderId") {
+        p["loaderId"] = json!(loader);
+    }
+    if matches!(
+        method,
+        "Page.lifecycleEvent" | "Page.frameStartedLoading" | "Page.frameStoppedLoading"
+    ) {
+        if let Some(name) = text(raw, "name") {
+            p["name"] = json!(name);
+        }
+        if raw["timestamp"].is_number() {
+            p["timestamp"] = raw["timestamp"].clone();
+        }
+    } else {
+        p["url"] = json!(origin);
+        for key in ["reason", "disposition", "navigationType"] {
+            if let Some(value) = text(raw, key) {
+                p[key] = json!(value);
+            }
+        }
+    }
+    Some(p)
+}
+
+pub fn project_sealed_payload(method: &str, params: &Value) -> Option<Value> {
+    params.as_object()?;
     if method.starts_with("Network.") {
         return Some(network(params, 0));
     }

@@ -184,6 +184,7 @@
           "type": "string",
           "minLength": 1
         },
+        "eventRoutes": { "type": "string", "minLength": 1 },
         "protectedFrameDrivable": {
           "type": "string",
           "minLength": 1
@@ -263,6 +264,7 @@
         "syntheticAutoAttach",
         "closeProtected",
         "signInHold",
+        "eventRoutes",
         "protectedFrameDrivable",
         "iframeAutoAttach",
         "errorFrameClass",

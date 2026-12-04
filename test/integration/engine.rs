@@ -257,7 +257,10 @@ fn every_deliverable_event_loses_its_grant_on_a_foreign_route() {
     }) {
         let mut facts = row.clone();
         facts["page"] = v["pages"][row["page"].as_str().unwrap()].clone();
-        facts["context"] = v["proofs"][row["context"].as_str().unwrap()].clone();
+        facts["context"] = row["context"]
+            .as_str()
+            .map(|name| v["proofs"][name].clone())
+            .unwrap_or_default();
         facts["context"]["eventRoute"]["sessionId"] = json!("another-attachment");
         let got = json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap());
         assert!(

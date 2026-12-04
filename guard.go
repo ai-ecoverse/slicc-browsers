@@ -65,6 +65,7 @@ const (
 	GuardCapCloseProtected          = "closeProtected"
 	GuardCapSignInHold              = "signInHold"
 	GuardCapIframeAutoAttach        = "iframeAutoAttach"
+	GuardCapEventRoutes             = "eventRoutes"
 	GuardCapProtectedFrameDrivable  = "protectedFrameDrivable"
 	GuardCapErrorFrameClass         = "errorFrameClass"
 	GuardCapRequestInterception     = "requestInterception"

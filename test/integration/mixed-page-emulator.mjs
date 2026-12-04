@@ -148,6 +148,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           unreachableUrl,
         })
       );
+      const ownFrames = frames.map((f) => f.id);
       const root = frames[0];
       required(root.id && root.loaderId);
       let executionContextId, viewport, visual;
@@ -248,6 +249,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         revision,
         frame: receipt(root),
         boundFrames: frames.map((f) => f.id),
+        ownFrames,
       };
       if (measure === 'focus') {
         const focused = await send(

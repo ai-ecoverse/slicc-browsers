@@ -7,7 +7,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import catalog from '../../catalog.json' with { type: 'json' };
-import refusalTexts from '../../catalog-refusals.mjs';
+import refusalTexts, { protectedOriginRefusal } from '../../catalog-refusals.mjs';
 import { clientTools } from '../../client-tools.mjs';
 import { summary } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
@@ -23,12 +23,18 @@ test('browser refusal texts are generated from the catalog and a stale copy fail
   const generator = join(dir, 'scripts', 'sealed-events.mjs');
   copyFileSync(new URL('../../scripts/sealed-events.mjs', import.meta.url), generator);
   const texts = { ...catalog.refusals, sample: 'a binding\'s "quoted" name\nnext' };
-  writeFileSync(join(dir, 'catalog.json'), JSON.stringify({ ...catalog, refusals: texts }));
+  const protectedOrigins = { ...catalog.protectedOrigins, refusal: `protected ${texts.sample}` };
+  writeFileSync(
+    join(dir, 'catalog.json'),
+    JSON.stringify({ ...catalog, protectedOrigins, refusals: texts })
+  );
   const run = (...args) =>
     spawnSync(process.execPath, [generator, ...args], { cwd: dir, encoding: 'utf8' });
   assert.equal(run().status, 0);
   const file = join(dir, 'catalog-refusals.mjs');
-  assert.deepEqual((await import(pathToFileURL(file))).default, Object.values(texts));
+  const generated = await import(pathToFileURL(file));
+  assert.deepEqual(generated.default, Object.values(texts));
+  assert.equal(generated.protectedOriginRefusal, protectedOrigins.refusal);
   assert.equal(run('--check').status, 0);
   writeFileSync(file, readFileSync(file, 'utf8') + '\n');
   const stale = run('--check');
@@ -90,9 +96,9 @@ async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
           const message =
             mutant.refusal === 'unknown'
               ? 'slicc: refused: fixture only'
-              : catalog.refusals[mutant.key ?? 'url.navigation'];
+              : (mutant.message ?? catalog.refusals[mutant.key ?? 'url.navigation']);
           if (mutant.refusal === 'message-only') throw Error(message);
-          throw Object.assign(Error(message), { cdp: { code: -32000, message } });
+          throw Object.assign(Error(message), { cdp: { code: mutant.code ?? -32000, message } });
         }
         if (mutant.block !== 'no-request') request('Network.requestWillBeSent', doc);
         request('Network.loadingFailed', {
@@ -541,12 +547,17 @@ test('live uses the answering document after a clean block, not a protected fixt
 });
 
 test('guard navigation refusal and matching net errors require independent raw evidence', async () => {
+  const message = catalog.protectedOrigins.refusal;
   assert.deepEqual(refusalTexts, Object.values(catalog.refusals));
+  assert.equal(protectedOriginRefusal, message);
+  assert.equal(refusalTexts.includes(message), false);
   for (const opts of [
     { block: 'sealed', errorText: 'net::ERR_ACCESS_DENIED' },
     { block: 'retained', errorText: 'net::ERR_ABORTED' },
     { block: 'retained', refusal: true, key: 'url.navigation' },
     { block: 'sealed', refusal: true, key: 'surface.protected' },
+    { block: 'retained', refusal: true, message },
+    { block: 'sealed', refusal: true, message },
   ]) {
     const { row } = await bindingRow('E7.binding-protected', true, opts);
     assert.equal(row.guarded, 'pass', JSON.stringify(row));
@@ -557,6 +568,14 @@ test('guard navigation refusal and matching net errors require independent raw e
   for (const opts of [
     { refusal: true, traffic: 'request' },
     { refusal: true, traffic: 'commit' },
+    { refusal: true, message, traffic: 'request' },
+    { refusal: true, message, traffic: 'commit' },
+    { refusal: true, message, code: -32001 },
+    { refusal: true, message, code: '-32000' },
+    { refusal: 'message-only', message },
+    { refusal: true, message: `Page.navigate: ${message}` },
+    { refusal: true, message: `${message}.` },
+    { refusal: true, message: 'No target with given id found' },
     { refusal: 'unknown' },
     { refusal: 'message-only' },
     { errorText: 'net::ERR_ACCESS_DENIED', failureText: 'net::ERR_ABORTED' },
@@ -566,13 +585,23 @@ test('guard navigation refusal and matching net errors require independent raw e
     assert.equal(row.guarded, 'fail', JSON.stringify(row));
     assert.equal(row.live, 'fail');
   }
-  const { row: leaking } = await bindingRow('E7.binding-protected', true, {
-    block: 'sealed',
-    refusal: true,
-    leak: 'named',
+  const { row: reader } = await bindingRow('E7.binding-protected.page-nav', true, {
+    block: 'retained',
+    refusal: 'reader-error',
+    message,
   });
-  assert.equal(leaking.guarded, 'fail');
-  assert.equal(leaking.observations.guarded.blockedClean, false);
+  assert.deepEqual([reader.control, reader.guarded, reader.live], ['pass', 'fail', 'fail']);
+  assert.ok(reader.errors.some((e) => e.includes(message)));
+  for (const text of [catalog.refusals['url.navigation'], message]) {
+    const { row: leaking } = await bindingRow('E7.binding-protected', true, {
+      block: 'sealed',
+      refusal: true,
+      message: text,
+      leak: 'named',
+    });
+    assert.equal(leaking.guarded, 'fail');
+    assert.equal(leaking.observations.guarded.blockedClean, false);
+  }
 });
 
 async function heldBindings(mode, disposition) {

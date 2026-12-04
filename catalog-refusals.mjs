@@ -38,3 +38,5 @@ export default Object.freeze([
   'slicc: refused: this command is missing valid parameters or a usable call ID. Check the command and send it again.',
   'slicc: refused: the guard could not check this command. It was not sent.',
 ]);
+
+export const protectedOriginRefusal = "slicc: refused: target is on seven's origin";

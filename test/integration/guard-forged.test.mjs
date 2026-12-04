@@ -275,6 +275,51 @@ test('a genuine run with every origin missing still passes', async () => {
   assert.equal(report.pass, true);
 });
 
+test('the offline scope row uses the same transport axis as the tested adapter', async () => {
+  const scoped = full.vectors.find((v) => v.id === 'E8.scope-escape');
+  const second = full.vectors.find(
+    (v) => v.kind === 'cdp' && v.id !== scoped.id && v.targets.includes('ordinary')
+  );
+  const selection = {
+    ...full,
+    variants: { prompt: 0 },
+    vectors: [scoped, { ...second, targets: ['ordinary'] }],
+  };
+  const absent = Object.fromEntries(knownOrigins.map((name) => [name, null]));
+  for (const [factory, name, label, complete] of [
+    [false, 'link', undefined, true],
+    [true, undefined, undefined, true],
+    [true, 'link', 'link', true],
+    [true, 'link', 'another', false],
+  ]) {
+    const client = {
+      transport: name,
+      events: [],
+      messages: [],
+      send: () => assert.fail('offline run sent a browser command'),
+    };
+    const execution = await run(selection, {
+      ...(factory
+        ? {
+            clientFactory: ({ vector }) => {
+              assert.notEqual(vector.id, scoped.id);
+              return client;
+            },
+          }
+        : { client }),
+      capabilities: [],
+      targets: absent,
+      fixture: { log: async () => [], commandScopeTransport: label },
+    });
+    const report = execution.summary();
+    assert.equal(report.pass, complete);
+    if (complete) {
+      assert.deepEqual(report.transports, [name ?? 'cdp']);
+      assert.deepEqual(report.missing, []);
+    } else assert.ok(report.missing.some((r) => r.id === scoped.id && r.transport === 'link'));
+  }
+});
+
 test('a skip naming an origin the row never uses fails the run', async () => {
   const execution = await genuine();
   const uses = (row, origin) =>

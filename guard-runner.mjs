@@ -4112,8 +4112,12 @@ async function slotAnswers(raw, rowTimeoutMs) {
 
 async function factoryClients(opts, set, job, slot, lost) {
   if (job.vector.trigger.some((st) => st.observer === 'command-scope')) {
+    const configured = opts.client?.client ?? opts.client;
+    const transport = opts.clientFactory
+      ? opts.fixture?.commandScopeTransport
+      : configured?.transport;
     const wire = {
-      transport: 'fixture',
+      transport: transport ?? 'cdp',
       events: [],
       send: async (method) => {
         if (method === 'Target.getTargets') return { targetInfos: [] };

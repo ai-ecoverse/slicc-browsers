@@ -681,6 +681,16 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["observer", "as"],
+          "description": "Offline only. fixture.openCommandScopeReplay({routes,destinations,forward,publish}) returns dispatch(packet), binding(session) and close(). Install the actual guard admission logic over the supplied virtual backend, never a socket. Report the configured client transport; for a clientFactory with a non-default transport name, supply that name in fixture.commandScopeTransport. The default label is cdp. No clientFactory is invoked for this row. A replay reports wire=synthetic in the named probe diagnostics; it provides no evidence for another transport. routes and destinations are synthetic IDs; dispatch takes a route, method and optional destination. Successful dispatch returns the virtual receipt and synthetic session; local policy refusal rejects with its normal slicc refusal. The trusted delivery observer calls publish({id,kind,session,generation}) at every first-visible attach reply and attached event, in wire order, before client notification. At that instant binding(session) reads the actual clientSession, generation, level, backendSession and backendGeneration from the guard routing table. Both event-first and reply-first publication require an already-installed binding. A refusal publishes no session. close drains all fixture deliveries. The runner audits every virtual delivery independently, even if forwardAudit is not declared. Missing adapter evidence is incomplete.",
+          "properties": {
+            "observer": { "const": "command-scope" },
+            "as": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["sealedAttach", "as"],
           "properties": {
             "sealedAttach": {

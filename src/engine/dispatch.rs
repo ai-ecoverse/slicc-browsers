@@ -587,6 +587,9 @@ impl Engine {
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }
+        if let Some(reason) = self.scope_refusal(f) {
+            return Ok(Command::Refuse { reason });
+        }
         if f.method.starts_with("Fetch.")
             && f.params.get("requestId").is_some()
             && !page.root_sealed()
@@ -632,6 +635,11 @@ impl Engine {
         if self.protected_storage_carrier(&f.method, &f.params) {
             return Ok(Command::Refuse {
                 reason: "storage.unscoped",
+            });
+        }
+        if !page.mixed() && !self.known_domain(&f.method) {
+            return Ok(Command::Refuse {
+                reason: "session.unsupported",
             });
         }
         if page.root_sealed() && f.method == "Fetch.disable" {

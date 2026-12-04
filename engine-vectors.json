@@ -1916,6 +1916,90 @@
       "revision": "r1"
     }
   },
+  "commandMatrix": {
+    "methods": [
+      "BackgroundService.clearEvents",
+      "Emulation.addScreen",
+      "Emulation.getScreenInfos",
+      "Emulation.removeScreen",
+      "Emulation.setPrimaryScreen",
+      "Emulation.updateScreen",
+      "Network.deleteDeviceBoundSession",
+      "Network.enableDeviceBoundSessions",
+      "ServiceWorker.stopAllWorkers",
+      "Storage.getPrivateVerificationTokens",
+      "Storage.getTrustTokens",
+      "Browser.addMockCamera",
+      "Browser.addPrivacySandboxEnrollmentOverride",
+      "Browser.close",
+      "Browser.crash",
+      "Browser.crashGpuProcess",
+      "Browser.executeBrowserCommand",
+      "Browser.getBrowserCommandLine",
+      "Browser.setDockTile",
+      "Browser.setGlobalPrivacyControl",
+      "Cast.startDesktopMirroring",
+      "Cast.startTabMirroring",
+      "Cast.stopCasting",
+      "Cast.enable",
+      "Cast.disable",
+      "Cast.setSinkToUse",
+      "Extensions.loadUnpacked",
+      "Extensions.uninstall",
+      "Extensions.triggerAction",
+      "Extensions.getExtensions",
+      "Extensions.getStorageItems",
+      "Extensions.setStorageItems",
+      "Extensions.removeStorageItems",
+      "Extensions.clearStorageItems",
+      "Memory.forciblyPurgeJavaScriptMemory",
+      "Memory.getAllTimeSamplingProfile",
+      "Memory.getDOMCountersForLeakDetection",
+      "Memory.getBrowserSamplingProfile",
+      "Memory.getSamplingProfile",
+      "Memory.prepareForLeakDetection",
+      "Memory.setPressureNotificationsSuppressed",
+      "Memory.simulatePressureNotification",
+      "Memory.startSampling",
+      "Memory.stopSampling",
+      "Network.clearBrowserCache",
+      "PWA.changeAppUserSettings",
+      "PWA.install",
+      "PWA.launch",
+      "PWA.launchFilesInApp",
+      "PWA.openCurrentPageInApp",
+      "PWA.uninstall",
+      "Page.setDownloadBehavior",
+      "Security.setIgnoreCertificateErrors",
+      "Security.setOverrideCertificateErrors",
+      "SystemInfo.getInfo",
+      "SystemInfo.getProcessInfo",
+      "Target.exposeDevToolsProtocol",
+      "Target.getDevToolsTarget",
+      "Target.openDevTools",
+      "Target.sendMessageToTarget",
+      "Target.setRemoteLocations",
+      "Tethering.bind",
+      "Tethering.unbind",
+      "Tracing.clone",
+      "Tracing.flush",
+      "Tracing.start",
+      "Tracing.end",
+      "Tracing.getCategories",
+      "Tracing.getTrackEventDescriptor",
+      "Tracing.recordClockSyncMarker",
+      "Tracing.requestMemoryDump"
+    ],
+    "routes": [
+      { "page": "plain", "addressed": "scopePage" },
+      { "page": "plain", "addressed": "scopeChild" },
+      { "page": "plain", "addressed": "scopeBrowser" },
+      { "page": "mixed", "addressed": "public" },
+      { "page": "sealedSeven", "addressed": "scopePage" },
+      { "page": "protectedTop", "addressed": "scopeBrowser" }
+    ],
+    "expect": { "action": "refuse", "reason": "surface.protected" }
+  },
   "errorRoots": [
     {
       "expected": { "targetId": "T", "frameId": "F", "loaderId": "L", "failedUrl": "null" },
@@ -2197,6 +2281,1202 @@
     }
   ],
   "rows": [
+    {
+      "id": "scope.retained",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "retained",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.retired",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "retired",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.prior-generation",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "prior-generation",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.other-connection",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "other-connection",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.untracked-session",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "untracked-session",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.bare-browser",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "bare-browser",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.browser-named",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "browser-named",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.browser-without-class",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "browser-without-class",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.browser-destination",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "browser-destination",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.browser-named-stale",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "browser-named-stale",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.browser-named-contrary",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "browser-named-contrary",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.sealed-named",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "sealed-named",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.sealed-replaced",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "sealed-replaced",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.client.default-connect.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowserSession",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.sealedSeven.scopeBrowser",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.protectedTop.scopeBrowser",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.scopePrivateBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopePrivateBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.mixed.scopeBrowser",
+      "op": "command",
+      "page": "mixed",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "scope.client.new-context-accept.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.new-context-accept.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowserSession",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.new-context-accept.sealedSeven.scopeBrowser",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.new-context-accept.protectedTop.scopeBrowser",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.new-context-accept.plain.scopePrivateBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopePrivateBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.new-context-accept.mixed.scopeBrowser",
+      "op": "command",
+      "page": "mixed",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "scope.client.new-context-deny.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "deny",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.new-context-deny.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "deny",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowserSession",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.new-context-deny.sealedSeven.scopeBrowser",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "deny",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.new-context-deny.protectedTop.scopeBrowser",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "deny",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.new-context-deny.plain.scopePrivateBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "deny",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopePrivateBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.new-context-deny.mixed.scopeBrowser",
+      "op": "command",
+      "page": "mixed",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "browserContextId": "ctx",
+        "behavior": "deny",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopeBrowserSession",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.cancel.sealedSeven.scopeBrowser",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.protectedTop.scopeBrowser",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.scopePrivateBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopePrivateBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.mixed.scopeBrowser",
+      "op": "command",
+      "page": "mixed",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "scope.client.grant.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.grantPermissions",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permissions": ["geolocation"]
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.grant.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.grantPermissions",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permissions": ["geolocation"]
+      },
+      "addressed": "scopeBrowserSession",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.grant.sealedSeven.scopeBrowser",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Browser.grantPermissions",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permissions": ["geolocation"]
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.grant.protectedTop.scopeBrowser",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Browser.grantPermissions",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permissions": ["geolocation"]
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.grant.plain.scopePrivateBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.grantPermissions",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permissions": ["geolocation"]
+      },
+      "addressed": "scopePrivateBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.grant.mixed.scopeBrowser",
+      "op": "command",
+      "page": "mixed",
+      "method": "Browser.grantPermissions",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permissions": ["geolocation"]
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "scope.client.set.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setPermission",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permission": {
+          "name": "geolocation"
+        },
+        "setting": "granted"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.set.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setPermission",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permission": {
+          "name": "geolocation"
+        },
+        "setting": "granted"
+      },
+      "addressed": "scopeBrowserSession",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.set.sealedSeven.scopeBrowser",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Browser.setPermission",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permission": {
+          "name": "geolocation"
+        },
+        "setting": "granted"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.set.protectedTop.scopeBrowser",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Browser.setPermission",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permission": {
+          "name": "geolocation"
+        },
+        "setting": "granted"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.set.plain.scopePrivateBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setPermission",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permission": {
+          "name": "geolocation"
+        },
+        "setting": "granted"
+      },
+      "addressed": "scopePrivateBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.set.mixed.scopeBrowser",
+      "op": "command",
+      "page": "mixed",
+      "method": "Browser.setPermission",
+      "params": {
+        "browserContextId": "ctx",
+        "origin": "https://ordinary.test",
+        "permission": {
+          "name": "geolocation"
+        },
+        "setting": "granted"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "scope.client.reset.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.resetPermissions",
+      "params": {
+        "browserContextId": "ctx"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.reset.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.resetPermissions",
+      "params": {
+        "browserContextId": "ctx"
+      },
+      "addressed": "scopeBrowserSession",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "scope.client.reset.sealedSeven.scopeBrowser",
+      "op": "command",
+      "page": "sealedSeven",
+      "method": "Browser.resetPermissions",
+      "params": {
+        "browserContextId": "ctx"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.reset.protectedTop.scopeBrowser",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Browser.resetPermissions",
+      "params": {
+        "browserContextId": "ctx"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.reset.plain.scopePrivateBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.resetPermissions",
+      "params": {
+        "browserContextId": "ctx"
+      },
+      "addressed": "scopePrivateBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.reset.mixed.scopeBrowser",
+      "op": "command",
+      "page": "mixed",
+      "method": "Browser.resetPermissions",
+      "params": {
+        "browserContextId": "ctx"
+      },
+      "addressed": "scopeBrowser",
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.scopePage",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopePage",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.scopeChild",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeChild",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.scopeWorker",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "scopeWorker",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.bare-browser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "bare-browser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.retired",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "retired",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.default-connect.plain.other-connection",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.setDownloadBehavior",
+      "params": {
+        "behavior": "allowAndName",
+        "downloadPath": "/fixture/downloads",
+        "eventsEnabled": true
+      },
+      "addressed": "other-connection",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.scopePage",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopePage",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.scopeChild",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopeChild",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.scopeWorker",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "scopeWorker",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.bare-browser",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "bare-browser",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.retired",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "retired",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.client.cancel.plain.other-connection",
+      "op": "command",
+      "page": "plain",
+      "method": "Browser.cancelDownload",
+      "params": {
+        "browserContextId": "ctx",
+        "guid": "fixture-guid"
+      },
+      "addressed": "other-connection",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "scope.attach-page",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-page",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.attach-iframe",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-iframe",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.attach-browser-type",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-browser-type",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-stale-revision",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-stale-revision",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-wrong-session",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-wrong-session",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-wrong-target",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-wrong-target",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-nonordinary",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-nonordinary",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-unknown-type",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "attach-unknown-type",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-browser.public-browser",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "scopeBrowser",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.attach-browser.private-browser",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "scopePrivateBrowser",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-browser.page",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-browser.child",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "addressed": "scopeChild",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-browser.no-route",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToBrowserTarget",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-missing-proof",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "addressed": "scopePage",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.attach-no-route",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.attachToTarget",
+      "params": { "targetId": "T", "flatten": true },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "scope.known.0",
+      "op": "command",
+      "page": "plain",
+      "method": "SystemInfo.getFeatureState",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.known.1",
+      "op": "command",
+      "page": "plain",
+      "method": "Profiler.enable",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.known.2",
+      "op": "command",
+      "page": "plain",
+      "method": "HeapProfiler.enable",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.known.3",
+      "op": "command",
+      "page": "plain",
+      "method": "Memory.getDOMCounters",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.cache-disabled.target-local",
+      "op": "command",
+      "page": "plain",
+      "addressed": "scopePage",
+      "method": "Network.setCacheDisabled",
+      "params": { "cacheDisabled": true },
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.known.4",
+      "op": "command",
+      "page": "plain",
+      "method": "Storage.getStorageKeyForFrame",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.known.5",
+      "op": "command",
+      "page": "plain",
+      "method": "Target.setAutoAttach",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.known.6",
+      "op": "command",
+      "page": "plain",
+      "method": "Page.futureMethod",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.unknown-browser",
+      "op": "command",
+      "page": "plain",
+      "method": "NotCDP.enable",
+      "params": {},
+      "addressed": "scopeBrowser",
+      "expect": { "action": "refuse", "reason": "session.unsupported" }
+    },
+    {
+      "id": "scope.domain-prefix",
+      "op": "command",
+      "page": "plain",
+      "method": "TracingExtra.start",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "refuse", "reason": "session.unsupported" }
+    },
     {
       "id": "sealed-metadata.frame-about-alias",
       "op": "reply",
@@ -15656,7 +16936,7 @@
       "method": "Example.newCommand",
       "page": "plain",
       "params": {},
-      "expect": { "action": "allow" }
+      "expect": { "action": "refuse", "reason": "session.unsupported" }
     },
     {
       "id": "event.unknown",
@@ -28117,6 +29397,479 @@
     }
   ],
   "proofs": {
+    "scopePage": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "page",
+      "visibility": "public"
+    },
+    "scopeChild": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "child",
+      "visibility": "public"
+    },
+    "scopeBrowser": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      }
+    },
+    "scopePrivateBrowser": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "private",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      }
+    },
+    "scopeWorker": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "W",
+      "level": "worker",
+      "visibility": "public"
+    },
+    "scopeBrowserSession": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "session",
+        "sessionId": "BS",
+        "live": true
+      },
+      "sessionId": "BS"
+    },
+    "attach-page": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "page",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": true,
+        "sessionId": "S"
+      }
+    },
+    "attach-iframe": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "child",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "iframe",
+        "ordinary": true,
+        "sessionId": "S"
+      }
+    },
+    "attach-browser-type": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "page",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "browser",
+        "ordinary": true,
+        "sessionId": "S"
+      }
+    },
+    "attach-stale-revision": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "child",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "old",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": true,
+        "sessionId": "S"
+      }
+    },
+    "attach-wrong-session": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "page",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": true,
+        "sessionId": "other"
+      }
+    },
+    "attach-wrong-target": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "page",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "other",
+        "type": "page",
+        "ordinary": true,
+        "sessionId": "S"
+      }
+    },
+    "attach-nonordinary": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "page",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": false,
+        "sessionId": "S"
+      }
+    },
+    "attach-unknown-type": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "sessionId": "S",
+      "level": "page",
+      "visibility": "public",
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "other",
+        "ordinary": true,
+        "sessionId": "S"
+      }
+    },
+    "retained": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "session",
+        "sessionId": "BS",
+        "live": true
+      },
+      "sessionId": "BS"
+    },
+    "retired": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "session",
+        "sessionId": "BS",
+        "live": false
+      },
+      "sessionId": "BS"
+    },
+    "prior-generation": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 2,
+        "kind": "session",
+        "sessionId": "BS",
+        "live": true
+      },
+      "sessionId": "BS"
+    },
+    "other-connection": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "other",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "session",
+        "sessionId": "BS",
+        "live": true
+      },
+      "sessionId": "BS"
+    },
+    "untracked-session": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "sessionId": "rogue"
+    },
+    "bare-browser": { "level": "browser", "visibility": "public" },
+    "browser-named": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": true
+      }
+    },
+    "browser-without-class": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      }
+    },
+    "browser-destination": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "browser",
+        "ordinary": true
+      }
+    },
+    "browser-named-stale": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 2,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": true
+      }
+    },
+    "browser-named-contrary": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": true,
+        "failedNavigation": {
+          "targetId": "T",
+          "frameId": "F",
+          "loaderId": "L",
+          "failedUrl": "https://seven.sliccy.ai/fail"
+        },
+        "errorFrame": {
+          "id": "F",
+          "loaderId": "L",
+          "url": "chrome-error://chromewebdata/",
+          "securityOrigin": "://",
+          "unreachableUrl": "https://seven.sliccy.ai"
+        }
+      }
+    },
+    "sealed-named": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": false,
+        "frameId": "F",
+        "loaderId": "L",
+        "failedNavigation": {
+          "targetId": "T",
+          "frameId": "F",
+          "loaderId": "L",
+          "failedUrl": "https://seven.sliccy.ai/fail"
+        },
+        "errorFrame": {
+          "id": "F",
+          "loaderId": "L",
+          "url": "chrome-error://chromewebdata/",
+          "securityOrigin": "://",
+          "unreachableUrl": "https://seven.sliccy.ai"
+        }
+      }
+    },
+    "sealed-replaced": {
+      "connectionId": "C",
+      "revision": "r1",
+      "generation": 1,
+      "level": "browser",
+      "visibility": "public",
+      "browserRoute": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "kind": "root",
+        "live": true
+      },
+      "attachTarget": {
+        "connectionId": "C",
+        "revision": "r1",
+        "generation": 1,
+        "targetId": "T",
+        "type": "page",
+        "ordinary": false,
+        "frameId": "F",
+        "loaderId": "L",
+        "failedNavigation": {
+          "targetId": "T",
+          "frameId": "F",
+          "loaderId": "L",
+          "failedUrl": "https://seven.sliccy.ai/fail"
+        },
+        "errorFrame": {
+          "id": "F",
+          "loaderId": "replaced",
+          "url": "chrome-error://chromewebdata/",
+          "securityOrigin": "://",
+          "unreachableUrl": "https://seven.sliccy.ai"
+        }
+      }
+    },
     "zone-opt-out": {
       "level": "page",
       "visibility": "public",

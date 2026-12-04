@@ -82,7 +82,7 @@ Only `./fixture` requires Node. MV3 pages using wasm need `'wasm-unsafe-eval'`. 
 
 One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. Default JS and Go share import-free wasm up to 1 MiB; macOS Go defaults to wazero’s interpreter for hardened runtimes. Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. Invalid extra origins fail configuration: use Rust’s `try_with_extra_origins`, not the lossy `with_extra_origins`. Go’s `NewChecked` validates eagerly. `refusal(key)` returns catalog text or errors on unknown keys.
 
-An inheriting document’s origin is its default execution context’s `contextOrigin`.
+Command admission enforces the catalog’s `commandScope` on ordinary pages too. An inheriting document’s origin is its default execution context’s `contextOrigin`.
 
 ## The catalog
 

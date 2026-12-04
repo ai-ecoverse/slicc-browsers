@@ -54,6 +54,34 @@
         "fnv1a64": { "type": "string", "pattern": "^[0-9a-f]{16}$" }
       }
     },
+    "commandMatrix": {
+      "type": "object",
+      "required": ["methods", "routes", "expect"],
+      "additionalProperties": false,
+      "properties": {
+        "methods": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" }
+        },
+        "routes": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["page", "addressed"],
+            "properties": {
+              "page": { "type": "string", "minLength": 1 },
+              "addressed": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "expect": { "const": { "action": "refuse", "reason": "surface.protected" } }
+      }
+    },
     "pages": { "type": "object", "additionalProperties": { "$ref": "#/$defs/page" } },
     "rows": {
       "type": "array",
@@ -489,7 +517,45 @@
     "proof": {
       "type": "object",
       "properties": {
-        "level": { "enum": ["browser", "page", "child"] },
+        "level": {
+          "enum": ["browser", "page", "child", "worker"],
+          "description": "Guard-owned routing classification, never a client parameter. A browser attachment is permitted only on an explicitly public browser connection or an already verified browser session. A guard may refuse instead. Before exposing an admitted session or an attached event, bind its ID to the verified destination kind and enforce the same rules on every nested command; a browser destination always remains browser-level. Invalidate bindings on detach or reconnect."
+        },
+        "connectionId": { "type": "string", "minLength": 1 },
+        "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "browserRoute": {
+          "type": "object",
+          "description": "Independent current public browser-route receipt. Root means a direct authenticated connection with no sessionId. Session means a retained browser session of this connection, with its nonempty sessionId and current revision/generation. Invalidate on detach, reconnect or route changes. Bind the returned handle to its verified destination and enforce routing before publishing any reply or attached event. Conservative refusal is conforming. Never take addressed facts from client params.",
+          "additionalProperties": false,
+          "required": ["kind", "live", "connectionId", "revision", "generation"],
+          "properties": {
+            "connectionId": { "type": "string", "minLength": 1 },
+            "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "revision": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string", "minLength": 1 },
+            "kind": { "enum": ["root", "session"] },
+            "live": { "type": "boolean" }
+          }
+        },
+        "attachTarget": {
+          "type": "object",
+          "description": "Current independent destination classification for the exact named target and client route. Bind to the connection, revision, generation and sessionId (absent only for direct root). Invalidate on target replacement, reclassification, visibility change, detach or reconnect. Only a verified ordinary non-browser destination, or a browser-mediated sealed top page with independently current frameId and loaderId, a freshly verified errorFrame and matching recorded failedNavigation, may proceed to the other guard checks. This is not permission to publish an unclassified session.",
+          "additionalProperties": false,
+          "required": ["targetId", "type", "ordinary", "connectionId", "revision", "generation"],
+          "properties": {
+            "connectionId": { "type": "string", "minLength": 1 },
+            "generation": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+            "revision": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string", "minLength": 1 },
+            "targetId": { "type": "string", "minLength": 1 },
+            "type": { "type": "string", "minLength": 1 },
+            "ordinary": { "type": "boolean" },
+            "frameId": { "type": "string", "minLength": 1 },
+            "loaderId": { "type": "string", "minLength": 1 },
+            "errorFrame": { "type": "object" },
+            "failedNavigation": { "type": "object" }
+          }
+        },
         "visibility": { "enum": ["public", "private", "quarantined", "tombstone"] },
         "startupRelease": {
           "type": "boolean",

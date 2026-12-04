@@ -54,6 +54,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
         seven: catalog.seven,
         protectedOrigins: rules,
         refusals: catalog.refusals,
+        commandScope: catalog.commandScope,
       },
       extraOrigins: origins,
     });

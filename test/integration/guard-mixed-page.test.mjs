@@ -334,6 +334,7 @@ test('mixed Fetch events require an ordinary owner and current revision; unplace
 test('unattributed network payloads are delivered only on a page without a protected frame', async () => {
   for (const origin of [top, vault]) {
     const f = fixtureAdapter(origin);
+    await f.adapter.command('Network.enable', {}, 'client', async () => ({}));
     for (const method of [
       'Network.webSocketFrameSent',
       'Network.webSocketFrameReceived',
@@ -576,8 +577,8 @@ test('network delivery needs frame facts, not an execution context surviving nav
   }
 });
 
-test('HTTP attribution never attaches to a paused OOPIF to deliver its ordinary parent request', async () => {
-  const f = fixtureAdapter(),
+test('subscribed Network events do not probe a paused grandchild OOPIF on the parent route', async () => {
+  const f = fixtureAdapter(top),
     reader = f.browser.unguarded,
     send = reader.send.bind(reader);
   let childAttaches = 0;
@@ -585,22 +586,30 @@ test('HTTP attribution never attaches to a paused OOPIF to deliver its ordinary 
     if (method === 'Target.getTargets')
       return {
         targetInfos: [
-          { type: 'iframe', targetId: 'remote', parentFrameId: 'root', url: vault + '/child' },
+          {
+            type: 'iframe',
+            targetId: 'remote',
+            parentFrameId: 'child',
+            url: vault + '/grandchild',
+          },
         ],
       };
     if (method === 'Target.attachToTarget' && p.targetId === 'remote') {
       childAttaches++;
-      throw Error('paused OOPIF');
+      return { sessionId: 'paused-grandchild' };
     }
+    if (method === 'Page.getFrameTree' && s === 'paused-grandchild')
+      throw Error('CDP timed out: Page.getFrameTree');
     return send(method, p, s);
   };
   try {
     await assert.rejects(
       f.adapter.command('Page.captureScreenshot', {}, 'client', async () => ({})),
-      /paused OOPIF/
+      /CDP timed out: Page.getFrameTree/
     );
     assert.equal(childAttaches, 1);
     childAttaches = 0;
+    await f.adapter.command('Network.enable', {}, 'client', async () => ({}));
     for (const [frameId, loaderId, expected] of [
       ['root', 'L1', true],
       ['remote', 'L2', false],
@@ -628,7 +637,95 @@ test('HTTP attribution never attaches to a paused OOPIF to deliver its ordinary 
     await new Promise((resolve) => setImmediate(resolve));
     f.advance();
     assert.equal(await f.adapter.event(stale), null);
+    const data = {
+      method: 'Network.dataReceived',
+      sessionId: 'client',
+      params: { requestId: 'q', data: 'marker' },
+    };
+    f.arrival(data);
+    assert.equal(await f.adapter.event(data), null);
     assert.equal(childAttaches, 0);
+  } finally {
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('an unsubscribed Network stream never starts a private frame-tree observation', async () => {
+  const f = fixtureAdapter(),
+    a = f.adapter;
+  const data = {
+    method: 'Network.dataReceived',
+    sessionId: 'client',
+    params: { requestId: 'q', data: 'marker' },
+  };
+  const deliver = async (ev) => {
+    f.arrival(ev);
+    return a.event(ev);
+  };
+  try {
+    f.missing();
+    assert.equal(await deliver(data), null);
+    assert.deepEqual(f.readerCalls, []);
+    await assert.rejects(
+      a.command('Network.enable', {}, 'client', async () => {
+        throw Error('disabled');
+      }),
+      /disabled/
+    );
+    assert.equal(await deliver(data), null);
+    const early = { ...data };
+    await a.command('Network.enable', {}, 'client', async () => {
+      f.arrival(early);
+      return {};
+    });
+    assert.equal(await a.event(early), null);
+    assert.deepEqual(f.readerCalls, []);
+    const diagnostic = await deliver({ ...data });
+    assert.equal(diagnostic.method, 'Slicc.probeIncomplete');
+    assert.match(
+      diagnostic.params.reason,
+      /Network.dataReceived session=client target=target: lost partition/
+    );
+  } finally {
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('Network observations cannot be delivered across disable, re-enable or route replacement', async () => {
+  const f = fixtureAdapter(top),
+    a = f.adapter;
+  const command = (m) => a.command('Network.' + m, {}, 'client', async () => ({}));
+  const event = () => ({
+    sessionId: 'client',
+    method: 'Network.dataReceived',
+    params: { requestId: 'q', data: 'fixture' },
+  });
+  try {
+    await command('enable');
+    const queued = event();
+    f.arrival(queued);
+    await command('disable');
+    await command('enable');
+    assert.equal(await a.event(queued), null);
+    const live = event();
+    f.arrival(live);
+    assert.deepEqual(await a.event(live), live);
+    const changing = event();
+    f.arrival(changing);
+    await new Promise((resolve) => setImmediate(resolve));
+    const reader = f.browser.unguarded,
+      send = reader.send.bind(reader);
+    reader.send = async (m, p, s) => {
+      if (m === 'Page.getFrameTree') await command('disable');
+      return send(m, p, s);
+    };
+    assert.equal(await a.event(changing), null);
+    await command('enable');
+    const replaced = event();
+    f.arrival(replaced);
+    await f.publishedClient.send('Target.detachFromTarget', { sessionId: 'client' });
+    await f.publishedClient.send('Target.attachToTarget', { targetId: 'target' });
+    assert.equal(await a.event(replaced), null);
   } finally {
     closeMixedPage(f.browser.client);
   }
@@ -653,6 +750,7 @@ test('a retired HTTP hop, missing route or changed loader cannot witness a respo
     return f.adapter.event(e);
   };
   try {
+    await f.adapter.command('Network.enable', {}, 'client', async () => ({}));
     assert.equal(await deliver(response), null);
     for (const method of ['Network.loadingFinished', 'Network.loadingFailed']) {
       await deliver({ method: 'Network.requestWillBeSent', sessionId: 'client', params });
@@ -676,6 +774,7 @@ test('the pre-attach socket barrier admits ordinary HTTP events and withholds th
   ]) {
     const f = fixtureAdapter();
     try {
+      await f.adapter.command('Network.enable', {}, 'client', async () => ({}));
       const url = top + '/data?n=barrier-replay';
       const events = [];
       const barrier = networkBarrierReceipt({ events }, 'client', url, 150);

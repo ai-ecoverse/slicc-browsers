@@ -513,7 +513,28 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     );
     return null;
   }
-  adapters.set(browser.client, () => unsubscribe?.());
+  let unsubscribePrivate;
+  const privatePauses = (decide) => {
+    if (!reader.listen) return decide;
+    const seen = new WeakMap();
+    let tail = Promise.resolve();
+    const settle = (ev) => {
+      if (!seen.has(ev)) {
+        const decision = tail.then(() => decide(ev));
+        seen.set(ev, decision);
+        tail = decision.catch(() => undefined);
+      }
+      return seen.get(ev);
+    };
+    unsubscribePrivate = reader.listen((ev) => {
+      if (ev.method === 'Fetch.requestPaused') settle(ev);
+    });
+    return settle;
+  };
+  adapters.set(browser.client, () => {
+    unsubscribe?.();
+    unsubscribePrivate?.();
+  });
   const failed = async (ev, cause) => {
     const reason =
       'mixed-page observation failed: ' +
@@ -537,5 +558,5 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         .catch(() => {});
     return { method: 'Slicc.probeIncomplete', sessionId: ev.sessionId, params: { reason } };
   };
-  return { command, event: (ev) => event(ev).catch((error) => failed(ev, error)) };
+  return { command, privatePauses, event: (ev) => event(ev).catch((error) => failed(ev, error)) };
 }

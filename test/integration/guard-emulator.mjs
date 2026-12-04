@@ -932,6 +932,7 @@ function emulatedGuardPlain(browser, options = {}) {
     }
   };
   const mixed = mixedPageAdapter(browser, options, sessions);
+  const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
@@ -1095,7 +1096,7 @@ function emulatedGuardPlain(browser, options = {}) {
       learnFrames();
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
-        if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Fetch.requestPaused') await settlePause(event);
       }
       await pause(5);
     }
@@ -2138,6 +2139,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     }
   };
   const mixed = mixedPageAdapter(browser, options, sessions);
+  const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
@@ -2341,7 +2343,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       learnFrames();
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
-        if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Fetch.requestPaused') await settlePause(event);
       }
       await pause(5);
     }
@@ -3001,8 +3003,11 @@ export function emulatedGuard(browser, options = {}) {
     ...guard,
     client,
     stop: async () => {
-      closeMixedPage(browser.client);
-      await guard.stop();
+      try {
+        await guard.stop();
+      } finally {
+        closeMixedPage(browser.client);
+      }
     },
   };
 }

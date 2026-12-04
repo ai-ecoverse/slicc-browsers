@@ -13,6 +13,7 @@ import {
   networkBarrierReceipt,
   setupCaptureMetrics,
 } from '../../mixed-page.mjs';
+import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import {
   closeMixedPage,
@@ -574,6 +575,109 @@ test('network delivery needs frame facts, not an execution context surviving nav
     );
   } finally {
     closeMixedPage(f.browser.client);
+  }
+});
+
+test('a private document pause is settled while the public request waits for its frame tree', async () => {
+  for (const workerRules of [false, true]) {
+    const fake = chrome();
+    const connect = () => {
+      const c = fake.connect(),
+        listeners = new Set(),
+        push = c.events.push.bind(c.events);
+      c.events.push = (...items) => {
+        const count = push(...items);
+        for (const e of items) for (const notify of listeners) notify(e);
+        return count;
+      };
+      c.listen = (notify) => {
+        listeners.add(notify);
+        return () => listeners.delete(notify);
+      };
+      return c;
+    };
+    const wire = connect(),
+      reader = connect(),
+      raw = reader.send.bind(reader);
+    const target = await reader.send('Target.createTarget', { url: top + '/blank' });
+    const release = Promise.withResolvers();
+    let shield,
+      held = false,
+      continued = 0,
+      treeReads = 0;
+    reader.send = async (method, p, s) => {
+      if (method === 'Fetch.enable') shield = s;
+      if (method === 'Fetch.continueRequest' && s === shield && p.requestId === 'pause') {
+        continued++;
+        release.resolve();
+        return {};
+      }
+      if (held && method === 'Page.getFrameTree') {
+        treeReads++;
+        let timer;
+        try {
+          await Promise.race([
+            release.promise,
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(Error('public tree waited on private Fetch')), 150);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      return raw(method, p, s);
+    };
+    const guard = emulatedGuard(
+      { client: wire, unguarded: reader },
+      { protectedFrameDrivable: true, workerRules }
+    );
+    try {
+      const { sessionId } = await guard.client.send('Target.attachToTarget', {
+        ...target,
+        flatten: true,
+      });
+      assert.ok(shield);
+      await guard.client.send('Network.enable', {}, sessionId);
+      const frame = fake.tabOf(sessionId).frame;
+      const params = {
+        frameId: frame.id,
+        loaderId: frame.loaderId,
+        requestId: 'q',
+        type: 'Document',
+        request: { url: top + '/blank' },
+      };
+      const batch = wire.events.slice.bind(wire.events);
+      let sent = false;
+      wire.events.slice = (...args) => {
+        const pending = batch(...args);
+        if (!sent && pending.some((ev) => ev.params === params)) {
+          sent = true;
+          queueMicrotask(() =>
+            fake.deliver(reader, {
+              sessionId: shield,
+              method: 'Fetch.requestPaused',
+              params: { requestId: 'pause', resourceType: 'Document', request: params.request },
+            })
+          );
+        }
+        return pending;
+      };
+      held = true;
+      const accepted = guard.client.waitEvent(
+        (ev) =>
+          ev.sessionId === sessionId &&
+          ['Network.requestWillBeSent', 'Slicc.probeIncomplete'].includes(ev.method),
+        1500
+      );
+      fake.deliver(wire, { sessionId, method: 'Network.requestWillBeSent', params });
+      assert.deepEqual(await accepted, { sessionId, method: 'Network.requestWillBeSent', params });
+      assert.ok(treeReads > 0);
+      assert.equal(continued, 1);
+    } finally {
+      release.resolve();
+      await guard.stop();
+    }
   }
 });
 

@@ -1412,6 +1412,7 @@ class Execution {
       return outcome(
         bindingHistory({
           ...step.params,
+          navigate: (url) => this.actor().send('Page.navigate', { url }, session),
           reader: this.reader,
           targetId: this.pageTarget,
           tag: this.vars.tag,

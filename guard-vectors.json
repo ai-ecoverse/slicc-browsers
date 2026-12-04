@@ -34150,7 +34150,7 @@
           }
         },
         "blockedClean": {
-          "means": "The raw reader proved that the protected Document request was blocked and found no binding in the resulting live document.",
+          "means": "A matching raw Document loading failure, or a catalog Page.navigate refusal without a raw Document request, left the live target on a verified error or retained seed document. The reader observed no protected commit and none of the three bindings.",
           "dependsOn": [],
           "check": {
             "result": "history",
@@ -34160,7 +34160,7 @@
           }
         }
       },
-      "live": "The raw reader completed the protected navigation and history checks, or verified the live resulting document after a blocked request.",
+      "live": "The raw reader verified the protected commits and history checks, or the same live target and resulting document after a failed request or refused navigation.",
       "liveCheck": {
         "result": "history",
         "path": "result.live",

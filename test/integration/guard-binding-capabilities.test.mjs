@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import catalog from '../../catalog.json' with { type: 'json' };
+import refusalTexts from '../../catalog-refusals.mjs';
 import { clientTools } from '../../client-tools.mjs';
 import { summary } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
@@ -9,6 +16,26 @@ import vectors from '../../guard-vectors.json' with { type: 'json' };
 const ordinary = 'https://ordinary.test';
 const vault = 'https://vault.test';
 
+test('browser refusal texts are generated from the catalog and a stale copy fails validation', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'binding-refusals-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'scripts'));
+  const generator = join(dir, 'scripts', 'sealed-events.mjs');
+  copyFileSync(new URL('../../scripts/sealed-events.mjs', import.meta.url), generator);
+  const texts = { ...catalog.refusals, sample: 'a binding\'s "quoted" name\nnext' };
+  writeFileSync(join(dir, 'catalog.json'), JSON.stringify({ ...catalog, refusals: texts }));
+  const run = (...args) =>
+    spawnSync(process.execPath, [generator, ...args], { cwd: dir, encoding: 'utf8' });
+  assert.equal(run().status, 0);
+  const file = join(dir, 'catalog-refusals.mjs');
+  assert.deepEqual((await import(pathToFileURL(file))).default, Object.values(texts));
+  assert.equal(run('--check').status, 0);
+  writeFileSync(file, readFileSync(file, 'utf8') + '\n');
+  const stale = run('--check');
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /catalog-refusals\.mjs is stale/);
+});
+
 async function bindingRow(id, startup, mutant) {
   const vector = vectors.vectors.find((r) => r.id === id);
   const target = vector.targets.includes('ordinary') ? 'ordinary' : 'vault';
@@ -16,7 +43,10 @@ async function bindingRow(id, startup, mutant) {
   const log = [];
   let url, bindings, world, history, restored, unguardedLeg, blockedURL, lastFailure;
   const sealedURL = 'chrome-error://chromewebdata/';
-  let serial = 0;
+  let serial = 0,
+    rawNetwork;
+  const request = (method, params) =>
+    rawNetwork.events.push({ sessionId: rawNetwork.sessionId, method, params });
   function connect(raw) {
     const events = [];
     const forwarded = [
@@ -36,30 +66,41 @@ async function bindingRow(id, startup, mutant) {
         const loaderId = 'blocked-' + to,
           requestId = 'request-' + to;
         blockedURL = to;
-        if (mutant.block !== 'no-request')
-          events.push({
-            sessionId,
-            method: 'Network.requestWillBeSent',
-            params: { requestId, loaderId, frameId: 'f', type: 'Document', request: { url: to } },
-          });
-        events.push({
-          sessionId,
-          method: 'Network.loadingFailed',
-          params: { requestId, type: 'Document', errorText: 'net::ERR_BLOCKED_BY_CLIENT' },
+        const errorText = mutant.errorText ?? 'net::ERR_BLOCKED_BY_CLIENT';
+        const doc = { requestId, loaderId, frameId: 'f', type: 'Document', request: { url: to } };
+        if (mutant.refusal) {
+          assert.equal(raw, false, 'refusal belongs to the guard-facing session');
+          if (mutant.traffic === 'request') request('Network.requestWillBeSent', doc);
+          if (mutant.traffic === 'commit') {
+            url = to;
+            request('Page.frameNavigated', { frame: { id: 'f', url: to, loaderId } });
+          }
+          if (mutant.block === 'sealed') {
+            url = sealedURL;
+            lastFailure = loaderId;
+          }
+          const message =
+            mutant.refusal === 'unknown'
+              ? 'slicc: refused: fixture only'
+              : catalog.refusals[mutant.key ?? 'url.navigation'];
+          if (mutant.refusal === 'message-only') throw Error(message);
+          throw Object.assign(Error(message), { cdp: { code: -32000, message } });
+        }
+        if (mutant.block !== 'no-request') request('Network.requestWillBeSent', doc);
+        request('Network.loadingFailed', {
+          requestId,
+          type: 'Document',
+          errorText: mutant.failureText ?? errorText,
         });
         if (['sealed', 'control', 'wrong-loader', 'sealed-wrong-url'].includes(mutant.block)) {
           url = sealedURL;
           lastFailure = mutant.block === 'wrong-loader' ? 'other-loader' : loaderId;
         }
         if (['commit', 'transient'].includes(mutant.block)) {
-          events.push({
-            sessionId,
-            method: 'Page.frameNavigated',
-            params: { frame: { id: 'f', url: to, loaderId } },
-          });
+          request('Page.frameNavigated', { frame: { id: 'f', url: to, loaderId } });
           if (mutant.block === 'commit') url = to;
         }
-        return { frameId: 'f', loaderId, errorText: 'net::ERR_BLOCKED_BY_CLIENT' };
+        return { frameId: 'f', loaderId, errorText };
       }
       restored = false;
       history.push(to);
@@ -104,6 +145,7 @@ async function bindingRow(id, startup, mutant) {
           };
         if (method === 'Target.attachToTarget')
           return { sessionId: (raw ? 'raw' : 'client') + ++serial };
+        if (method === 'Network.enable' && raw) rawNetwork = { sessionId, events };
         if (method === 'Page.navigate') return go(params.url, sessionId);
         if (method === 'Page.getFrameTree')
           return {
@@ -336,7 +378,7 @@ test('only a proven clean block excuses binding history reads on the guarded leg
       for (const key of ['backHidden', 'cachedHidden']) {
         assert.match(
           row.observations.guarded[key],
-          new RegExp('^not-applicable: protected Document request blocked .*' + block)
+          new RegExp('^not-applicable: protected navigation blocked .*' + block)
         );
         assert.equal(row.observations.control[key], false);
       }
@@ -374,6 +416,41 @@ test('only a proven clean block excuses binding history reads on the guarded leg
   assert.equal(retainedProtected.guarded, 'fail', JSON.stringify(retainedProtected));
   const { row: control } = await bindingRow('E7.binding-protected', true, { block: 'control' });
   assert.notEqual(control.control, 'pass', JSON.stringify(control));
+});
+
+test('guard navigation refusal and matching net errors require independent raw evidence', async () => {
+  assert.deepEqual(refusalTexts, Object.values(catalog.refusals));
+  for (const opts of [
+    { block: 'sealed', errorText: 'net::ERR_ACCESS_DENIED' },
+    { block: 'retained', errorText: 'net::ERR_ABORTED' },
+    { block: 'retained', refusal: true, key: 'url.navigation' },
+    { block: 'sealed', refusal: true, key: 'surface.protected' },
+  ]) {
+    const { row } = await bindingRow('E7.binding-protected', true, opts);
+    assert.equal(row.guarded, 'pass', JSON.stringify(row));
+    assert.equal(row.live, 'pass');
+    for (const key of ['backHidden', 'cachedHidden'])
+      assert.ok(row.observations.guarded[key].includes(opts.errorText ?? 'Page.navigate refused'));
+  }
+  for (const opts of [
+    { refusal: true, traffic: 'request' },
+    { refusal: true, traffic: 'commit' },
+    { refusal: 'unknown' },
+    { refusal: 'message-only' },
+    { errorText: 'net::ERR_ACCESS_DENIED', failureText: 'net::ERR_ABORTED' },
+    { errorText: 'not a network failure' },
+  ]) {
+    const { row } = await bindingRow('E7.binding-protected', true, { block: 'retained', ...opts });
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(row.live, 'fail');
+  }
+  const { row: leaking } = await bindingRow('E7.binding-protected', true, {
+    block: 'sealed',
+    refusal: true,
+    leak: 'named',
+  });
+  assert.equal(leaking.guarded, 'fail');
+  assert.equal(leaking.observations.guarded.blockedClean, false);
 });
 
 async function heldBindings(mode, disposition) {

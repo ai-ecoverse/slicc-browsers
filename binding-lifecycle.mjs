@@ -1,3 +1,4 @@
+import catalogRefusals from './catalog-refusals.mjs';
 import { waitFor } from './guard-driver.mjs';
 
 const q = JSON.stringify;
@@ -41,7 +42,17 @@ async function onReader(reader, targetId, run) {
 }
 
 const errorPage = 'chrome-error://chromewebdata/';
-const blocked = (text) => text === 'net::ERR_BLOCKED_BY_CLIENT';
+const netError = (text) => typeof text === 'string' && /^net::ERR_[A-Z0-9_]+$/.test(text);
+const refusedNavigation = Object.freeze({ errorText: 'Page.navigate refused' });
+async function navigate(navigateTo, url) {
+  try {
+    return await navigateTo(url);
+  } catch (error) {
+    const cdp = error?.cdp ?? error;
+    if (!Number.isInteger(cdp?.code) || !catalogRefusals.includes(cdp.message)) throw error;
+    return refusedNavigation;
+  }
+}
 const rootFrame = async (raw) => (await raw('Page.getFrameTree')).frameTree.frame;
 const sameFrame = (a, b) =>
   !a.parentId &&
@@ -64,7 +75,7 @@ function failedDocument(events, before, url, nav) {
     if (
       method === 'Network.loadingFailed' &&
       params.type === 'Document' &&
-      blocked(params.errorText) &&
+      params.errorText === nav.errorText &&
       requests.has(params.requestId)
     )
       return requests.get(params.requestId);
@@ -72,17 +83,19 @@ function failedDocument(events, before, url, nav) {
 }
 
 async function blockedPresence(options, raw, events, nav, url, before) {
-  expect(
-    !options.control && blocked(nav.errorText) && nav.frameId === before.id,
-    'protected navigation not proved blocked'
-  );
-  const failure = () => failedDocument(events(), before, url, nav);
+  expect(!options.control, 'raw control must commit the protected document');
+  const refused = nav === refusedNavigation;
   let request;
-  expect(
-    await waitFor(() => (request = failure()), options.budget),
-    'no matching blocked Document request'
-  );
-  const loader = request.loaderId;
+  if (!refused) {
+    expect(
+      netError(nav.errorText) && nav.frameId === before.id,
+      'protected navigation not proved blocked'
+    );
+    expect(
+      await waitFor(() => (request = failedDocument(events(), before, url, nav)), options.budget),
+      'no matching failed Document request'
+    );
+  }
   const stable = (f) =>
     f.id === before.id &&
     !f.parentId &&
@@ -90,9 +103,20 @@ async function blockedPresence(options, raw, events, nav, url, before) {
       (f.url === errorPage &&
         f.unreachableUrl === url &&
         f.securityOrigin === '://' &&
-        f.loaderId === loader &&
+        f.loaderId &&
+        (refused || f.loaderId === request.loaderId) &&
         f.loaderId !== before.loaderId));
-  const checkCommits = () =>
+  const checkTraffic = () => {
+    if (refused)
+      expect(
+        !events().some(
+          ({ method, params }) =>
+            method === 'Network.requestWillBeSent' &&
+            params.type === 'Document' &&
+            params.request.url === url
+        ),
+        'refused navigation issued a Document request'
+      );
     expect(
       !events().some(
         (e) =>
@@ -100,9 +124,10 @@ async function blockedPresence(options, raw, events, nav, url, before) {
       ),
       'unexpected document committed despite blocked navigation'
     );
+  };
   let after;
   const settled = await waitFor(async () => {
-    checkCommits();
+    checkTraffic();
     const f = await rootFrame(raw);
     const { targetInfo } = await options.reader.send('Target.getTargetInfo', {
       targetId: options.targetId,
@@ -120,10 +145,11 @@ async function blockedPresence(options, raw, events, nav, url, before) {
   expect(settled, 'blocked navigation did not settle on a verified document');
   const measured = await presence(options, after.url, after);
   expect(sameFrame(after, await rootFrame(raw)), 'blocked document changed after measurement');
-  checkCommits();
+  checkTraffic();
+  const document = after.url === errorPage ? 'sealed error document' : 'retained ordinary document';
   return {
     measured,
-    reason: after.url === errorPage ? 'sealed error document' : 'retained ordinary document',
+    reason: (refused ? 'Page.navigate refused' : nav.errorText) + '; ' + document,
   };
 }
 
@@ -204,11 +230,11 @@ export async function bindingHistory(options) {
         );
       const start = reader.events.length,
         events = () => reader.events.slice(start).filter((e) => e.sessionId === sessionId);
-      const nav = await raw('Page.navigate', { url });
+      const nav = await navigate(options.navigate, url);
       if (nav.errorText) {
         const { measured, reason } = await blockedPresence(options, raw, events, nav, url, before);
         if (phase === 'back') result.forward = measured;
-        const skipped = 'not-applicable: protected Document request blocked (' + reason + ')';
+        const skipped = 'not-applicable: protected navigation blocked (' + reason + ')';
         return {
           ...result,
           blockedClean: Object.values(measured).every((v) => v === false),

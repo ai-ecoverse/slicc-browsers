@@ -10621,6 +10621,26 @@
       }
     },
     {
+      "id": "cacheNames.origin-rejects-partition",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "securityOrigin": "https://example.test" },
+      "result": {
+        "caches": [
+          {
+            "cacheId": "partitioned",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/^0https://ordinary.test",
+            "cacheName": "assets"
+          }
+        ]
+      },
+      "expect": { "result": { "caches": [] } }
+    },
+    {
       "id": "cacheNames.first-party-only",
       "op": "reply",
       "method": "CacheStorage.requestCacheNames",

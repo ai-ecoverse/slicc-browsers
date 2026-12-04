@@ -1,0 +1,59 @@
+name: Matrix timing
+run-name: Matrix timing whrx0wkcld · ${{ github.event.pull_request.head.sha }}
+on:
+  pull_request:
+    branches: [ci/timing-base-whrx0wkcld]
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: timing-whrx0wkcld-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  stock-clients:
+    if: ${{ 'base' != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [baseline, candidate]
+    outputs:
+      baseline: ${{ steps.record.outputs.baseline }}
+      candidate: ${{ steps.record.outputs.candidate }}
+    steps:
+      - id: record
+        env:
+          LEG: ${{ matrix.leg }}
+          MODE: base
+        run: |
+          if [ "$MODE:$LEG" = fail:candidate ]; then exit 1; fi
+          echo "$LEG=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+  stock-gate:
+    if: always()
+    needs: stock-clients
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - env:
+          STATUS: ${{ needs.stock-clients.result }}
+          BASE: ${{ needs.stock-clients.outputs.baseline }}
+          SOURCE: ${{ needs.stock-clients.outputs.candidate }}
+        run: test "$STATUS:$BASE:$SOURCE" = "success:$GITHUB_RUN_ID:$GITHUB_RUN_ID"
+  ci:
+    needs: stock-gate
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/fixture.yml
+    with:
+      verified: ${{ needs.stock-gate.result == 'success' }}
+      active: false
+  verified-ci:
+    if: always()
+    needs: [ci, stock-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - if: always()
+        env:
+          VALID: ${{ needs.ci.result == 'success' && needs.stock-gate.result == 'success' }}
+        run: test "$VALID" = true

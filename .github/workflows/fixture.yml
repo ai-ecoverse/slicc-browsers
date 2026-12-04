@@ -1,0 +1,52 @@
+name: Fixture suite
+on:
+  workflow_call:
+    inputs:
+      verified:
+        type: boolean
+        required: true
+      active:
+        type: boolean
+        required: true
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - env:
+          VALID: ${{ inputs.verified }}
+        run: test "$VALID" = true
+  test:
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    strategy:
+      matrix:
+        shard: [0, 1]
+    steps:
+      - name: Timing window
+        env:
+          ACTIVE: ${{ inputs.active }}
+        run: |
+          if [ "$ACTIVE" = true ]; then sleep 46; fi
+          printf 'complete\n'
+  integration:
+    needs: [lint, test]
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - env:
+          STATUS: ${{ needs.lint.result }}/${{ needs.test.result }}
+        run: test "$STATUS" = success/success
+  review:
+    needs: [lint, integration]
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - env:
+          STATUS: ${{ needs.lint.result }}/${{ needs.integration.result }}
+        run: test "$STATUS" = success/success

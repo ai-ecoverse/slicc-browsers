@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, matchesGlob } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { verifyStockGate, verifyStockResults } from './testdata/stock-link/results.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path) => readFile(join(root, path), 'utf8');
@@ -34,13 +35,14 @@ test('CI is one caller of slicc-shared-web pipeline.yml, at the version of the d
   assert.match(
     ci,
     new RegExp(
-      `\\njobs:\\n {2}ci:\\n {4}needs: stock-clients\\n {4}uses: ai-ecoverse/slicc-shared-web/\\.github/workflows/pipeline\\.yml@v${version.replaceAll('.', '\\.')}\\n {4}secrets: inherit\\n {4}with:\\n`
+      `\\njobs:\\n {2}ci:\\n {4}needs: stock-gate\\n {4}if: always\\(\\)\\n {4}uses: ai-ecoverse/slicc-shared-web/\\.github/workflows/pipeline\\.yml@v${version.replaceAll('.', '\\.')}\\n {4}secrets: inherit\\n {4}with:\\n`
     )
   );
   assert.equal(ci.match(/uses: ai-ecoverse\/slicc-shared-web\//g).length, 1);
   assert.deepEqual(ci.split('\njobs:\n')[1].match(/^ {2}[a-z-]+:$/gm), [
     '  ci:',
     '  stock-clients:',
+    '  stock-gate:',
     '  released:',
     '  crates:',
     '  go:',
@@ -56,6 +58,92 @@ test('the hosted stock clients exercise both engine builds on the pinned link gu
   assert.match(stock, /repository: ai-ecoverse\/slicc-cli\n {10}ref: [a-f0-9]{40}\n/);
   assert.match(stock, /go mod edit -replace/);
   assert.match(stock, /TestStockLinkContract/);
+  assert.match(stock, /shell: bash/);
+  assert.match(stock, /go test -count=1 -json[^\n]*\| node [^\n]*results\.mjs/);
+  assert.match(job('stock-gate'), /if: always\(\)\n {4}needs: stock-clients/);
+  for (const leg of ['baseline', 'candidate']) {
+    assert.ok(stock.includes(leg + ': ${{ steps.stock.outputs.' + leg + ' }}'));
+    assert.ok(
+      job('stock-gate').includes(
+        leg.toUpperCase() + '_RECEIPT: ${{ needs.stock-clients.outputs.' + leg + ' }}'
+      )
+    );
+  }
+  const lint = block('lint').split('# renovate:')[0];
+  const condition = "${{ needs.stock-gate.result == 'success' }}";
+  assert.ok(lint.includes(condition));
+  for (const status of ['success', 'failure', 'cancelled', 'skipped', ''])
+    assert.equal(
+      spawnSync('bash', ['-se'], { input: lint.replace(condition, String(status === 'success')) })
+        .status,
+      status === 'success' ? 0 : 1
+    );
+});
+
+test('stock receipts require both complete case sets from this run and these engines', async () => {
+  const cases = [
+    'default-connect',
+    'accept-downloads',
+    'deny-downloads',
+    'cancel-download',
+    'playwright-permissions',
+    'puppeteer-permissions',
+    'page-geometry',
+  ];
+  const suite = 'TestStockLinkContract',
+    Package = 'github.com/ai-ecoverse/slicc-cli/test/integration';
+  const leaf = cases.map((n) => ({ Test: [suite, n, n].join('/'), Action: 'pass', Package }));
+  const lines = (arr) =>
+    [...arr, { Package, Test: suite, Action: 'pass' }, { Package, Action: 'pass' }].map((v) =>
+      JSON.stringify(v)
+    );
+  const ok = await verifyStockResults(lines(leaf));
+  for (const arr of [
+    [],
+    leaf.slice(1),
+    [...leaf, leaf[0]],
+    ...['fail', 'skip'].map((Action) => [{ ...leaf[0], Action }, ...leaf.slice(1)]),
+  ])
+    await assert.rejects(verifyStockResults(lines(arr)));
+  await assert.rejects(verifyStockResults(lines(leaf).slice(0, -1)));
+  const env = {
+    STOCK_RESULT: 'success',
+    SOURCE: '1'.repeat(40),
+    BASE: '2'.repeat(40),
+    GITHUB_RUN_ID: '360',
+    GITHUB_RUN_ATTEMPT: '2',
+  };
+  const make = (leg) => ({
+    leg,
+    source: env.SOURCE,
+    binding: leg === 'baseline' ? env.BASE : env.SOURCE,
+    run: '360',
+    attempt: '2',
+    digest: (leg === 'baseline' ? 'a' : 'b').repeat(64),
+    bytes: leg === 'baseline' ? 'checked-in' : 'linux-rebuild',
+    cases: ok,
+  });
+  for (const leg of ['baseline', 'candidate'])
+    env[leg.toUpperCase() + '_RECEIPT'] = JSON.stringify(make(leg));
+  assert.doesNotThrow(() => verifyStockGate(env));
+  for (const status of ['failure', 'skipped', 'cancelled', ''])
+    assert.throws(() => verifyStockGate({ ...env, STOCK_RESULT: status }));
+  for (const leg of ['baseline', 'candidate']) {
+    const k = leg.toUpperCase() + '_RECEIPT';
+    assert.throws(() => verifyStockGate({ ...env, [k]: '' }));
+    for (const change of [
+      { run: '359' },
+      { attempt: '1' },
+      { source: env.BASE },
+      { binding: '3'.repeat(40) },
+      { digest: 'absent' },
+      { cases: ok.slice(1) },
+      { cases: [...ok.slice(1), ok[1]] },
+    ])
+      assert.throws(() =>
+        verifyStockGate({ ...env, [k]: JSON.stringify({ ...make(leg), ...change }) })
+      );
+  }
 });
 
 test('CI runs on pull requests, merge groups and pushes to main with the pipeline permissions, and cancels only a superseded pull request run', () => {
@@ -350,6 +438,8 @@ test('the crates job takes only the crates.io 429 for too many versions of the c
 test('a failed Linux byte comparison publishes all canonical artifacts for recovery', () => {
   const recovery = job('engine-artifact');
   assert.match(recovery, /needs: ci/);
+  assert.ok(recovery.includes('ref: ${{ github.event.pull_request.head.sha || github.sha }}'));
+  assert.ok(recovery.includes('git rev-parse HEAD HEAD^{tree}'));
   assert.match(recovery, /npm ci && npm run engine/);
   assert.match(
     recovery,

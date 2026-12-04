@@ -127,22 +127,22 @@ export function originReadEvidence(source) {
     generations = new Map();
   return {
     generation: (target) => [generations.get(target) ?? 0, generations.get(null) ?? 0],
+    isUnplaced: (id) => uncertain.has(id),
     get unresolved() {
       return uncertain.size;
     },
-    unplaced(info) {
-      const parent = info.parentId ?? info.parentFrameId ?? null;
-      if (!uncertain.has(info.targetId)) {
-        uncertain.set(info.targetId, parent);
-        generations.set(parent, (generations.get(parent) ?? 0) + 1);
+    unplaced(info, owner = info.parentId ?? null) {
+      if (!uncertain.has(info.targetId)) uncertain.set(info.targetId, new Set());
+      const owners = uncertain.get(info.targetId);
+      if (!owners.has(owner)) {
+        owners.add(owner);
+        generations.set(owner, (generations.get(owner) ?? 0) + 1);
       }
     },
     placed(id) {
-      if (uncertain.has(id)) {
-        const parent = uncertain.get(id);
-        uncertain.delete(id);
-        generations.set(parent, (generations.get(parent) ?? 0) + 1);
-      }
+      for (const owner of uncertain.get(id) ?? [])
+        generations.set(owner, (generations.get(owner) ?? 0) + 1);
+      uncertain.delete(id);
     },
     record(frame, ok, target = null) {
       if (!frame.id || !frame.loaderId) return;

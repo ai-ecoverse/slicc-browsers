@@ -3,10 +3,19 @@ export function documentNodes(node, frames, receipt) {
     backendNodes = {};
   const walk = (n, frame) => {
     if (!n || !frame) return;
-    if (n.nodeId > 0)
-      nodes[n.nodeId] = { ...receipt(frame), nodeId: n.nodeId, backendNodeId: n.backendNodeId };
-    if (n.backendNodeId > 0)
-      backendNodes[n.backendNodeId] = { ...receipt(frame), backendNodeId: n.backendNodeId };
+    const owner = ['IFRAME', 'FRAME', 'FENCEDFRAME', 'PORTAL'].includes(n.nodeName)
+      ? frames.find((f) => f.id === n.frameId && f.parentId === frame.id)
+      : frame;
+    if (owner) {
+      if (n.nodeId > 0)
+        nodes[n.nodeId] = Object.hasOwn(nodes, n.nodeId)
+          ? null
+          : { ...receipt(owner), nodeId: n.nodeId, backendNodeId: n.backendNodeId };
+      if (n.backendNodeId > 0)
+        backendNodes[n.backendNodeId] = Object.hasOwn(backendNodes, n.backendNodeId)
+          ? null
+          : { ...receipt(owner), backendNodeId: n.backendNodeId };
+    }
     for (const child of [...(n.children ?? []), ...(n.shadowRoots ?? []), n.templateContent])
       walk(child, frame);
     if (n.contentDocument)
@@ -55,10 +64,12 @@ export function sessionReceipts(browser, read) {
       root = state.page.frames[0],
       r = state.page.revision;
     a.targetId = state.targetId;
+    delete a.realm;
+    delete a.confinedWorld;
     if (p.targetId && m === 'Target.attachToTarget')
       a.targetInfo = (await read('Target.getTargetInfo', { targetId: p.targetId })).targetInfo;
     const currentNode = (h) => {
-      const n = a.backendNodes?.[h.backendNodeId];
+      const n = h && a.backendNodes?.[h.backendNodeId];
       return n && n.frameId === h.frameId && n.loaderId === h.loaderId;
     };
     const current = (map, predicate) =>
@@ -123,7 +134,10 @@ export function sessionReceipts(browser, read) {
         : ['Runtime.callFunctionOn', 'Runtime.evaluate'].includes(m)
           ? result.result
           : null;
-    if (!obj?.objectId || !a.realm || (!a.realm.isDefault && !a.confinedWorld)) return;
+    if (!obj?.objectId) return;
+    delete a.objects[obj.objectId];
+    delete store(handles, session, state.placementKey)[obj.objectId];
+    if (!a.realm || (!a.realm.isDefault && !a.confinedWorld)) return;
     let placement = a.frame,
       backendNodeId;
     if (obj.subtype === 'node') {
@@ -136,13 +150,14 @@ export function sessionReceipts(browser, read) {
       placement = a.backendNodes?.[backendNodeId];
       if (!placement || placement.frameId !== root.id) return;
     }
-    store(handles, session, state.placementKey)[obj.objectId] = {
+    const stored = (store(handles, session, state.placementKey)[obj.objectId] = {
       ...a.realm,
       ...placement,
       objectId: obj.objectId,
       subtype: obj.subtype,
       backendNodeId,
-    };
+    });
+    a.objects[obj.objectId] = stored;
   };
   return { bind, save };
 }

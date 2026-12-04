@@ -265,6 +265,7 @@ impl Placed<'_> {
 }
 
 pub(super) struct Partition<'a> {
+    pub unplaced_child: bool,
     pub protected_generation: u64,
     pub viewport: Option<&'a Viewport>,
     pub frames: BTreeMap<&'a str, Placed<'a>>,
@@ -285,7 +286,7 @@ impl Partition<'_> {
     }
 
     pub(super) fn failed_child_present(&self) -> bool {
-        self.frames.values().any(|p| p.failed_child)
+        self.unplaced_child || self.frames.values().any(|p| p.failed_child)
     }
     pub(super) fn below_failed_child(&self, p: &Placed<'_>) -> bool {
         let mut next = Some(p);
@@ -528,6 +529,7 @@ impl Engine {
         locked: bool,
     ) -> Result<Partition<'a>, String> {
         let mut view = Partition {
+            unplaced_child: false,
             protected_generation: 0,
             viewport,
             frames: BTreeMap::new(),

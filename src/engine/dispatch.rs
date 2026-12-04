@@ -90,6 +90,7 @@ impl Proof<'_, '_> {
             && same(self.facts, v, "revision")
             && !p.class.protected
             && !self.page.below_failed_child(p)
+            && (!self.page.failed_child_present() || self.page.ordinary_path(p))
             && text(v, "loaderId").is_some_and(|l| Some(l) == p.facts.loader_id.as_deref()))
         .then_some(p)
     }
@@ -152,6 +153,9 @@ impl Proof<'_, '_> {
         let r = &self.facts["realm"];
         let h = self.facts["objects"].get(id)?;
         (text(h, "objectId") == Some(id)
+            && (!self.page.failed_child_present()
+                || h["subtype"] != "node"
+                || self.placed_backend_node(h))
             && ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
                 .iter()
                 .all(|k| same(h, r, k)))
@@ -597,7 +601,8 @@ impl Engine {
     }
 
     pub fn command(&self, f: &DispatchFacts) -> Result<Command, String> {
-        let page = self.partition(&f.page, bool_at(&f.addressed, "documentLocked"))?;
+        let mut page = self.partition(&f.page, bool_at(&f.addressed, "documentLocked"))?;
+        page.unplaced_child = bool_at(&f.addressed, "unplacedChild");
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }

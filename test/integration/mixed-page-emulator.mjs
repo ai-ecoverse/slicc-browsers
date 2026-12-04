@@ -1,8 +1,22 @@
 import { PNG } from 'pngjs';
 import { engine } from '../../engine.mjs';
+import {
+  bounded,
+  foreignPlacement,
+  measuredTree,
+  recordRoute,
+  resourceOwner,
+  verifiedResource,
+} from './failed-child-placement.mjs';
 import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
 
-const captures = new Set(['Page.captureScreenshot', 'Page.printToPDF', 'Page.startScreencast']);
+const headless = 'HeadlessExperimental.beginFrame';
+const captures = new Set([
+  'Page.captureScreenshot',
+  'Page.printToPDF',
+  'Page.startScreencast',
+  headless,
+]);
 const required = (v) => {
   if (!v) throw new Error('slicc: refused: missing capture or owner measurement');
   return v;
@@ -152,7 +166,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const handles = sessionReceipts(browser, send);
   async function observe(session, measure, needNodes = false) {
     const targetId = required(sessions.get(session)),
-      startGeneration = generation(session);
+      measurementGeneration = generation(session);
     const { sessionId: privateSession } = await send('Target.attachToTarget', {
       targetId,
       flatten: true,
@@ -171,6 +185,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       );
       const root = frames[0];
       required(root.id && root.loaderId);
+      root.targetId = targetId;
       let executionContextId, viewport, visual;
       if (measure) {
         ({ executionContextId } = await send(
@@ -199,7 +214,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const { targetInfos } = await send('Target.getTargets', {});
       const candidates = targetInfos.filter((t) => t.type === 'iframe');
       const parentOf = (t) => t.parentFrameId ?? (t.parentId === targetId ? root.id : t.parentId);
-      const verified = new Set();
+      const verified = new Set(),
+        unknown = [],
+        deadline = performance.now() + (options.childReadBudget ?? 1500);
       for (;;) {
         const info = candidates.find(
           (t) =>
@@ -209,31 +226,44 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         );
         if (!info) break;
         verified.add(info.targetId);
-        const { sessionId: childSession } = await send('Target.attachToTarget', {
-          targetId: info.targetId,
-          flatten: true,
-        });
+        if (options.originReads?.isUnplaced?.(info.targetId)) {
+          options.originReads.unplaced(info, targetId);
+          unknown.push(info.targetId);
+          continue;
+        }
         try {
-          const { frameTree: tree } = await send('Page.getFrameTree', {}, childSession);
-          required(tree.frame.id && tree.frame.loaderId);
-          for (const f of flatten(tree)) {
-            const parentId = f.id === tree.frame.id ? parentOf(info) : f.parentId,
-              existing = frames.find((entry) => entry.id === f.id);
+          const tree = await measuredTree(send, info.targetId, deadline);
+          const additions = flatten(tree).map((f) => ({
+            ...f,
+            parentId: f.id === tree.frame.id ? parentOf(info) : f.parentId,
+          }));
+          for (const f of additions) {
+            const existing = frames.find((v) => v.id === f.id);
             if (existing)
-              required(existing.loaderId === f.loaderId && existing.parentId === parentId);
-            const placed = existing ?? { ...f, parentId };
+              required(existing.loaderId === f.loaderId && existing.parentId === f.parentId);
+          }
+          for (const f of additions) {
+            const existing = frames.find((v) => v.id === f.id),
+              placed = existing ?? f;
             if (f.id === tree.frame.id) placed.targetId = info.targetId;
             if (!existing) frames.push(placed);
           }
-        } finally {
-          await send('Target.detachFromTarget', { sessionId: childSession });
+        } catch {
+          unknown.push(info.targetId);
+          options.originReads?.unplaced?.(info, targetId);
         }
       }
       for (const f of frames) {
         const state = options.originReads?.read(f);
         if (state) f.originRead = state;
       }
-      const placementKey = JSON.stringify([epochs.get(session) ?? 0, startGeneration, frames]);
+      const startGeneration = generation(session);
+      const placementKey = JSON.stringify([
+        epochs.get(session) ?? 0,
+        startGeneration,
+        frames,
+        unknown,
+      ]);
       const frameOwners = new Map();
       for (const frame of measure ? frames.slice(1) : []) {
         if (frame.parentId !== root.id) continue;
@@ -269,6 +299,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         epochs.get(session) ?? 0,
         startGeneration,
         frames,
+        unknown,
         viewport,
       ]);
       const page = { frames, viewport, revision };
@@ -279,6 +310,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         revision,
       });
       const addressed = {
+        unplacedChild: unknown.length > 0,
         captureBlanking: options.captureBlanking === true,
         level: 'page',
         visibility: 'public',
@@ -326,15 +358,18 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         }
       }
       const verdict = e.page(page);
-      const failedChild = frames.some(
-        (f) => f.parentId && f.originRead === 'failed' && verdict.frames[f.id]?.sealed
-      );
+      const failedChild =
+        !!unknown.length ||
+        frames.some((f) => f.parentId && f.originRead === 'failed' && verdict.frames[f.id]?.sealed);
       if (needNodes && failedChild) {
         const doc = await send('DOM.getDocument', { depth: -1, pierce: true }, privateSession);
         addressed.backendNodes = documentNodes(doc.root, frames, receipt).backendNodes;
       }
       const stamp = {
         targetId,
+        listed: targetInfos,
+        epoch: epochs.get(session) ?? 0,
+        changedDuringMeasurement: measurementGeneration !== startGeneration,
         placementKey,
         page,
         addressed,
@@ -357,7 +392,11 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     return {
       mixed: before.mixed || after.mixed,
       failedChild:
-        before.failedChild || after.failedChild || before.startGeneration !== generation(session),
+        before.failedChild ||
+        after.failedChild ||
+        before.changedDuringMeasurement ||
+        after.changedDuringMeasurement ||
+        before.startGeneration !== generation(session),
       revision: before.page.revision,
     };
   }
@@ -369,8 +408,66 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     }
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
-    if (!session || !sessions.has(session)) return forward();
-    const guarded = options.originReadFault || options.sealedChildren?.size > 0;
+    if (!session || !sessions.has(session)) {
+      if (
+        method !== 'Target.attachToTarget' ||
+        (!options.originReadFault && !options.sealedChildren?.size)
+      )
+        return forward();
+      const parentTarget = sessions.get(session),
+        prior = (
+          await bounded(performance.now() + 1500, () =>
+            send('Target.getTargetInfo', { targetId: p.targetId })
+          )
+        ).targetInfo;
+      if (prior?.targetId !== p.targetId) throw Error(e.refusal('surface.protected'));
+      if (!['page', 'iframe'].includes(prior.type)) {
+        const result = await forward();
+        return recordRoute(
+          browser.client,
+          sessions,
+          p.targetId,
+          session,
+          parentTarget,
+          result,
+          performance.now() + 1500,
+          (c) => ({ sessionId: c.sessionId }),
+          prior
+        );
+      }
+      const expected = (await measuredTree(send, p.targetId, performance.now() + 1500)).frame;
+      const out = await forward();
+      return recordRoute(
+        browser.client,
+        sessions,
+        p.targetId,
+        session,
+        parentTarget,
+        out,
+        performance.now() + 1500,
+        (c, f) => {
+          if (
+            prior.type !== c.targetInfo.type ||
+            prior.url !== c.targetInfo.url ||
+            expected.id !== c.frameId ||
+            expected.loaderId !== c.loaderId
+          )
+            throw Error(e.refusal('surface.protected'));
+          const sealed = options.sealedChildren?.get(c.targetId);
+          if (
+            sealed
+              ? c.frameId !== sealed.id || c.loaderId !== sealed.loaderId
+              : e.frameClass({ ...f, originRead: options.originReads?.read(f) }).protected
+          )
+            throw Error(e.refusal('surface.protected'));
+          return { sessionId: c.sessionId };
+        }
+      );
+    }
+    const guarded =
+      options.originReadFault ||
+      options.sealedChildren?.size > 0 ||
+      options.originReads?.unresolved > 0;
     const document =
       guarded &&
       [
@@ -386,12 +483,22 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       guarded &&
       (method.startsWith('DOM.') ||
         method.startsWith('Runtime.') ||
-        ['Page.createIsolatedWorld', 'Page.getResourceContent', 'Target.attachToTarget'].includes(
-          method
-        ));
+        [
+          'Page.createIsolatedWorld',
+          'Page.getResourceContent',
+          'Page.searchInResource',
+          'Target.attachToTarget',
+          'Target.getTargets',
+          'Target.getTargetInfo',
+        ].includes(method));
     const specialized =
       captures.has(method) || method.startsWith('Input.dispatch') || method === 'Fetch.enable';
-    if (!guarded && !specialized) return forward();
+    if (!guarded && !specialized) {
+      const epoch = generation(session);
+      const result = await forward();
+      if (epoch !== generation(session)) throw Error(e.refusal('reply.unprojectable'));
+      return result;
+    }
     const measure = ['Input.dispatchKeyEvent', 'Input.insertText'].includes(method)
       ? 'focus'
       : method === 'Input.dispatchMouseEvent'
@@ -413,6 +520,30 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       )
         p = { ...p, grantUniveralAccess: false };
       await handles.bind(before, method, p, session);
+      if (
+        before.failedChild &&
+        method === 'Target.attachToTarget' &&
+        before.addressed.targetInfo?.type === 'page' &&
+        !before.page.frames.some((f) => (f.targetId ?? f.id) === p.targetId)
+      ) {
+        const f = (await measuredTree(send, p.targetId, performance.now() + 1500)).frame;
+        if (
+          f.url !== before.addressed.targetInfo.url ||
+          e.frameClass(f).protected ||
+          e.frameClass(f).sealed
+        )
+          throw Error(e.refusal('surface.protected'));
+        before.addressed.dispatchedTarget = {
+          ...before.receipt(f),
+          targetId: p.targetId,
+          url: f.url,
+        };
+      }
+      if (
+        before.failedChild &&
+        ['Page.getResourceContent', 'Page.searchInResource'].includes(method)
+      )
+        before.addressed.resource = resourceOwner(browser.client.events, session, p, before);
       const admission = e.command({ method, params: p, ...before });
       options.failedChildAudit?.({
         method,
@@ -426,18 +557,94 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const result = await forward(p);
       const after = await observe(session, measure, needNodes);
       await handles.bind(after, method, p, session);
+      const deadline = performance.now() + 1500;
+
+      if (after.failedChild && ['Target.getTargetInfo', 'Target.getTargets'].includes(method)) {
+        after.addressed.foreignPlacements = {};
+        for (const info of result.targetInfos ?? [result.targetInfo]) {
+          if (
+            info?.type !== 'iframe' ||
+            after.page.frames.some((f) => (f.targetId ?? f.id) === info.targetId)
+          )
+            continue;
+          const placed = await foreignPlacement(
+            send,
+            info,
+            after.listed,
+            deadline,
+            options.originReads
+          ).catch(() => null);
+          if (placed)
+            after.addressed.foreignPlacements[info.targetId] = {
+              targetId: info.targetId,
+              revision: after.page.revision,
+              sessionId: session,
+              top: placed.top,
+              page: { frames: placed.frames, revision: after.page.revision },
+            };
+        }
+      }
+      if (
+        after.failedChild &&
+        ['Page.getResourceContent', 'Page.searchInResource'].includes(method)
+      ) {
+        const owner = resourceOwner(browser.client.events, session, p, after);
+        if (owner && owner.requestId === before.addressed.resource?.requestId) {
+          const body = await bounded(deadline, () =>
+            browser.client.send('Network.getResponseBody', { requestId: owner.requestId }, session)
+          );
+          after.addressed.dispatchedResource = before.addressed.resource;
+          after.addressed.resource = {
+            ...owner,
+            verifiedResult: verifiedResource(method, p, body),
+          };
+        }
+      }
+      if (
+        after.failedChild &&
+        ['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(method)
+      )
+        await handles.save(after, method, p, result, session, before);
+      if (
+        after.failedChild &&
+        (after.epoch !== (epochs.get(session) ?? 0) ||
+          after.startGeneration !== generation(session) ||
+          sessions.get(session) !== after.targetId)
+      )
+        throw Error(e.refusal('reply.unprojectable'));
       const observed = interval(before, after, session);
       if (observed.failedChild && attribution && before.page.revision !== after.page.revision)
         throw Error(e.refusal('reply.unprojectable'));
-      const filtered = e.reply({
-        method,
-        params: p,
-        result,
-        ...after,
-        observed,
-      });
+      const project = () => e.reply({ method, params: p, result, ...after, observed });
+      if (observed.failedChild && method === 'Target.attachToTarget')
+        return recordRoute(
+          browser.client,
+          sessions,
+          p.targetId,
+          session,
+          before.targetId,
+          result,
+          deadline,
+          (c) => {
+            if (
+              after.epoch !== (epochs.get(session) ?? 0) ||
+              generation(session) !== after.startGeneration
+            )
+              throw Error(e.refusal('reply.unprojectable'));
+            after.addressed.dispatchedTarget = before.addressed.dispatchedTarget;
+            after.addressed.child = { ...c, revision: after.page.revision };
+            const out = project();
+            reject(out);
+            return out.result;
+          }
+        );
+      const filtered = project();
       reject(filtered);
-      await handles.save(after, method, p, filtered.result, session, before);
+      if (
+        !after.failedChild ||
+        !['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(method)
+      )
+        await handles.save(after, method, p, filtered.result, session, before);
       return filtered.result;
     }
     if (!options.protectedFrameDrivable && !before.failedChild && !captures.has(method))
@@ -462,6 +669,18 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const observed = interval(before, after, session);
       if (before.page.revision !== after.page.revision && options.protectedFrameDrivable)
         throw Error(e.refusal('reply.unprojectable'));
+      if (
+        method === headless &&
+        result.screenshotData &&
+        (observed.failedChild || observed.mixed)
+      ) {
+        try {
+          const { width, height } = PNG.sync.read(Buffer.from(result.screenshotData, 'base64'));
+          after.addressed.raster = { width, height };
+        } catch {
+          throw Error(e.refusal('reply.unprojectable'));
+        }
+      }
       const masked = e.reply({
         method,
         params: p,
@@ -471,6 +690,21 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         observed,
       });
       reject(masked);
+      if (method === headless && masked.result.rects) {
+        const data = await redactor(result.screenshotData, masked.result.rects);
+        const release = await observe(session, 'capture');
+        if (
+          release.page.revision !== after.page.revision ||
+          release.changedDuringMeasurement ||
+          generation(session) !== after.startGeneration
+        )
+          throw Error(e.refusal('reply.unprojectable'));
+        return { hasDamage: result.hasDamage, screenshotData: data };
+      }
+      if (method === headless && !p.screenshot) {
+        if (result.screenshotData !== undefined) throw Error(e.refusal('reply.unprojectable'));
+        return { hasDamage: masked.result.hasDamage };
+      }
       if (method === 'Page.captureScreenshot' && masked.result.rects)
         return { ...result, data: await redactor(result.data, masked.result.rects) };
       return result;

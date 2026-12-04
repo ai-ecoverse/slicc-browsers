@@ -13,7 +13,14 @@ import {
   networkBarrierReceipt,
   setupCaptureMetrics,
 } from '../../mixed-page.mjs';
+import {
+  foreignPlacement,
+  recordRoute,
+  resourceOwner,
+  verifiedResource,
+} from './failed-child-placement.mjs';
 import { closeMixedPage, maskRaster, mixedPageAdapter } from './mixed-page-emulator.mjs';
+import { originReadEvidence } from './sealed-traffic.mjs';
 
 const published = set.vectors.filter((v) => v.trigger.some((s) => s.mixedPage));
 const top = 'https://echo.sliccy.ai',
@@ -155,7 +162,348 @@ test('DOM mutation delivery uses composition evidence, independently of Fetch re
   closeMixedPage(f.browser.client);
 });
 
-function fixtureAdapter(origin = vault, failedReadOptions) {
+test('an explicit attach publishes only its recorded session on the original route', async () => {
+  const info = { type: 'page', targetId: 'selected', url: 'https://ordinary.test/' },
+    root = { id: 'frame', loaderId: 'loader', url: info.url };
+  for (const scenario of ['ordinary', 'wrong-target', 'stale-parent', 'refused-release']) {
+    const sessions = new Map([['requester', 'root']]);
+    let delivered = false;
+    const client = {
+      send: async (m) => {
+        if (m === 'Target.getTargetInfo')
+          return {
+            targetInfo: scenario === 'wrong-target' ? { ...info, targetId: 'elsewhere' } : info,
+          };
+        if (m === 'Page.getFrameTree') {
+          if (scenario === 'stale-parent') sessions.set('requester', 'replaced');
+          return { frameTree: { frame: root } };
+        }
+        return {};
+      },
+    };
+    const out = recordRoute(
+      client,
+      sessions,
+      info.targetId,
+      'requester',
+      'root',
+      { sessionId: 'new', privateField: 1 },
+      performance.now() + 500,
+      (c) => {
+        assert.equal(sessions.get(c.sessionId), info.targetId);
+        assert.equal(c.parentSessionId, 'requester');
+        if (scenario === 'refused-release') throw Error('stale revision');
+        delivered = true;
+        return { sessionId: c.sessionId };
+      }
+    );
+    if (scenario === 'ordinary') assert.deepEqual(await out, { sessionId: 'new' });
+    else await assert.rejects(out);
+    assert.equal(sessions.has('new'), scenario === 'ordinary');
+    assert.equal(delivered, scenario === 'ordinary');
+  }
+});
+
+test('foreign iframe metadata requires a complete current path to a separately measured top', async () => {
+  const top = { type: 'page', targetId: 'T', url: 'https://page.test/' },
+    mid = {
+      type: 'iframe',
+      targetId: 'M',
+      parentId: 'T',
+      parentFrameId: 'frame-T',
+      url: 'https://mid.test/',
+    },
+    child = {
+      type: 'iframe',
+      targetId: 'C',
+      parentId: 'M',
+      parentFrameId: 'frame-M',
+      url: 'https://child.test/',
+    };
+  const list = [top, mid, child];
+  let shift = false,
+    midReads = 0;
+  const send = async (m, p, s) => {
+    if (m === 'Target.attachToTarget') return { sessionId: p.targetId };
+    if (m === 'Target.getTargetInfo')
+      return { targetInfo: list.find((t) => t.targetId === p.targetId) };
+    if (m === 'Page.getFrameTree') {
+      const t = list.find((t) => t.targetId === s);
+      if (s === 'M') midReads++;
+      return {
+        frameTree: {
+          frame: {
+            id: 'frame-' + s,
+            parentId: t.parentFrameId,
+            url: t.url,
+            loaderId: shift && s === 'M' && midReads > 1 ? 'next' : 'l-' + s,
+          },
+        },
+      };
+    }
+    return {};
+  };
+  const get = (items) => foreignPlacement(send, child, items, performance.now() + 500);
+  assert.deepEqual(
+    (await get(list)).frames.map((f) => f.id),
+    ['frame-T', 'frame-M', 'frame-C']
+  );
+  await assert.rejects(get([top, child]));
+  shift = true;
+  midReads = 0;
+  await assert.rejects(get(list));
+});
+
+for (const phase of ['attach', 'tree'])
+  test('unanswered child ' + phase + ' is isolated without stalling independent root commands', {
+    timeout: 2500,
+  }, async () => {
+    const f = fixtureAdapter(top, { childReadBudget: 25 }),
+      reader = f.browser.unguarded,
+      send = reader.send.bind(reader),
+      late = Promise.withResolvers(),
+      detached = Promise.withResolvers();
+    let probes = 0;
+    reader.send = async (m, p, s) => {
+      if (m === 'Target.getTargets')
+        return {
+          targetInfos: [
+            { type: 'iframe', parentFrameId: 'root', targetId: 'unmeasured', url: 'about:blank' },
+          ],
+        };
+      if (m === 'Target.attachToTarget' && p.targetId === 'unmeasured') {
+        probes++;
+        return phase === 'attach' ? late.promise : { sessionId: 'measure' };
+      }
+      if (m === 'Page.getFrameTree' && s === 'measure') return late.promise;
+      if (m === 'Target.detachFromTarget' && p.sessionId === 'measure') detached.resolve();
+      return send(m, p, s);
+    };
+    const root = () =>
+      f.adapter.command(
+        'Runtime.evaluate',
+        { expression: 'document.title' },
+        'client',
+        async () => ({ result: { type: 'string', value: 'root' } })
+      );
+    assert.equal((await root()).result.value, 'root');
+    assert.equal((await root()).result.value, 'root');
+    assert.equal(probes, 1);
+    let forwarded = false;
+    await assert.rejects(
+      f.adapter.command('DOM.getDocument', { depth: -1 }, 'client', async () => {
+        forwarded = true;
+        return {};
+      }),
+      /slicc: refused/
+    );
+    assert.equal(forwarded, false);
+    late.resolve(
+      phase === 'attach'
+        ? { sessionId: 'measure' }
+        : { frameTree: { frame: { id: 'late', loaderId: 'old' } } }
+    );
+    await detached.promise;
+    closeMixedPage(f.browser.client);
+  });
+
+test('headless captures mask a verified raster, refuse unknown geometry and retain the interval on release', async () => {
+  const m = 'HeadlessExperimental.beginFrame',
+    p = { screenshot: { format: 'png' } },
+    f = fixtureAdapter(top, { captureBlanking: true }, maskRaster);
+  f.setFault(true);
+  const raster = (width, height) => PNG.sync.write(new PNG({ width, height })).toString('base64');
+  const image = { hasDamage: true, screenshotData: raster(800, 600) };
+  const masked = await f.adapter.command(m, p, 'client', async () => image);
+  assert.equal(masked.hasDamage, true);
+  const png = PNG.sync.read(Buffer.from(masked.screenshotData, 'base64')),
+    pixel = (x, y) => [...png.data.subarray(4 * (y * png.width + x), 4 * (y * png.width + x) + 4)];
+  assert.deepEqual(pixel(box.x, box.y), [255, 255, 255, 255]);
+  assert.deepEqual(pixel(box.x - 1, box.y), [0, 0, 0, 0]);
+  assert.equal(f.masks.at(-1).length, 1);
+  await assert.rejects(
+    f.adapter.command(m, p, 'client', async () => ({ ...image, screenshotData: raster(4, 4) })),
+    /slicc: refused/
+  );
+  await assert.rejects(
+    f.adapter.command(m, p, 'client', async () => {
+      f.remove();
+      return image;
+    }),
+    /slicc: refused/
+  );
+  assert.deepEqual(await f.adapter.command(m, p, 'client', async () => image), image);
+  closeMixedPage(f.browser.client);
+});
+
+test('a completed ordinary resource has a frame and loader and an independently compared response', async () => {
+  const url = 'https://ordinary.test/asset',
+    p = { url, frameId: 'root' },
+    s = 'client',
+    state = {
+      page: { frames: [{ id: 'root', loaderId: 'L' }] },
+      receipt: () => ({ frameId: 'root', loaderId: 'L', sessionId: s, revision: 'r1' }),
+    };
+  const ev = (method, params) => ({ sessionId: s, method, params: { requestId: 'n', ...params } }),
+    req = ev('Network.requestWillBeSent', { frameId: 'root', loaderId: 'L', request: { url } }),
+    res = ev('Network.responseReceived', {
+      frameId: 'root',
+      loaderId: 'L',
+      response: { url, status: 200 },
+    }),
+    end = ev('Network.loadingFinished', {});
+  assert.equal(resourceOwner([req, res, end], s, p, state).requestId, 'n');
+  for (const events of [
+    [res, end],
+    [req, res],
+    [req, { ...res, params: { ...res.params, loaderId: 'stale' } }, end],
+    [req, ev('Network.requestServedFromCache', {}), res, end],
+  ])
+    assert.equal(resourceOwner(events, s, p, state), undefined);
+  const body = { body: 'fixture', base64Encoded: false };
+  assert.deepEqual(verifiedResource('Page.getResourceContent', p, body), {
+    content: 'fixture',
+    base64Encoded: false,
+  });
+  assert.deepEqual(verifiedResource('Page.searchInResource', { ...p, query: 'fix' }, body), {
+    result: [{ lineNumber: 0, lineContent: 'fixture' }],
+  });
+  assert.equal(
+    verifiedResource('Page.searchInResource', { ...p, query: 'fix', isRegex: true }, body),
+    undefined
+  );
+});
+
+test('reference resource delivery compares against the selected completed ordinary response', async () => {
+  const f = fixtureAdapter(top, {});
+  f.setFault(true);
+  const url = top + '/sample',
+    requestId = 'receipt',
+    frameId = 'root',
+    loaderId = 'L1',
+    m = 'Page.getResourceContent',
+    params = { url, frameId };
+  f.browser.client.events = [
+    ['Network.requestWillBeSent', { request: { url } }],
+    ['Network.responseReceived', { response: { url, status: 200 } }],
+    ['Network.loadingFinished', {}],
+  ].map(([method, p]) => ({
+    method,
+    sessionId: 'client',
+    params: { requestId, frameId, loaderId, ...p },
+  }));
+  f.browser.client.send = async (method, p, s) => {
+    assert.equal(method, 'Network.getResponseBody');
+    assert.equal(s, 'client');
+    assert.equal(p.requestId, requestId);
+    return { body: 'sample', base64Encoded: false };
+  };
+  const value = { content: 'sample', base64Encoded: false };
+  assert.deepEqual(await f.adapter.command(m, params, 'client', async () => value), value);
+  await assert.rejects(
+    f.adapter.command(m, params, 'client', async () => ({ ...value, content: 'different' })),
+    /slicc: refused/
+  );
+  let sent = false;
+  await assert.rejects(
+    f.adapter.command(m, { ...params, url: top + '/unowned' }, 'client', async () => {
+      sent = true;
+      return value;
+    }),
+    /slicc: refused/
+  );
+  assert.equal(sent, false);
+  closeMixedPage(f.browser.client);
+});
+
+test('ordinary local and external attach replies are published only on a recorded current route', async () => {
+  for (const id of ['target', 'elsewhere']) {
+    const f = fixtureAdapter(top, {});
+    f.setFault(true);
+    const reader = f.browser.unguarded,
+      send = reader.send.bind(reader),
+      url = id === 'target' ? top + '/doc' : 'https://other.test/doc',
+      info = { type: 'page', targetId: id, url },
+      frame = {
+        id: id === 'target' ? 'root' : 'other-frame',
+        url,
+        loaderId: id === 'target' ? 'L1' : 'other-loader',
+      };
+    reader.send = async (m, p, s) => {
+      if (m === 'Target.getTargetInfo') return { targetInfo: info };
+      if (m === 'Target.attachToTarget' && p.targetId === 'elsewhere')
+        return { sessionId: 'other-observer' };
+      if (m === 'Page.getFrameTree' && s === 'other-observer') return { frameTree: { frame } };
+      return send(m, p, s);
+    };
+    let stale = false,
+      seq = 0;
+    f.browser.client.send = async (m) =>
+      m === 'Target.getTargetInfo'
+        ? { targetInfo: info }
+        : m === 'Page.getFrameTree'
+          ? { frameTree: { frame: stale ? { ...frame, loaderId: 'changed' } : frame } }
+          : {};
+    const attach = () =>
+      f.adapter.command(
+        'Target.attachToTarget',
+        { targetId: id, flatten: true },
+        'client',
+        async () => ({ sessionId: 'issued' + ++seq, unused: 'private' })
+      );
+    assert.deepEqual(await attach(), { sessionId: 'issued1' });
+    assert.equal(f.sessions.get('issued1'), id);
+    stale = true;
+    await assert.rejects(attach(), /slicc: refused/);
+    assert.equal(f.sessions.has('issued2'), false);
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('the reference adapter rechecks a foreign target path before returning target metadata', async () => {
+  const f = fixtureAdapter(top, {});
+  f.setFault(true);
+  const reader = f.browser.unguarded,
+    send = reader.send.bind(reader),
+    tab = { type: 'page', targetId: 'tab2', url: 'https://other.test/' },
+    child = {
+      type: 'iframe',
+      targetId: 'oopif2',
+      parentId: 'tab2',
+      parentFrameId: 'frame-tab2',
+      url: 'https://frame.test/',
+    };
+  let seen = true;
+  reader.send = async (m, p, s) => {
+    if (m === 'Target.getTargets') return { targetInfos: seen ? [tab, child] : [child] };
+    if (m === 'Target.getTargetInfo')
+      return { targetInfo: p.targetId === tab.targetId ? tab : child };
+    if (m === 'Target.attachToTarget' && p.targetId !== 'target') return { sessionId: p.targetId };
+    if (m === 'Page.getFrameTree' && ['tab2', 'oopif2'].includes(s))
+      return {
+        frameTree: {
+          frame: {
+            id: 'frame-' + s,
+            loaderId: 'loader-' + s,
+            url: s === 'tab2' ? tab.url : child.url,
+            parentId: s === 'tab2' ? undefined : 'frame-tab2',
+          },
+        },
+      };
+    return send(m, p, s);
+  };
+  const read = () =>
+    f.adapter.command('Target.getTargetInfo', { targetId: child.targetId }, 'client', async () => ({
+      targetInfo: child,
+    }));
+  assert.deepEqual(await read(), { targetInfo: child });
+  seen = false;
+  await assert.rejects(read(), /slicc: refused/);
+  closeMixedPage(f.browser.client);
+});
+
+function fixtureAdapter(origin = vault, failedReadOptions, rasterRedactor) {
+  const sessions = new Map(receipt);
   let fault = false,
     failedEpoch = 0,
     removed = false;
@@ -276,19 +624,22 @@ function fixtureAdapter(origin = vault, failedReadOptions) {
     },
   };
   return {
+    sessions,
     adapter: mixedPageAdapter(
       browser,
       failedReadOptions
         ? {
             ...failedReadOptions,
             originReadFault: true,
-            originReads: { read: (f) => (f.id === 'child' && fault ? 'failed' : undefined) },
+            originReads: originReadEvidence((f) =>
+              f.id === 'child' && fault ? 'failed' : undefined
+            ),
           }
         : { protectedFrameDrivable: true },
-      receipt,
+      sessions,
       (data, rects) => {
         masks.push(rects);
-        return rects.length ? 'masked' : data;
+        return rasterRedactor ? rasterRedactor(data, rects) : rects.length ? 'masked' : data;
       }
     ),
     masks,

@@ -123,12 +123,13 @@ impl Engine {
     }
 
     pub fn event(&self, f: &DispatchFacts) -> Result<Event, String> {
-        let page = self.partition(
+        let mut page = self.partition(
             &f.page,
             bool_at(&f.context, "documentLocked")
                 || bool_at(&f.context["observed"], "documentLocked"),
         )?;
         let c = &f.context;
+        page.unplaced_child = bool_at(c, "unplacedChild");
         let cleaned = super::client_tools::trim_private_stack(&f.method, &f.params, c);
         let p = cleaned.as_ref().unwrap_or(&f.params);
         let pause = matches!(
@@ -273,7 +274,7 @@ impl Engine {
                 return Ok(withhold());
             }
         }
-        if page.failed_child_present() && page.unplaced_local_iframe(&p["targetInfo"]) {
+        if page.failed_child_present() && !proof.visible_iframe(&p["targetInfo"]) {
             return Ok(Event::Drop);
         }
         if sealed_notice {

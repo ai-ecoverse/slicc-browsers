@@ -23,6 +23,7 @@ pub(super) fn pixels(method: &str) -> bool {
             | "Page.printToPDF"
             | "Page.startScreencast"
             | "Page.screencastFrame"
+            | "HeadlessExperimental.beginFrame"
     )
 }
 
@@ -42,6 +43,7 @@ pub(super) fn interval_sensitive(method: &str) -> bool {
                 | "DOM.resolveNode"
                 | "DOM.getOuterHTML"
                 | "Page.getResourceContent"
+                | "Page.searchInResource"
                 | "Runtime.getProperties"
         )
 }
@@ -70,15 +72,6 @@ impl Partition<'_> {
             Value::Array(items) => items.iter().any(|v| self.names_failed(v, depth + 1)),
             _ => false,
         }
-    }
-    pub(super) fn unplaced_local_iframe(&self, info: &Value) -> bool {
-        info["type"] == "iframe"
-            && text(info, "targetId")
-                .and_then(|id| self.target_frame(id))
-                .is_none()
-            && text(info, "parentFrameId")
-                .or_else(|| text(info, "parentId"))
-                .is_none_or(|p| self.frames.contains_key(p) || self.target_frame(p).is_some())
     }
     fn within<'a>(&'a self, mut id: &'a str, root: &str) -> bool {
         loop {
@@ -165,6 +158,7 @@ impl Partition<'_> {
         let id = text(owner, "frameId")?;
         let p = self.frames.get(id)?;
         if !p.failed_child
+            || !self.matches_ancestry(p, &Value::Null)
             || text(facts, "targetId") != Some(p.target_id.unwrap_or(id))
             || facts["visibility"] != "public"
             || !same(owner, facts, "sessionId")
@@ -333,7 +327,13 @@ impl Proof<'_, '_> {
         }
         if method == "Target.attachToTarget" && target.is_some_and(|id| self.page.failed_target(id))
         {
-            return if self.current() && keys(p, "targetId flatten") && p["flatten"] == true {
+            return if self.current()
+                && target
+                    .and_then(|id| self.page.target_frame(id))
+                    .is_some_and(|p| self.page.matches_ancestry(p, &Value::Null))
+                && keys(p, "targetId flatten")
+                && p["flatten"] == true
+            {
                 allow(Some("sealedAttachment"))
             } else {
                 deny()
@@ -343,20 +343,46 @@ impl Proof<'_, '_> {
             let known = target.is_some_and(|id| {
                 self.page
                     .target_frame(id)
-                    .is_some_and(|f| !f.class.protected && !self.page.below_failed_child(f))
+                    .is_some_and(|f| self.page.ordinary_path(f))
             });
             let info = &self.facts["targetInfo"];
             let external = self.current()
                 && target.is_some()
                 && target == text(info, "targetId")
                 && info["type"] == "page"
-                && text(info, "url").is_some_and(|u| !self.engine.url(u));
-            if !known && !external {
-                return deny();
-            }
+                && target.is_some_and(|id| self.page.target_frame(id).is_none())
+                && text(info, "url")
+                    .is_some_and(|u| !self.engine.url(u) && !self.engine.inheriting(u));
+            return if self.current()
+                && (known || external)
+                && keys(p, "targetId flatten")
+                && p["flatten"] == true
+            {
+                allow(Some("guardedAttachment"))
+            } else {
+                deny()
+            };
         }
         if method == "Target.sendMessageToTarget" || self.page.names_failed(p, 0) {
             return deny();
+        }
+        if self.page.unplaced_child && (structured_read(method) || pixels(method)) {
+            return deny();
+        }
+        if method == "HeadlessExperimental.beginFrame" {
+            return if p.get("screenshot").is_none() {
+                allow(Some("headlessAck"))
+            } else if self.current()
+                && self.root()
+                && self.facts["captureBlanking"] == true
+                && self.page.mask(method, p, None).is_ok()
+            {
+                allow(Some("capture"))
+            } else {
+                Some(Command::Refuse {
+                    reason: "resource.protected",
+                })
+            };
         }
         if self.page.mixed() || self.page.root_sealed() {
             return None;
@@ -424,12 +450,12 @@ impl Proof<'_, '_> {
         if let Some(d) = self.ordinary_dom(method, p) {
             return Some(d);
         }
-        if matches!(method, "Page.getResourceContent" | "Page.searchInResource")
-            && text(p, "frameId")
-                .and_then(|id| self.page.frames.get(id))
-                .is_none_or(|f| f.class.protected || self.page.below_failed_child(f))
-        {
-            return deny();
+        if matches!(method, "Page.getResourceContent" | "Page.searchInResource") {
+            return if self.owns_resource(p) {
+                allow(Some("ownedResource"))
+            } else {
+                deny()
+            };
         }
         if method == "Page.createIsolatedWorld" {
             return if p["frameId"] == self.facts["frame"]["frameId"]

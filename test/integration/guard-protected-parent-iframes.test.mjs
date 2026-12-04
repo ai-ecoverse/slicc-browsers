@@ -18,7 +18,7 @@ const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
-function nestedFake({ srcdocTarget = true } = {}) {
+function nestedFake({ srcdocTarget = true, rootLoader } = {}) {
   const tabs = new Map();
   const sessions = new Map();
   const connections = [];
@@ -99,7 +99,11 @@ function nestedFake({ srcdocTarget = true } = {}) {
         type: 'page',
         url: params.url ?? 'about:blank',
         title: params.url ?? 'about:blank',
-        frame: { id: `F${++next}`, url: params.url ?? 'about:blank' },
+        frame: {
+          id: `F${++next}`,
+          url: params.url ?? 'about:blank',
+          ...(rootLoader ? { loaderId: rootLoader } : {}),
+        },
         children: [],
       };
       tabs.set(tab.targetId, tab);
@@ -330,7 +334,7 @@ for (const workerRules of [false, true])
     'a failed iframe target stays discoverable and attachable with sealed content, worker rules=' +
       workerRules,
     async () => {
-      const browser = nestedFake(),
+      const browser = nestedFake({ rootLoader: 'fixture-root-loader' }),
         ordinary = 'https://ordinary.example.test';
       const { targetId: root } = await browser.unguarded.send('Target.createTarget', {
         url: ordinary + '/oopif-srcdoc?n=failed-read',

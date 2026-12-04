@@ -10,6 +10,7 @@ mod failed_child;
 pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;
+mod placements;
 mod sealed;
 pub use sealed::FailedNavigation;
 mod snapshot;

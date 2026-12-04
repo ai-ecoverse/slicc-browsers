@@ -4,6 +4,13 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
+import {
+  bounded,
+  foreignPlacement,
+  recordRoute,
+  releaseRoute,
+  retireRoute,
+} from './failed-child-placement.mjs';
 import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
@@ -72,13 +79,13 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
   if (!catalog || info?.type !== 'iframe') return false;
   if (options.overblockOrdinaryFrames) return true;
   const inheriting = typeof info.url === 'string' && catalog.inheriting(info.url);
-  const attached = await timedSend(
-    unguarded,
-    'Target.attachToTarget',
-    { targetId: info.targetId, flatten: true },
-    undefined,
-    1500,
-    'attach for iframe origin'
+  const deadline = performance.now() + (options.childReadBudget ?? 1500);
+  const detach = (r) =>
+    void unguarded.send('Target.detachFromTarget', { sessionId: r.sessionId }).catch(() => {});
+  const attached = await bounded(
+    deadline,
+    () => unguarded.send('Target.attachToTarget', { targetId: info.targetId, flatten: true }),
+    detach
   ).catch(() => null);
   const known = options.sealedChildren.get(info.targetId);
   const unresolved = () => {
@@ -87,36 +94,20 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
   };
   if (!attached?.sessionId) return unresolved();
   try {
-    const tree = await timedSend(
-      unguarded,
-      'Page.getFrameTree',
-      {},
-      attached.sessionId,
-      1500,
-      'read iframe origin'
-    ).catch(() => null);
+    const read = (method, params) =>
+      bounded(deadline, () => unguarded.send(method, params, attached.sessionId)).catch(() => null);
+    const tree = await read('Page.getFrameTree', {});
     const frame = tree?.frameTree?.frame;
     const committed = frame && (frame.url || frame.loaderId);
     if (committed && inheriting && catalog.inheriting(frame.url)) {
-      const own = await timedSend(
-        unguarded,
-        'Runtime.evaluate',
-        { expression: 'self.origin', returnByValue: true },
-        attached.sessionId,
-        1500,
-        'measure iframe origin'
-      ).catch(() => null);
+      const own = await read('Runtime.evaluate', {
+        expression: 'self.origin',
+        returnByValue: true,
+      });
       const ok = !own?.exceptionDetails && typeof own?.result?.value === 'string';
       if (known || !ok || options.originReads.read(frame) === 'failed') {
         if (!frame.id || !frame.loaderId) return unresolved();
-        const again = await timedSend(
-          unguarded,
-          'Page.getFrameTree',
-          {},
-          attached.sessionId,
-          1500,
-          'verify iframe origin read'
-        ).catch(() => null);
+        const again = await read('Page.getFrameTree', {});
         const current = again?.frameTree?.frame;
         if (
           current?.id !== frame.id ||
@@ -155,7 +146,7 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
       frameBlocked.set(frame.id, classification.protected);
       return classification.protected;
     }
-    if (!tree?.frameTree?.frame) return unresolved();
+    if (!frame || (!committed && inheriting)) return unresolved();
     options.originReads.placed(info.targetId);
     options.sealedChildren.delete(info.targetId);
     const blocked = catalog.frame({
@@ -168,9 +159,7 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
     frameBlocked.set(tree.frameTree.frame.id, blocked);
     return blocked;
   } finally {
-    await unguarded
-      .send('Target.detachFromTarget', { sessionId: attached.sessionId })
-      .catch(() => {});
+    detach(attached);
   }
 }
 
@@ -430,9 +419,29 @@ function ownFrames(unguarded, catalog, options, currentFrame) {
   const protectedIframe = async (info) => {
     if (info?.type !== 'iframe' || (options.extensionFrames && catalog?.extensionFrame(info.url)))
       return false;
-    const blocked =
+    let blocked =
       (options.ancestorRuleMutant && (await ancestorMutant(info))) ||
       (await readIframeDecision(unguarded, catalog, info, options, frameBlocked));
+    if (
+      !blocked &&
+      (options.originReadFault || options.sealedChildren.size || options.originReads.unresolved)
+    ) {
+      const send = (...args) => unguarded.send(...args);
+      const deadline = performance.now() + (options.childReadBudget ?? 1500);
+      const path = await bounded(deadline, () => send('Target.getTargets', {}))
+        .then((r) => foreignPlacement(send, info, r.targetInfos, deadline, options.originReads))
+        .catch(() => null);
+      blocked =
+        !path ||
+        path.frames
+          .slice(0, -1)
+          .some(
+            (f) =>
+              options.sealedChildren.has(f.targetId) ||
+              f.originRead === 'failed' ||
+              catalog.frameClass(f).sealed
+          );
+    }
     if (blocked) withheldTargets.add(info.targetId);
     else withheldTargets.delete(info.targetId);
     return blocked;
@@ -623,6 +632,41 @@ async function childCommand(method, params, sid, run, catalog, options, sessions
   const out = catalog.reply({ ...input, result: measured });
   if (out.action === 'refuse') denied();
   return out.result;
+}
+
+async function guardedNotice(event, client, sessions, options, catalog) {
+  if (!options.originReadFault && !options.sealedChildren.size && !options.originReads.unresolved)
+    return true;
+  if (event.method === 'Target.detachedFromTarget') {
+    retireRoute(sessions, event.params.sessionId);
+    return true;
+  }
+  const info = event.params.targetInfo,
+    parent = event.sessionId;
+  if (event.method !== 'Target.attachedToTarget' || !['page', 'iframe'].includes(info?.type))
+    return true;
+  if (parent && !sessions.has(parent)) return false;
+  return recordRoute(
+    client,
+    sessions,
+    info.targetId,
+    parent,
+    sessions.get(parent),
+    event.params,
+    performance.now() + 1500,
+    (c, f) => {
+      if (c.targetInfo.type !== info.type || c.targetInfo.url !== info.url)
+        throw Error('slicc: refused: changed attachment');
+      const child = options.sealedChildren.get(info.targetId);
+      if (
+        child
+          ? c.frameId !== child.id || c.loaderId !== child.loaderId
+          : catalog?.frame({ ...f, originRead: options.originReads.read(f) })
+      )
+        throw Error('slicc: refused: unavailable attachment');
+      return true;
+    }
+  ).catch(() => false);
 }
 
 function historyReply(catalog, frame, result) {
@@ -1285,6 +1329,7 @@ function emulatedGuardPlain(browser, options = {}) {
         const admitPause =
           options.admitProtectedNavigation &&
           (event.method === 'Fetch.requestPaused' || event.method === 'Network.requestIntercepted');
+        if (!(await guardedNotice(event, client, sessions, options, catalog))) continue;
         if ((!mentions(event) || admitPause) && !hidden(event))
           for (const packet of packets) {
             const exposed = sanitize(packet);
@@ -2052,6 +2097,11 @@ function emulatedGuardPlain(browser, options = {}) {
       !(options.forwardFrameReads ?? []).includes(method)
     )
       return scrubExtensionSecrets(result);
+    if (
+      method === 'Target.attachToTarget' &&
+      (options.originReadFault || options.sealedChildren.size || options.originReads.unresolved)
+    )
+      return releaseRoute(client, sessions, params.targetId, sessionId, result);
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }
@@ -2561,6 +2611,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         const admitPause =
           options.admitProtectedNavigation &&
           (event.method === 'Fetch.requestPaused' || event.method === 'Network.requestIntercepted');
+        if (!(await guardedNotice(event, client, sessions, options, catalog))) continue;
         if ((!mentions(event) || admitPause) && !hidden(event))
           for (const packet of packets) {
             const exposed = sanitize(packet);
@@ -3262,6 +3313,11 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       !(options.forwardFrameReads ?? []).includes(method)
     )
       return scrubExtensionSecrets(result);
+    if (
+      method === 'Target.attachToTarget' &&
+      (options.originReadFault || options.sealedChildren.size || options.originReads.unresolved)
+    )
+      return releaseRoute(client, sessions, params.targetId, sessionId, result);
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }

@@ -564,6 +564,30 @@
           "type": "object",
           "description": "Positive DOM backend node receipts keyed by backendNodeId, bound independently to their owning document, loader, session and revision. A JavaScript handle's execution realm alone is not evidence that a DOM node belongs to that document."
         },
+        "dispatchedTarget": {
+          "type": "object",
+          "description": "For a destination outside the measured page, retain the independently verified target, URL, frame and loader from dispatch. Before releasing an attached session, confirm all four on its guarded route and bind the receipt to the original requester and revision."
+        },
+        "foreignPlacements": {
+          "type": "object",
+          "description": "Guard-owned current ancestry keyed by targetId. Each entry binds targetId, requester sessionId and revision, an independently observed top page TargetInfo, and a measured page at the same revision. Follow a complete, disjoint chain of current ordinary frame and loader identities from that top to this exact iframe. Absence from the local tree is never evidence of foreign ownership."
+        },
+        "resource": {
+          "type": "object",
+          "description": "Guard-owned completed Network request receipt for the exact ordinary URL, frame, loader, requester session and revision. At release verifiedResult is independently derived from that response's body; a frameId or a cache lookup alone cannot authorize data or search results."
+        },
+        "dispatchedResource": {
+          "type": "object",
+          "description": "Retain the resource receipt used at dispatch. At delivery its requestId, URL, session, revision, frame and loader must still agree with resource."
+        },
+        "unplacedChild": {
+          "type": "boolean",
+          "description": "A child on this page could not be independently placed within a bounded measurement. Withhold the child, affected tree and capture; do not invent its identity or loader. Unrelated verified root operations remain available."
+        },
+        "raster": {
+          "type": "object",
+          "description": "Independent decoded headless screenshot width and height. Mask only a supported PNG raster that matches the measured viewport and scale; otherwise withhold. Recheck composition through final release."
+        },
         "captureBlanking": {
           "type": "boolean",
           "description": "Guard-owned adapter capability, never a CDP parameter. Pass at dispatch, delivery and cast release. False or absent refuses a capture with an unresolved failed-read child; true requires applying the returned mask, never releasing raw pixels. This permission is not a page lock."
@@ -578,7 +602,7 @@
         "observed": { "type": "object" },
         "child": {
           "type": "object",
-          "description": "An ordinary sibling's own public session is scoped to its positively placed targetId, frame, loader, session and revision; unrelated siblings do not enter its observed.failedChild. An absent or mismatched owner is not a sibling receipt. A routed child receipt binds sessionId to parentSessionId, targetId and revision. Non-public children are never delivered. On a non-mixed page the reported targetInfo can prove an ordinary child without a receipt. For absent or empty targetInfo supply the bound child’s retained targetInfo, or a bound public attached/retiredOrdinary receipt. For an empty-URL dedicated worker without its own reported origin, context.frame identifies the attaching document and loader. Shared and service worker routes need their own script URL, never an owner verdict."
+          "description": "An ordinary sibling's own public session is scoped to its positively placed targetId, frame, loader, session and revision; unrelated siblings do not enter its observed.failedChild. An absent or mismatched owner is not a sibling receipt. A routed child receipt binds sessionId to parentSessionId, targetId and revision. For an explicit attachment, record the guarded session before releasing its ID, using the targetInfo read on that new route and its committed frameId and loaderId. Reject a changed requester, target or revision. Non-public children are never delivered. On a non-mixed page the reported targetInfo can prove an ordinary child without a receipt. For absent or empty targetInfo supply the bound child’s retained targetInfo, or a bound public attached/retiredOrdinary receipt. For an empty-URL dedicated worker without its own reported origin, context.frame identifies the attaching document and loader. Shared and service worker routes need their own script URL, never an owner verdict."
         },
         "targetInfo": {
           "type": "object",

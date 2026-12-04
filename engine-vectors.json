@@ -1784,6 +1784,10 @@
       ],
       "revision": "r1"
     },
+    "r4-not-blank-or-data": {
+      "revision": "r1",
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "about:srcdoc", "securityOrigin": "null" }]
+    },
     "r4-cdp-typical": {
       "frames": [{ "id": "T", "url": "about:blank", "securityOrigin": "", "originRead": "failed" }]
     },
@@ -22340,6 +22344,15 @@
       "context": "r4-intercept"
     },
     {
+      "id": "r4.cdp.empty-no-receipt",
+      "op": "event",
+      "method": "Page.javascriptDialogClosed",
+      "params": { "userInput": "fixture" },
+      "page": "unobserved",
+      "context": "r2-cdp",
+      "expect": { "action": "drop" }
+    },
+    {
       "id": "r4.cdp.no-raw",
       "op": "event",
       "method": "Example.notice",
@@ -22520,6 +22533,15 @@
       "page": "route-sealed-with-child",
       "expect": { "action": "rewrite", "params": { "frameId": "child", "timestamp": 2 } },
       "context": "event-child"
+    },
+    {
+      "id": "r4.sealed-child-start-minimal",
+      "op": "event",
+      "method": "Page.frameStartedLoading",
+      "params": { "frameId": "child" },
+      "page": "route-sealed-with-child",
+      "context": "event-child",
+      "expect": { "action": "rewrite", "params": { "frameId": "child" } }
     },
     {
       "id": "r4.sealed-child.frameStartedLoading.legacy",
@@ -23066,6 +23088,15 @@
       "page": "fresh-blank",
       "expect": { "action": "drop" },
       "context": "event-child"
+    },
+    {
+      "id": "r4.opaque-root.wrong-scheme",
+      "op": "event",
+      "method": "Example.notice",
+      "params": { "frameId": "top" },
+      "page": "r4-not-blank-or-data",
+      "context": "root-receipt-data-none-client",
+      "expect": { "action": "drop" }
     },
     {
       "id": "r4.opaque-root.realm-session",

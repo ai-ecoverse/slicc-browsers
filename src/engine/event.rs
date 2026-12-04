@@ -263,13 +263,14 @@ impl Engine {
             revision: &f.page.revision,
         };
         if !proof.routed() || proof.event_route(&f.method) {
-            let stackless = (f.method == "Page.frameAttached" && f.params.get("stack").is_some())
-                .then(|| {
-                    let mut params = f.params.clone();
-                    if let Value::Object(ref mut fields) = params {
-                        fields.remove("stack");
-                    }
-                    params
+            let stackless = f
+                .params
+                .as_object()
+                .filter(|fields| f.method == "Page.frameAttached" && fields.contains_key("stack"))
+                .map(|fields| {
+                    let mut fields = fields.clone();
+                    fields.remove("stack");
+                    Value::Object(fields)
                 });
             let params = stackless.as_ref().unwrap_or(&f.params);
             let decision = self.routed_event(f, &proof, params)?;

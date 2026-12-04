@@ -235,7 +235,7 @@ pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> b
                 && p.shown.is_none()
                 && p.bounds.is_none()
         }
-        [] => only_request && receipt,
+        [] => only_request && (super::dispatch::keys(request, "") || receipt),
         _ => false,
     }
 }

@@ -1,13 +1,9 @@
 import { instantiate } from 'origin:js';
 import defaults from 'origin:rules';
 import bytes from 'origin:wasm';
-import arabic from '@unicode/unicode-17.0.0/Bidi_Class/Arabic_Letter/regex.mjs';
-import ltr from '@unicode/unicode-17.0.0/Bidi_Class/Left_To_Right/regex.mjs';
-
-import rtl from '@unicode/unicode-17.0.0/Bidi_Class/Right_To_Left/regex.mjs';
-import { toUnicode } from 'punycode/punycode.es6.js';
 import { protectedStartupSite } from '../classifier-rules.mjs';
 import { isSevenLabel } from '../seven.mjs';
+import { validIDN } from './origin-idna.mjs';
 
 const cleanHost = (url) => url.hostname.toLowerCase().replace(/\.$/, '');
 const canonicalOrigin = (url) => {
@@ -23,20 +19,7 @@ const parse = (text) => {
     )
   )
     throw new TypeError('invalid domain');
-  if (url.hostname.includes('xn--')) {
-    for (const label of url.hostname.split('.')) {
-      if (!label.startsWith('xn--')) continue;
-      const decoded = toUnicode(label);
-      if (
-        decoded === '\u200c' ||
-        decoded === '\u200d' ||
-        [...decoded].some((c) => c.codePointAt(0) <= 159 && c.codePointAt(0) >= 127) ||
-        ((rtl.test(decoded) || arabic.test(decoded)) && ltr.test(decoded)) ||
-        new URL('https://' + decoded + '.invalid').hostname !== label + '.invalid'
-      )
-        throw new TypeError('invalid IDN');
-    }
-  }
+  if (url.hostname.includes('xn--') && !validIDN(url.hostname)) throw new TypeError('invalid IDN');
   return url;
 };
 

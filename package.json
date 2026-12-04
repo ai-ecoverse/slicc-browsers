@@ -128,7 +128,6 @@
     "@ai-ecoverse/slicc-cdp": "2.12.1",
     "@ai-ecoverse/slicc-shared-web": "3.5.5",
     "@biomejs/biome": "2.6.9",
-    "@unicode/unicode-17.0.0": "2.1.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "binaryen": "132.0.0",
@@ -138,7 +137,8 @@
     "pngjs": "7.0.0",
     "punycode": "2.3.1",
     "puppeteer-core": "26.0.0",
-    "semantic-release": "26.0.1"
+    "semantic-release": "26.0.1",
+    "tr46": "6.0.0"
   },
   "dependencies": {
     "ws": "8.23.1"

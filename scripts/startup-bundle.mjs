@@ -3,6 +3,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import idnaTable from 'tr46/lib/mappingTable.json' with { type: 'json' };
+import statuses from 'tr46/lib/statusMapping.js';
 import catalog from '../catalog.json' with { type: 'json' };
 import { classifierDefaults } from '../classifier-rules.mjs';
 import { features } from './engine-js.mjs';
@@ -22,7 +24,26 @@ const js = execFileSync(
   { encoding: 'utf8' }
 );
 const rules = classifierDefaults(catalog);
+function idnaValidity() {
+  const ranges = [];
+  for (const [span, status] of idnaTable) {
+    if (status !== statuses.STATUS_MAPPING.valid && status !== statuses.STATUS_MAPPING.deviation)
+      continue;
+    const [first, last] = Array.isArray(span) ? span : [span, span];
+    const prior = ranges.at(-1);
+    if (prior && prior[1] + 1 === first) prior[1] = last;
+    else ranges.push([first, last]);
+  }
+  const escape = (n) => '\\u{' + n.toString(16) + '}';
+  return (
+    'export default /^[' +
+    ranges.map(([a, b]) => (a === b ? escape(a) : escape(a) + '-' + escape(b))).join('') +
+    ']+$/u'
+  );
+}
+
 const sources = {
+  idna: { contents: idnaValidity(), loader: 'js' },
   js: { contents: js + '\nexport {instantiate};', loader: 'js' },
   wasm: { contents: await readFile(wasm), loader: 'binary' },
   rules: { contents: JSON.stringify(rules), loader: 'json' },

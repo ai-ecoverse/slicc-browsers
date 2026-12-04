@@ -89,8 +89,23 @@ impl Proof<'_, '_> {
         (same(self.facts, v, "sessionId")
             && same(self.facts, v, "revision")
             && !p.class.protected
+            && !self.page.below_failed_child(p)
             && text(v, "loaderId").is_some_and(|l| Some(l) == p.facts.loader_id.as_deref()))
         .then_some(p)
+    }
+
+    pub(super) fn root_evaluation(&self, method: &str, p: &Value) -> bool {
+        self.page.failed_child_present()
+            && !self.page.mixed()
+            && !self.page.root_sealed()
+            && method == "Runtime.evaluate"
+            && self.current()
+            && self.root()
+            && self.facts["level"] == "page"
+            && p["expression"].is_string()
+            && ["contextId", "uniqueContextId", "objectId"]
+                .iter()
+                .all(|k| p.get(k).is_none())
     }
 
     pub fn root(&self) -> bool {
@@ -496,6 +511,11 @@ impl Proof<'_, '_> {
         {
             return deny("capability.debugger");
         }
+        if self.root_evaluation(method, params) {
+            return Command::Allow {
+                reply_filter: Some("rootRemote"),
+            };
+        }
         if class == "capture" {
             if let Err(reason) = self.page.mask(method, params, None) {
                 return deny(reason);
@@ -596,6 +616,7 @@ impl Engine {
             });
         }
         if page.protected_root()
+            || page.hidden_session(&f.addressed)
             || bool_at(&f.addressed, "guardPrivate")
             || (bool_at(&f.addressed, "privatePause")
                 && (f.params.get("callFrameId").is_some() || f.method.starts_with("Debugger.")))
@@ -640,7 +661,40 @@ impl Engine {
             }
             .client_command(&f.method, &f.params));
         }
-        if !page.mixed() {
+        if page.failed_child_present()
+            && matches!(
+                f.method.as_str(),
+                "Page.captureScreenshot" | "Page.startScreencast" | "Page.printToPDF"
+            )
+            && !bool_at(&f.addressed, "captureBlanking")
+        {
+            return Ok(Command::Refuse {
+                reason: "resource.protected",
+            });
+        }
+        if page.failed_child_present() {
+            if f.method == "Target.getTargets" && keys(&f.params, "") {
+                return Ok(Command::Allow {
+                    reply_filter: Some("targetInfos"),
+                });
+            }
+            if f.method == "Target.getTargetInfo"
+                && keys(&f.params, "targetId?")
+                && text(&f.params, "targetId").is_none_or(|id| !page.hidden_child_id(id))
+            {
+                return Ok(Command::Allow {
+                    reply_filter: Some("targetInfo"),
+                });
+            }
+            if f.method == "Target.attachToTarget"
+                && text(&f.params, "targetId").is_some_and(|id| page.hidden_child_id(id))
+            {
+                return Ok(Command::Refuse {
+                    reason: "surface.protected",
+                });
+            }
+        }
+        if !page.needs_projection() {
             let reply_filter = if !page.root_sealed() {
                 None
             } else if let Some(filter) = super::sealed::metadata_filter(&f.method) {

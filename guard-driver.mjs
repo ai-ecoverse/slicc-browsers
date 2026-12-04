@@ -87,6 +87,7 @@ const rawSteps = new Set([
   'historyLock',
   'sealedAttach',
   'failedReadDocument',
+  'failedChild',
   'extensionFrame',
   'extensionWorld',
   'frameRead',

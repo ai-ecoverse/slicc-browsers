@@ -71,10 +71,11 @@ async function pageDecision(reader, catalog, info, observed, targetURLOnly, insp
 async function readIframeDecision(unguarded, catalog, info, options, frameBlocked) {
   if (!catalog || info?.type !== 'iframe') return false;
   if (options.overblockOrdinaryFrames) return true;
+  const inheriting = typeof info.url === 'string' && catalog.inheriting(info.url);
   const attached = await unguarded
     .send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
     .catch(() => null);
-  if (!attached?.sessionId) return false;
+  if (!attached?.sessionId) return inheriting;
   try {
     const tree = await timedSend(
       unguarded,
@@ -86,7 +87,8 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
     ).catch(() => null);
     const frame = tree?.frameTree?.frame;
     const committed = frame && (frame.url || frame.loaderId);
-    if (committed && info.url && catalog.inheriting(info.url) && catalog.inheriting(frame.url)) {
+    if (committed && inheriting && catalog.inheriting(frame.url)) {
+      if (frame.id !== info.targetId || !frame.loaderId) return true;
       const own = await unguarded
         .send(
           'Runtime.evaluate',
@@ -94,18 +96,36 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
           attached.sessionId
         )
         .catch(() => null);
-      const ok = !own?.exceptionDetails && typeof own?.result?.value === 'string';
+      const ok =
+        !own?.exceptionDetails &&
+        typeof own?.result?.value === 'string' &&
+        own.result.value.length > 0;
+      const again = await timedSend(
+        unguarded,
+        'Page.getFrameTree',
+        {},
+        attached.sessionId,
+        1500,
+        'verify iframe origin read'
+      ).catch(() => null);
+      const current = again?.frameTree?.frame;
+      if (
+        current?.id !== frame.id ||
+        current.loaderId !== frame.loaderId ||
+        current.url !== frame.url
+      )
+        return true;
       options.originReads.record(frame, ok);
       const blocked = catalog.frame({
         ...frame,
         type: 'iframe',
-        originRead: ok ? 'ok' : 'failed',
+        originRead: options.originReads.read(frame) ?? (ok ? 'ok' : 'failed'),
         contextOrigin: ok ? own.result.value : undefined,
       });
       frameBlocked.set(frame.id, blocked);
       return blocked;
     }
-    if (!tree?.frameTree?.frame) return catalog.target(info);
+    if (!tree?.frameTree?.frame) return inheriting || catalog.target(info);
     const blocked = catalog.frame({
       ...frame,
       url: info.url,
@@ -205,7 +225,12 @@ function sealedPlaceholder(frame, catalog) {
     id: frame.id,
     parentId: frame.parentId,
     ...(frame.loaderId ? { loaderId: frame.loaderId } : {}),
-    url: frame.url,
+    url:
+      frame.originRead === 'failed'
+        ? catalog.inheriting(frame.url)
+          ? (frame.url ?? '').split(/[?#]/)[0]
+          : ''
+        : frame.url,
     securityOrigin: '',
     ...(frame.unreachableUrl ? { unreachableUrl: origin } : {}),
   };
@@ -235,8 +260,18 @@ function frameProtection(tree, catalog, options, ids = new Map(), nested = false
 function scrubFrameTree(tree, ids, options, catalog) {
   const children = (tree.childFrames ?? []).flatMap((child) => {
     const visible = scrubFrameTree(child, ids, options, catalog);
-    if (catalog?.sealed({ ...child.frame, type: 'iframe' }))
-      return [{ frame: sealedPlaceholder(child.frame, catalog), childFrames: visible.childFrames }];
+    const facts = {
+      ...child.frame,
+      type: 'iframe',
+      originRead: options.originReads?.read(child.frame) ?? child.frame.originRead,
+    };
+    if (catalog?.sealed(facts))
+      return [
+        {
+          frame: sealedPlaceholder(facts, catalog),
+          childFrames: facts.originRead === 'failed' ? [] : visible.childFrames,
+        },
+      ];
     if (!ids.get(child.frame.id)) return [visible];
     if (!options.bareFrameNodes) return visible.childFrames;
     const origin = child.frame.securityOrigin;
@@ -3094,7 +3129,8 @@ export function emulatedGuard(browser, options = {}) {
   let client = guard.client;
   if (options.signInHold) client = applySignInHold(client, browser, options);
   if (options.cookiePlant) client = applyCookiePlant(client, options);
-  if (!options.protectedFrameDrivable && client === guard.client) return guard;
+  if (!options.protectedFrameDrivable && !options.originReadFault && client === guard.client)
+    return guard;
   return {
     ...guard,
     client,

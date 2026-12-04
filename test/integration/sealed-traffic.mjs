@@ -125,7 +125,9 @@ export function originReadEvidence(source) {
   const failures = new Map();
   return {
     record(frame, ok) {
-      if (frame.id && frame.loaderId && !ok) failures.set(frame.id, frame.loaderId);
+      if (!frame.id || !frame.loaderId) return;
+      if (!ok) failures.set(frame.id, frame.loaderId);
+      else if (failures.get(frame.id) === frame.loaderId) failures.delete(frame.id);
     },
     read(frame) {
       return frame.loaderId && failures.get(frame.id) === frame.loaderId

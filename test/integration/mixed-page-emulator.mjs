@@ -61,7 +61,7 @@ export function closeMixedPage(client) {
 }
 
 export function mixedPageAdapter(browser, options, sessions, redactor = maskRaster) {
-  if (!options.protectedFrameDrivable) return null;
+  if (!options.protectedFrameDrivable && !options.originReadFault) return null;
   const e = engine({ extraOrigins: options.extraOrigins ?? [] });
   const reader = browser.unguarded,
     casts = new Map(),
@@ -165,6 +165,10 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           await send('Target.detachFromTarget', { sessionId: childSession });
         }
       }
+      for (const f of frames) {
+        const state = options.originReads?.read(f);
+        if (state) f.originRead = state;
+      }
       const frameOwners = new Map();
       for (const frame of measure ? frames.slice(1) : []) {
         if (frame.parentId !== root.id) continue;
@@ -205,6 +209,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         revision,
       });
       const addressed = {
+        captureBlanking: options.captureBlanking === true,
         level: 'page',
         visibility: 'public',
         sessionId: session,
@@ -250,7 +255,11 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           if (owner) addressed.hit = { ...receipt(owner), ...measure };
         }
       }
-      return { page, addressed, mixed: e.page(page).mixed, receipt, visual };
+      const verdict = e.page(page);
+      const failedChild = frames.some(
+        (f) => f.parentId && f.originRead === 'failed' && verdict.frames[f.id]?.sealed
+      );
+      return { page, addressed, mixed: verdict.mixed, failedChild, receipt, visual };
     } finally {
       await send('Target.detachFromTarget', { sessionId: privateSession });
     }
@@ -266,9 +275,12 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     }
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
+    if (!session || !sessions.has(session)) return forward();
+    const document =
+      options.originReadFault &&
+      ['DOM.getDocument', 'Accessibility.getFullAXTree'].includes(method);
     if (
-      !session ||
-      !sessions.has(session) ||
+      !document &&
       !(captures.has(method) || method.startsWith('Input.dispatch') || method === 'Fetch.enable')
     )
       return forward();
@@ -281,6 +293,31 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             ? 'capture'
             : undefined;
     const before = await observe(session, measure);
+    if (document) {
+      if (!before.failedChild) return forward();
+      const bind = (state) => {
+        if (method === 'Accessibility.getFullAXTree') {
+          const target = state.page.frames.find((f) => f.id === p.frameId);
+          required(target);
+          state.addressed.frame = state.receipt(target);
+        }
+        return state;
+      };
+      reject(e.command({ method, params: p, ...bind(before) }));
+      const result = await forward();
+      const after = await observe(session);
+      required(after.page.revision === before.page.revision);
+      const filtered = e.reply({
+        method,
+        params: p,
+        result,
+        ...bind(after),
+        observed: { mixed: before.mixed, revision: before.page.revision },
+      });
+      reject(filtered);
+      return filtered.result;
+    }
+    if (!options.protectedFrameDrivable && !before.failedChild) return forward();
     reject(e.command({ method, params: p, ...before }));
     if (method === 'Page.startScreencast') casts.set(session, { ...before, params: p });
     if (method === 'Fetch.enable') {
@@ -288,7 +325,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       subscriptions.add(session);
     }
     const result = await forward(
-      method === 'Page.captureScreenshot' && before.mixed ? surfaceParams(p, before.visual) : p
+      method === 'Page.captureScreenshot' && (before.mixed || before.failedChild)
+        ? surfaceParams(p, before.visual)
+        : p
     );
     if (!captures.has(method)) return result;
     const after = await observe(session, 'capture');
@@ -296,7 +335,14 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       mixed: before.mixed || after.mixed || before.page.revision !== after.page.revision,
       revision: before.page.revision,
     };
-    const masked = e.reply({ method, params: p, result, page: after.page, observed });
+    const masked = e.reply({
+      method,
+      params: p,
+      result,
+      page: after.page,
+      addressed: after.addressed,
+      observed,
+    });
     reject(masked);
     if (method === 'Page.captureScreenshot' && masked.result.rects)
       return { ...result, data: await redactor(result.data, masked.result.rects) };

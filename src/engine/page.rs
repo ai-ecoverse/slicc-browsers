@@ -1,5 +1,6 @@
 use super::{has, DocumentClass, DocumentEvidence, Engine, OriginRead, Role, UrlClass};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -231,6 +232,7 @@ pub(super) struct Placed<'a> {
     pub class: DocumentClass,
     pub foreign_extension: bool,
     pub failed_read: bool,
+    pub failed_child: bool,
     pub unplaced_positive: bool,
     pub initial_document: bool,
 }
@@ -279,11 +281,47 @@ impl Partition<'_> {
             .is_some_and(|p| p.class.sealed)
     }
 
+    pub(super) fn failed_child_present(&self) -> bool {
+        self.frames.values().any(|p| p.failed_child)
+    }
+    pub(super) fn below_failed_child(&self, p: &Placed<'_>) -> bool {
+        let mut next = Some(p);
+        while let Some(frame) = next {
+            if frame.failed_child {
+                return true;
+            }
+            next = frame
+                .facts
+                .parent_id
+                .as_deref()
+                .and_then(|id| self.frames.get(id));
+        }
+        false
+    }
+    pub(super) fn needs_projection(&self) -> bool {
+        self.mixed() || self.failed_child_present()
+    }
+    pub(super) fn hidden_session(&self, facts: &Value) -> bool {
+        facts.get("level").and_then(Value::as_str) == Some("child")
+            && [facts.pointer("/frame/frameId"), facts.get("targetId")]
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .any(|id| self.hidden_child_id(id))
+    }
+
+    pub(super) fn hidden_child_id(&self, id: &str) -> bool {
+        self.frames
+            .get(id)
+            .is_some_and(|p| self.below_failed_child(p))
+    }
+
     pub(super) fn mixed(&self) -> bool {
         !self.protected_root()
             && self.frames.values().any(|p| {
                 (p.class.protected || p.class.sealed)
                     && !p.foreign_extension
+                    && !p.failed_child
                     && Some(p.facts.id.as_str()) != self.root
             })
     }
@@ -409,6 +447,10 @@ impl Engine {
         locked: bool,
     ) -> Placed<'a> {
         let mut class = self.document_class(f, origin_read);
+        let failed_child = f.parent_id.is_some()
+            && origin_read == OriginRead::Failed
+            && self.inheriting(&f.url)
+            && class.sealed;
         class.sealed |= locked && f.parent_id.is_none() && f.kind.as_deref() != Some("iframe");
         let foreign_extension = !class.sealed
             && class
@@ -421,6 +463,7 @@ impl Engine {
             class,
             foreign_extension,
             failed_read: origin_read == OriginRead::Failed,
+            failed_child,
             unplaced_positive: false,
             initial_document,
         }

@@ -190,6 +190,17 @@ impl Engine {
             "Target.attachedToTarget" | "Target.detachedFromTarget"
         );
         if page.protected_root()
+            || page.hidden_session(c)
+            || (routed_child
+                && [
+                    &c["child"]["targetId"],
+                    &c["child"]["frameId"],
+                    &p["targetInfo"]["targetId"],
+                    &p["targetId"],
+                ]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .any(|id| page.hidden_child_id(id)))
             || bool_at(c, "guardPrivate")
             || super::client_tools::private_reference(p, c)
             || f.method == "Profiler.preciseCoverageDeltaUpdate"
@@ -314,7 +325,7 @@ impl Engine {
                 },
             );
         }
-        if !mixed {
+        if !page.needs_projection() {
             if recovery_pause {
                 return Ok(Event::Rewrite {
                     params: proof.projected_recovery(p, f.method == "Fetch.authRequired"),
@@ -327,7 +338,7 @@ impl Engine {
             }
             return Ok(delivery());
         }
-        if !proof.current() || !bool_at(&c["observed"], "mixed") {
+        if !proof.current() || c["observed"]["mixed"].as_bool() != Some(mixed) {
             return Ok(withhold());
         }
         let Some((class, arg)) = rule(EVENTS, &f.method) else {
@@ -473,9 +484,9 @@ impl Engine {
                     page: f.page.clone(),
                     observed: Some(Observation {
                         revision: f.page.revision.clone().unwrap_or_default(),
-                        mixed: true,
+                        mixed,
                     }),
-                    addressed: Value::Null,
+                    addressed: c.clone(),
                 })?;
                 return Ok(match projected {
                     Reply::Result { result } => Event::Rewrite { params: result },

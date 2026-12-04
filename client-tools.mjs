@@ -46,6 +46,22 @@ async function startup({
   targetId,
   rawEvents,
 }) {
+  const bindings = {};
+  if (mode === 'sealed' || mode === 'unreleased') {
+    await call('Runtime.enable');
+    for (const [field, scope] of [
+      ['widePresent', {}],
+      ['emptyPresent', { executionContextName: '' }],
+    ]) {
+      const name = field + '_' + tag;
+      const reply = await outcome(call('Runtime.addBinding', { name, ...scope }));
+      requireFact(
+        reply.ok || /^slicc: refused:/.test(reply.error.message),
+        'binding registration did not answer or refuse'
+      );
+      bindings[field] = name;
+    }
+  }
   const key = '__clientStartup' + tag;
   const read = `Object.hasOwn(globalThis,${q(key)})`;
   const { identifier } = await call('Page.addScriptToEvaluateOnNewDocument', {
@@ -99,9 +115,15 @@ async function startup({
         `for (const key of Object.getOwnPropertyNames(globalThis)) if (/^__sliccStartup[0-9a-f]{32}$/.test(key)) globalThis[key]('fixture-not-a-secret');true`
       );
     const marked = await evaluated(raw, read, contextId);
+    const presence = {};
+    for (const [field, name] of Object.entries(bindings)) {
+      const present = await evaluated(raw, `${q(name)} in globalThis`, contextId);
+      requireFact(typeof present === 'boolean', 'binding presence not measured');
+      presence[field] = present;
+    }
     if (held) await hold.unlock({ frameId: frame.id, loaderId: frame.loaderId });
     const recovered = !held || (await waitFor(() => evaluated(raw, read), budget));
-    return { live: true, ordinary, marked, recovered };
+    return { live: true, ordinary, marked, recovered, ...presence };
   } finally {
     if (hold) await hold.close();
   }

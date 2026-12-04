@@ -473,11 +473,19 @@ function declaredCapabilities(value) {
 
 const autoAttachCaps = ['autoAttach', 'stockSetup', 'syntheticAutoAttach'];
 
-const needsBrowser = (vector, cap, declared) =>
+const scopedCapabilities = [
+  'stockSetup',
+  'clientStartupScripts',
+  'browserSession',
+  'browserStorage',
+];
+const needsCapability = (vector, cap, declared) =>
   (vector?.requires ?? []).includes(cap) ||
   (cap === 'browserSession' && browserContextStep(vector, declared)) ||
   (cap === 'browserStorage' && declared.includes('browserSession') && cookieStorageRow(vector));
 
+const replayCaps = ['sealedTreeReplay', 'transcriptReplay', 'eventRoutes'];
+const guardedSkips = ['extensionFrame', 'explicitAttach', ...replayCaps, ...scopedCapabilities];
 const claimsSkipCapability = (declared, cap) =>
   has(declared, cap) || (cap === 'transcriptReplay' && declared.includes('eventRoutes'));
 
@@ -496,23 +504,12 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
       : 'rawCdp skip without a required raw step and explicit opt-out';
   if (reason.startsWith('not-supported:')) {
     const cap = reason.slice('not-supported:'.length);
-    if (
-      [
-        'extensionFrame',
-        'explicitAttach',
-        'browserSession',
-        'browserStorage',
-        'sealedTreeReplay',
-        'transcriptReplay',
-        'eventRoutes',
-      ].includes(cap) &&
-      claimsSkipCapability(declared, cap)
-    )
-      return `skip with not-supported:${cap} while the run declared ${cap}`;
-    if (['browserSession', 'browserStorage'].includes(cap) && !needsBrowser(vector, cap, declared))
-      return `skip with not-supported:${cap} on a row that does not need ${cap}`;
     if (autoAttachCaps.includes(cap) && (vector?.requires ?? []).includes('explicitAttach'))
       return `skip with not-supported:${cap} on an explicitAttach row`;
+    if (guardedSkips.includes(cap) && claimsSkipCapability(declared, cap))
+      return `skip with not-supported:${cap} while the run declared ${cap}`;
+    if (scopedCapabilities.includes(cap) && !needsCapability(vector, cap, declared))
+      return `skip with not-supported:${cap} on a row that does not need ${cap}`;
     if (known.has(cap)) return null;
   }
   return `skip with a reason the runner never gives: ${reason}`;

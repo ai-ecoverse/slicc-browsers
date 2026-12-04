@@ -27,8 +27,11 @@ pub(super) fn pixels(method: &str) -> bool {
     )
 }
 
-pub(super) fn interval_sensitive(method: &str) -> bool {
-    structured_read(method)
+pub(super) fn interval_sensitive(method: &str, params: &Value) -> bool {
+    (method == "DOM.setFileInputFiles"
+        && params.get("objectId").is_some()
+        && params.get("backendNodeId").is_some())
+        || structured_read(method)
         || pixels(method)
         || matches!(
             method,
@@ -272,7 +275,19 @@ impl Proof<'_, '_> {
                 .is_some_and(|h| {
                     h["subtype"] == "node"
                         && h["backendNodeId"] == p["backendNodeId"]
+                        && h["published"] == true
                         && self.placed_backend_node(h)
+                        && self.facts["fileInputReceiver"]["backendNodeId"] == h["backendNodeId"]
+                        && [
+                            "objectId",
+                            "uniqueId",
+                            "sessionId",
+                            "revision",
+                            "frameId",
+                            "loaderId",
+                        ]
+                        .iter()
+                        .all(|k| same(&self.facts["fileInputReceiver"], h, k))
                 });
         let safe = (self.owning_node(p) || file_aliases)
             && keys(p, spec)

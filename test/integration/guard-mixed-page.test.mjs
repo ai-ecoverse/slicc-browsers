@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { WebSocket } from 'ws';
 import { childFamily } from '../../failed-child-checks.mjs';
@@ -144,6 +146,7 @@ test('root stock protocol selectors bind to the current realm and independently 
   });
   f.browser.client.events = [created(41, true), created(99, true, 'child'), created(43, false)];
   f.browser.client.send = async (m, p) => {
+    if (m === 'Page.getFrameTree') return f.browser.unguarded.send(m, {}, 'private');
     assert.equal(m, 'DOM.describeNode');
     return { node: { backendNodeId: p.objectId === 'input' ? 11 : 92 } };
   };
@@ -226,6 +229,161 @@ test('root stock protocol selectors bind to the current realm and independently 
   });
   await assert.rejects(call('DOM.getContentQuads', { objectId: 'input' }), /slicc: refused/);
   assert.equal(sent, before);
+});
+
+test('Puppeteer file selectors must still name the same ordinary input before a fixture file is delivered', async () => {
+  const f = fixtureAdapter(top, {}),
+    client = f.browser.client,
+    reader = f.browser.unguarded,
+    send = reader.send.bind(reader),
+    fixture = new URL('./fixtures/stock-upload.txt', import.meta.url),
+    file = fileURLToPath(fixture),
+    effects = new Map();
+  let mapped = 11,
+    rootLoader = 'L1',
+    routeLoader = 'L1',
+    duringFrame,
+    forwards = 0;
+  const realm = (id, uniqueId) => ({
+    method: 'Runtime.executionContextCreated',
+    sessionId: 'client',
+    params: {
+      context: { id, uniqueId, origin: top, auxData: { isDefault: true, frameId: 'root' } },
+    },
+  });
+  f.setFault(true);
+  client.events = [realm(5, 'initial')];
+  reader.send = async (m, p, s) => {
+    if (m === 'DOM.getDocument')
+      return {
+        root: {
+          nodeId: 1,
+          backendNodeId: 10,
+          nodeName: '#document',
+          nodeType: 9,
+          children: [
+            { nodeId: 2, backendNodeId: 11, nodeName: 'INPUT', nodeType: 1 },
+            { nodeId: 3, backendNodeId: 12, nodeName: 'INPUT', nodeType: 1 },
+            {
+              nodeId: 4,
+              backendNodeId: 13,
+              nodeName: 'IFRAME',
+              nodeType: 1,
+              frameId: 'child',
+              contentDocument: {
+                nodeId: 5,
+                backendNodeId: 14,
+                nodeType: 9,
+                nodeName: '#document',
+                children: [{ nodeId: 6, backendNodeId: 91, nodeName: 'INPUT', nodeType: 1 }],
+              },
+            },
+          ],
+        },
+      };
+    const r = await send(m, p, s);
+    if (m === 'Page.getFrameTree') r.frameTree.frame.loaderId = rootLoader;
+    return r;
+  };
+  client.send = async (m, p) => {
+    if (m === 'DOM.describeNode') {
+      assert.ok(['issued', 'unpublished'].includes(p.objectId));
+      return { node: { backendNodeId: mapped, nodeName: 'INPUT' } };
+    }
+    assert.equal(m, 'Page.getFrameTree');
+    duringFrame?.();
+    return { frameTree: { frame: { id: 'root', loaderId: routeLoader, url: top + '/doc' } } };
+  };
+  const issue = () =>
+    f.adapter.command(
+      'Runtime.evaluate',
+      { expression: 'document.querySelector("input")', contextId: 5 },
+      'client',
+      async () => ({ result: { type: 'object', subtype: 'node', objectId: 'issued' } })
+    );
+  await issue();
+  const described = await f.adapter.command(
+    'DOM.describeNode',
+    { objectId: 'issued' },
+    'client',
+    async () => ({ node: { backendNodeId: 11, nodeName: 'INPUT' } })
+  );
+  const pair = { objectId: 'issued', backendNodeId: described.node.backendNodeId, files: [file] },
+    upload = (params = pair, session = 'client') =>
+      f.adapter.command('DOM.setFileInputFiles', params, session, async (actual) => {
+        forwards++;
+        assert.deepEqual(actual.files, [file]);
+        const contents = await readFile(fixture, 'utf8');
+        effects.set(actual.backendNodeId, { name: 'stock-upload.txt', contents });
+        return {};
+      });
+  try {
+    assert.deepEqual(await upload(), {});
+    assert.equal(forwards, 1);
+    assert.deepEqual(effects.get(11), {
+      name: 'stock-upload.txt',
+      contents: 'ordinary root upload\n',
+    });
+    effects.clear();
+    const refused = async (params = pair, session = 'client') => {
+      await assert.rejects(upload(params, session), /slicc: refused/);
+      assert.equal(forwards, 1);
+      assert.equal(effects.size, 0);
+    };
+    await refused({ ...pair, backendNodeId: 12 });
+    await refused({ ...pair, backendNodeId: 91 });
+    await refused({ ...pair, objectId: 'missing' });
+    await assert.rejects(
+      f.adapter.command(
+        'Runtime.evaluate',
+        { expression: 'document.querySelector("input")', contextId: 5 },
+        'client',
+        async () => ({ result: { subtype: 'node', objectId: 'unpublished' } })
+      ),
+      /slicc: refused/
+    );
+    await refused({ ...pair, objectId: 'unpublished' });
+    let deniedSends = 0;
+    const pathRefusal = Error('fixture file rule');
+    await assert.rejects(
+      f.adapter.command('DOM.setFileInputFiles', pair, 'client', async (actual) => {
+        assert.deepEqual(actual.files, [file]);
+        deniedSends++;
+        throw pathRefusal;
+      }),
+      (e) => e === pathRefusal
+    );
+    assert.equal(deniedSends, 1);
+    assert.equal(effects.size, 0);
+    duringFrame = () => {
+      mapped = 12;
+    };
+    await refused();
+    duringFrame = undefined;
+    mapped = 12;
+    await refused();
+    mapped = 11;
+    routeLoader = 'new-route-loader';
+    await refused();
+    routeLoader = 'L1';
+    rootLoader = 'replaced-document';
+    await refused();
+    rootLoader = 'L1';
+    await issue();
+    client.events.push(
+      {
+        sessionId: 'client',
+        method: 'Runtime.executionContextDestroyed',
+        params: { executionContextId: 5 },
+      },
+      realm(5, 'new-realm')
+    );
+    await refused();
+    f.sessions.set('other', 'target');
+    await refused(pair, 'other');
+  } finally {
+    closeMixedPage(client);
+  }
 });
 
 test('DOM mutation delivery uses composition evidence, independently of Fetch request generations', async () => {

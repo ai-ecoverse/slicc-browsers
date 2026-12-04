@@ -566,7 +566,7 @@ impl Engine {
             || page.root_sealed()
             || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.needs_projection()
-            || (super::failed_child::interval_sensitive(&facts.method) && failed)
+            || (super::failed_child::interval_sensitive(&facts.method, &facts.params) && failed)
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
             || facts.observed.as_ref().is_none_or(|o| {
@@ -673,7 +673,7 @@ impl Engine {
             return Ok(projected);
         }
         if failed
-            && super::failed_child::interval_sensitive(&facts.method)
+            && super::failed_child::interval_sensitive(&facts.method, &facts.params)
             && !page.failed_child_present()
             && !(page.root_sealed() && super::sealed::metadata_filter(&facts.method).is_some())
         {
@@ -740,7 +740,7 @@ impl Engine {
             return Ok(refuse("reply.unprojectable"));
         }
         if page.failed_child_present()
-            && super::failed_child::interval_sensitive(&facts.method)
+            && super::failed_child::interval_sensitive(&facts.method, &facts.params)
             && !(root_sealed && tree)
             && facts.observed.is_none()
         {
@@ -750,7 +750,7 @@ impl Engine {
             if (tree
                 || o.mixed
                 || mixed
-                || (super::failed_child::interval_sensitive(&facts.method)
+                || (super::failed_child::interval_sensitive(&facts.method, &facts.params)
                     && (failed || page.failed_child_present())))
                 && (o.mixed != mixed
                     || o.revision.is_empty()
@@ -883,13 +883,18 @@ impl Engine {
                 super::Command::Allow {
                     reply_filter: Some("ordinaryNodeAck"),
                 } => {
-                    return Ok(if facts.result.as_object().is_some_and(|v| v.is_empty()) {
-                        Reply::Result {
-                            result: facts.result,
-                        }
-                    } else {
-                        refuse("reply.unprojectable")
-                    })
+                    let issued = &facts.addressed["dispatchedFileInputReceiver"];
+                    let live = &facts.addressed["fileInputReceiver"];
+                    let unchanged = issued == live && live.is_object();
+                    return Ok(
+                        if unchanged && facts.result.as_object().is_some_and(|v| v.is_empty()) {
+                            Reply::Result {
+                                result: facts.result,
+                            }
+                        } else {
+                            refuse("reply.unprojectable")
+                        },
+                    );
                 }
                 super::Command::Allow {
                     reply_filter: Some("ordinaryNodeDescription"),
@@ -1047,7 +1052,7 @@ impl Engine {
                 }
                 super::Command::Allow {
                     reply_filter: Some(f),
-                } if !super::failed_child::interval_sensitive(&facts.method)
+                } if !super::failed_child::interval_sensitive(&facts.method, &facts.params)
                     && !matches!(f, "targetInfo" | "targetInfos") =>
                 {
                     return Ok(proof.deliver(&facts).map_or_else(
@@ -1091,7 +1096,7 @@ impl Engine {
         }
         if !mixed
             && !(page.failed_child_present()
-                && super::failed_child::interval_sensitive(&facts.method))
+                && super::failed_child::interval_sensitive(&facts.method, &facts.params))
             && !(tree
                 && (page
                     .frames

@@ -560,6 +560,14 @@
           "type": "object",
           "description": "Guard-owned positive DOM node receipts keyed by public nodeId, bound to the request session, frame, loader and current revision. A query may start only from a verified ordinary node. Validate returned IDs against ordinary placements at release; 0 means no match."
         },
+        "dispatchedFileInputReceiver": {
+          "type": "object",
+          "description": "Keep the exact fileInputReceiver used to admit a paired file-input dispatch. The independently reverified receiver at delivery must still match it before releasing the empty acknowledgment."
+        },
+        "fileInputReceiver": {
+          "type": "object",
+          "description": "Guard-owned fresh receiver receipt only for simultaneous objectId and backendNodeId on DOM.setFileInputFiles. Verify the published object's actual backendNodeId independently on the requesting session, bound to the same current frame, loader, revision and unique realm. Compare to the separate backendNodes placement and repeat at delivery. A cached handle alone is not the current receiver check; a missing or disagreeing selector refuses without forwarding. File and path handling is unchanged."
+        },
         "backendNodes": {
           "type": "object",
           "description": "Positive DOM backend node receipts keyed by backendNodeId, bound independently to their owning document, loader, session and revision. A JavaScript handle's execution realm alone is not evidence that a DOM node belongs to that document. For a file input, a simultaneous objectId and backendNodeId must resolve to the same positively placed node at dispatch and delivery; the only successful acknowledgment is empty."

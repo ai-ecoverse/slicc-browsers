@@ -1,3 +1,5 @@
+import { bounded } from './failed-child-placement.mjs';
+
 export function documentNodes(node, frames, receipt) {
   const nodes = {},
     backendNodes = {};
@@ -59,6 +61,53 @@ export function sessionReceipts(browser, read) {
     if (map.get(session)?.rev !== rev) map.set(session, { rev, items: {} });
     return map.get(session).items;
   };
+  const measureNodes = async (state, p, session, readDocument) => {
+    const a = state.addressed,
+      root = state.page.frames[0],
+      h = p && store(handles, session, state.placementKey)[p.objectId];
+    const candidate =
+      h?.published === true &&
+      h.subtype === 'node' &&
+      h.objectId === p.objectId &&
+      Number.isSafeInteger(p.backendNodeId) &&
+      p.backendNodeId > 0 &&
+      h.backendNodeId === p.backendNodeId &&
+      h.frameId === root.id &&
+      h.loaderId === root.loaderId &&
+      h.sessionId === session;
+    const deadline = performance.now() + 1500,
+      wire = (method, params) =>
+        bounded(deadline, () => browser.client.send(method, params, session)).catch(() => null),
+      receiver = async () =>
+        (await wire('DOM.describeNode', { objectId: p.objectId, depth: 0 }))?.node?.backendNodeId;
+    const actual = candidate && (await receiver());
+    const doc = await (p ? bounded(deadline, readDocument) : readDocument());
+    a.backendNodes = documentNodes(doc.root, state.page.frames, state.receipt).backendNodes;
+    if (!candidate || actual !== h.backendNodeId) return;
+    const n = a.backendNodes[h.backendNodeId];
+    if (!n || n.frameId !== h.frameId || n.loaderId !== h.loaderId || n.sessionId !== session)
+      return;
+    const f = (await wire('Page.getFrameTree', {}))?.frameTree?.frame;
+    if (
+      f?.id !== root.id ||
+      f.loaderId !== root.loaderId ||
+      f.parentId !== root.parentId ||
+      f.url !== root.url ||
+      (await receiver()) !== actual
+    )
+      return;
+    if (
+      realms(browser.client.events ?? [], session, root).some(
+        (c) => c.id === h.id && c.uniqueId === h.uniqueId
+      )
+    )
+      a.fileInputReceiver = {
+        ...state.receipt(root),
+        uniqueId: h.uniqueId,
+        objectId: h.objectId,
+        backendNodeId: actual,
+      };
+  };
   const bind = async (state, m, p, session) => {
     const a = state.addressed,
       root = state.page.frames[0],
@@ -79,7 +128,10 @@ export function sessionReceipts(browser, read) {
           .map(([k, h]) => [k, { ...h, revision: r }])
       );
     a.nodes = current(frontend, currentNode);
-    a.objects = current(handles, (h) => h.subtype !== 'node' || currentNode(h));
+    a.objects = current(
+      handles,
+      (h) => h.published === true && (h.subtype !== 'node' || currentNode(h))
+    );
     const all = realms(browser.client.events ?? [], session, root),
       h = a.objects[p.objectId];
     state.liveWorlds = all.map((c) => c.uniqueId);
@@ -111,7 +163,7 @@ export function sessionReceipts(browser, read) {
       if (frame) a.frame = state.receipt(frame);
     }
   };
-  const save = async (state, m, p, result, session, before) => {
+  const save = async (state, m, p, result, session, before, provisional = false) => {
     const a = state.addressed,
       root = state.page.frames[0];
     if (m === 'DOM.getDocument' && result.root)
@@ -136,7 +188,9 @@ export function sessionReceipts(browser, read) {
           : null;
     if (!obj?.objectId) return;
     delete a.objects[obj.objectId];
-    delete store(handles, session, state.placementKey)[obj.objectId];
+    const entries = store(handles, session, state.placementKey),
+      pending = { published: false };
+    entries[obj.objectId] = pending;
     if (!a.realm || (!a.realm.isDefault && !a.confinedWorld)) return;
     let placement = a.frame,
       backendNodeId;
@@ -150,14 +204,26 @@ export function sessionReceipts(browser, read) {
       placement = a.backendNodes?.[backendNodeId];
       if (!placement || placement.frameId !== root.id) return;
     }
-    const stored = (store(handles, session, state.placementKey)[obj.objectId] = {
+    const stored = {
       ...a.realm,
       ...placement,
       objectId: obj.objectId,
       subtype: obj.subtype,
       backendNodeId,
-    });
+    };
     a.objects[obj.objectId] = stored;
+    const publish = (delivered) => {
+      const remote = m === 'DOM.resolveNode' ? delivered.object : delivered.result;
+      if (
+        handles.get(session)?.items === entries &&
+        entries[obj.objectId] === pending &&
+        remote?.objectId === obj.objectId &&
+        remote.subtype === obj.subtype
+      )
+        entries[obj.objectId] = stored;
+    };
+    if (provisional) return publish;
+    publish(result);
   };
-  return { bind, save };
+  return { bind, save, measureNodes };
 }

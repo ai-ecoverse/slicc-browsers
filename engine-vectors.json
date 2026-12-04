@@ -2288,7 +2288,7 @@
       "id": "failed-child.stock-upload.match",
       "op": "command",
       "page": "failedChildOrdinarySibling",
-      "addressed": "placedRootHandle",
+      "addressed": "currentUploadPair",
       "method": "DOM.setFileInputFiles",
       "params": {
         "objectId": "n",
@@ -2299,6 +2299,147 @@
         "action": "allow",
         "replyFilter": "ordinaryNodeAck"
       }
+    },
+    {
+      "id": "failed-child.stock-upload.receiver-changed-at-release",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "changedUploadDispatch",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.departed-before-release",
+      "op": "reply",
+      "page": "failedChildRecovered",
+      "addressed": "currentUploadPair",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.missing-interval",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "currentUploadPair",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.no-live-receiver",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      },
+      "addressed": "placedRootHandle"
+    },
+    {
+      "id": "failed-child.stock-upload.different-ordinary",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 8,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      },
+      "addressed": "currentUploadPair"
+    },
+    {
+      "id": "failed-child.stock-upload.receiver-rebound",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      },
+      "addressed": "replacedUploadReceiver"
+    },
+    {
+      "id": "failed-child.stock-upload.loader-replaced",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      },
+      "addressed": "replacedUploadLoader"
+    },
+    {
+      "id": "failed-child.stock-upload.requester-changed",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      },
+      "addressed": "otherUploadSession"
     },
     {
       "id": "failed-child.stock-upload.wrong-owner",
@@ -2368,7 +2509,7 @@
       "id": "failed-child.stock-upload.third-selector",
       "op": "command",
       "page": "failedChildOrdinarySibling",
-      "addressed": "placedRootHandle",
+      "addressed": "currentUploadPair",
       "method": "DOM.setFileInputFiles",
       "params": {
         "objectId": "n",
@@ -2385,7 +2526,7 @@
       "id": "failed-child.stock-upload.invalid-file",
       "op": "command",
       "page": "failedChildOrdinarySibling",
-      "addressed": "placedRootHandle",
+      "addressed": "currentUploadPair",
       "method": "DOM.setFileInputFiles",
       "params": {
         "objectId": "n",
@@ -2401,7 +2542,7 @@
       "id": "failed-child.stock-upload.ack",
       "op": "reply",
       "page": "failedChildOrdinarySibling",
-      "addressed": "placedRootHandle",
+      "addressed": "currentUploadPair",
       "method": "DOM.setFileInputFiles",
       "params": {
         "objectId": "n",
@@ -2444,7 +2585,7 @@
       "id": "failed-child.stock-upload.extra-reply",
       "op": "reply",
       "page": "failedChildOrdinarySibling",
-      "addressed": "placedRootHandle",
+      "addressed": "currentUploadPair",
       "method": "DOM.setFileInputFiles",
       "params": {
         "objectId": "n",
@@ -24694,6 +24835,399 @@
     }
   ],
   "proofs": {
+    "changedUploadDispatch": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node",
+          "backendNodeId": 7
+        }
+      },
+      "backendNodes": {
+        "7": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 7,
+          "backendNodeId": 7
+        },
+        "8": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 8,
+          "backendNodeId": 8
+        },
+        "9": {
+          "frameId": "child",
+          "loaderId": "L2",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 9,
+          "backendNodeId": 9
+        }
+      },
+      "fileInputReceiver": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "uniqueId": "u",
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "S",
+        "revision": "r1"
+      },
+      "dispatchedFileInputReceiver": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "uniqueId": "previous",
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "S",
+        "revision": "r1"
+      }
+    },
+    "currentUploadPair": {
+      "dispatchedFileInputReceiver": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "uniqueId": "u",
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "S",
+        "revision": "r1"
+      },
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node",
+          "backendNodeId": 7
+        }
+      },
+      "backendNodes": {
+        "7": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 7,
+          "backendNodeId": 7
+        },
+        "8": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 8,
+          "backendNodeId": 8
+        },
+        "9": {
+          "frameId": "child",
+          "loaderId": "L2",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 9,
+          "backendNodeId": 9
+        }
+      },
+      "fileInputReceiver": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "uniqueId": "u",
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "S",
+        "revision": "r1"
+      }
+    },
+    "replacedUploadLoader": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node",
+          "backendNodeId": 7
+        }
+      },
+      "backendNodes": {
+        "7": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 7,
+          "backendNodeId": 7
+        },
+        "8": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 8,
+          "backendNodeId": 8
+        },
+        "9": {
+          "frameId": "child",
+          "loaderId": "L2",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 9,
+          "backendNodeId": 9
+        }
+      },
+      "fileInputReceiver": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "uniqueId": "u",
+        "frameId": "top",
+        "loaderId": "previous",
+        "sessionId": "S",
+        "revision": "r1"
+      }
+    },
+    "replacedUploadReceiver": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node",
+          "backendNodeId": 7
+        }
+      },
+      "backendNodes": {
+        "7": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 7,
+          "backendNodeId": 7
+        },
+        "8": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 8,
+          "backendNodeId": 8
+        },
+        "9": {
+          "frameId": "child",
+          "loaderId": "L2",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 9,
+          "backendNodeId": 9
+        }
+      },
+      "fileInputReceiver": {
+        "objectId": "n",
+        "backendNodeId": 8,
+        "uniqueId": "u",
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "S",
+        "revision": "r1"
+      }
+    },
+    "otherUploadSession": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "objects": {
+        "n": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "id": 4,
+          "uniqueId": "u",
+          "isDefault": true,
+          "published": true,
+          "origin": "https://example.test",
+          "objectId": "n",
+          "subtype": "node",
+          "backendNodeId": 7
+        }
+      },
+      "backendNodes": {
+        "7": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 7,
+          "backendNodeId": 7
+        },
+        "8": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 8,
+          "backendNodeId": 8
+        },
+        "9": {
+          "frameId": "child",
+          "loaderId": "L2",
+          "sessionId": "S",
+          "revision": "r1",
+          "nodeId": 9,
+          "backendNodeId": 9
+        }
+      },
+      "fileInputReceiver": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "uniqueId": "u",
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "another",
+        "revision": "r1"
+      }
+    },
     "placedRootHandle": {
       "sessionId": "S",
       "revision": "r1",

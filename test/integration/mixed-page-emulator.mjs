@@ -13,7 +13,7 @@ import {
   verifiedResource,
 } from './failed-child-placement.mjs';
 import { auditDecision } from './failed-child-root-trace.mjs';
-import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
+import { sessionReceipts } from './failed-child-session.mjs';
 
 const headless = 'HeadlessExperimental.beginFrame';
 const captures = new Set([
@@ -172,7 +172,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
   const handles = sessionReceipts(browser, send);
-  async function observe(session, measure, needNodes = false, routeMethod) {
+  async function observe(session, measure, needNodes = false, routeMethod, filePair) {
     if (routeMethod) options.stockRouteAudit?.(routeMethod, session, 'observer-attach');
     const targetId = required(sessions.get(session)),
       measurementGeneration = generation(session);
@@ -372,10 +372,6 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const failedChild =
         !!unknown.length ||
         frames.some((f) => f.parentId && f.originRead === 'failed' && verdict.frames[f.id]?.sealed);
-      if (needNodes && failedChild) {
-        const doc = await send('DOM.getDocument', { depth: -1, pierce: true }, privateSession);
-        addressed.backendNodes = documentNodes(doc.root, frames, receipt).backendNodes;
-      }
       const stamp = {
         targetId,
         listed: targetInfos,
@@ -390,6 +386,10 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         visual,
         startGeneration,
       };
+      if (needNodes && failedChild)
+        await handles.measureNodes(stamp, filePair, session, () =>
+          send('DOM.getDocument', { depth: -1, pierce: true }, privateSession)
+        );
       views.set(session, stamp);
       return stamp;
     } finally {
@@ -545,7 +545,13 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       guarded &&
       (method.startsWith('DOM.') ||
         ['Runtime.callFunctionOn', 'Runtime.getProperties', 'Runtime.evaluate'].includes(method));
-    const before = await observe(session, measure, needNodes, method);
+    const filePair =
+      method === 'DOM.setFileInputFiles' &&
+      p.objectId !== undefined &&
+      p.backendNodeId !== undefined
+        ? p
+        : undefined;
+    const before = await observe(session, measure, needNodes, method, filePair);
     if (guarded && !specialized) {
       if (!document && !attribution && !before.failedChild) return forward();
       if (
@@ -605,14 +611,23 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         ['Page.getResourceContent', 'Page.searchInResource'].includes(method)
       )
         before.addressed.resource = resourceOwner(browser.client.events, session, p, before);
+      if (
+        filePair &&
+        (before.epoch !== (epochs.get(session) ?? 0) ||
+          before.startGeneration !== generation(session) ||
+          sessions.get(session) !== before.targetId)
+      )
+        throw Error(e.refusal('session.changed'));
       const admission = e.command({ method, params: p, ...before });
       auditDecision(options.failedChildAudit, 'dispatch', method, p, before, admission);
       if (admission.action === 'refuse')
         options.stockRouteAudit?.(method, session, 'admission-refused');
       reject(admission);
       const result = await forward(p);
-      const after = await observe(session, measure, needNodes);
+      const after = await observe(session, measure, needNodes, undefined, filePair);
       await handles.bind(after, method, p, session);
+      if (filePair)
+        after.addressed.dispatchedFileInputReceiver = before.addressed.fileInputReceiver;
       const deadline = intent?.deadline ?? performance.now() + 1500;
       if (
         intent?.lineage &&
@@ -661,11 +676,12 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           };
         }
       }
-      if (
+      const provisional =
         after.failedChild &&
-        ['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(method)
-      )
-        await handles.save(after, method, p, result, session, before);
+        ['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(method);
+      const publish = provisional
+        ? await handles.save(after, method, p, result, session, before, true)
+        : undefined;
       if (
         after.failedChild &&
         (after.epoch !== (epochs.get(session) ?? 0) ||
@@ -731,11 +747,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       if (filtered.action === 'refuse')
         options.stockRouteAudit?.(method, session, 'release-refused');
       reject(filtered);
-      if (
-        !after.failedChild ||
-        !['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(method)
-      )
-        await handles.save(after, method, p, filtered.result, session, before);
+      if (provisional) publish?.(filtered.result);
+      else await handles.save(after, method, p, filtered.result, session, before);
       return filtered.result;
     }
     if (!options.protectedFrameDrivable && !before.failedChild && !captures.has(method))

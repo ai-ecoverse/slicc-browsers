@@ -243,55 +243,94 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical
   };
 }
 
-test('ordinary stock tab startup measures the tab route, not a renderer, and keeps private page notices withheld', {
-  timeout: 4500,
-}, async () => {
-  const browser = nestedFake({ rootLoader: 'root-loader', physical: true }),
-    raw = browser.unguarded,
-    ordinary = 'https://ordinary.test/fixture';
-  const page = (await raw.send('Target.createTarget', { url: ordinary })).targetId;
-  const hidden = (await raw.send('Target.createTarget', { url: 'https://seven.sliccy.ai/fixture' }))
-    .targetId;
-  const routes = [],
-    original = raw.send.bind(raw);
-  raw.send = async (m, p, s) => {
-    if (m === 'Page.getFrameTree' && s) {
-      const info = (await original('Target.getTargetInfo', {}, s)).targetInfo;
-      if (info.type === 'tab') routes.push('renderer-read');
-    }
-    return original(m, p, s);
-  };
-  const guard = emulatedGuard(browser, {
-    protectedOrigins: catalog.protectedOrigins,
-    originReadFault: true,
-  });
-  const auto = { autoAttach: true, flatten: true, waitForDebuggerOnStart: true, filter: [{}] };
-  try {
-    assert.deepEqual(await guard.client.send('Target.setAutoAttach', auto), {});
-    const tab = (
-      await guard.client.waitEvent(
-        (e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.type === 'tab',
+for (const workerRules of [false, true])
+  test('ordinary stock tab startup measures the tab route, not a renderer, and keeps private page notices withheld, worker rules=' +
+    workerRules, {
+    timeout: 4500,
+  }, async () => {
+    const browser = nestedFake({ rootLoader: 'root-loader', physical: true }),
+      raw = browser.unguarded,
+      ordinary = 'https://ordinary.test/fixture';
+    const page = (await raw.send('Target.createTarget', { url: ordinary })).targetId;
+    const hidden = (
+      await raw.send('Target.createTarget', { url: 'https://seven.sliccy.ai/fixture' })
+    ).targetId;
+    const routes = [],
+      original = raw.send.bind(raw);
+    raw.send = async (m, p, s) => {
+      if (m === 'Page.getFrameTree' && s) {
+        const info = (await original('Target.getTargetInfo', {}, s)).targetInfo;
+        if (info.type === 'tab') routes.push('renderer-read');
+      }
+      return original(m, p, s);
+    };
+    const guard = emulatedGuard(browser, {
+      protectedOrigins: catalog.protectedOrigins,
+      originReadFault: true,
+      workerRules,
+      resumeUnexposed: workerRules,
+    });
+    const auto = { autoAttach: true, flatten: true, waitForDebuggerOnStart: true, filter: [{}] };
+    try {
+      assert.deepEqual(await guard.client.send('Target.setAutoAttach', auto), {});
+      const tab = (
+        await guard.client.waitEvent(
+          (e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.type === 'tab',
+          1000
+        )
+      ).params.sessionId;
+      assert.deepEqual(await guard.client.send('Target.setAutoAttach', auto, tab), {});
+      assert.deepEqual(await guard.client.send('Runtime.runIfWaitingForDebugger', {}, tab), {});
+      const event = await guard.client.waitEvent(
+        (e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.targetId === page,
         1000
-      )
-    ).params.sessionId;
-    assert.deepEqual(await guard.client.send('Target.setAutoAttach', auto, tab), {});
-    assert.deepEqual(await guard.client.send('Runtime.runIfWaitingForDebugger', {}, tab), {});
-    const event = await guard.client.waitEvent(
-      (e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.targetId === page,
-      1000
-    );
-    assert.equal(event.sessionId, tab);
-    browser.client.events.push({ method: 'Page.loadEventFired', params: { timestamp: 4742 } });
-    await guard.client.waitEvent((e) => e.params?.timestamp === 4742, 1000);
-    assert.equal(
-      guard.client.events.some((e) => e.params?.targetInfo?.targetId === hidden),
-      false
-    );
-    assert.deepEqual(routes, []);
-  } finally {
-    await guard.stop();
-  }
-});
+      );
+      assert.equal(event.sessionId, tab);
+      browser.client.events.push({ method: 'Page.loadEventFired', params: { timestamp: 4742 } });
+      await guard.client.waitEvent((e) => e.params?.timestamp === 4742, 1000);
+      assert.equal(
+        guard.client.events.some((e) => e.params?.targetInfo?.targetId === hidden),
+        false
+      );
+      assert.deepEqual(routes, []);
+    } finally {
+      await guard.stop();
+    }
+  });
+
+for (const workerRules of [false, true])
+  test(
+    'an unpublished tab notice cannot authorize child setup, worker rules=' + workerRules,
+    async () => {
+      const browser = nestedFake({ rootLoader: 'loader', physical: true });
+      await browser.unguarded.send('Target.createTarget', {
+        url: 'https://ordinary.test/unpublished',
+      });
+      const guard = emulatedGuard(browser, {
+        originReadFault: true,
+        protectedOrigins: catalog.protectedOrigins,
+        protectedHosts: ['ordinary.test'],
+        workerRules,
+        resumeUnexposed: workerRules,
+      });
+      try {
+        await guard.client.send('Target.setAutoAttach', {
+          autoAttach: true,
+          flatten: true,
+          waitForDebuggerOnStart: true,
+        });
+        browser.client.events.push({ method: 'Page.loadEventFired', params: { timestamp: 3141 } });
+        await guard.client.waitEvent((e) => e.params?.timestamp === 3141, 1500);
+        assert.ok(browser.client.events.some((e) => e.params?.targetInfo?.type === 'tab'));
+        assert.equal(
+          guard.client.events.some((e) => e.params?.targetInfo?.type === 'tab'),
+          false
+        );
+      } finally {
+        await guard.stop();
+      }
+    }
+  );
 
 for (const workerRules of [false, true])
   for (const order of ['reply-first', 'notice-first'])

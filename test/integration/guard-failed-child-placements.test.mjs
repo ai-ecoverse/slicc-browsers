@@ -55,6 +55,8 @@ test('tab startup uses only a current published root-level tab, existing setup s
     aa = 'Target.setAutoAttach',
     shape = { autoAttach: true, flatten: true, waitForDebuggerOnStart: true };
   await assert.rejects(call(resume, {}), /refused/);
+  publishedTab(tabs, s, client, ev, ev);
+  assert.equal(tabs.size, 0);
   client.events.push(ev);
   publishedTab(tabs, s, client, ev, ev);
   assert.deepEqual(await call(aa, shape), {});
@@ -68,6 +70,27 @@ test('tab startup uses only a current published root-level tab, existing setup s
   ])
     await assert.rejects(call(m, p), /refused/);
   assert.equal(count, 2);
+  const failure = Object.assign(Error('ordinary backend declined startup'), {
+    cdp: { code: -32601 },
+  });
+  let rejected = 0;
+  await assert.rejects(
+    call(aa, shape, async () => {
+      rejected++;
+      throw failure;
+    }),
+    (e) => e === failure
+  );
+  assert.equal(rejected, 1);
+  const foreign = {
+    ...ev,
+    sessionId: 'unrelated-parent',
+    params: { sessionId: 'unpublished', targetInfo: tab },
+  };
+  client.events.push(foreign);
+  publishedTab(tabs, s, client, foreign, foreign);
+  assert.equal(tabs.has('unpublished'), false);
+  assert.equal(s.has('unpublished'), false);
   policy.url = () => true;
   await assert.rejects(call(resume, {}), /refused/);
   policy.url = () => false;
@@ -79,6 +102,18 @@ test('tab startup uses only a current published root-level tab, existing setup s
     call(resume, {}, async () => ({ notAnAck: true })),
     /refused/
   );
+  await assert.rejects(
+    call(resume, {}, async () => {
+      client.events.push({
+        method: 'Target.targetInfoChanged',
+        params: { targetInfo: { ...tab, url: 'about:blank' } },
+      });
+      return {};
+    }),
+    /refused/
+  );
+  client.events.push(ev);
+  publishedTab(tabs, s, client, ev, ev);
   await assert.rejects(
     call(resume, {}, async () => {
       client.events.push({ method: 'Target.detachedFromTarget', params: { sessionId: sid } });
@@ -240,6 +275,147 @@ test('an unanswered tree or a frame-tree reply spanning a commit cannot select a
   });
   await assert.rejects(p.select(b), /incomplete/);
 });
+test('an already published page can supply one fresh frame-tree receipt, not a replacement identity', async () => {
+  const root = {
+      id: 'frame',
+      loaderId: 'L',
+      url: 'https://row.test/fixture',
+      origin: 'https://row.test',
+      verify: async () => true,
+    },
+    p = publishedStockPage('T', root),
+    pg = Object.assign(new EventEmitter(), { url: () => root.url, isClosed: () => false }),
+    ctx = Object.assign(new EventEmitter(), { pages: () => [pg] }),
+    browser = { contexts: () => [ctx] };
+  const event = (method, params) => p.event({ sessionId: 'parent', method, params });
+  event('Target.attachedToTarget', {
+    sessionId: 's',
+    targetInfo: { type: 'page', targetId: 'T', url: root.url },
+  });
+  event('Target.targetInfoChanged', { targetInfo: { type: 'page', targetId: 'T', url: root.url } });
+  for (const m of ['Page.enable', 'Runtime.enable']) p.request(m, {}, 's')({});
+  const created = (id, def) =>
+    p.event({
+      sessionId: 's',
+      method: 'Runtime.executionContextCreated',
+      params: {
+        context: {
+          id,
+          uniqueId: 'u' + id,
+          origin: root.origin,
+          auxData: { frameId: root.id, isDefault: def },
+        },
+      },
+    });
+  created(1, true);
+  let reads = 0;
+  const found = await p.wait(
+    browser,
+    undefined,
+    async (sid) => {
+      reads++;
+      assert.equal(sid, 's');
+      return { frameTree: { frame: root } };
+    },
+    500
+  );
+  assert.equal(found.page, pg);
+  assert.equal(reads, 1);
+  created(1, false);
+  assert.equal(found.valid(), false);
+  created(2, true);
+  const next = await p.select(browser);
+  p.request('Page.disable', {}, 's')({});
+  assert.equal(next.valid(), false);
+  p.event({ sessionId: 's', method: 'Page.navigatedWithinDocument', params: { frameId: root.id } });
+  await assert.rejects(p.select(browser), /incomplete/);
+});
+test('stock identity bounds and duplicate events fail closed', async () => {
+  const root = {
+    id: 'r',
+    loaderId: 'L',
+    url: 'https://row.test/',
+    origin: 'https://row.test',
+    verify: async () => true,
+  };
+  for (const mode of ['overflow', 'duplicate', 'many-pages']) {
+    const p = publishedStockPage('T', root);
+    const page = () =>
+      Object.assign(new EventEmitter(), {
+        isClosed: () => false,
+        url: () => root.url + 'unrelated',
+      });
+    const ctx = Object.assign(new EventEmitter(), {
+      pages: () => Array.from({ length: mode === 'many-pages' ? 66 : 1 }, page),
+    });
+    for (let i = 0; i < (mode === 'overflow' ? 66 : 2); i++) {
+      const id = mode === 'duplicate' ? 'duplicate' : 's' + i;
+      p.event({
+        method: 'Target.attachedToTarget',
+        params: {
+          sessionId: id,
+          targetInfo: { targetId: 't' + i, type: 'page', url: root.url + 'other' },
+        },
+      });
+    }
+    await assert.rejects(
+      p.wait({ contexts: () => [ctx] }, undefined, undefined, 1000),
+      /incomplete/
+    );
+    assert.equal(ctx.listenerCount('page'), 0);
+  }
+});
+
+test('a selection deadline cancels a pending fixture verification without starting a later tree read', async () => {
+  const gate = Promise.withResolvers(),
+    entered = Promise.withResolvers(),
+    root = {
+      id: 'f',
+      loaderId: 'L',
+      url: 'https://row.test/',
+      origin: 'https://row.test',
+      verify: () => {
+        entered.resolve();
+        return gate.promise;
+      },
+    },
+    p = publishedStockPage('T', root),
+    page = Object.assign(new EventEmitter(), { isClosed: () => false, url: () => root.url }),
+    context = Object.assign(new EventEmitter(), { pages: () => [page] });
+  p.event({
+    method: 'Target.attachedToTarget',
+    params: { sessionId: 's', targetInfo: { type: 'page', targetId: 'T', url: root.url } },
+  });
+  for (const m of ['Page.enable', 'Runtime.enable']) p.request(m, {}, 's')({});
+  p.event({
+    sessionId: 's',
+    method: 'Runtime.executionContextCreated',
+    params: {
+      context: {
+        id: 7,
+        uniqueId: 'U',
+        origin: root.origin,
+        auxData: { frameId: root.id, isDefault: true },
+      },
+    },
+  });
+  let sent = 0;
+  const wait = p.wait(
+    { contexts: () => [context] },
+    undefined,
+    async () => {
+      sent++;
+      return { frameTree: { frame: root } };
+    },
+    20
+  );
+  await entered.promise;
+  await assert.rejects(wait, /incomplete/);
+  gate.resolve(true);
+  await new Promise((done) => setImmediate(done));
+  assert.equal(sent, 0);
+});
+
 test('stock bridge cleanup cannot close a borrowed runner connection', async () => {
   let closed = false;
   const c = {
@@ -387,7 +563,13 @@ test('stock stage evidence distinguishes creation, public event, transport and u
     const stock = await trace.stock(
       { leg: 'guarded', client, targetId: 'target' },
       backend,
-      async ({ client: wire, rootContextDelivered }) => {
+      async ({ client: wire, rootContextDelivered, pagePremise }) => {
+        pagePremise({
+          candidates: 1,
+          sessions: 1,
+          urlBound: true,
+          extraneous: 'fixture-private-data',
+        });
         await wire.send('Runtime.enable', {}, s);
         backend.events.push(ev);
         if (phase !== 'backend') client.events.push(ev);
@@ -614,11 +796,18 @@ test('stock diagnostic failures are capped method/outcome labels, never backend 
           'DOM.enable',
         ])
           await assert.rejects(wire.send(m, {}, 's'));
+        for (let i = 0; i < 25; i++)
+          await assert.rejects(wire.send('Target.setAutoAttach', {}, 's'));
         throw Error('fixture stop');
       }
     )
   );
+  trace.step('guarded', 'fill', 'mismatch');
+  trace.step('guarded', 'fixture-private-detail', 'observed');
   const stage = trace.snapshot().guarded;
+  assert.equal(stage.setupRoutes.length, 24);
+  assert.equal(stage.operations.fill, 'mismatch');
+  assert.equal(stage.operations.upload, 'not-run');
   assert.equal(stage.wireFailures.length, 12);
   assert.equal(stage.overflow, true);
   assert.deepEqual(stage.wireFailures.slice(0, 3), [

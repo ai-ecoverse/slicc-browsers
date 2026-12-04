@@ -208,7 +208,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         level: 'page',
         visibility: 'public',
         sessionId: session,
+        targetId,
         revision,
+        eventRoute: { sessionId: session, targetId, revision, frameId: root.id },
         frame: receipt(root),
         boundFrames: frames.map((f) => f.id),
       };

@@ -514,10 +514,21 @@
         },
         "sessionId": { "type": "string", "minLength": 1 },
         "revision": { "type": "string", "minLength": 1 },
+        "eventRoute": {
+          "type": "object",
+          "required": ["sessionId", "targetId", "revision"],
+          "properties": {
+            "sessionId": { "type": "string", "minLength": 1 },
+            "targetId": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "frameId": { "type": "string", "minLength": 1 }
+          },
+          "description": "Required for every delivered event, including executionContextsCleared and events without a realm. context.sessionId identifies the incoming wire route, not params.sessionId; context.targetId is the intended client target. Independently look up their live attachment in the guard's accepted public routing table. Record explicit attachments from the acknowledged attach and notified auto-attachments only after verifying their parent, target and client visibility. A route seen only by the harness or private observer, an unrecorded third session, a retired route or a mere event on a new session is not an attachment. A directly owned root connection uses a guard-issued connection identity. Bind the receipt to the current page revision and the attached frame in the accepted tree (omit frameId only for a frameless view). Invalidate the revision and outstanding deliveries on detach, replacement or reconnect, even if a session identifier is reused. Never infer a route from the event payload, or substitute the page or harness route on lookup failure."
+        },
         "boundFrames": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
-          "description": "Only frames whose placement on this session and in the measured page tree the guard has accepted. A contextCreated, claimed frameId, or observation on another session does not place a frame. Supply the current committed frame and loader in page.frames. A navigation start is not a commit: the old placement may remain valid until commit, or the adapter may withdraw it sooner. Never relabel an old realm with the replacement loader."
+          "description": "Only frames whose placement on this session and in the measured page tree the guard has accepted. A contextCreated, claimed frameId, or observation on another session does not place a frame. Resolve frame claims, including nested auxData.frameId, against accepted frame and target identities across sessions; never add a frame on a conflicting, protected or unclassified target association. Existing sealed metadata projections are exceptions only on the same recorded route for an independently placed sealed frame. No context event has a sealed envelope. Supply the current committed frame and loader in page.frames. A navigation start is not a commit: the old placement may remain valid until commit, or the adapter may withdraw it sooner. Never relabel an old realm with the replacement loader."
         },
         "realm": {
           "type": "object",
@@ -530,7 +541,7 @@
         },
         "request": {
           "type": "object",
-          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. Supply it on dispatch, reply and event delivery; never use client-supplied provenance."
+          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. Supply it on dispatch, reply and event delivery; never use client-supplied provenance. Rebind retained sealed event envelopes to the verified receiving sessionId, targetId and frameId before delivery on a recovered route."
         },
         "queued": {
           "type": "boolean",

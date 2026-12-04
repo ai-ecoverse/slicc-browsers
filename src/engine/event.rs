@@ -19,12 +19,9 @@ impl Proof<'_, '_> {
         let Some(owner) = self.owner(r) else {
             return false;
         };
-        if !self.current()
-            || !self.realm_in(owner, true)
-            || !std::iter::successors(Some(owner), |p| {
-                self.page.frames.get(p.facts.parent_id.as_deref()?)
-            })
-            .any(|p| Some(p.facts.id.as_str()) == self.page.root)
+        if !self.realm_in(owner, true)
+            || !self.on_event_route(owner)
+            || !self.ordinary_event_frame(&c["eventRoute"]["frameId"], false)
             || c.get("observed").is_some_and(|at| {
                 ["frameId", "loaderId", "uniqueId"]
                     .iter()
@@ -177,7 +174,36 @@ impl Engine {
             bool_at(&f.context, "documentLocked")
                 || bool_at(&f.context["observed"], "documentLocked"),
         )?;
-        let c = &f.context;
+        if f.method.is_empty() || !f.params.is_object() {
+            return Err("invalid event facts".into());
+        }
+        let proof = Proof {
+            engine: self,
+            page: &page,
+            facts: &f.context,
+            revision: &f.page.revision,
+        };
+        if proof.event_route() {
+            let decision = self.routed_event(f, &proof)?;
+            if matches!(decision, Event::Drop | Event::Internal)
+                || proof.event_claims(
+                    &f.method,
+                    &f.params,
+                    matches!(decision, Event::Rewrite { .. }),
+                )
+            {
+                return Ok(decision);
+            }
+        }
+        Ok(match f.method.as_str() {
+            "Fetch.requestPaused" | "Fetch.authRequired" | "Debugger.paused" => Event::Internal,
+            _ => Event::Drop,
+        })
+    }
+
+    fn routed_event(&self, f: &DispatchFacts, proof: &Proof<'_, '_>) -> Result<Event, String> {
+        let page = proof.page;
+        let c = proof.facts;
         let cleaned = super::client_tools::trim_private_stack(&f.method, &f.params, c);
         let p = cleaned.as_ref().unwrap_or(&f.params);
         let pause = matches!(
@@ -193,9 +219,6 @@ impl Engine {
                 Event::Drop
             }
         };
-        if f.method.is_empty() || !p.is_object() {
-            return Err("invalid event facts".into());
-        }
         let routed_child = matches!(
             f.method.as_str(),
             "Target.attachedToTarget" | "Target.detachedFromTarget"
@@ -216,7 +239,7 @@ impl Engine {
         {
             return Ok(withhold());
         }
-        if self.extension_refusal(&page, &f.method).is_some() {
+        if self.extension_refusal(page, &f.method).is_some() {
             return Ok(withhold());
         }
         if self.protected_storage_carrier(&f.method, p) {
@@ -303,12 +326,11 @@ impl Engine {
                 Event::Pass
             }
         };
-        let proof = Proof {
-            engine: self,
-            page: &page,
-            facts: c,
-            revision: &f.page.revision,
-        };
+        if f.method == "Runtime.executionContextsCleared"
+            && !(keys(p, "") && proof.ordinary_event_frame(&c["eventRoute"]["frameId"], false))
+        {
+            return Ok(Event::Drop);
+        }
         let event_rule = rule(EVENTS, &f.method);
         if let Some((
             class @ ("created" | "destroyed" | "realm" | "exception" | "script" | "failedScript"),
@@ -339,7 +361,7 @@ impl Engine {
         }
         if !mixed {
             if routed_child
-                && self.plain_child(&proof, p, f.method == "Target.attachedToTarget") != Some(true)
+                && self.plain_child(proof, p, f.method == "Target.attachedToTarget") != Some(true)
             {
                 return Ok(Event::Drop);
             }

@@ -208,7 +208,7 @@ fn an_ordinary_root_does_not_replace_any_context_event_receipt() {
         .filter(|r| {
             let id = r["id"].as_str().unwrap();
             id.starts_with("placement.")
-                && (id.ends_with(".ordinary") || id.ends_with(".old-before-commit"))
+                && (id.ends_with(".ordinary") || id.ends_with(".current-commit"))
         })
         .collect();
     assert_eq!(controls.len(), 8);
@@ -239,6 +239,32 @@ fn an_ordinary_root_does_not_replace_any_context_event_receipt() {
                 row["method"]
             );
         }
+    }
+}
+
+#[test]
+fn every_deliverable_event_loses_its_grant_on_a_foreign_route() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let invalid = json!({"method":"Example.notice","params":null,"page":v["pages"]["plain"]});
+    assert_eq!(
+        e.event(&serde_json::from_value(invalid).unwrap())
+            .unwrap_err(),
+        "invalid event facts"
+    );
+    for row in v["rows"].as_array().unwrap().iter().filter(|r| {
+        r["op"] == "event" && matches!(r["expect"]["action"].as_str(), Some("pass" | "rewrite"))
+    }) {
+        let mut facts = row.clone();
+        facts["page"] = v["pages"][row["page"].as_str().unwrap()].clone();
+        facts["context"] = v["proofs"][row["context"].as_str().unwrap()].clone();
+        facts["context"]["eventRoute"]["sessionId"] = json!("another-attachment");
+        let got = json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap());
+        assert!(
+            matches!(got["action"].as_str(), Some("drop" | "internal")),
+            "{}",
+            row["id"]
+        );
     }
 }
 

@@ -5,6 +5,7 @@ mod delivery;
 mod dispatch;
 mod documents;
 mod event;
+mod event_route;
 mod evidence;
 pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;

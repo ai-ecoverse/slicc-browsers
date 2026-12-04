@@ -21,6 +21,27 @@
   "properties": {
     "schema": { "const": 1 },
     "minChromiumMajor": { "type": "integer", "minimum": 1 },
+    "commandScope": {
+      "description": "Admission policy on every route. Exact methods and Domain.* in neverForward cannot be dispatched. Older catalogs inherit the shipped policy; custom catalogs can only add refusals and narrow known domains. Unknown domains do not get the ordinary-page allow default.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["knownDomains", "neverForward"],
+      "properties": {
+        "knownDomains": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" }
+        },
+        "neverForward": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]*\\.(?:[a-z][A-Za-z0-9]*|\\*)$"
+          }
+        }
+      }
+    },
     "browsers": {
       "description": "Every known Chromium browser, in rank priority order.",
       "type": "array",

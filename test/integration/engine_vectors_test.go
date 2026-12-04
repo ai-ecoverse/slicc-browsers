@@ -13,6 +13,11 @@ import (
 
 func TestMixedPageVectors(t *testing.T) {
 	var v struct {
+		CommandMatrix struct {
+			Methods []string
+			Routes  []struct{ Page, Addressed string }
+			Expect  engine.CommandDecision
+		}
 		ErrorRoots []struct {
 			Expected engine.FailedNavigation
 			Rows     []struct {
@@ -46,6 +51,18 @@ func TestMixedPageVectors(t *testing.T) {
 	}
 	for _, cfg := range []engine.Config{{}, {RuntimeConfig: wazero.NewRuntimeConfigInterpreter()}} {
 		e := engine.New(cfg)
+		for _, route := range v.CommandMatrix.Routes {
+			var page engine.MeasuredPage
+			if err := json.Unmarshal(v.Pages[route.Page], &page); err != nil {
+				t.Fatal(err)
+			}
+			for _, method := range v.CommandMatrix.Methods {
+				got, err := e.Command(engine.DispatchFacts{Method: method, Params: json.RawMessage("{}"), Page: page, Addressed: v.Proofs[route.Addressed]})
+				if err != nil || got != v.CommandMatrix.Expect {
+					t.Fatalf("%s on %+v: %+v %v", method, route, got, err)
+				}
+			}
+		}
 		for _, g := range v.ErrorRoots {
 			for _, r := range g.Rows {
 				got, err := e.VerifyErrorRoot(r.TargetID, r.Frame, g.Expected)

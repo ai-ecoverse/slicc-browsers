@@ -1,4 +1,4 @@
-use crate::ProtectedOrigins;
+use crate::{CommandScope, ProtectedOrigins};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 pub(super) struct CatalogRules {
     schema: u32,
     pub protected_origins: ProtectedOrigins,
+    pub command_scope: Option<CommandScope>,
     #[serde(default)]
     pub refusals: BTreeMap<String, String>,
     seven: SevenRules,

@@ -464,6 +464,11 @@ function pageExpression(step, url) {
   return expression;
 }
 
+const listedTargetIds = (infos) =>
+  Array.isArray(infos) && infos.every((i) => typeof i?.targetId === 'string' && i.targetId.length)
+    ? new Set(infos.map((i) => i.targetId))
+    : null;
+
 const targetNode = (id) => id && 'target:' + id;
 const frameNode = (id) => id && 'frame:' + id;
 const sessionNode = (route, id) => id && route + ':session:' + id;
@@ -1113,14 +1118,9 @@ class Execution {
       (await this.answered(
         Promise.resolve().then(() => this.reader.send('Target.getTargets', { filter: [{}] }))
       ));
-    const infos = out?.result?.targetInfos;
-    if (
-      Array.isArray(infos) &&
-      infos.every((i) => typeof i?.targetId === 'string' && i.targetId.length)
-    ) {
-      this.priorTargets = new Set(infos.map((i) => i.targetId));
+    this.priorTargets = listedTargetIds(out?.result?.targetInfos);
+    if (this.priorTargets)
       for (const id of this.priorTargets) this.ownership.blocked.add(targetNode(id));
-    }
   }
 
   async seed() {
@@ -3341,12 +3341,30 @@ class Execution {
     return tracked(client, new Map(), route, { ownership: this.ownership });
   }
 
+  excludeRetired(infos) {
+    const live = listedTargetIds(infos);
+    if (!live) return;
+    const events = this.reader.events;
+    for (let i = 0; i < this.readerEventStart; i++) {
+      const e = events[i];
+      if (
+        !['Target.targetCreated', 'Target.targetInfoChanged', 'Target.attachedToTarget'].includes(
+          e.method
+        )
+      )
+        continue;
+      const id = e.params?.targetInfo?.targetId;
+      if (!live.has(id)) this.unattributed.delete(id);
+    }
+  }
+
   async resolveUnattributed() {
     this.syncOwnership();
     const unknown = ([id, info]) =>
       !this.ownsTarget(id, info) && !this.ownership.blocked.has(targetNode(id));
     if (this.priorTargets && [...this.unattributed].some(unknown)) {
       const out = await this.answered(this.reader.send('Target.getTargets', { filter: [{}] }));
+      this.excludeRetired(out.result?.targetInfos);
       if (Array.isArray(out.result?.targetInfos))
         for (const info of out.result.targetInfos) this.ownsTarget(info?.targetId, info);
     }

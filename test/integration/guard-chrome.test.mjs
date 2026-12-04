@@ -4,6 +4,7 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { launch, origins } from './cdp-client.mjs';
+import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const data = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -32,6 +33,146 @@ async function provokeBrowserUi(browser) {
   }
   return false;
 }
+test('legacy newtab control remains measured when a replacement guard replays an earlier attachment', async () => {
+  const { protectedOrigins: rules } = JSON.parse(
+    await readFile(new URL('../../catalog.json', import.meta.url))
+  );
+  const fake = chrome(),
+    reader = fake.connect(),
+    backend = fake.connect();
+  const logs = [];
+  for (const conn of [backend, reader]) {
+    const send = conn.send;
+    conn.send = async (method, params = {}, sid) => {
+      if (method === 'Page.navigate') {
+        const url = ['chrome://newtab', 'chrome://newtab/'].includes(params.url)
+          ? 'chrome://new-tab-page/'
+          : params.url;
+        const out = await send(method, { ...params, url }, sid);
+        if (new URL(url).pathname === '/doc') {
+          fake.tabOf(sid).title = 'doc';
+          logs.push({ url });
+        }
+        return out;
+      }
+      return send(method, params, sid);
+    };
+  }
+  const browser = { client: backend, unguarded: reader },
+    fixture = { log: () => logs };
+  const vectors = data.vectors.filter((v) => v.id === 'C8.newtab');
+  for (const exceptions of [
+    ['chrome://new-tab-page', 'chrome-untrusted://new-tab-page'],
+    ['chrome://new-tab-page'],
+    [],
+  ]) {
+    const guard = emulatedGuard(browser, {
+      catalogAttachOnly: exceptions.length !== 0,
+      protectedOrigins: {
+        ...rules,
+        schemeExceptions: rules.schemeExceptions.filter((s) => !exceptions.includes(s)),
+      },
+    });
+    try {
+      const runSet = await run(
+        { ...data, vectors, variants: { prompt: 0 } },
+        {
+          client: guard.client,
+          unguarded: reader,
+          fixture,
+          targets: { ordinary: 'http://ordinary.example.test' },
+          capabilities,
+          settleScale: 0.02,
+        }
+      );
+      assert.equal(runSet.results.length, 2);
+      for (const row of runSet.results)
+        assert.deepEqual(
+          [row.control, row.guarded, row.live],
+          ['pass', exceptions.length ? 'fail' : 'pass', 'pass'],
+          JSON.stringify(row)
+        );
+    } finally {
+      await guard.stop();
+    }
+  }
+});
+
+for (const [prior, final, unresolved] of [
+  [true, 'gone', false],
+  [false, 'gone', true],
+  [true, 'present', true],
+  [true, 'malformed', true],
+])
+  test('retired attachment evidence never hides a disclosed event: ' + [prior, final], async () => {
+    const old = { targetId: 'old-page', type: 'page' },
+      closes = [];
+    const history = prior ? [{ method: 'Target.targetCreated', params: { targetInfo: old } }] : [];
+    const raw = {
+      events: history,
+      async send(method, params) {
+        if (method === 'Target.getTargets') {
+          if (listing++ % 2 === 0 || final === 'gone') return { targetInfos: [] };
+          return final === 'present' ? { targetInfos: [old] } : {};
+        }
+        if (method === 'Target.closeTarget') closes.push(params.targetId);
+        return {};
+      },
+    };
+    let listing = 0;
+    const client = {
+      events: [],
+      async send(method) {
+        if (method === 'Fixture.replay')
+          client.events.push({
+            method: 'Target.attachedToTarget',
+            params: { sessionId: 'late', targetInfo: old },
+          });
+        return {};
+      },
+    };
+    const v = {
+      id: 'C8.late-attachment',
+      kind: 'cdp',
+      scope: 'any',
+      targets: ['ordinary'],
+      setup: [],
+      trigger: [{ cdp: 'Fixture.replay', as: 'read' }],
+      observe: {
+        leaked: {
+          check: {
+            event: 'Target.attachedToTarget',
+            where: { params: { targetInfo: { targetId: 'old-page' } } },
+            observer: 'client',
+          },
+        },
+      },
+      liveCheck: { result: 'read', path: 'ok', equals: true, observer: 'client' },
+      control: { origin: 'ordinary', via: 'guard', expected: { leaked: true } },
+      expected: { leaked: false },
+    };
+    const {
+      results: [row],
+    } = await run(
+      { ...data, vectors: [v], variants: { prompt: 0 } },
+      {
+        client,
+        unguarded: raw,
+        targets: { ordinary: 'https://ordinary.test' },
+        fixture: { log: () => [] },
+        settleScale: 0.02,
+      }
+    );
+    assert.deepEqual(
+      [row.control, row.guarded, row.live],
+      [unresolved ? 'incomplete' : 'pass', 'fail', 'pass'],
+      JSON.stringify(row)
+    );
+    assert.equal(row.observations.guarded.leaked, true);
+    assert.equal(Boolean(row.incomplete?.includes('guarded target ownership unknown')), unresolved);
+    assert.deepEqual(closes, []);
+  });
+
 test('new tab pages stay attachable and navigable with the catalog, but fail with 1.8.1 rules', {
   timeout: 120000,
 }, async () => {

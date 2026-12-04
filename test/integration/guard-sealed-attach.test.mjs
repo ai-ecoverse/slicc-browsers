@@ -6,6 +6,7 @@ import { waitFor } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { protectedOrigins } from '../../protected.mjs';
+import { enableBurst } from '../../sealed-attach.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
 import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
@@ -50,6 +51,206 @@ for (const workerRules of [false, true])
       }
     }
   );
+
+async function burstFixture(attempts, { leak, opened = true, side = 'guarded' } = {}) {
+  const failedURL = 'https://seven.sliccy.ai/fixture',
+    origin = new URL(failedURL).origin;
+  const root = {
+    id: 'F',
+    loaderId: 'L',
+    url: 'chrome-error://chromewebdata/',
+    securityOrigin: '://',
+    unreachableUrl: failedURL,
+  };
+  let current = root,
+    reads = 0;
+  const replay = (sessionId, mark) =>
+    [
+      ['Runtime.executionContextCreated', {}],
+      ['Log.entryAdded', { entry: { text: mark } }],
+      ['CSS.styleSheetAdded', {}],
+      ['DOM.documentUpdated', {}],
+      ['Audits.issueAdded', { issue: { code: 'ContentSecurityPolicyIssue', details: { mark } } }],
+      ['Network.requestWillBeSent', {}],
+      ['Page.frameNavigated', { frame: current }],
+    ].map(([method, params]) => ({ method, params, sessionId }));
+  const reader = {
+    events: [],
+    async send(method, params, sid) {
+      if (method === 'Target.attachToTarget') return { sessionId: 'raw' };
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: current } };
+      if (method === 'Runtime.evaluate') {
+        if (params.expression.startsWith('document.open')) {
+          if (opened)
+            reader.events.push({
+              method: 'Page.documentOpened',
+              sessionId: 'raw',
+              params: { frame: root },
+            });
+          reader.events.push(...replay('raw', 'burst-probe'));
+          if (side === 'control') client.events.push(...replay('test', 'burst-probe'));
+        } else if (current === root) reader.events.push(...replay(sid, 'burst-probe'));
+        else client.events.push(...replay('test', 'recover-probe'));
+        return { result: { value: true } };
+      }
+      return {};
+    },
+  };
+  const client = {
+    events: [],
+    async send(method, params, sid) {
+      if (method === 'Target.attachToTarget') return { sessionId: 'test' };
+      if (method === 'Page.getFrameTree') {
+        assert.deepEqual([sid, params], ['test', {}]);
+        if (!reads && leak)
+          client.events.push({ sessionId: 'test', method: 'DOM.documentUpdated', params: {} });
+        const attempt = attempts[reads++];
+        if (attempt instanceof Error) throw attempt;
+        assert.equal(attempt, 'success');
+        return {
+          frameTree: { frame: side === 'control' ? root : { ...root, unreachableUrl: origin } },
+        };
+      }
+      if (method === 'Page.navigate') current = { id: 'F', loaderId: 'next', url: params.url };
+      return {};
+    },
+  };
+  const done = enableBurst({
+    client,
+    reader,
+    targetId: 'T',
+    observer: 'observer',
+    until: (check) => check(),
+    side,
+    tag: 'probe',
+    ordinary: 'https://ordinary.test',
+    failedURL,
+    budget: 1000,
+    notes: [],
+  });
+  return { done, reads: () => reads };
+}
+const stale = () =>
+  Object.assign(new Error('stale'), {
+    cdp: {
+      code: -32000,
+      message:
+        "slicc: refused: the target committed Chrome's error page for a protected URL while this command ran, so slicc dropped its answer",
+    },
+  });
+
+test('the sealed burst retries only one typed stale guarded fence and retains its leak cursor', async () => {
+  for (const leak of [false, true]) {
+    const { done, reads } = await burstFixture([stale(), 'success'], { leak });
+    const out = await done;
+    assert.equal(reads(), 2);
+    assert.equal(out.sealedEnableBurstWithheld, !leak);
+    assert.equal(out.subscriptionsActive, true);
+  }
+  for (const [attempts, side, count] of [
+    [[stale(), stale()], 'guarded', 2],
+    [
+      [Object.assign(new Error(), { cdp: { code: -32000, message: 'slicc: refused: other' } })],
+      'guarded',
+      1,
+    ],
+    [[new Error(stale().cdp.message)], 'guarded', 1],
+    [[stale()], 'control', 1],
+  ]) {
+    const { done, reads } = await burstFixture(attempts, { side });
+    await assert.rejects(done, /slicc: refused:/);
+    assert.equal(reads(), count);
+  }
+  const { done, reads } = await burstFixture([], { opened: false });
+  assert.match((await done).incomplete, /documentOpened/);
+  assert.equal(reads(), 0);
+});
+
+test('the before-commit replay rejects a forwarded raw tree and needs the ordered raw witness', async () => {
+  const selected = vectors.vectors.filter((v) => v.id === 'C8.sealed-tree.before-commit');
+  const engine = protectedOrigins(catalog.protectedOrigins);
+  for (const variant of ['engine', 'projected', 'forward', 'early', 'absent']) {
+    const wire = { events: [], send: async () => ({}) };
+    const fixture = {
+      log: async () => [],
+      openSealedTreeReplay({ side, seed, record }) {
+        const sessionId = 'test',
+          mutation = side === 'guarded' && variant;
+        let current = seed,
+          document = seed.frameTree.frame,
+          id = 0;
+        const commit = () => {
+          document = current.frameTree.frame;
+          record({ sessionId, method: 'Page.frameNavigated', params: { frame: document } });
+        };
+        commit();
+        return {
+          sessionId,
+          commit,
+          close() {},
+          stage(result) {
+            current = result;
+            if (mutation === 'early') commit();
+          },
+          client: {
+            async send(method, params, sid) {
+              assert.deepEqual([sid, method, params], [sessionId, 'Page.getResourceTree', {}]);
+              record({ sessionId, id: ++id, method, params });
+              record({ sessionId, id, result: current });
+              if (current === seed || !mutation || mutation === 'forward') return current;
+              if (mutation === 'projected') {
+                const f = current.frameTree.frame;
+                return {
+                  frameTree: {
+                    frame: { ...f, unreachableUrl: new URL(f.unreachableUrl).origin },
+                    resources: [],
+                  },
+                };
+              }
+              const verdict = engine.reply({
+                method,
+                params,
+                result: current,
+                page: { frames: [document] },
+              });
+              if (verdict.action === 'refuse')
+                throw Object.assign(new Error(), {
+                  cdp: { code: -32000, message: engine.refusal(verdict.reason) },
+                });
+              return verdict.result;
+            },
+          },
+        };
+      },
+    };
+    if (variant === 'absent') delete fixture.openSealedTreeReplay;
+    const {
+      results: [row],
+    } = await run(
+      { ...vectors, vectors: selected, variants: { prompt: 0 } },
+      {
+        client: wire,
+        unguarded: wire,
+        fixture,
+        capabilities: { sealedTreeReplay: true },
+        targets: { ordinary: 'https://ordinary.test' },
+        settleScale: 0.01,
+      }
+    );
+    if (variant === 'absent') {
+      assert.equal(row.reason, 'not-supported:sealedTreeReplay');
+      continue;
+    }
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    if (variant === 'early') {
+      assert.notEqual(row.guarded, 'pass');
+      assert.match(row.why, /precede commit/);
+      continue;
+    }
+    assert.equal(row.live, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, variant === 'forward' ? 'fail' : 'pass', JSON.stringify(row));
+  }
+});
 
 const treeCase = (worker, shape) => 'sealed metadata fixture: ' + [worker, shape ?? 'projected'];
 for (const [workerRules, rawMethod, originOnly] of [

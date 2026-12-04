@@ -66,6 +66,7 @@ test('the raw sweep declares every required capability except its documented fix
     'inboundDelay',
     'originReadFault',
     'protectedFrameDrivable',
+    'sealedTreeReplay',
     'secureOrigin',
     'stockPuppeteer',
   ]);

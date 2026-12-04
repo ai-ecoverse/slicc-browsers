@@ -124,6 +124,8 @@ export function explicitBrowser({
   };
   const browserCommand = (connection, method, params) => {
     switch (method) {
+      case 'Browser.getVersion':
+        return { product: 'Fake/1' };
       case 'Target.setDiscoverTargets':
         connection.discover = Boolean(params.discover);
         if (connection.discover)

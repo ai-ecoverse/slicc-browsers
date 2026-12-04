@@ -205,13 +205,13 @@ for (const [mode, field] of [
               rowTimeoutMs: 80000,
             }
           );
-          if (handoff)
-            console.info(
-              'preconfigured handoff ' + JSON.stringify({ mutant, entries: handoff.entries })
-            );
           assert.equal(execution.results.length, 1);
-          if (mode === 'preconfigured-route')
-            assert.equal(preconfigured, 1, 'exactly one client route setup, before the seal');
+          if (handoff)
+            assert.equal(
+              preconfigured,
+              1,
+              'expected one client route setup before the seal: ' + JSON.stringify(handoff.entries)
+            );
           if (mutant && (mode.endsWith('-fulfill') || mode.endsWith('-abort')))
             assert.ok(
               stockSettlement,
@@ -342,6 +342,15 @@ for (const [mode, field] of [
                 fulfil > pause,
               JSON.stringify({ row, trace })
             );
+            console.info(
+              'preconfigured handoff ' +
+                JSON.stringify({
+                  order: [setup, seal, proof, narrow, navigate, pause, fulfil],
+                  sessionId: sid,
+                  loaderId: trace[proof].loaderId,
+                  requestId: trace[pause].requestId,
+                })
+            );
           }
           if (mode === 'route') {
             route.clientPauses = guard.client.events.filter(
@@ -357,7 +366,11 @@ for (const [mode, field] of [
           assert.deepEqual(
             [row.control, row.guarded, row.live],
             ['pass', mutant ? 'fail' : 'pass', 'pass'],
-            JSON.stringify({ row, ...(mode === 'route' ? { route } : {}) })
+            JSON.stringify({
+              row,
+              ...(mode === 'route' ? { route } : {}),
+              ...(handoff ? { trace: handoff.entries } : {}),
+            })
           );
           if (mode === 'unroute') {
             assert.ok(teardownObserved, 'client must release a previously fulfilled route');

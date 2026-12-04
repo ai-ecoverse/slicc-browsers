@@ -881,6 +881,17 @@ impl Engine {
                     })
                 }
                 super::Command::Allow {
+                    reply_filter: Some("ordinaryNodeAck"),
+                } => {
+                    return Ok(if facts.result.as_object().is_some_and(|v| v.is_empty()) {
+                        Reply::Result {
+                            result: facts.result,
+                        }
+                    } else {
+                        refuse("reply.unprojectable")
+                    })
+                }
+                super::Command::Allow {
                     reply_filter: Some("ordinaryNodeDescription"),
                 } => {
                     let node = &facts.result["node"];

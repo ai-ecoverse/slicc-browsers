@@ -172,30 +172,36 @@ export function publishedStockPage(targetId, root) {
       if (ticket) ticket.used = true;
     };
   }
-  async function select(browser, observation, fetchTree) {
-    const candidates = () =>
-      browser
+  const listeners = new Set();
+  const changed = () => {
+    for (const f of listeners) f();
+  };
+  function state(browser) {
+    const candidates = browser
         .contexts()
         .flatMap((c) => c.pages())
-        .filter((p) => !p.isClosed() && p.url() === root.url);
-    const report = () => {
-      const rows = [...routes].filter(([, r]) => r.type === 'page' && r.target === targetId),
-        r = rows.length === 1 ? rows[0][1] : undefined;
-      observation?.({
-        candidates: Math.min(candidates().length, 2),
-        publicTargets: Math.min([...pages.values()].filter((u) => u === root.url).length, 2),
-        sessions: Math.min(rows.length, 2),
-        urlBound: pages.get(targetId) === root.url,
-        pageEnabled: !!r?.pageEnabled,
-        runtimeEnabled: !!r?.runtimeEnabled,
-        treeBound: !!same(r?.frame, root),
-        realmBound: !!r?.realm,
-        overflow,
-      });
-      return rows;
+        .filter((p) => !p.isClosed() && p.url() === root.url),
+      rows = [...routes].filter(([, r]) => r.type === 'page' && r.target === targetId),
+      r = rows.length === 1 ? rows[0][1] : undefined;
+    const facts = {
+      candidates: Math.min(2, candidates.length),
+      publicTargets: Math.min(2, [...pages.values()].filter((u) => u === root.url).length),
+      sessions: Math.min(2, rows.length),
+      urlBound: pages.get(targetId) === root.url,
+      pageEnabled: !!r?.pageEnabled,
+      runtimeEnabled: !!r?.runtimeEnabled,
+      treeBound: !!same(r?.frame, root),
+      realmBound: !!r?.realm,
+      overflow,
     };
-    const rows = report(),
-      found = candidates();
+    return { candidates, rows, facts };
+  }
+  async function select(browser, observation, fetchTree) {
+    const candidates = () => state(browser).candidates,
+      measured = state(browser),
+      found = measured.candidates,
+      rows = measured.rows;
+    observation?.(measured.facts);
     if (
       !route() &&
       fetchTree &&
@@ -209,7 +215,7 @@ export function publishedStockPage(targetId, root) {
       if (!r.frame && r.pageEnabled && r.runtimeEnabled && r.realm && (await root.verify())) {
         const receipt = request('Page.getFrameTree', {}, sid);
         receipt(await fetchTree(sid));
-        report();
+        observation?.(state(browser).facts);
       }
     }
     const pair = route();
@@ -246,5 +252,118 @@ export function publishedStockPage(targetId, root) {
       },
     };
   }
-  return { event, request, select };
+  async function wait(browser, observation, fetchTree, ms = 8000) {
+    const done = Promise.withResolvers(),
+      contexts = browser.contexts(),
+      watched = new Set();
+    let selecting = false,
+      ended = false;
+    const update = () => {
+      if (ended) return;
+      const { facts, rows } = state(browser);
+      observation?.(facts);
+      if (
+        facts.overflow ||
+        facts.candidates > 1 ||
+        facts.publicTargets > 1 ||
+        facts.sessions > 1 ||
+        (rows.length === 1 && rows[0][1].frame && !facts.treeBound)
+      ) {
+        ended = true;
+        done.reject(missing());
+        return;
+      }
+      if (
+        !selecting &&
+        facts.candidates === 1 &&
+        facts.publicTargets === 1 &&
+        facts.sessions === 1 &&
+        facts.urlBound &&
+        facts.pageEnabled &&
+        facts.runtimeEnabled &&
+        facts.realmBound &&
+        (facts.treeBound || fetchTree)
+      ) {
+        selecting = true;
+        select(
+          browser,
+          observation,
+          fetchTree &&
+            ((s) => {
+              if (ended) throw missing();
+              return fetchTree(s);
+            })
+        ).then(done.resolve, done.reject);
+      }
+    };
+    const watch = (p) => {
+      if (!watched.has(p)) {
+        if (watched.size >= limit) {
+          ended = true;
+          done.reject(missing());
+          return;
+        }
+        watched.add(p);
+        p.on('framenavigated', update);
+        p.on('close', update);
+      }
+      update();
+    };
+    const timer = setTimeout(() => {
+      ended = true;
+      done.reject(missing());
+    }, ms);
+    listeners.add(update);
+    try {
+      for (const c of contexts) {
+        c.on('page', watch);
+        for (const p of c.pages()) watch(p);
+      }
+      update();
+      return await done.promise;
+    } finally {
+      ended = true;
+      clearTimeout(timer);
+      listeners.delete(update);
+      for (const c of contexts) c.off('page', watch);
+      for (const p of watched) {
+        p.off('framenavigated', update);
+        p.off('close', update);
+      }
+    }
+  }
+  return {
+    event: (ev) => {
+      event(ev);
+      if (
+        [
+          'Target.attachedToTarget',
+          'Target.detachedFromTarget',
+          'Target.targetCreated',
+          'Target.targetInfoChanged',
+          'Target.targetDestroyed',
+          'Runtime.executionContextCreated',
+          'Runtime.executionContextDestroyed',
+          'Runtime.executionContextsCleared',
+          'Page.frameNavigated',
+          'Page.frameDetached',
+          'Page.documentOpened',
+          'Page.navigatedWithinDocument',
+        ].includes(ev.method)
+      )
+        changed();
+    },
+    request: (m, p, s) => {
+      const apply = request(m, p, s);
+      return (
+        apply &&
+        ((out) => {
+          apply(out);
+          changed();
+        })
+      );
+    },
+    select,
+    wait,
+  };
 }

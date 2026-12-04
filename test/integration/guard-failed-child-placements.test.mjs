@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { childFamily } from '../../failed-child-checks.mjs';
 import {
@@ -167,6 +168,54 @@ test('stock page selection needs unique published page, session, loader and defa
   );
   assert.equal(chosen.valid(), false);
 });
+test('stock selection waits for publication outside the transport, never waits past ambiguity or its deadline', async () => {
+  const root = {
+      id: 'root',
+      loaderId: 'l',
+      url: 'https://ordinary.test/fixture',
+      origin: 'https://ordinary.test',
+      verify: async () => true,
+    },
+    ss = 'visible',
+    e = publishedStockPage('target', root),
+    context = new EventEmitter(),
+    pages = [],
+    browser = { contexts: () => [context] };
+  context.pages = () => pages;
+  const page = Object.assign(new EventEmitter(), { url: () => root.url, isClosed: () => false }),
+    stage = [];
+  const found = e.wait(browser, (s) => stage.push(s.candidates), undefined, 1000);
+  e.event({
+    method: 'Target.attachedToTarget',
+    params: { sessionId: ss, targetInfo: { targetId: 'target', type: 'page', url: root.url } },
+  });
+  for (const m of ['Page.enable', 'Runtime.enable']) e.request(m, {}, ss)({});
+  e.request('Page.getFrameTree', {}, ss)({ frameTree: { frame: root } });
+  e.event({
+    sessionId: ss,
+    method: 'Runtime.executionContextCreated',
+    params: {
+      context: {
+        id: 5,
+        uniqueId: 'world',
+        origin: root.origin,
+        auxData: { frameId: root.id, isDefault: true },
+      },
+    },
+  });
+  pages.push(page);
+  context.emit('page', page);
+  assert.equal((await found).page, page);
+  assert.equal(stage[0], 0);
+  assert.equal(stage.at(-1), 1);
+  assert.equal(context.listenerCount('page'), 0);
+  pages.push(page);
+  await assert.rejects(e.wait(browser, undefined, undefined, 1000), /incomplete/);
+  pages.length = 0;
+  await assert.rejects(e.wait(browser, undefined, undefined, 10), /incomplete/);
+  assert.equal(page.listenerCount('framenavigated'), 0);
+});
+
 test('an unanswered tree or a frame-tree reply spanning a commit cannot select a stock page', async () => {
   const root = {
       id: 'frame',

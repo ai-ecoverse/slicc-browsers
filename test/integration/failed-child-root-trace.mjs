@@ -21,6 +21,7 @@ const fresh = () => ({
   stockEvaluate: 'not-run',
   operations: { evaluate: 'not-run', click: 'not-run', fill: 'not-run', upload: 'not-run' },
   setupRoutes: [],
+  pageSetup: [],
   pagePremise: null,
   overflow: false,
 });
@@ -151,12 +152,20 @@ export function rootTrace() {
         'renderer-tree',
         'renderer-tree-ok',
         'tab-forward',
+        'state-changed',
+        'revision-only',
+        'composition-changed',
+        'release-refused',
+        'admission-refused',
         'forward',
       ].includes(phase)
     )
       r.stages.push(phase);
   }
   function component(m) {
+    if (m === 'Page.enable') return 'page-enable';
+    if (m === 'Page.getFrameTree') return 'frame-tree';
+    if (m === 'Runtime.enable') return 'runtime-enable';
     return m === 'Target.setAutoAttach'
       ? 'auto-attach'
       : m === 'Runtime.runIfWaitingForDebugger'
@@ -308,10 +317,12 @@ export function rootTrace() {
           use = ['Runtime.evaluate', 'Runtime.callFunctionOn'].includes(m) && (numeric || unique);
         if (use) stage.stockSelectedRoot = true;
         let setup, keyForSetup;
-        const cmd = component(m);
-        if (cmd) {
-          const r = routes.get(s);
-          if (stage.setupRoutes.length < 24) {
+        const cmd = component(m),
+          r = routes.get(s),
+          startup = cmd === 'auto-attach' || cmd === 'resume',
+          samples = startup ? stage.setupRoutes : stage.pageSetup;
+        if (cmd && (startup || (r?.label === 'page' && r.fixture === 'target'))) {
+          if (samples.length < (startup ? 24 : 12)) {
             setup = {
               command: cmd,
               parent: r?.parent ?? null,
@@ -320,7 +331,7 @@ export function rootTrace() {
               result: 'pending',
               stages: [],
             };
-            stage.setupRoutes.push(setup);
+            samples.push(setup);
             keyForSetup = JSON.stringify([cmd, s]);
             if (leg === 'guarded') pending.set(keyForSetup, setup);
           } else stage.overflow = true;

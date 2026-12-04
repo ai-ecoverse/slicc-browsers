@@ -261,14 +261,29 @@ impl Proof<'_, '_> {
             "DOM.describeNode" => "nodeId? backendNodeId? objectId? depth? pierce?",
             _ => return None,
         };
-        let safe = self.owning_node(p)
+        let file_aliases = m == "DOM.setFileInputFiles"
+            && keys(p, "objectId backendNodeId files")
+            && p["files"]
+                .as_array()
+                .is_some_and(|files| files.iter().all(Value::is_string))
+            && self.realm()
+            && text(p, "objectId")
+                .and_then(|id| self.handle(id))
+                .is_some_and(|h| {
+                    h["subtype"] == "node"
+                        && h["backendNodeId"] == p["backendNodeId"]
+                        && self.placed_backend_node(h)
+                });
+        let safe = (self.owning_node(p) || file_aliases)
             && keys(p, spec)
             && p.get("depth").is_none_or(|v| v == 0)
             && p.get("pierce").is_none_or(|v| v == false)
             && p.get("includeShadowDOM").is_none_or(|v| v == false);
         Some(if safe {
             Command::Allow {
-                reply_filter: if m == "DOM.describeNode" {
+                reply_filter: if file_aliases {
+                    Some("ordinaryNodeAck")
+                } else if m == "DOM.describeNode" {
                     Some("ordinaryNodeDescription")
                 } else {
                     None

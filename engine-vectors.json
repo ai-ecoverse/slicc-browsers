@@ -2285,6 +2285,186 @@
       }
     },
     {
+      "id": "failed-child.stock-upload.match",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "placedRootHandle",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ordinaryNodeAck"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.wrong-owner",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "placedRootHandle",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 9,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.wrong-handle",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "placedRootHandle",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "unknown",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.unmeasured",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "failedRootNodes",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.moved",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "nodeDifferentOwner",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.third-selector",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "placedRootHandle",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"],
+        "nodeId": 7
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.invalid-file",
+      "op": "command",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "placedRootHandle",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": [false]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.ack",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "placedRootHandle",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.changed-node",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "nodeDifferentOwner",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "failed-child.stock-upload.extra-reply",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "addressed": "placedRootHandle",
+      "method": "DOM.setFileInputFiles",
+      "params": {
+        "objectId": "n",
+        "backendNodeId": 7,
+        "files": ["fixture.txt"]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "result": {
+        "unexpected": 1
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
       "id": "failed-child.delivery.other-reloaded",
       "op": "reply",
       "page": "failedChildOrdinarySibling",

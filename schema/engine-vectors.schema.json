@@ -562,7 +562,7 @@
         },
         "backendNodes": {
           "type": "object",
-          "description": "Positive DOM backend node receipts keyed by backendNodeId, bound independently to their owning document, loader, session and revision. A JavaScript handle's execution realm alone is not evidence that a DOM node belongs to that document."
+          "description": "Positive DOM backend node receipts keyed by backendNodeId, bound independently to their owning document, loader, session and revision. A JavaScript handle's execution realm alone is not evidence that a DOM node belongs to that document. For a file input, a simultaneous objectId and backendNodeId must resolve to the same positively placed node at dispatch and delivery; the only successful acknowledgment is empty."
         },
         "dispatchedTarget": {
           "type": "object",

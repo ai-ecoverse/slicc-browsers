@@ -194,6 +194,23 @@ test('root stock protocol selectors bind to the current realm and independently 
     ),
     { result: { type: 'boolean', value: true } }
   );
+  const described = await call(
+    'DOM.describeNode',
+    { objectId: 'input' },
+    { node: { backendNodeId: 11, nodeName: 'INPUT' } }
+  );
+  const files = {
+    objectId: 'input',
+    backendNodeId: described.node.backendNodeId,
+    files: ['fixture.txt'],
+  };
+  assert.deepEqual(await call('DOM.setFileInputFiles', files), {});
+  const sentFile = sent;
+  await assert.rejects(
+    call('DOM.setFileInputFiles', { ...files, backendNodeId: 92 }),
+    /slicc: refused/
+  );
+  assert.equal(sent, sentFile);
   const before = sent;
   for (const contextId of [99, 43])
     await assert.rejects(

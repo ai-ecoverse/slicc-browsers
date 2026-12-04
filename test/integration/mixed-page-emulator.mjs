@@ -607,6 +607,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         before.addressed.resource = resourceOwner(browser.client.events, session, p, before);
       const admission = e.command({ method, params: p, ...before });
       auditDecision(options.failedChildAudit, 'dispatch', method, p, before, admission);
+      if (admission.action === 'refuse')
+        options.stockRouteAudit?.(method, session, 'admission-refused');
       reject(admission);
       const result = await forward(p);
       const after = await observe(session, measure, needNodes);
@@ -669,14 +671,25 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         (after.epoch !== (epochs.get(session) ?? 0) ||
           after.startGeneration !== generation(session) ||
           sessions.get(session) !== after.targetId)
-      )
+      ) {
+        options.stockRouteAudit?.(method, session, 'state-changed');
         throw Error(e.refusal('reply.unprojectable'));
+      }
       const observed = interval(before, after, session);
       if (
         (intent || (observed.failedChild && attribution)) &&
         before.page.revision !== after.page.revision
-      )
+      ) {
+        options.stockRouteAudit?.(
+          method,
+          session,
+          before.startGeneration === after.startGeneration &&
+            JSON.stringify(before.page.frames) === JSON.stringify(after.page.frames)
+            ? 'revision-only'
+            : 'composition-changed'
+        );
         throw Error(e.refusal('reply.unprojectable'));
+      }
       const project = () => e.reply({ method, params: p, result, ...after, observed });
       if (intent)
         return recordRoute(
@@ -715,6 +728,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         );
       const filtered = project();
       auditDecision(options.failedChildAudit, 'release', method, p, after, filtered);
+      if (filtered.action === 'refuse')
+        options.stockRouteAudit?.(method, session, 'release-refused');
       reject(filtered);
       if (
         !after.failedChild ||

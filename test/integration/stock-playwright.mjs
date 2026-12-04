@@ -101,7 +101,7 @@ export async function connectPlaywright({
     rootSelection?.('browser-connected');
     if (evidence) {
       rootSelection?.('checking-published-page');
-      const selected = await evidence.select(browser, pagePremise, (s) =>
+      const selected = await evidence.wait(browser, pagePremise, (s) =>
         client.send('Page.getFrameTree', {}, s)
       );
       rootSelection?.('published-page-selected');

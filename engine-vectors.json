@@ -10576,6 +10576,420 @@
       "result": { "caches": [] }
     },
     {
+      "id": "cacheNames.ordinary",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "securityOrigin": "https://example.test" },
+      "result": {
+        "caches": [
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/" }
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "caches": [
+            {
+              "cacheId": "c1",
+              "securityOrigin": "https://example.test",
+              "storageKey": "https://example.test/",
+              "cacheName": ""
+            },
+            {
+              "cacheId": "c2",
+              "securityOrigin": "https://example.test",
+              "storageKey": "https://example.test/",
+              "cacheName": "assets",
+              "storageBucket": { "storageKey": "https://example.test/" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cacheNames.first-party-only",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "securityOrigin": "https://example.test" },
+      "result": {
+        "caches": [
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/^0https://ordinary.test",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/^0https://ordinary.test" }
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://other.test",
+            "storageKey": "https://other.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://vault.sliccy.ai",
+            "storageKey": "https://vault.sliccy.ai/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/^0https://vault.sliccy.ai",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/" }
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "caches": [
+            {
+              "cacheId": "c1",
+              "securityOrigin": "https://example.test",
+              "storageKey": "https://example.test/",
+              "cacheName": ""
+            },
+            {
+              "cacheId": "c2",
+              "securityOrigin": "https://example.test",
+              "storageKey": "https://example.test/",
+              "cacheName": "assets",
+              "storageBucket": { "storageKey": "https://example.test/" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cacheNames.exact-partition-and-origin",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "storageKey": "https://example.test/^0https://ordinary.test" },
+      "result": {
+        "caches": [
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://other.test",
+            "storageKey": "https://example.test/^0https://ordinary.test",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/^0https://ordinary.test" }
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/^0https://ordinary.test",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/^0https://ordinary.test" }
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/^0https://ordinary.testx",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/^0https://ordinary.test" }
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/^0https://ordinary.test",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/" }
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://vault.sliccy.ai",
+            "storageKey": "https://example.test/^0https://ordinary.test",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/^0https://ordinary.test" }
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "caches": [
+            {
+              "cacheId": "c2",
+              "securityOrigin": "https://example.test",
+              "storageKey": "https://example.test/^0https://ordinary.test",
+              "cacheName": "assets",
+              "storageBucket": { "storageKey": "https://example.test/^0https://ordinary.test" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cacheNames.named-bucket-stock-fields",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "storageBucket": { "storageKey": "https://example.test/", "name": "images" } },
+      "result": {
+        "extra": "ignored",
+        "caches": [
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/", "name": "other" }
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://other.test/", "name": "images" }
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "assets",
+            "storageBucket": {
+              "storageKey": "https://example.test/",
+              "name": "images",
+              "extra": "ignored"
+            },
+            "extra": "ignored"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "caches": [
+            {
+              "cacheId": "c2",
+              "securityOrigin": "https://example.test",
+              "storageKey": "https://example.test/",
+              "cacheName": "assets",
+              "storageBucket": { "storageKey": "https://example.test/", "name": "images" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cacheNames.malformed-entries",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "storageBucket": { "storageKey": "https://example.test/" } },
+      "result": {
+        "caches": [
+          null,
+          {},
+          {
+            "cacheId": "",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": 7,
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": []
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": null,
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": null,
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "",
+            "storageBucket": null
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "",
+            "storageBucket": { "name": "images" }
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "",
+            "storageBucket": { "storageKey": "https://example.test/", "name": false }
+          },
+          {
+            "cacheId": "c2",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "assets",
+            "storageBucket": { "storageKey": "https://example.test/" }
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "caches": [
+            {
+              "cacheId": "c2",
+              "securityOrigin": "https://example.test",
+              "storageKey": "https://example.test/",
+              "cacheName": "assets",
+              "storageBucket": { "storageKey": "https://example.test/" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "cacheNames.unparseable-first-party-key",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "securityOrigin": "other://example.test" },
+      "result": {
+        "caches": [
+          {
+            "cacheId": "c1",
+            "securityOrigin": "other://example.test",
+            "storageKey": "other://example.test/",
+            "cacheName": ""
+          }
+        ]
+      },
+      "expect": { "result": { "caches": [] } }
+    },
+    {
+      "id": "cacheNames.noncanonical-origin",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "storageKey": "https://example.test./" },
+      "result": {
+        "caches": [
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test.",
+            "storageKey": "https://example.test./",
+            "cacheName": ""
+          },
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test./",
+            "cacheName": ""
+          }
+        ]
+      },
+      "expect": { "result": { "caches": [] } }
+    },
+    {
+      "id": "cacheNames.non-string-bucket-name",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "storageBucket": { "storageKey": "https://example.test/", "name": 17 } },
+      "result": {
+        "caches": [
+          {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": "",
+            "storageBucket": { "storageKey": "https://example.test/", "name": 17 }
+          }
+        ]
+      },
+      "expect": { "result": { "caches": [] } }
+    },
+    {
+      "id": "cacheNames.non-array",
+      "op": "reply",
+      "method": "CacheStorage.requestCacheNames",
+      "page": "mixed",
+      "addressed": "public",
+      "observed": { "mixed": true, "revision": "r1" },
+      "params": { "securityOrigin": "https://example.test" },
+      "result": {
+        "caches": {
+          "0": {
+            "cacheId": "c1",
+            "securityOrigin": "https://example.test",
+            "storageKey": "https://example.test/",
+            "cacheName": ""
+          }
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
       "id": "release.CacheStorage.requestCachedResponse",
       "op": "reply",
       "method": "CacheStorage.requestCachedResponse",

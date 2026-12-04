@@ -198,7 +198,7 @@ impl Proof<'_, '_> {
                 .all(|(pt, h)| self.hit(h, pt) && pt.get("id") == h.get("id"))
     }
 
-    fn ordinary_origin(&self, value: &Value) -> bool {
+    pub(super) fn ordinary_origin(&self, value: &Value) -> bool {
         value.as_str().is_some_and(|s| {
             self.engine.url_class(s).origin.as_deref() == Some(s) && !self.engine.url(s)
         })

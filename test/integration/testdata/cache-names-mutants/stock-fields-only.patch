@@ -1,0 +1,8 @@
+diff --git a/src/engine/delivery.rs b/src/engine/delivery.rs
+--- a/src/engine/delivery.rs
++++ b/src/engine/delivery.rs
+@@ -222,3 +222,3 @@
+                         .iter()
+-                        .filter_map(|cache| self.cache_entry(cache, scope))
++                        .filter_map(|cache| fields(cache, "cacheId securityOrigin storageKey storageBucket? cacheName"))
+                         .collect();

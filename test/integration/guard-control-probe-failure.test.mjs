@@ -43,6 +43,7 @@ const failingControl = (vector) => ({
 });
 
 function extensionFrameBrowser() {
+  let pageCreated = false;
   const make = () => {
     const { client } = transport();
     return {
@@ -51,7 +52,12 @@ function extensionFrameBrowser() {
       waitEvent: () => new Promise(() => {}),
       async send(method, params = {}, sessionId) {
         await new Promise((resolve) => setTimeout(resolve, 1));
-        if (method === 'Target.createTarget') return { targetId: 'PAGE' };
+        if (method === 'Target.createTarget') {
+          pageCreated = true;
+          return { targetId: 'PAGE' };
+        }
+        if (method === 'Target.closeTarget' && params.targetId === 'PAGE') pageCreated = false;
+        if (method === 'Target.getTargets' && !pageCreated) return { targetInfos: [] };
         return client.send(method, params, sessionId);
       },
     };
@@ -77,7 +83,12 @@ function childBrowser() {
         params: {
           sessionId: client.child,
           waitingForDebugger: false,
-          targetInfo: { targetId: 'CHILD-TARGET', type: 'iframe', url: 'about:blank' },
+          targetInfo: {
+            targetId: 'CHILD-TARGET',
+            type: 'iframe',
+            parentId: 'PAGE',
+            url: 'about:blank',
+          },
         },
       });
       const out = await send(method, params, sessionId);

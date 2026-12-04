@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { cpSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -19,4 +22,58 @@ test('the crate tests pass with every feature on the locked dependencies', () =>
   );
   assert.ok(passed > 0, 'no Rust test ran');
   assert.doesNotMatch(output, /^test result: FAILED/m);
+});
+
+test('the native cache-name vectors reject unchecked reply projectors', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'cache-name-mutants-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const part of [
+    ...globSync('*.json', { cwd: root }),
+    'Cargo.toml',
+    'Cargo.lock',
+    'rust-toolchain.toml',
+    'src',
+    'schema',
+    ...globSync('*-wasm', { cwd: root }),
+    'test/integration',
+  ]) {
+    cpSync(join(root, part), join(dir, part), { recursive: true });
+  }
+  const path = join(dir, 'src/engine/delivery.rs');
+  const source = readFileSync(path, 'utf8');
+  const project = '.filter_map(|cache| self.cache_entry(cache, scope))';
+  const mutants = [
+    [project, '.cloned()', 'cacheNames.origin-rejects-partition'],
+    [
+      project,
+      '.filter_map(|cache| fields(cache, "cacheId securityOrigin storageKey storageBucket? cacheName"))',
+      'cacheNames.origin-rejects-partition',
+    ],
+    [
+      'Some(expected) => key == expected,',
+      'Some(_) => true,',
+      'cacheNames.exact-partition-and-origin',
+    ],
+  ];
+  for (const [from, to, id] of mutants) {
+    assert.equal(source.split(from).length, 2, from);
+    writeFileSync(path, source.replace(from, to));
+    const run = spawnSync(
+      'cargo',
+      [
+        'test',
+        '--locked',
+        '--all-features',
+        '--test',
+        'engine',
+        'mixed_page_vectors_run_through_native_decisions',
+        '--',
+        '--exact',
+      ],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, CARGO_TARGET_DIR: join(dir, 'target') } }
+    );
+    const output = run.stdout + run.stderr;
+    assert.equal(run.status, 101, output);
+    assert.ok(output.includes('assertion `left == right` failed: ' + JSON.stringify(id)), output);
+  }
 });

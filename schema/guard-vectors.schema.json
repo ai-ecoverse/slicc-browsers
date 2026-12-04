@@ -1354,6 +1354,29 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["observer", "params", "as", "requires"],
+          "properties": {
+            "observer": { "const": "binding-history" },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["origin", "away", "world", "wide", "empty", "named"],
+              "properties": {
+                "origin": { "type": "string", "minLength": 1 },
+                "away": { "type": "string", "minLength": 1 },
+                "world": { "type": "string", "minLength": 1 },
+                "wide": { "type": "string", "minLength": 1 },
+                "empty": { "type": "string", "minLength": 1 },
+                "named": { "type": "string", "minLength": 1 }
+              }
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["stockSetup"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["isolatedWorld", "expression", "as"],
           "properties": {
             "isolatedWorld": {

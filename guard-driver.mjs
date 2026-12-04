@@ -470,7 +470,13 @@ function declaredCapabilities(value) {
 
 const autoAttachCaps = ['autoAttach', 'stockSetup', 'syntheticAutoAttach'];
 
-const needsBrowser = (vector, cap, declared) =>
+const scopedCapabilities = [
+  'stockSetup',
+  'clientStartupScripts',
+  'browserSession',
+  'browserStorage',
+];
+const needsCapability = (vector, cap, declared) =>
   (vector?.requires ?? []).includes(cap) ||
   (cap === 'browserSession' && browserContextStep(vector, declared)) ||
   (cap === 'browserStorage' && declared.includes('browserSession') && cookieStorageRow(vector));
@@ -490,21 +496,17 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
       : 'rawCdp skip without a required raw step and explicit opt-out';
   if (reason.startsWith('not-supported:')) {
     const cap = reason.slice('not-supported:'.length);
+    if (autoAttachCaps.includes(cap) && (vector?.requires ?? []).includes('explicitAttach'))
+      return `skip with not-supported:${cap} on an explicitAttach row`;
     if (
-      [
-        'extensionFrame',
-        'explicitAttach',
-        'browserSession',
-        'browserStorage',
-        'sealedTreeReplay',
-      ].includes(cap) &&
+      ['extensionFrame', 'explicitAttach', 'sealedTreeReplay', ...scopedCapabilities].includes(
+        cap
+      ) &&
       declared.includes(cap)
     )
       return `skip with not-supported:${cap} while the run declared ${cap}`;
-    if (['browserSession', 'browserStorage'].includes(cap) && !needsBrowser(vector, cap, declared))
+    if (scopedCapabilities.includes(cap) && !needsCapability(vector, cap, declared))
       return `skip with not-supported:${cap} on a row that does not need ${cap}`;
-    if (autoAttachCaps.includes(cap) && (vector?.requires ?? []).includes('explicitAttach'))
-      return `skip with not-supported:${cap} on an explicitAttach row`;
     if (known.has(cap)) return null;
   }
   return `skip with a reason the runner never gives: ${reason}`;

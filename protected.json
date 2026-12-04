@@ -2295,6 +2295,8 @@
       "role": "ordinary",
       "protected": false
     },
+    { "key": "file://server/", "role": "unparseable", "protected": true },
+    { "key": "https://widget.example/^0file://server", "role": "unparseable", "protected": true },
     { "key": "file://a%2Ab.test/", "role": "unparseable", "protected": true },
     {
       "key": "https://widget.example/^0file://a%2Ab.test",
@@ -2304,6 +2306,16 @@
     { "key": "http://a*b.example.test/", "role": "unparseable", "protected": true },
     { "key": "http://a%2ab.example.test/", "role": "unparseable", "protected": true },
     { "key": "http://a%252Ab.example.test/", "role": "unparseable", "protected": true },
+    {
+      "key": "https://widget.example/^41^52^6https://a%252Ab.test",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^41^52^6https://a*b.test",
+      "role": "unparseable",
+      "protected": true
+    },
     { "key": "http://a%20b.example.test/", "role": "unparseable", "protected": true },
     { "key": "http://a%2Ab%2Eexample.test/", "role": "unparseable", "protected": true },
     { "key": "https://widget.example/^0http://a*b.test", "role": "unparseable", "protected": true },

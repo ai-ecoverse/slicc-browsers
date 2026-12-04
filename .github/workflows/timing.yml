@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   stock-clients:
-    if: ${{ 'overlap' != 'skip' }}
+    if: ${{ 'pass' != 'skip' }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     strategy:
@@ -25,7 +25,7 @@ jobs:
       - id: record
         env:
           LEG: ${{ matrix.leg }}
-          MODE: overlap
+          MODE: pass
         run: |
           if [ "$MODE:$LEG" = fail:candidate ]; then exit 1; fi
           echo "$LEG=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
@@ -46,7 +46,7 @@ jobs:
     uses: ./.github/workflows/fixture.yml
     with:
       verified: ${{ needs.stock-gate.result == 'success' }}
-      active: true
+      active: false
   verified-ci:
     if: always()
     needs: [ci, stock-gate]

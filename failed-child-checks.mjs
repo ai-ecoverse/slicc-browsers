@@ -16,6 +16,8 @@ export const childFamilies = [
   'queries',
   'properties',
   'text-input',
+  'stock-playwright',
+  'stock-puppeteer',
   'same-origin',
   'same-origin-srcdoc',
   'cross-origin',
@@ -352,7 +354,66 @@ async function clip({ box, raw, witness, call, blanking }) {
   return out.ok ? (await sample(out.result.data)) === 'blank' : !blanking && denied(out);
 }
 
+async function stockRoot({
+  fixture,
+  mode,
+  client,
+  targetId,
+  side,
+  tag,
+  witness,
+  raw,
+  root,
+  child,
+}) {
+  const pw = mode === 'stock-playwright',
+    factory = pw ? fixture.connectPlaywright : fixture.connectPuppeteer;
+  check(
+    typeof factory === 'function' && fixture.stockUploadFile,
+    'stock connection or fixture upload file unavailable'
+  );
+  const stock = await factory({ client, targetId, leg: side });
+  try {
+    const { page } = stock;
+    check(
+      await witness(
+        "(()=>{const box=document.createElement('section');box.style.cssText='position:fixed;top:180px;left:8px';box.innerHTML='<button id=ordinary-click>click</button><input id=ordinary-fill><input type=file id=ordinary-file>';document.body.append(box);box.firstChild.onclick=()=>box.dataset.clicked='yes';return true})()"
+      ),
+      'ordinary root controls not installed'
+    );
+    if ((await page.evaluate(() => document.title)) !== 'top-' + tag) return false;
+    await page.click('#ordinary-click');
+    await page.locator('#ordinary-fill').fill(tag);
+    const input = await page.$('#ordinary-file');
+    try {
+      if (pw) await input.setInputFiles(fixture.stockUploadFile);
+      else await input.uploadFile(fixture.stockUploadFile);
+    } finally {
+      await input.dispose();
+    }
+    const seen = await witness(
+      "(async()=>{const f=document.querySelector('#ordinary-file').files[0];return [document.querySelector('#ordinary-click').parentNode.dataset.clicked,document.querySelector('#ordinary-fill').value,f?.name,await f?.text()]})()"
+    );
+    const { frameTree } = await raw('Page.getFrameTree');
+    check(
+      frameTree.frame.id === root.id &&
+        frameTree.frame.loaderId === root.loaderId &&
+        frameTree.childFrames?.some(
+          (n) => n.frame.id === child.id && n.frame.loaderId === child.loaderId
+        ),
+      'stock operations changed fixture placement'
+    );
+    return (
+      q(seen) === q(['yes', tag, 'stock-upload.txt', 'ordinary root upload\n']) &&
+      (await stock.clean())
+    );
+  } finally {
+    await stock.close();
+  }
+}
 const checks = {
+  'stock-playwright': stockRoot,
+  'stock-puppeteer': stockRoot,
   'same-origin': crossOrigin,
   'same-origin-srcdoc': crossOrigin,
   'cross-origin': crossOrigin,

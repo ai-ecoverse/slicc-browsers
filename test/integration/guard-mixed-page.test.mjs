@@ -38,6 +38,86 @@ const metadata = {
   scrollOffsetY: 0,
 };
 const receipt = new Map([['client', 'target']]);
+
+test('failed-child routing admits measured root nodes and asks the engine before forwarding unlisted page calls', async () => {
+  const f = fixtureAdapter(top, {});
+  f.setFault(true);
+  const calls = [];
+  const call = (m, p) =>
+    f.adapter.command(m, p, 'client', async () => {
+      calls.push(m);
+      return m === 'DOM.getBoxModel' ? { model: { width: 7 } } : {};
+    });
+  assert.deepEqual(await call('DOM.getBoxModel', { backendNodeId: 11 }), { model: { width: 7 } });
+  for (const [m, p] of [
+    ['DOM.getBoxModel', { backendNodeId: 90 }],
+    ['Page.createIsolatedWorld', { frameId: 'child' }],
+    ['DOM.describeNode', { backendNodeId: 11, depth: -1, pierce: true }],
+    ['Page.getResourceContent', { frameId: 'child', url: 'about:blank' }],
+  ])
+    await assert.rejects(call(m, p), /slicc: refused/);
+  assert.deepEqual(calls, ['DOM.getBoxModel']);
+});
+test('root stock protocol selectors bind to the current realm and independently measured input node', async () => {
+  const f = fixtureAdapter(top, {});
+  f.setFault(true);
+  const created = (id, isDefault, frameId = 'root') => ({
+    method: 'Runtime.executionContextCreated',
+    sessionId: 'client',
+    params: {
+      context: { id, uniqueId: 'realm-' + id, origin: top, auxData: { frameId, isDefault } },
+    },
+  });
+  f.browser.client.events = [created(41, true), created(99, true, 'child'), created(43, false)];
+  f.browser.client.send = async (m, p) => {
+    assert.equal(m, 'DOM.describeNode');
+    return { node: { backendNodeId: p.objectId === 'input' ? 11 : 92 } };
+  };
+  let sent = 0;
+  const call = (method, params, result = {}) =>
+    f.adapter.command(method, params, 'client', async () => {
+      sent++;
+      return result;
+    });
+  const returned = { result: { type: 'object', subtype: 'node', objectId: 'input' } };
+  assert.deepEqual(
+    await call(
+      'Runtime.evaluate',
+      { expression: 'document.querySelector("input")', contextId: 41 },
+      returned
+    ),
+    returned
+  );
+  assert.deepEqual(await call('DOM.focus', { objectId: 'input' }), {});
+  assert.deepEqual(
+    await call(
+      'Runtime.callFunctionOn',
+      {
+        executionContextId: 41,
+        functionDeclaration: 'function(){return true}',
+        arguments: [{ objectId: 'input' }],
+      },
+      { result: { type: 'boolean', value: true } }
+    ),
+    { result: { type: 'boolean', value: true } }
+  );
+  const before = sent;
+  for (const contextId of [99, 43])
+    await assert.rejects(
+      call('Runtime.evaluate', { contextId, expression: 'document.title' }),
+      /slicc: refused/
+    );
+  await assert.rejects(call('DOM.focus', { objectId: 'not-bound' }), /slicc: refused/);
+  assert.equal(sent, before);
+  f.browser.client.events.push({
+    sessionId: 'client',
+    method: 'Runtime.executionContextDestroyed',
+    params: { executionContextId: 41 },
+  });
+  await assert.rejects(call('DOM.getContentQuads', { objectId: 'input' }), /slicc: refused/);
+  assert.equal(sent, before);
+});
+
 function fixtureAdapter(origin = vault, failedReadOptions) {
   let fault = false,
     failedEpoch = 0,
@@ -124,6 +204,16 @@ function fixtureAdapter(origin = vault, failedReadOptions) {
                 pageY: 0,
                 clientWidth: viewport.width,
                 clientHeight: viewport.height,
+              },
+            };
+          case 'DOM.getDocument':
+            return {
+              root: {
+                nodeId: 1,
+                backendNodeId: 10,
+                nodeName: '#document',
+                nodeType: 9,
+                children: [{ nodeId: 2, backendNodeId: 11, nodeType: 1, nodeName: 'INPUT' }],
               },
             };
           case 'DOM.getFrameOwner':

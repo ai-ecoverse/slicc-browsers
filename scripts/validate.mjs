@@ -799,6 +799,8 @@ for (const v of guard.vectors ?? []) {
     if (st.failedChild) {
       needs.add('originReadFault');
       if (st.failedChild === 'downloads') needs.add('browserContexts');
+      if (st.failedChild === 'stock-playwright') needs.add('stockPlaywright');
+      if (st.failedChild === 'stock-puppeteer') needs.add('stockPuppeteer');
       if (st.failedChild.startsWith('mid-') || st.failedChild === 'added-screenshot')
         needs.add('childReplyFence');
     }

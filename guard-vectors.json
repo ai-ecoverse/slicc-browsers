@@ -29804,6 +29804,144 @@
       }
     },
     {
+      "id": "C8.failed-child.stock-playwright",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "stock-playwright",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "stockPlaywright"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "stockPlaywright"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "Stock Playwright evaluates, clicks, fills and uploads a fixture file on the ordinary root. Its independent observer verifies the root effects and the file contents while the child read still fails.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.stock-puppeteer",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "stock-puppeteer",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "Stock Puppeteer evaluates, clicks, fills and uploads a fixture file on the ordinary root. Its independent observer verifies the root effects and the file contents while the child read still fails.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
       "id": "C8.failed-child.same-origin",
       "family": "C",
       "kind": "cdp",

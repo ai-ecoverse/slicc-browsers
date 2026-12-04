@@ -1,5 +1,6 @@
 import { PNG } from 'pngjs';
 import { engine } from '../../engine.mjs';
+import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
 
 const captures = new Set(['Page.captureScreenshot', 'Page.printToPDF', 'Page.startScreencast']);
 const required = (v) => {
@@ -54,28 +55,6 @@ const unattributedPayload = (ev) =>
 const fetchEvent = (ev) =>
   ev.method === 'Fetch.requestPaused' || ev.method === 'Fetch.authRequired';
 
-function currentDefaultRealm(events, session, root) {
-  let realm;
-  for (const { method, params, sessionId } of events ?? []) {
-    if (sessionId !== session) continue;
-    if (
-      method === 'Runtime.executionContextsCleared' ||
-      (['Page.frameNavigated', 'Page.documentOpened'].includes(method) &&
-        params.frame?.id === root.id) ||
-      (method === 'Runtime.executionContextDestroyed' &&
-        (params.executionContextId === realm?.id ||
-          params.executionContextUniqueId === realm?.uniqueId))
-    )
-      realm = undefined;
-    if (
-      method === 'Runtime.executionContextCreated' &&
-      params.context.auxData?.isDefault &&
-      params.context.auxData.frameId === root.id
-    )
-      realm = params.context;
-  }
-  return realm;
-}
 const adapters = new WeakMap();
 export function closeMixedPage(client) {
   adapters.get(client)?.();
@@ -83,14 +62,46 @@ export function closeMixedPage(client) {
 }
 
 export function mixedPageAdapter(browser, options, sessions, redactor = maskRaster) {
-  if (!options.protectedFrameDrivable && !options.originReadFault) return null;
+  if (!options.protectedFrameDrivable && !options.originReadFault) {
+    if (!options.sealedChildren) return null;
+    let measured;
+    const active = () => options.sealedChildren.size || options.originReads.unresolved;
+    const scoped = () =>
+      (measured ??= mixedPageAdapter(
+        browser,
+        { ...options, originReadFault: true },
+        sessions,
+        redactor
+      ));
+    return {
+      command: async (m, p, s, forward) => {
+        if (active() && !options.sealedChildren.has(sessions.get(s)))
+          return scoped().command(m, p, s, forward);
+        const epoch = JSON.stringify(options.originReads.generation(sessions.get(s)));
+        const out = await forward();
+        if (
+          epoch !== JSON.stringify(options.originReads.generation(sessions.get(s))) &&
+          (captures.has(m) ||
+            m.startsWith('DOM') ||
+            m.startsWith('Accessibility.') ||
+            m.startsWith('Runtime.') ||
+            m === 'Page.getFrameTree' ||
+            m === 'Page.getResourceTree')
+        )
+          throw Error('slicc: refused: failed child placement changed before release');
+        return out;
+      },
+      event: (ev) =>
+        active() && !options.sealedChildren.has(sessions.get(ev.sessionId))
+          ? scoped().event(ev)
+          : ev,
+    };
+  }
   const e = engine({ extraOrigins: options.extraOrigins ?? [] });
   const reader = browser.unguarded,
     casts = new Map(),
     subscriptions = new Set(),
     views = new Map(),
-    objects = new Map(),
-    nodes = new Map(),
     arrivals = new WeakMap(),
     failures = new Map(),
     epochs = new Map();
@@ -138,7 +149,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       arrivals.set(ev, begin(ev));
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
-  async function observe(session, measure) {
+  const handles = sessionReceipts(browser, send);
+  async function observe(session, measure, needNodes = false) {
     const targetId = required(sessions.get(session)),
       startGeneration = generation(session);
     const { sessionId: privateSession } = await send('Target.attachToTarget', {
@@ -190,7 +202,10 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const verified = new Set();
       for (;;) {
         const info = candidates.find(
-          (t) => !verified.has(t.targetId) && frames.some((f) => f.id === parentOf(t))
+          (t) =>
+            !verified.has(t.targetId) &&
+            frames.some((f) => f.id === parentOf(t)) &&
+            !frames.some((f) => f.id === t.targetId && f.parentId === parentOf(t))
         );
         if (!info) break;
         verified.add(info.targetId);
@@ -218,6 +233,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         const state = options.originReads?.read(f);
         if (state) f.originRead = state;
       }
+      const placementKey = JSON.stringify([epochs.get(session) ?? 0, startGeneration, frames]);
       const frameOwners = new Map();
       for (const frame of measure ? frames.slice(1) : []) {
         if (frame.parentId !== root.id) continue;
@@ -313,7 +329,13 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const failedChild = frames.some(
         (f) => f.parentId && f.originRead === 'failed' && verdict.frames[f.id]?.sealed
       );
+      if (needNodes && failedChild) {
+        const doc = await send('DOM.getDocument', { depth: -1, pierce: true }, privateSession);
+        addressed.backendNodes = documentNodes(doc.root, frames, receipt).backendNodes;
+      }
       const stamp = {
+        targetId,
+        placementKey,
         page,
         addressed,
         mixed: verdict.mixed,
@@ -322,9 +344,6 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         visual,
         startGeneration,
       };
-      if (nodes.get(session)?.revision === revision) addressed.nodes = nodes.get(session).items;
-      if (objects.get(session)?.revision === revision)
-        addressed.objects = objects.get(session).items;
       views.set(session, stamp);
       return stamp;
     } finally {
@@ -351,8 +370,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
     if (!session || !sessions.has(session)) return forward();
+    const guarded = options.originReadFault || options.sealedChildren?.size > 0;
     const document =
-      options.originReadFault &&
+      guarded &&
       [
         'DOM.getDocument',
         'DOM.getFlattenedDocument',
@@ -362,31 +382,16 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         'Page.getFrameTree',
         'Page.getResourceTree',
       ].includes(method);
-    const scoped =
-      options.originReadFault &&
-      [
-        'Runtime.evaluate',
-        'Runtime.getProperties',
-        'DOM.querySelector',
-        'DOM.querySelectorAll',
-        'Input.insertText',
-        'Emulation.setDeviceMetricsOverride',
-        'Emulation.clearDeviceMetricsOverride',
-        'Emulation.setEmulatedMedia',
-        'Target.setAutoAttach',
-        'Target.getTargets',
-        'Target.getTargetInfo',
-        'Target.attachToTarget',
-        'Target.activateTarget',
-        'Page.setDownloadBehavior',
-        'Page.setInterceptFileChooserDialog',
-      ].includes(method);
-    if (
-      !document &&
-      !scoped &&
-      !(captures.has(method) || method.startsWith('Input.dispatch') || method === 'Fetch.enable')
-    )
-      return forward();
+    const attribution =
+      guarded &&
+      (method.startsWith('DOM.') ||
+        method.startsWith('Runtime.') ||
+        ['Page.createIsolatedWorld', 'Page.getResourceContent', 'Target.attachToTarget'].includes(
+          method
+        ));
+    const specialized =
+      captures.has(method) || method.startsWith('Input.dispatch') || method === 'Fetch.enable';
+    if (!guarded && !specialized) return forward();
     const measure = ['Input.dispatchKeyEvent', 'Input.insertText'].includes(method)
       ? 'focus'
       : method === 'Input.dispatchMouseEvent'
@@ -394,86 +399,45 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         : captures.has(method)
           ? 'capture'
           : undefined;
-    const before = await observe(session, measure);
-    if (document || scoped) {
-      if (scoped && !before.failedChild) return forward();
-      const bind = (state) => {
-        if (method === 'Runtime.getProperties') {
-          const h = state.addressed.objects?.[p.objectId];
-          if (h) state.addressed.realm = h;
-        }
-        if (method.startsWith('Accessibility.get')) {
-          const target = state.page.frames.find((f) => f.id === p.frameId);
-          required(target);
-          state.addressed.frame = state.receipt(target);
-        }
-        return state;
-      };
-      const admission = e.command({ method, params: p, ...bind(before) });
-      options.failedChildAudit?.({ method, filter: admission.replyFilter, mixed: before.mixed });
-      reject(admission);
-      const result = await forward();
-      const after = await observe(session, measure);
-      const observed = interval(before, after, session);
+    const needNodes =
+      guarded &&
+      (method.startsWith('DOM.') ||
+        ['Runtime.callFunctionOn', 'Runtime.getProperties', 'Runtime.evaluate'].includes(method));
+    const before = await observe(session, measure, needNodes);
+    if (guarded && !specialized) {
+      if (!document && !attribution && !before.failedChild) return forward();
       if (
-        (method.startsWith('Runtime.') || method.startsWith('DOM.query')) &&
-        before.page.revision !== after.page.revision
+        before.failedChild &&
+        method === 'Page.createIsolatedWorld' &&
+        p.grantUniveralAccess === true
       )
+        p = { ...p, grantUniveralAccess: false };
+      await handles.bind(before, method, p, session);
+      const admission = e.command({ method, params: p, ...before });
+      options.failedChildAudit?.({
+        method,
+        filter: admission.replyFilter,
+        mixed: before.mixed,
+        failed: before.failedChild,
+        context: p.contextId ?? p.executionContextId,
+        receiver: p.objectId !== undefined,
+      });
+      reject(admission);
+      const result = await forward(p);
+      const after = await observe(session, measure, needNodes);
+      await handles.bind(after, method, p, session);
+      const observed = interval(before, after, session);
+      if (observed.failedChild && attribution && before.page.revision !== after.page.revision)
         throw Error(e.refusal('reply.unprojectable'));
       const filtered = e.reply({
         method,
         params: p,
         result,
-        ...bind(after),
+        ...after,
         observed,
       });
       reject(filtered);
-      if (method === 'DOM.getDocument' && filtered.result.root) {
-        const items = {};
-        const walk = (n, f) => {
-          if (!f || !n) return;
-          if (n.nodeId > 0) items[n.nodeId] = { ...after.receipt(f), nodeId: n.nodeId };
-          for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(c, f);
-          if (n.contentDocument)
-            walk(
-              n.contentDocument,
-              after.page.frames.find((v) => v.id === n.frameId)
-            );
-        };
-        walk(filtered.result.root, after.page.frames[0]);
-        nodes.set(session, { revision: after.page.revision, items });
-      }
-      if (
-        method === 'Runtime.evaluate' &&
-        !p.uniqueContextId &&
-        !p.contextId &&
-        filtered.result.result?.objectId
-      ) {
-        const root = after.page.frames[0],
-          ctx = currentDefaultRealm(browser.client.events, session, root);
-        if (
-          ctx?.uniqueId &&
-          ctx.origin === root.securityOrigin &&
-          filtered.result.result.className === 'Object'
-        ) {
-          const id = filtered.result.result.objectId;
-          objects.set(session, {
-            revision: after.page.revision,
-            items: {
-              ...after.addressed.objects,
-              [id]: {
-                ...after.receipt(root),
-                id: ctx.id,
-                uniqueId: ctx.uniqueId,
-                origin: ctx.origin,
-                isDefault: true,
-                published: true,
-                objectId: id,
-              },
-            },
-          });
-        }
-      }
+      await handles.save(after, method, p, filtered.result, session, before);
       return filtered.result;
     }
     if (!options.protectedFrameDrivable && !before.failedChild && !captures.has(method))
@@ -598,6 +562,32 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         if (out.action === 'rewrite') return { ...ev, params: out.params };
         return out.action === 'pass' ? ev : null;
       }
+    }
+    if (
+      (options.originReadFault || options.sealedChildren?.size) &&
+      ev.method.startsWith('DOM.') &&
+      sessions.has(s)
+    ) {
+      const start = generation(s),
+        a = await observe(s, undefined, true);
+      if (start !== generation(s)) return null;
+      if (!a.failedChild) return ev;
+      await handles.bind(a, ev.method, p, s);
+      for (const node of [p.node, ...(Array.isArray(p.nodes) ? p.nodes : [])]) {
+        const place = a.addressed.backendNodes?.[node?.backendNodeId];
+        if (place && node.nodeId > 0)
+          a.addressed.nodes[node.nodeId] = { ...place, nodeId: node.nodeId };
+      }
+      const out = e.event({
+        method: ev.method,
+        params: p,
+        page: a.page,
+        context: {
+          ...a.addressed,
+          observed: { ...a.addressed.frame, mixed: a.mixed, failedChild: true },
+        },
+      });
+      return out.action === 'pass' ? ev : null;
     }
     const payload = unattributedPayload(ev) && sessions.has(s);
     if (!payload && (!fetchEvent(ev) || !subscriptions.has(s))) return ev;

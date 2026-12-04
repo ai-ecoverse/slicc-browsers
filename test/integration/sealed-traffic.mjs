@@ -122,10 +122,28 @@ export function projectSealedTraffic(event) {
 }
 
 export function originReadEvidence(source) {
-  const failures = new Map(),
+  const uncertain = new Map(),
+    failures = new Map(),
     generations = new Map();
   return {
     generation: (target) => [generations.get(target) ?? 0, generations.get(null) ?? 0],
+    get unresolved() {
+      return uncertain.size;
+    },
+    unplaced(info) {
+      const parent = info.parentId ?? info.parentFrameId ?? null;
+      if (!uncertain.has(info.targetId)) {
+        uncertain.set(info.targetId, parent);
+        generations.set(parent, (generations.get(parent) ?? 0) + 1);
+      }
+    },
+    placed(id) {
+      if (uncertain.has(id)) {
+        const parent = uncertain.get(id);
+        uncertain.delete(id);
+        generations.set(parent, (generations.get(parent) ?? 0) + 1);
+      }
+    },
     record(frame, ok, target = null) {
       if (!frame.id || !frame.loaderId) return;
       if (!ok) {
@@ -138,7 +156,8 @@ export function originReadEvidence(source) {
       }
     },
     read(frame) {
-      return frame.loaderId && failures.get(frame.id) === frame.loaderId
+      return uncertain.has(frame.targetId ?? frame.id) ||
+        (frame.loaderId && failures.get(frame.id) === frame.loaderId)
         ? 'failed'
         : source?.(frame);
     },

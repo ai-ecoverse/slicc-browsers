@@ -5,12 +5,27 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
 pub struct Observation {
     pub revision: String,
     pub mixed: bool,
+}
+
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
+pub struct IntervalObservation {
+    #[serde(flatten)]
+    pub observation: Observation,
     #[serde(default, rename = "failedChild")]
     pub failed_child: bool,
+}
+
+impl Observation {
+    pub fn with_failed_child(self, failed_child: bool) -> IntervalObservation {
+        IntervalObservation {
+            observation: self,
+            failed_child,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -55,7 +70,7 @@ impl From<ReplyFacts> for ReadReplyFacts {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct MeasuredReply {
+pub struct ReplyEnvelope<O> {
     #[serde(rename = "observedGeneration")]
     pub observed_generation: Option<u64>,
     #[serde(rename = "backendError")]
@@ -66,9 +81,27 @@ pub struct MeasuredReply {
     #[serde(default)]
     pub result: Value,
     pub page: MeasuredPage,
-    pub observed: Option<Observation>,
+    pub observed: Option<O>,
     #[serde(default)]
     pub addressed: Value,
+}
+
+pub type MeasuredReply = ReplyEnvelope<Observation>;
+pub type IntervalReply = ReplyEnvelope<IntervalObservation>;
+
+impl<O> ReplyEnvelope<O> {
+    pub fn map_observation<T>(self, f: impl FnOnce(O) -> T) -> ReplyEnvelope<T> {
+        ReplyEnvelope {
+            observed_generation: self.observed_generation,
+            backend_error: self.backend_error,
+            method: self.method,
+            params: self.params,
+            result: self.result,
+            page: self.page,
+            observed: self.observed.map(f),
+            addressed: self.addressed,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -434,8 +467,11 @@ impl Engine {
                     !page.failed_target(id)
                         && (page.covered_target(id)
                             || (page.failed_child_present()
-                                && info["type"] == "iframe"
-                                && page.target_frame(id).is_none())
+                                && (page.unplaced_local_iframe(info)
+                                    || (info["type"] == "iframe"
+                                        && page.target_frame(id).is_none()
+                                        && super::dispatch::text(info, "url")
+                                            .is_none_or(|u| self.url(u) || self.inheriting(u)))))
                             || (page.failed_child_present()
                                 && page.target_frame(id).is_some_and(|p| {
                                     p.facts.parent_id.is_some() && p.class.protected
@@ -487,9 +523,20 @@ impl Engine {
         self.measured_reply(facts.into())
     }
 
-    pub fn project_reply(&self, mut facts: MeasuredReply) -> Result<Projection, String> {
+    pub fn project_reply(&self, facts: MeasuredReply) -> Result<Projection, String> {
+        self.project_observed(facts, false)
+    }
+    pub fn project_interval_reply(&self, facts: IntervalReply) -> Result<Projection, String> {
+        let failed = facts.observed.as_ref().is_some_and(|o| o.failed_child);
+        self.project_observed(facts.map_observation(|o| o.observation), failed)
+    }
+    fn project_observed(
+        &self,
+        mut facts: MeasuredReply,
+        failed: bool,
+    ) -> Result<Projection, String> {
         let Some(error) = facts.backend_error.take() else {
-            return self.measured_reply(facts).map(Projection::Reply);
+            return self.measured_observed(facts, failed).map(Projection::Reply);
         };
         if !error.is_object()
             || !facts.result.is_null()
@@ -499,6 +546,22 @@ impl Engine {
             return Err("invalid backend error envelope".into());
         }
         let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
+        if let Some((scoped, addressed)) =
+            page.ordinary_sibling_page(&facts.page, &facts.addressed, &facts.method)
+        {
+            if page.names_failed(&facts.params, 0) {
+                return Ok(Projection::Reply(refuse("reply.unprojectable")));
+            }
+            return self.project_observed(
+                MeasuredReply {
+                    page: scoped,
+                    addressed,
+                    backend_error: Some(error),
+                    ..facts
+                },
+                failed,
+            );
+        }
         if page.protected_root()
             || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
             || self.client_tool(&facts.method, &facts.params)
@@ -508,8 +571,7 @@ impl Engine {
             || page.root_sealed()
             || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.needs_projection()
-            || (super::failed_child::interval_sensitive(&facts.method)
-                && facts.observed.as_ref().is_some_and(|o| o.failed_child))
+            || (super::failed_child::interval_sensitive(&facts.method) && failed)
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
             || facts.observed.as_ref().is_none_or(|o| {
@@ -529,6 +591,13 @@ impl Engine {
         })
     }
     pub fn measured_reply(&self, facts: MeasuredReply) -> Result<Reply, String> {
+        self.measured_observed(facts, false)
+    }
+    pub(super) fn measured_observed(
+        &self,
+        facts: MeasuredReply,
+        failed: bool,
+    ) -> Result<Reply, String> {
         if facts.method.is_empty()
             || !facts.result.is_object()
             || facts.backend_error.is_some()
@@ -538,6 +607,21 @@ impl Engine {
         }
         let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
         let mixed = page.mixed();
+        if let Some((scoped, addressed)) =
+            page.ordinary_sibling_page(&facts.page, &facts.addressed, &facts.method)
+        {
+            if page.names_failed(&facts.params, 0) {
+                return Ok(refuse("surface.protected"));
+            }
+            return self.measured_observed(
+                MeasuredReply {
+                    page: scoped,
+                    addressed,
+                    ..facts
+                },
+                failed,
+            );
+        }
         if let Some(scoped) = page.child_page(&facts.page, &facts.addressed) {
             let mut raw = facts.result.clone();
             if matches!(
@@ -563,11 +647,14 @@ impl Engine {
                     tree.insert("resources".into(), json!([]));
                 }
             }
-            let projected = self.measured_reply(MeasuredReply {
-                page: scoped,
-                result: raw,
-                ..facts.clone()
-            })?;
+            let projected = self.measured_observed(
+                MeasuredReply {
+                    page: scoped,
+                    result: raw,
+                    ..facts.clone()
+                },
+                failed,
+            )?;
             if matches!(
                 facts.method.as_str(),
                 "Target.getTargets" | "Target.getTargetInfo"
@@ -583,7 +670,7 @@ impl Engine {
             }
             return Ok(projected);
         }
-        if facts.observed.as_ref().is_some_and(|o| o.failed_child)
+        if failed
             && super::failed_child::interval_sensitive(&facts.method)
             && !page.failed_child_present()
             && !(page.root_sealed() && super::sealed::metadata_filter(&facts.method).is_some())
@@ -662,7 +749,7 @@ impl Engine {
                 || o.mixed
                 || mixed
                 || (super::failed_child::interval_sensitive(&facts.method)
-                    && (o.failed_child || page.failed_child_present())))
+                    && (failed || page.failed_child_present())))
                 && (o.mixed != mixed
                     || o.revision.is_empty()
                     || Some(&o.revision) != facts.page.revision.as_ref())
@@ -768,6 +855,44 @@ impl Engine {
                             refuse("reply.unprojectable")
                         },
                     )
+                }
+                super::Command::Allow {
+                    reply_filter: Some("ordinaryNodeDescription"),
+                } => {
+                    let node = &facts.result["node"];
+                    let Some(id) = node["backendNodeId"].as_u64().filter(|v| *v > 0) else {
+                        return Ok(refuse("reply.unprojectable"));
+                    };
+                    let mut safe = json!({"backendNodeId":id});
+                    for k in [
+                        "nodeId",
+                        "nodeType",
+                        "nodeName",
+                        "localName",
+                        "nodeValue",
+                        "attributes",
+                        "childNodeCount",
+                    ] {
+                        if let Some(v) = node.get(k) {
+                            safe[k] = v.clone();
+                        }
+                    }
+                    return Ok(Reply::Result {
+                        result: json!({"node":safe}),
+                    });
+                }
+                super::Command::Allow {
+                    reply_filter: Some("world"),
+                } => {
+                    return Ok(facts.result["executionContextId"]
+                        .as_u64()
+                        .filter(|v| *v > 0)
+                        .map_or_else(
+                            || refuse("reply.unprojectable"),
+                            |id| Reply::Result {
+                                result: json!({"executionContextId":id}),
+                            },
+                        ))
                 }
                 super::Command::Allow {
                     reply_filter: Some("rootProperties"),

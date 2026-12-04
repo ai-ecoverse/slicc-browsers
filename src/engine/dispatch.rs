@@ -494,6 +494,9 @@ impl Proof<'_, '_> {
         if !self.current() {
             return deny("session.changed");
         }
+        if let Some(d) = self.stock_runtime(method, params) {
+            return d;
+        }
         let Some((class, spec)) = rule(COMMANDS, method) else {
             return deny("session.unsupported");
         };
@@ -597,6 +600,20 @@ impl Engine {
         let page = self.partition(&f.page, bool_at(&f.addressed, "documentLocked"))?;
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
+        }
+        if let Some((scoped, addressed)) =
+            page.ordinary_sibling_page(&f.page, &f.addressed, &f.method)
+        {
+            if page.names_failed(&f.params, 0) {
+                return Ok(Command::Refuse {
+                    reason: "surface.protected",
+                });
+            }
+            return self.command(&DispatchFacts {
+                page: scoped,
+                addressed,
+                ..f.clone()
+            });
         }
         if let Some(scoped) = page.child_page(&f.page, &f.addressed) {
             if f.method.starts_with("Target.")

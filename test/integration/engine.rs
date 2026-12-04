@@ -93,7 +93,10 @@ fn released_page_and_reply_literals_remain_source_compatible() {
         params: json!({}),
         result: json!({"ordinary":true}),
         page: page.clone(),
-        observed: None,
+        observed: Some(slicc_browsers::engine::Observation {
+            revision: "r".into(),
+            mixed: false,
+        }),
     };
     let e = Engine::embedded().unwrap();
     assert!(!e.page(&page).unwrap().mixed);
@@ -116,6 +119,37 @@ fn released_page_and_reply_literals_remain_source_compatible() {
         ..Default::default()
     }
     .into();
+}
+
+#[test]
+fn released_observation_literal_and_interval_projection() {
+    use slicc_browsers::engine::{MeasuredPage, MeasuredReply, Observation, PageFrame};
+    let e = Engine::embedded().unwrap();
+    let observed = Observation {
+        revision: "r1".into(),
+        mixed: false,
+    };
+    let reply = MeasuredReply {
+        method: "Page.captureScreenshot".into(),
+        result: json!({"data":"fixture"}),
+        observed: Some(observed),
+        page: MeasuredPage {
+            revision: Some("r1".into()),
+            frames: vec![PageFrame::new("root", "https://example.test/").into()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    assert_eq!(
+        json!(e.project_reply(reply.clone()).unwrap()),
+        json!({"result":{"data":"fixture"}})
+    );
+    assert_eq!(
+        json!(e
+            .project_interval_reply(reply.map_observation(|o| o.with_failed_child(true)))
+            .unwrap())["action"],
+        "refuse"
+    );
 }
 
 #[test]
@@ -188,7 +222,7 @@ fn mixed_page_vectors_run_through_native_decisions() {
                 }
                 match op {
                     "reply" => json!(e
-                        .project_reply(serde_json::from_value(facts).unwrap())
+                        .project_interval_reply(serde_json::from_value(facts).unwrap())
                         .unwrap()),
                     "command" => json!(e.command(&serde_json::from_value(facts).unwrap()).unwrap()),
                     _ => json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap()),

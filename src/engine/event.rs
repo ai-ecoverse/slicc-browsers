@@ -135,7 +135,23 @@ impl Engine {
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
         );
+        if let Some((scoped, context)) = page.ordinary_sibling_page(&f.page, c, &f.method) {
+            if page.names_failed(p, 0) {
+                return Ok(Event::Drop);
+            }
+            return self.event(&DispatchFacts {
+                page: scoped,
+                context,
+                ..f.clone()
+            });
+        }
         if let Some(scoped) = page.child_page(&f.page, c) {
+            if f.method.starts_with("Target.")
+                || f.method.starts_with("Page.frame")
+                || f.method == "Page.navigatedWithinDocument"
+            {
+                return Ok(Event::Drop);
+            }
             return self.event(&DispatchFacts {
                 page: scoped,
                 ..f.clone()
@@ -257,12 +273,7 @@ impl Engine {
                 return Ok(withhold());
             }
         }
-        if page.failed_child_present()
-            && p["targetInfo"]["type"] == "iframe"
-            && text(&p["targetInfo"], "targetId")
-                .and_then(|id| page.target_frame(id))
-                .is_none()
-        {
+        if page.failed_child_present() && page.unplaced_local_iframe(&p["targetInfo"]) {
             return Ok(Event::Drop);
         }
         if sealed_notice {
@@ -403,6 +414,14 @@ impl Engine {
             || (!mixed
                 && !page.root_sealed()
                 && (routed_child
+                    || (c["level"] == "browser"
+                        && proof.current()
+                        && matches!(
+                            f.method.as_str(),
+                            "Target.targetCreated" | "Target.targetInfoChanged"
+                        )
+                        && !page.names_failed(p, 0)
+                        && self.event_urls(p))
                     || (proof.ordinary_root_event(&f.method, p) && self.event_urls(p))))
         {
             if recovery_pause {
@@ -554,20 +573,22 @@ impl Engine {
                     && p.get("targetId").is_none_or(|v| v == &child["targetId"])
             }
             "pixels" => {
-                let projected = self.measured_reply(MeasuredReply {
-                    observed_generation: c["observed"]["protectedGeneration"].as_u64(),
-                    backend_error: None,
-                    method: f.method.clone(),
-                    params: c["screencastParams"].clone(),
-                    result: p.clone(),
-                    page: f.page.clone(),
-                    observed: Some(Observation {
-                        revision: f.page.revision.clone().unwrap_or_default(),
-                        mixed,
-                        failed_child: bool_at(&c["observed"], "failedChild"),
-                    }),
-                    addressed: c.clone(),
-                })?;
+                let projected = self.measured_observed(
+                    MeasuredReply {
+                        observed_generation: c["observed"]["protectedGeneration"].as_u64(),
+                        backend_error: None,
+                        method: f.method.clone(),
+                        params: c["screencastParams"].clone(),
+                        result: p.clone(),
+                        page: f.page.clone(),
+                        observed: Some(Observation {
+                            revision: f.page.revision.clone().unwrap_or_default(),
+                            mixed,
+                        }),
+                        addressed: c.clone(),
+                    },
+                    bool_at(&c["observed"], "failedChild"),
+                )?;
                 return Ok(match projected {
                     Reply::Result { result } => Event::Rewrite { params: result },
                     _ => Event::Drop,

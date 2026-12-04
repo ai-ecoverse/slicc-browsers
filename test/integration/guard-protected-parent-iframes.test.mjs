@@ -380,6 +380,46 @@ for (const workerRules of [false, true])
     }
   );
 
+for (const failure of ['attach', 'frame-tree-timeout'])
+  test('an unseen inheriting OOPIF stays withheld after ' + failure, async () => {
+    const browser = nestedFake(),
+      raw = browser.unguarded;
+    const { targetId: root } = await raw.send('Target.createTarget', {
+      url: 'https://ordinary.example.test/oopif-srcdoc?n=unanswered',
+    });
+    const target = (await raw.send('Target.getTargets')).targetInfos.find(
+      (t) => t.parentId === root
+    );
+    assert.equal(target.url, 'about:srcdoc');
+    const send = raw.send.bind(raw),
+      probes = new Set();
+    let unanswered = 0;
+    raw.send = async (m, p, s) => {
+      if (m === 'Target.attachToTarget' && p.targetId === target.targetId) {
+        if (failure === 'attach') {
+          unanswered++;
+          throw Error('fixture attach failed');
+        }
+        const out = await send(m, p, s);
+        probes.add(out.sessionId);
+        return out;
+      }
+      if (m === 'Page.getFrameTree' && probes.has(s)) {
+        unanswered++;
+        return new Promise(() => {});
+      }
+      return send(m, p, s);
+    };
+    const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
+    try {
+      const list = await guard.client.send('Target.getTargets', {});
+      assert.ok(unanswered);
+      assert.ok(!list.targetInfos.some((t) => t.targetId === target.targetId));
+    } finally {
+      await guard.stop();
+    }
+  });
+
 test('the same iframe target follows its current own origin, including absent or opaque evidence', async () => {
   const browser = nestedFake();
   const page = await browser.unguarded.send('Target.createTarget', {

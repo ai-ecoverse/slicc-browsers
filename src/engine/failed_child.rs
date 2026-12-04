@@ -36,6 +36,12 @@ pub(super) fn interval_sensitive(method: &str) -> bool {
                 | "Target.attachToTarget"
                 | "DOM.querySelector"
                 | "DOM.querySelectorAll"
+                | "DOM.describeNode"
+                | "DOM.getContentQuads"
+                | "DOM.getBoxModel"
+                | "DOM.resolveNode"
+                | "DOM.getOuterHTML"
+                | "Page.getResourceContent"
                 | "Runtime.getProperties"
         )
 }
@@ -51,7 +57,7 @@ impl Partition<'_> {
         self.target_frame(id)
             .is_some_and(|f| self.below_failed_child(f))
     }
-    fn names_failed(&self, value: &Value, depth: u8) -> bool {
+    pub(super) fn names_failed(&self, value: &Value, depth: u8) -> bool {
         if depth > 64 {
             return true;
         }
@@ -64,6 +70,88 @@ impl Partition<'_> {
             Value::Array(items) => items.iter().any(|v| self.names_failed(v, depth + 1)),
             _ => false,
         }
+    }
+    pub(super) fn unplaced_local_iframe(&self, info: &Value) -> bool {
+        info["type"] == "iframe"
+            && text(info, "targetId")
+                .and_then(|id| self.target_frame(id))
+                .is_none()
+            && text(info, "parentFrameId")
+                .or_else(|| text(info, "parentId"))
+                .is_none_or(|p| self.frames.contains_key(p) || self.target_frame(p).is_some())
+    }
+    fn within<'a>(&'a self, mut id: &'a str, root: &str) -> bool {
+        loop {
+            if id == root {
+                return true;
+            }
+            let Some(parent) = self
+                .frames
+                .get(id)
+                .and_then(|p| p.facts.parent_id.as_deref())
+            else {
+                return false;
+            };
+            id = parent;
+        }
+    }
+    pub(super) fn ordinary_child_owner(
+        &self,
+        facts: &Value,
+        revision: &Option<String>,
+    ) -> Option<&str> {
+        let owner = &facts["frame"];
+        let id = text(owner, "frameId")?;
+        let placed = self.frames.get(id)?;
+        let mut current = Some(placed);
+        while let Some(p) = current {
+            if p.class.protected || p.class.sealed {
+                return None;
+            }
+            if Some(p.facts.id.as_str()) == self.root {
+                break;
+            }
+            current = Some(self.frames.get(p.facts.parent_id.as_deref()?)?);
+        }
+        (facts["level"] == "child"
+            && placed.facts.parent_id.is_some()
+            && text(facts, "targetId") == Some(placed.target_id.unwrap_or(id))
+            && facts["visibility"] == "public"
+            && same(owner, facts, "revision")
+            && same(owner, facts, "sessionId")
+            && text(facts, "revision") == revision.as_deref()
+            && text(owner, "loaderId").is_some()
+            && text(owner, "loaderId") == placed.facts.loader_id.as_deref()
+            && facts["boundFrames"].as_array()?.iter().any(|v| v == id))
+        .then_some(placed.facts.id.as_str())
+    }
+    pub(super) fn ordinary_sibling_page(
+        &self,
+        page: &MeasuredPage,
+        facts: &Value,
+        method: &str,
+    ) -> Option<(MeasuredPage, Value)> {
+        if !self.failed_child_present()
+            || self.protected_root()
+            || self.root_sealed()
+            || self.missing_placement()
+            || facts["level"] != "child"
+            || matches!(
+                method,
+                "Target.getTargets" | "Target.getTargetInfo" | "Target.attachToTarget"
+            )
+        {
+            return None;
+        }
+        let id = self.ordinary_child_owner(facts, &page.revision)?;
+        let mut result = page.clone();
+        result.frames.retain(|f| self.within(&f.frame.id, id));
+        let root = result.frames.iter_mut().find(|f| f.frame.id == id)?;
+        root.frame.parent_id = None;
+        root.frame.kind = None;
+        let mut scoped = facts.clone();
+        scoped["level"] = json!("page");
+        Some((result, scoped))
     }
     pub(super) fn failed_target(&self, id: &str) -> bool {
         self.target_frame(id).is_some_and(|f| f.failed_child)
@@ -117,6 +205,87 @@ impl Partition<'_> {
 }
 
 impl Proof<'_, '_> {
+    pub(super) fn stock_runtime(&self, method: &str, p: &Value) -> Option<Command> {
+        if !self.page.failed_child_present()
+            || self.page.root_sealed()
+            || self.page.mixed()
+            || !self.current()
+            || !self.root()
+            || !self.realm()
+            || self.facts["realm"]["frameId"] != self.facts["frame"]["frameId"]
+        {
+            return None;
+        }
+        let realm = &self.facts["realm"];
+        let selected=match method {
+            "Runtime.evaluate" => p.get("contextId").is_some_and(|v|v==&realm["id"]) && p.get("uniqueContextId").is_none() && p["expression"].is_string() && p.get("includeCommandLineAPI").is_none_or(|v|v==false) && keys(p,"expression contextId returnByValue? generatePreview? silent? awaitPromise? userGesture? throwOnSideEffect? objectGroup? timeout? disableBreaks? replMode? includeCommandLineAPI? allowUnsafeEvalBlockedByCSP? serializationOptions?"),
+            "Runtime.callFunctionOn"=> {
+                let selectors=["executionContextId","uniqueContextId","objectId"].into_iter().filter(|k|p.get(k).is_some()).count();
+                selectors==1 && p["functionDeclaration"].is_string() && self.arguments(p) && (p.get("executionContextId").is_some_and(|v|v==&realm["id"]) || text(p,"uniqueContextId").is_some_and(|v|Some(v)==text(realm,"uniqueId")) || text(p,"objectId").is_some_and(|id|self.handle(id).is_some())) && keys(p,"functionDeclaration executionContextId? uniqueContextId? objectId? arguments? silent? returnByValue? generatePreview? userGesture? awaitPromise? objectGroup? throwOnSideEffect? serializationOptions?")
+            }
+            _=>false,
+        };
+        selected.then_some(Command::Allow {
+            reply_filter: Some("rootRemote"),
+        })
+    }
+    fn owning_node(&self, p: &Value) -> bool {
+        if ["nodeId", "backendNodeId", "objectId"]
+            .into_iter()
+            .filter(|k| p.get(k).is_some())
+            .count()
+            != 1
+        {
+            return false;
+        }
+        if let Some(id) = p.get("nodeId") {
+            return self.ordinary_node(id);
+        }
+        if let Some(id) = p
+            .get("backendNodeId")
+            .and_then(Value::as_u64)
+            .filter(|x| *x > 0)
+        {
+            return self.facts["backendNodes"]
+                .get(id.to_string())
+                .is_some_and(|v| v["backendNodeId"] == id && self.owner(v).is_some());
+        }
+        self.realm()
+            && text(p, "objectId")
+                .and_then(|id| self.handle(id))
+                .is_some_and(|v| v["subtype"] == "node" && self.owner(v).is_some())
+    }
+    fn ordinary_dom(&self, m: &str, p: &Value) -> Option<Command> {
+        let spec = match m {
+            "DOM.getContentQuads" | "DOM.getBoxModel" | "DOM.focus" => {
+                "nodeId? backendNodeId? objectId?"
+            }
+            "DOM.scrollIntoViewIfNeeded" => "nodeId? backendNodeId? objectId? rect?",
+            "DOM.getOuterHTML" => "nodeId? backendNodeId? objectId? includeShadowDOM?",
+            "DOM.setFileInputFiles" => "nodeId? backendNodeId? objectId? files",
+            "DOM.resolveNode" => "nodeId? backendNodeId? executionContextId? objectGroup?",
+            "DOM.describeNode" => "nodeId? backendNodeId? objectId? depth? pierce?",
+            _ => return None,
+        };
+        let safe = self.owning_node(p)
+            && keys(p, spec)
+            && p.get("depth").is_none_or(|v| v == 0)
+            && p.get("pierce").is_none_or(|v| v == false)
+            && p.get("includeShadowDOM").is_none_or(|v| v == false);
+        Some(if safe {
+            Command::Allow {
+                reply_filter: if m == "DOM.describeNode" {
+                    Some("ordinaryNodeDescription")
+                } else {
+                    None
+                },
+            }
+        } else {
+            Command::Refuse {
+                reason: "surface.protected",
+            }
+        })
+    }
     pub(super) fn ordinary_node(&self, id: &Value) -> bool {
         id.as_i64()
             .filter(|v| *v > 0)
@@ -139,7 +308,15 @@ impl Proof<'_, '_> {
             || !self.page.mixed()
             || target.is_some_and(|id| self.page.failed_target(id));
         if method == "Target.getTargets" {
-            return if self.facts["level"] == "browser" && self.current() && keys(p, "") {
+            return if (self.facts["level"] == "browser"
+                || self
+                    .page
+                    .ordinary_child_owner(self.facts, self.revision)
+                    .is_some())
+                && self.current()
+                && keys(p, "filter?")
+                && p.get("filter").is_none_or(Value::is_array)
+            {
                 allow(Some("targetInfos"))
             } else {
                 Some(Command::Refuse {
@@ -168,7 +345,13 @@ impl Proof<'_, '_> {
                     .target_frame(id)
                     .is_some_and(|f| !f.class.protected && !self.page.below_failed_child(f))
             });
-            if !known {
+            let info = &self.facts["targetInfo"];
+            let external = self.current()
+                && target.is_some()
+                && target == text(info, "targetId")
+                && info["type"] == "page"
+                && text(info, "url").is_some_and(|u| !self.engine.url(u));
+            if !known && !external {
                 return deny();
             }
         }
@@ -176,6 +359,15 @@ impl Proof<'_, '_> {
             return deny();
         }
         if self.page.mixed() || self.page.root_sealed() {
+            return None;
+        }
+        if self.current()
+            && (self.facts["level"] == "browser"
+                || self
+                    .page
+                    .ordinary_child_owner(self.facts, self.revision)
+                    .is_some())
+        {
             return None;
         }
         if structured_read(method) || pixels(method) {
@@ -210,6 +402,41 @@ impl Proof<'_, '_> {
                 Some(Command::Refuse {
                     reason: "world.unavailable",
                 })
+            } else {
+                deny()
+            };
+        }
+        if method == "Page.addScriptToEvaluateOnNewDocument" {
+            return if super::sealed::preload(
+                method,
+                p,
+                self.engine
+                    .rules()
+                    .sealed_preload_sources
+                    .as_deref()
+                    .unwrap_or_default(),
+            ) {
+                allow(None)
+            } else {
+                deny()
+            };
+        }
+        if let Some(d) = self.ordinary_dom(method, p) {
+            return Some(d);
+        }
+        if matches!(method, "Page.getResourceContent" | "Page.searchInResource")
+            && text(p, "frameId")
+                .and_then(|id| self.page.frames.get(id))
+                .is_none_or(|f| f.class.protected || self.page.below_failed_child(f))
+        {
+            return deny();
+        }
+        if method == "Page.createIsolatedWorld" {
+            return if p["frameId"] == self.facts["frame"]["frameId"]
+                && keys(p, "frameId worldName? grantUniveralAccess?")
+                && p.get("grantUniveralAccess").is_none_or(|v| v == false)
+            {
+                allow(Some("world"))
             } else {
                 deny()
             };
@@ -257,6 +484,38 @@ impl Proof<'_, '_> {
         allow(None)
     }
 
+    fn ordinary_dom_event(&self, method: &str, p: &Value) -> bool {
+        let node = |n: &Value| {
+            self.ordinary_node(&n["nodeId"])
+                && [
+                    "children",
+                    "shadowRoots",
+                    "contentDocument",
+                    "templateContent",
+                    "pseudoElements",
+                    "distributedNodes",
+                    "importedDocument",
+                ]
+                .iter()
+                .all(|k| n.get(k).is_none())
+        };
+        match method {
+            "DOM.attributeModified"
+            | "DOM.attributeRemoved"
+            | "DOM.characterDataModified"
+            | "DOM.childNodeCountUpdated" => self.ordinary_node(&p["nodeId"]),
+            "DOM.setChildNodes" => {
+                self.ordinary_node(&p["parentId"])
+                    && p["nodes"].as_array().is_some_and(|v| v.iter().all(node))
+            }
+            "DOM.childNodeInserted" => {
+                self.ordinary_node(&p["parentNodeId"])
+                    && (p["previousNodeId"] == 0 || self.ordinary_node(&p["previousNodeId"]))
+                    && node(&p["node"])
+            }
+            _ => false,
+        }
+    }
     pub(super) fn ordinary_root_event(&self, method: &str, p: &Value) -> bool {
         if !self.current() || !self.root() || self.facts["level"] != "page" {
             return false;
@@ -270,7 +529,8 @@ impl Proof<'_, '_> {
         p.get("frame")
             .is_none_or(|f| f.get("id") == self.facts["frame"].get("frameId"))
             && !pixels(method)
-            && (method.starts_with("Page.")
+            && (self.ordinary_dom_event(method, p)
+                || method.starts_with("Page.")
                 || method.starts_with("Browser.")
                 || method.starts_with("Emulation.")
                 || matches!(

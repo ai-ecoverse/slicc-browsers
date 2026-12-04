@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import catalog from '../../catalog.json' with { type: 'json' };
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
-import { launch, origins } from './cdp-client.mjs';
+import { connect, launch, origins } from './cdp-client.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { originReadEvidence } from './sealed-traffic.mjs';
+import { connectPlaywright } from './stock-playwright.mjs';
+import { connectPuppeteer } from './stock-puppeteer.mjs';
 
 test('successful same-document origin reread retires only its own failed receipt', () => {
   const facts = originReadEvidence();
@@ -133,6 +136,8 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
         'queries',
         'properties',
         'text-input',
+        'stock-playwright',
+        'stock-puppeteer',
         'same-origin',
         'same-origin-srcdoc',
         'cross-origin',
@@ -213,15 +218,34 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
             client: guard.client,
             unguarded: browser.unguarded,
             targets,
-            fixture: { ...fixture, childOriginRead: fault.inject, childReplyFence },
+            fixture: {
+              ...fixture,
+              childOriginRead: fault.inject,
+              childReplyFence,
+              stockUploadFile: fileURLToPath(
+                new URL('./fixtures/stock-upload.txt', import.meta.url)
+              ),
+              connectPlaywright: async (args) =>
+                connectPlaywright({
+                  ...args,
+                  client: args.leg === 'control' ? await connect(browser.ws) : args.client,
+                }),
+              connectPuppeteer: async (args) =>
+                connectPuppeteer({
+                  ...args,
+                  client: args.leg === 'control' ? await connect(browser.ws) : args.client,
+                }),
+            },
             capabilities: {
               originReadFault: true,
               captureBlanking: blanking,
               childReplyFence: true,
+              stockPlaywright: true,
+              stockPuppeteer: true,
               browserContexts: true,
               browserSession: true,
             },
-            rowTimeoutMs: 24000,
+            rowTimeoutMs: mode.startsWith('stock-') ? 75000 : 24000,
           });
           assert.deepEqual(
             [row.control, row.live, row.guarded],
@@ -238,6 +262,13 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
             'drop-input': 'passed',
           }[mutant];
           if (field) assert.equal(row.observations.guarded[field], false, JSON.stringify(row));
+          if (!mutant && mode.startsWith('stock-'))
+            assert.ok(
+              evaluated.some(
+                (a) => a.failed && a.filter === 'rootRemote' && (a.context || a.receiver)
+              ),
+              'stock JavaScript used a verified root realm or receiver'
+            );
           if (!mutant && mode === 'sibling')
             assert.ok(
               evaluated.some(

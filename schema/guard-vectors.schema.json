@@ -702,6 +702,7 @@
           "required": ["failedChild", "as", "requires"],
           "properties": {
             "failedChild": {
+              "description": "Stock root operations use the declared stock transport's connectPlaywright or connectPuppeteer fixture, bound to the selected target on the selected leg. fixture.stockUploadFile is a path to a disposable stock-upload.txt containing ordinary root upload followed by one newline. The independent observer verifies the uploaded file, clicked root button and filled field on the same root and child loaders.",
               "enum": [
                 "isolate",
                 "sibling",
@@ -713,6 +714,8 @@
                 "queries",
                 "properties",
                 "text-input",
+                "stock-playwright",
+                "stock-puppeteer",
                 "same-origin",
                 "same-origin-srcdoc",
                 "cross-origin",
@@ -729,6 +732,8 @@
               "enum": [
                 ["originReadFault"],
                 ["originReadFault", "childReplyFence"],
+                ["originReadFault", "stockPlaywright"],
+                ["originReadFault", "stockPuppeteer"],
                 ["originReadFault", "browserContexts"]
               ]
             },

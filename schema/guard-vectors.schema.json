@@ -148,6 +148,7 @@
         },
         "stockPuppeteer": { "type": "string", "minLength": 1 },
         "stockPlaywright": { "type": "string", "minLength": 1 },
+        "sealedErrorRecovery": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
         "sealedTreeReplay": { "type": "string", "minLength": 1 },
         "inboundDelay": {
@@ -256,6 +257,7 @@
         "sealedTreeReplay",
         "stockPuppeteer",
         "stockPlaywright",
+        "sealedErrorRecovery",
         "persistentSubscriptions",
         "secureOrigin",
         "forwardAudit",
@@ -680,10 +682,11 @@
             "requires": {
               "enum": [
                 ["stockPuppeteer"],
-                ["stockPlaywright"],
+                ["sealedErrorRecovery", "stockPlaywright"],
+                ["sealedErrorRecovery", "stockPuppeteer"],
                 ["iframeAutoAttach"],
                 ["sealedTreeReplay"],
-                ["requestInterception", "fetchInterception"]
+                ["sealedErrorRecovery", "requestInterception", "fetchInterception"]
               ]
             }
           }

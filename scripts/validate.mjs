@@ -824,6 +824,21 @@ for (const v of guard.vectors ?? []) {
     for (const c of st.requires ?? []) needs.add(c);
   }
   const requires = new Set(v.requires ?? []);
+  const recovery = 'C8.sealed-recovery.';
+  if (
+    v.id.startsWith(recovery) &&
+    !(
+      requires.has('sealedErrorRecovery') &&
+      v.trigger.some(
+        (st) =>
+          st.sealedAttach === v.id.slice(recovery.length) &&
+          st.requires?.includes('sealedErrorRecovery')
+      )
+    )
+  )
+    gv(v.id + ': both the row and its recovery trigger must require sealedErrorRecovery');
+  if (!v.id.startsWith(recovery) && requires.has('sealedErrorRecovery'))
+    gv(v.id + ': sealedErrorRecovery only applies to sealed recovery rows');
   for (const list of [
     v.requires,
     ...flat(top).map((st) => st.requires),

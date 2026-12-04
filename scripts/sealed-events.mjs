@@ -9,8 +9,7 @@ const rows = (items) =>
 const path = new URL('../sealed-event-rules.mjs', import.meta.url);
 const source = `export default Object.freeze([\n${rows(sealedEvents)}\n]);\n\nexport const lockEnables = Object.freeze([\n${rows(sealedAllowed.filter((method) => method.endsWith('.enable')))}\n]);\n`;
 const refusalPath = new URL('../catalog-refusals.mjs', import.meta.url);
-const refusalSource =
-  'export default Object.freeze([\n' + rows(Object.values(catalog.refusals)) + '\n]);\n';
+const refusalSource = `export default Object.freeze([\n${rows(Object.values(catalog.refusals))}\n]);\n\nexport const protectedOriginRefusal = ${JSON.stringify(catalog.protectedOrigins.refusal)};\n`;
 for (const [file, contents] of [
   [path, source],
   [refusalPath, refusalSource],

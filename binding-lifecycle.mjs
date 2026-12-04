@@ -1,4 +1,4 @@
-import catalogRefusals from './catalog-refusals.mjs';
+import catalogRefusals, { protectedOriginRefusal } from './catalog-refusals.mjs';
 import { waitFor } from './guard-driver.mjs';
 
 const q = JSON.stringify;
@@ -50,8 +50,13 @@ async function navigate(options, raw, url) {
     return await options.navigate(url);
   } catch (error) {
     const cdp = error?.cdp ?? error;
-    if (!Number.isInteger(cdp?.code) || !catalogRefusals.includes(cdp.message)) throw error;
-    return refusedNavigation;
+    if (
+      Number.isInteger(cdp?.code) &&
+      (catalogRefusals.includes(cdp.message) ||
+        (cdp.code === -32000 && cdp.message === protectedOriginRefusal))
+    )
+      return refusedNavigation;
+    throw error;
   }
 }
 const rootFrame = async (raw) => (await raw('Page.getFrameTree')).frameTree.frame;

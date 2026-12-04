@@ -39,6 +39,11 @@ mod catalog;
 #[cfg(feature = "serde")]
 pub use catalog::*;
 
+#[cfg(feature = "serde")]
+mod startup;
+#[cfg(feature = "serde")]
+pub use startup::{startup_script, StartupOptions};
+
 #[cfg(feature = "corpus")]
 pub mod corpus;
 
@@ -47,6 +52,9 @@ pub mod protected;
 
 #[cfg(feature = "engine")]
 pub mod engine;
+
+#[cfg(feature = "engine")]
+mod origin_policy;
 
 #[cfg(feature = "corpus")]
 pub mod guard;

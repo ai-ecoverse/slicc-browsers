@@ -19,6 +19,8 @@ pub struct Method {
     pub lifetime: String,
     pub admitted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditional_admission: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owned_instrumentation_only: Option<bool>,
 }
 

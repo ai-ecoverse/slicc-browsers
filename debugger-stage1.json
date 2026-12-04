@@ -4,7 +4,12 @@
     { "method": "Debugger.enable", "lifetime": "persistent", "admitted": true },
     { "method": "Debugger.disable", "lifetime": "cleanup", "admitted": true },
     { "method": "Debugger.resume", "lifetime": "pause-control", "admitted": true },
-    { "method": "Debugger.getScriptSource", "lifetime": "document", "admitted": false },
+    {
+      "method": "Debugger.getScriptSource",
+      "lifetime": "document",
+      "admitted": false,
+      "conditionalAdmission": "coverage.publicScriptSource"
+    },
     { "method": "Debugger.evaluateOnCallFrame", "lifetime": "document", "admitted": false },
     {
       "method": "Debugger.setInstrumentationBreakpoint",

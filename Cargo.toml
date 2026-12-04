@@ -10,10 +10,10 @@ homepage = "https://github.com/ai-ecoverse/slicc-browsers"
 readme = "README.md"
 keywords = ["chrome", "chromium", "cdp", "devtools", "browser"]
 categories = ["development-tools", "web-programming"]
-include = ["/Cargo.toml", "/README.md", "/LICENSE", "/catalog.json", "/corpus.json", "/protected.json", "/engine-vectors.json", "/guard-vectors.json", "/debugger-stage1.json", "/schema/*.json", "/src/**"]
+include = ["/Cargo.toml", "/README.md", "/LICENSE", "/catalog.json", "/startup-bundle.json", "/corpus.json", "/protected.json", "/engine-vectors.json", "/guard-vectors.json", "/debugger-stage1.json", "/schema/*.json", "/src/**"]
 
 [workspace]
-members = ["engine-wasm"]
+members = ["engine-wasm", "origin-wasm"]
 resolver = "2"
 
 [profile.release]

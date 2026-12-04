@@ -1,0 +1,272 @@
+const limit = 64;
+const fresh = () => ({
+  fixtureRoot: false,
+  guardRoot: false,
+  preflight: 'not-run',
+  admission: 'not-seen',
+  release: 'not-seen',
+  factory: 'not-entered',
+  enableAttempt: false,
+  enableAck: false,
+  backendRootCreated: false,
+  publicRootCreated: false,
+  transportedRoot: false,
+  stockSelectedRoot: false,
+  stockRootPlaced: false,
+  stockRealmBound: false,
+  stockRefusal: null,
+  firstWireFailure: null,
+  selectionAck: false,
+  stockEvaluate: 'not-run',
+  overflow: false,
+});
+export function auditDecision(audit, phase, method, p, state, decision) {
+  if (!audit || !['Runtime.evaluate', 'Runtime.callFunctionOn'].includes(method)) return;
+  const { frame, realm, revision, sessionId } = state.addressed,
+    root = state.page.frames[0];
+  audit({
+    phase,
+    method,
+    filter: decision.replyFilter,
+    mixed: state.mixed,
+    failed: state.failedChild,
+    target: state.targetId,
+    frame: root.id,
+    loader: root.loaderId,
+    rootTitle:
+      method === 'Runtime.evaluate' &&
+      p.expression === 'document.title' &&
+      !p.contextId &&
+      !p.uniqueContextId,
+    rootPlaced: !!frame.loaderId && frame.frameId === root.id && frame.loaderId === root.loaderId,
+    realmBound:
+      !!realm &&
+      realm.frameId === root.id &&
+      realm.loaderId === root.loaderId &&
+      realm.sessionId === sessionId &&
+      realm.revision === revision &&
+      !!realm.uniqueId,
+    context:
+      p.contextId !== undefined ||
+      p.executionContextId !== undefined ||
+      p.uniqueContextId !== undefined,
+    receiver: p.objectId !== undefined,
+    refused: decision.action === 'refuse',
+    unavailable: decision.reason === 'world.unavailable',
+  });
+}
+export function noteRootDelivery(notify, event) {
+  if (!notify) return;
+  const { method, sessionId: s, params: p } = event;
+  if (method === 'Runtime.executionContextCreated') {
+    const c = p.context;
+    notify('created', s, c.auxData?.frameId, c.id, c.uniqueId, c.auxData?.isDefault);
+  } else if (method === 'Runtime.executionContextDestroyed')
+    notify('destroyed', s, undefined, p.executionContextId, p.executionContextUniqueId);
+  else if (method === 'Runtime.executionContextsCleared') notify('cleared', s);
+  else if (method === 'Page.frameNavigated' || method === 'Page.documentOpened')
+    notify('commit', s, p.frame?.id, undefined, undefined, undefined, p.frame?.loaderId);
+}
+export function rootTrace() {
+  const legs = { control: fresh(), guarded: fresh() },
+    placements = new Map(),
+    refresh = {};
+  function placed(target, frame) {
+    if (placements.size < limit || placements.has(target))
+      placements.set(target, { frame: frame.id, loader: frame.loaderId });
+  }
+  function audit(a) {
+    if (!a.failed) return;
+    const selected = placements.get(a.target),
+      bound = !!(
+        selected &&
+        a.rootPlaced &&
+        selected.frame === a.frame &&
+        selected.loader === a.loader
+      );
+    if (legs.guarded.factory !== 'not-entered') {
+      if (a.phase === 'dispatch' && selected && (a.context || a.receiver)) {
+        legs.guarded.stockRootPlaced ||= bound;
+        legs.guarded.stockRealmBound ||= bound && a.realmBound;
+        if (a.refused && !legs.guarded.stockRefusal)
+          legs.guarded.stockRefusal = a.unavailable ? 'unavailable-context' : 'refused';
+      }
+      return;
+    }
+    if (!a.rootTitle) return;
+    legs.guarded.guardRoot = bound;
+    const value = a.refused
+      ? a.unavailable
+        ? 'unavailable-context'
+        : 'refused'
+      : a.phase === 'release'
+        ? 'released'
+        : a.filter === 'rootRemote'
+          ? 'rootRemote'
+          : 'admitted';
+    if (a.phase === 'release') legs.guarded.release = value;
+    else legs.guarded.admission = value;
+  }
+  const preflight = (side, outcome, target) => {
+    legs[side].preflight = outcome;
+    const r = placements.get(target);
+    legs[side].fixtureRoot = !!(r?.frame && r.loader);
+  };
+  async function stock(args, backend, open) {
+    const { client, leg, targetId } = args,
+      stage = legs[leg],
+      root = placements.get(targetId),
+      enabled = new Set(),
+      offered = new Map(),
+      stale = new Set();
+    stage.factory = 'entered';
+    stage.fixtureRoot = Boolean(root?.frame && root.loader);
+    const backendStart = backend.events.length,
+      publicStart = client.events.length;
+    const key = (s, id) => JSON.stringify([s, id]);
+    const remember = (collection, k, value) => {
+      if (collection.size >= limit && !collection.has(k)) {
+        stage.overflow = true;
+        return;
+      }
+      if (collection instanceof Set) collection.add(k);
+      else collection.set(k, value);
+    };
+    const seen = (c, from) => {
+      if (c.events.length - from > 1024) stage.overflow = true;
+      for (let i = from; i < Math.min(c.events.length, from + 1024); i++) {
+        const ev = c.events[i],
+          ctx = ev.params?.context;
+        if (
+          root &&
+          enabled.has(ev.sessionId) &&
+          ev.method === 'Runtime.executionContextCreated' &&
+          ctx?.auxData?.isDefault &&
+          ctx.auxData.frameId === root.frame &&
+          ctx.uniqueId
+        )
+          return true;
+      }
+      return false;
+    };
+    const summarize = () => {
+      stage.backendRootCreated ||= seen(backend, backendStart);
+      stage.publicRootCreated ||= seen(client, publicStart);
+    };
+    refresh[leg] = summarize;
+    const delivered = (kind, s, frame, id, unique, isDefault, loader) => {
+      if (kind === 'commit' && root && frame === root.frame && loader !== root.loader)
+        remember(stale, s);
+      if (kind === 'created') {
+        offered.delete(key(s, id));
+        if (
+          root &&
+          frame === root.frame &&
+          enabled.has(s) &&
+          !stale.has(s) &&
+          isDefault &&
+          unique
+        ) {
+          stage.transportedRoot = true;
+          remember(offered, key(s, id), { s, unique });
+        }
+        return;
+      }
+      for (const [k, v] of offered)
+        if (
+          v.s === s &&
+          (kind === 'cleared' ||
+            stale.has(s) ||
+            (kind === 'destroyed' && (k === key(s, id) || v.unique === unique)))
+        )
+          offered.delete(k);
+    };
+    const wrapped = {
+      ...client,
+      send: async (m, p = {}, s) => {
+        if (m === 'Runtime.enable') {
+          stage.enableAttempt = true;
+          remember(enabled, s);
+        }
+        const selector = p.contextId ?? p.executionContextId,
+          numeric = selector !== undefined && offered.has(key(s, selector)),
+          unique =
+            !!p.uniqueContextId &&
+            [...offered.values()].some((v) => v.s === s && v.unique === p.uniqueContextId),
+          use = ['Runtime.evaluate', 'Runtime.callFunctionOn'].includes(m) && (numeric || unique);
+        if (use) stage.stockSelectedRoot = true;
+        let result;
+        try {
+          result = await client.send(m, p, s);
+        } catch (error) {
+          stage.firstWireFailure ??= [
+            'Runtime.enable',
+            'Runtime.evaluate',
+            'Runtime.callFunctionOn',
+            'Target.attachToTarget',
+            'Target.getTargetInfo',
+            'Page.createIsolatedWorld',
+            'Page.getFrameTree',
+            'DOM.describeNode',
+            'DOM.resolveNode',
+            'DOM.setFileInputFiles',
+          ].includes(m)
+            ? m
+            : 'other';
+          throw error;
+        }
+        if (m === 'Runtime.enable') stage.enableAck = true;
+        if (use && !result?.exceptionDetails) stage.selectionAck = true;
+        return result;
+      },
+    };
+    try {
+      const stock = await open({ ...args, client: wrapped, rootContextDelivered: delivered });
+      stage.factory = 'connected';
+      const page = new Proxy(stock.page, {
+        get(target, k) {
+          if (k === 'evaluate')
+            return async (...a) => {
+              stage.stockEvaluate = 'sent';
+              try {
+                const v = await target.evaluate(...a);
+                stage.stockEvaluate = 'answered';
+                return v;
+              } catch (error) {
+                stage.stockEvaluate = 'failed';
+                throw error;
+              }
+            };
+          const v = Reflect.get(target, k, target);
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      });
+      return {
+        ...stock,
+        page,
+        close: async () => {
+          try {
+            await stock.close();
+          } finally {
+            summarize();
+          }
+        },
+      };
+    } catch (error) {
+      stage.factory = 'failed';
+      summarize();
+      throw error;
+    }
+  }
+  return {
+    placed,
+    audit,
+    preflight,
+    stock,
+    snapshot: () => {
+      refresh.control?.();
+      refresh.guarded?.();
+      return { control: { ...legs.control }, guarded: { ...legs.guarded } };
+    },
+  };
+}

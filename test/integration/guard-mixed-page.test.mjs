@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { PNG } from 'pngjs';
 import { WebSocket } from 'ws';
+import { childFamily } from '../../failed-child-checks.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { judge } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
@@ -19,6 +20,7 @@ import {
   resourceOwner,
   verifiedResource,
 } from './failed-child-placement.mjs';
+import { rootTrace } from './failed-child-root-trace.mjs';
 import { closeMixedPage, maskRaster, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { originReadEvidence } from './sealed-traffic.mjs';
 
@@ -65,6 +67,60 @@ test('failed-child routing admits measured root nodes and asks the engine before
     await assert.rejects(call(m, p), /slicc: refused/);
   assert.deepEqual(calls, ['DOM.getBoxModel']);
 });
+for (const mode of ['stock-playwright', 'stock-puppeteer'])
+  test(
+    'verified ordinary title reaches the ' + mode + ' factory before any stock context receipt',
+    async () => {
+      const trace = rootTrace(),
+        f = fixtureAdapter(top, { failedChildAudit: trace.audit }),
+        targetId = 'target';
+      trace.placed(targetId, { id: 'root', loaderId: 'L1' });
+      f.setFault(true);
+      let forwarded = 0,
+        connected = 0;
+      const factory = async () => {
+          connected++;
+          throw Error('stop at stock factory');
+        },
+        read = async (c, s, expression) => {
+          const out = await f.adapter.command(
+            'Runtime.evaluate',
+            { expression, returnByValue: true, awaitPromise: true },
+            s,
+            async () => {
+              forwarded++;
+              return { result: { type: 'string', value: 'top-fixture' } };
+            }
+          );
+          return out.result.value;
+        };
+      await assert.rejects(
+        childFamily({
+          mode,
+          side: 'guarded',
+          tag: 'fixture',
+          read,
+          targetId,
+          session: 'client',
+          fixture: {
+            childRootPreflight: trace.preflight,
+            stockUploadFile: 'dummy',
+            connectPlaywright: factory,
+            connectPuppeteer: factory,
+          },
+        }),
+        /stop at stock factory/
+      );
+      assert.deepEqual([forwarded, connected], [1, 1]);
+      const g = trace.snapshot().guarded;
+      assert.deepEqual(
+        [g.preflight, g.admission, g.release, g.guardRoot, g.stockSelectedRoot],
+        ['matched', 'rootRemote', 'released', true, false]
+      );
+      closeMixedPage(f.browser.client);
+    }
+  );
+
 test('root stock protocol selectors bind to the current realm and independently measured input node', async () => {
   const f = fixtureAdapter(top, {});
   f.setFault(true);

@@ -6,6 +6,7 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { connect, launch, origins } from './cdp-client.mjs';
+import { rootTrace } from './failed-child-root-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { originReadEvidence } from './sealed-traffic.mjs';
 import { connectPlaywright } from './stock-playwright.mjs';
@@ -25,7 +26,7 @@ test('successful same-document origin reread retires only its own failed receipt
   assert.equal(facts.read(b), 'failed');
 });
 
-function controller(reader, ordinary, seven, mutant) {
+function controller(reader, ordinary, seven, mutant, trace) {
   let fault;
   const generations = new Map();
   const inspect = async (req) => {
@@ -39,6 +40,7 @@ function controller(reader, ordinary, seven, mutant) {
       assert.equal(child?.loaderId, req.loaderId);
       assert.equal(child?.url, req.mode === 'same-origin-srcdoc' ? 'about:srcdoc' : 'about:blank');
       assert.equal(child?.parentId, frameTree.frame.id);
+      if (req.state === 'failed') trace?.placed(req.targetId, frameTree.frame);
       if (req.mode === 'sibling') {
         const sibling = frameTree.childFrames?.find(
           (n) => n.frame.id === req.initiatorFrameId
@@ -115,54 +117,55 @@ function introduce(mutant, browser, guard, fault) {
   };
 }
 
-test('failed child preserves root capabilities and isolates DOM, AX and pixels in Chromium', {
-  timeout: 280000,
-}, async (t) => {
+const cases = [
+  ['isolate', false],
+  ['isolate', true],
+  ['sibling', true],
+  ['release', false],
+  ...[
+    'events',
+    'downloads',
+    'emulation',
+    'targets',
+    'queries',
+    'properties',
+    'text-input',
+    'stock-playwright',
+    'stock-puppeteer',
+    'same-origin',
+    'same-origin-srcdoc',
+    'cross-origin',
+    'clip',
+    'added-screenshot',
+    'mid-screenshot',
+    'mid-pdf',
+    'mid-dom',
+    'mid-cast-start',
+    'cast-before',
+  ].map((m) => [m, true]),
+  ['cast-before', false],
+  ['cross-origin', true, 'canary-sop'],
+  ['text-input', true, 'drop-input'],
+  ['isolate', true, 'pixels'],
+  ['isolate', false, 'root'],
+  ['sibling', true, 'dom'],
+  ['sibling', true, 'ax'],
+  ['release', true, 'sticky'],
+];
+const ordinaryStock = new Set(['properties', 'stock-playwright', 'stock-puppeteer']);
+async function chromiumCases(t, selected, stages) {
   const fixture = await fixtureServer();
   let browser, isolated;
   try {
     browser = await launch(fixture, { isolation: false });
     const targets = origins(fixture);
-    for (const [mode, blanking, mutant] of [
-      ['isolate', false],
-      ['isolate', true],
-      ['sibling', true],
-      ['release', false],
-      ...[
-        'events',
-        'downloads',
-        'emulation',
-        'targets',
-        'queries',
-        'properties',
-        'text-input',
-        'stock-playwright',
-        'stock-puppeteer',
-        'same-origin',
-        'same-origin-srcdoc',
-        'cross-origin',
-        'clip',
-        'added-screenshot',
-        'mid-screenshot',
-        'mid-pdf',
-        'mid-dom',
-        'mid-cast-start',
-        'cast-before',
-      ].map((m) => [m, true]),
-      ['cast-before', false],
-      ['cross-origin', true, 'canary-sop'],
-      ['text-input', true, 'drop-input'],
-      ['isolate', true, 'pixels'],
-      ['isolate', false, 'root'],
-      ['sibling', true, 'dom'],
-      ['sibling', true, 'ax'],
-      ['release', true, 'sticky'],
-    ]) {
+    for (const [mode, blanking, mutant] of selected) {
       const backend =
         mode === 'targets' ? (isolated ??= await launch(fixture, { isolation: true })) : browser;
       await t.test([mode, blanking, mutant ?? 'guard'].join(' '), async () => {
         const browser = backend;
-        const fault = controller(browser.unguarded, targets.ordinary, targets.seven, mutant);
+        const trace = stages ? rootTrace() : undefined;
+        const fault = controller(browser.unguarded, targets.ordinary, targets.seven, mutant, trace);
         const fences = new Map(),
           saved = new Map();
         for (const conn of [browser.client, browser.unguarded]) {
@@ -194,17 +197,38 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
             },
           };
         };
-        const evaluated = [];
+        let stockAdmitted = false,
+          mixedDefault = false;
         const guard = emulatedGuard(
           { ...browser, originReadFor: fault.read, failedChildGeneration: fault.generation },
           {
             protectedOrigins: catalog.protectedOrigins,
             originReadFault: true,
-            failedChildAudit: (a) => evaluated.push(a),
+            failedChildAudit: (a) => {
+              trace?.audit(a);
+              stockAdmitted ||= !!(
+                a.failed &&
+                a.filter === 'rootRemote' &&
+                (a.context || a.receiver)
+              );
+              mixedDefault ||= !!(
+                a.method === 'Runtime.evaluate' &&
+                a.filter === 'rootRemote' &&
+                a.mixed
+              );
+            },
             captureBlanking: blanking,
             admitProtectedNavigation: true,
           }
         );
+        const stockConnect = async (args, factory) => {
+          const client = args.leg === 'control' ? await connect(browser.ws) : args.client;
+          return trace.stock(
+            { ...args, client },
+            args.leg === 'control' ? client : browser.client,
+            factory
+          );
+        };
         if (mutant) introduce(mutant, browser, guard, fault);
         try {
           const set = {
@@ -222,19 +246,12 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
               ...fixture,
               childOriginRead: fault.inject,
               childReplyFence,
+              childRootPreflight: trace?.preflight,
               stockUploadFile: fileURLToPath(
                 new URL('./fixtures/stock-upload.txt', import.meta.url)
               ),
-              connectPlaywright: async (args) =>
-                connectPlaywright({
-                  ...args,
-                  client: args.leg === 'control' ? await connect(browser.ws) : args.client,
-                }),
-              connectPuppeteer: async (args) =>
-                connectPuppeteer({
-                  ...args,
-                  client: args.leg === 'control' ? await connect(browser.ws) : args.client,
-                }),
+              connectPlaywright: (args) => stockConnect(args, connectPlaywright),
+              connectPuppeteer: (args) => stockConnect(args, connectPuppeteer),
             },
             capabilities: {
               originReadFault: true,
@@ -247,10 +264,21 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
             },
             rowTimeoutMs: mode.startsWith('stock-') ? 75000 : 24000,
           });
+          if (trace)
+            t.diagnostic(
+              'root-stages ' +
+                JSON.stringify({
+                  mode,
+                  control: row.control,
+                  live: row.live,
+                  guarded: row.guarded,
+                  stages: trace.snapshot(),
+                })
+            );
           assert.deepEqual(
             [row.control, row.live, row.guarded],
             ['pass', 'pass', mutant ? 'fail' : 'pass'],
-            JSON.stringify(row)
+            trace ? mode : JSON.stringify(row)
           );
           const field = {
             pixels: 'captureScoped',
@@ -263,17 +291,10 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
           }[mutant];
           if (field) assert.equal(row.observations.guarded[field], false, JSON.stringify(row));
           if (!mutant && mode.startsWith('stock-'))
-            assert.ok(
-              evaluated.some(
-                (a) => a.failed && a.filter === 'rootRemote' && (a.context || a.receiver)
-              ),
-              'stock JavaScript used a verified root realm or receiver'
-            );
+            assert.ok(stockAdmitted, 'stock JavaScript used a verified root realm or receiver');
           if (!mutant && mode === 'sibling')
             assert.ok(
-              evaluated.some(
-                (a) => a.method === 'Runtime.evaluate' && a.filter === 'rootRemote' && a.mixed
-              ),
+              mixedDefault,
               'the engine admitted the ordinary root evaluate on a genuinely mixed page'
             );
         } finally {
@@ -288,4 +309,21 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
     await browser?.close();
     await fixture.close();
   }
-});
+}
+test(
+  'failed child preserves root capabilities and isolates DOM, AX and pixels in Chromium',
+  { timeout: 280000 },
+  (t) =>
+    chromiumCases(
+      t,
+      cases.filter(([m]) => !ordinaryStock.has(m)),
+      false
+    )
+);
+test('failed child ordinary root and stock controls in Chromium', { timeout: 220000 }, (t) =>
+  chromiumCases(
+    t,
+    cases.filter(([m]) => ordinaryStock.has(m)),
+    true
+  )
+);

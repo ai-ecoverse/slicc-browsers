@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 
-export async function connectPuppeteer({ client, targetId }) {
+import { noteRootDelivery } from './failed-child-root-trace.mjs';
+
+export async function connectPuppeteer({ client, targetId, rootContextDelivered }) {
   let cursor = client.events.length;
   const errors = [];
   let closed = false;
   const note = (err) => errors.push(err);
   const flush = () => {
-    while (!closed && transport.onmessage && cursor < client.events.length)
-      transport.onmessage(JSON.stringify(client.events[cursor++]));
+    while (!closed && transport.onmessage && cursor < client.events.length) {
+      const ev = client.events[cursor++];
+      transport.onmessage(JSON.stringify(ev));
+      noteRootDelivery(rootContextDelivered, ev);
+    }
   };
   const transport = {
     send(message) {

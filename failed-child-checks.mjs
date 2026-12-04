@@ -432,7 +432,17 @@ export async function childFamily(a) {
     raw = (m, p = {}) => reader.send(m, p, observer),
     evaluate = (expr) => read(client, session, expr),
     witness = (expr) => read(reader, observer, expr);
-  if ((await evaluate('document.title')) !== 'top-' + tag) return false;
+  const pre = await outcome(evaluate('document.title'));
+  const status = pre.ok
+    ? pre.result === 'top-' + tag
+      ? 'matched'
+      : 'wrong-marker'
+    : denied(pre)
+      ? 'refused'
+      : 'unanswered';
+  a.fixture?.childRootPreflight?.(a.side, status, a.targetId);
+  if (!pre.ok) throw Error('ordinary root preflight ' + status + ' before family action');
+  if (status !== 'matched') return false;
   return checks[mode]({ ...a, call, raw, evaluate, witness });
 }
 

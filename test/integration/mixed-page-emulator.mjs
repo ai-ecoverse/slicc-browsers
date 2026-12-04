@@ -12,6 +12,7 @@ import {
   resourceOwner,
   verifiedResource,
 } from './failed-child-placement.mjs';
+import { auditDecision } from './failed-child-root-trace.mjs';
 import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
 
 const headless = 'HeadlessExperimental.beginFrame';
@@ -597,14 +598,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       )
         before.addressed.resource = resourceOwner(browser.client.events, session, p, before);
       const admission = e.command({ method, params: p, ...before });
-      options.failedChildAudit?.({
-        method,
-        filter: admission.replyFilter,
-        mixed: before.mixed,
-        failed: before.failedChild,
-        context: p.contextId ?? p.executionContextId,
-        receiver: p.objectId !== undefined,
-      });
+      auditDecision(options.failedChildAudit, 'dispatch', method, p, before, admission);
       reject(admission);
       const result = await forward(p);
       const after = await observe(session, measure, needNodes);
@@ -712,6 +706,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           intent
         );
       const filtered = project();
+      auditDecision(options.failedChildAudit, 'release', method, p, after, filtered);
       reject(filtered);
       if (
         !after.failedChild ||

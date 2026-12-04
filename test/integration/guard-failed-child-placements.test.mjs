@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { childFamily } from '../../failed-child-checks.mjs';
 import {
   beginAttach,
   bindReply,
@@ -15,11 +16,152 @@ import {
   releaseRoute,
   retireRoute,
 } from './failed-child-placement.mjs';
+import { auditDecision, noteRootDelivery, rootTrace } from './failed-child-root-trace.mjs';
 import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
 
 const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
 const until = () => performance.now() + 1000;
+for (const mode of ['stock-playwright', 'stock-puppeteer'])
+  test('ordinary title preflight refusal precedes the ' + mode + ' factory', async () => {
+    const t = rootTrace();
+    t.placed('target', root);
+    let called = 0;
+    const factory = async () => {
+      called++;
+      throw Error('must not connect');
+    };
+    const args = {
+      mode,
+      side: 'guarded',
+      targetId: 'target',
+      tag: 'marker',
+      read: async () => {
+        throw Error('slicc: refused: fixture');
+      },
+      fixture: {
+        stockUploadFile: 'fixture',
+        connectPlaywright: factory,
+        connectPuppeteer: factory,
+        childRootPreflight: t.preflight,
+      },
+    };
+    await assert.rejects(childFamily(args), /ordinary root preflight refused before family action/);
+    assert.equal(called, 0);
+    assert.equal(t.snapshot().guarded.preflight, 'refused');
+    assert.equal(t.snapshot().guarded.factory, 'not-entered');
+    assert.ok(t.snapshot().guarded.fixtureRoot);
+    await assert.rejects(
+      childFamily({
+        ...args,
+        read: async () => {
+          throw Error('backend test error');
+        },
+      }),
+      /ordinary root preflight unanswered/
+    );
+    assert.equal(called, 0);
+    assert.equal(await childFamily({ ...args, read: async () => '' }), false);
+    assert.equal(t.snapshot().guarded.preflight, 'wrong-marker');
+  });
+
+test('stock stage evidence distinguishes creation, public event, transport and use of a current ordinary context', async () => {
+  for (const phase of ['backend', 'published', 'offered', 'destroyed', 'used']) {
+    const trace = rootTrace(),
+      s = 'fixture-session',
+      backend = { events: [] },
+      client = { events: [], send: async () => ({}) };
+    trace.placed('target', root);
+    trace.preflight('guarded', 'matched', 'target');
+    const state = {
+      targetId: 'target',
+      page: { frames: [root] },
+      addressed: {
+        sessionId: s,
+        revision: 'r',
+        frame: { frameId: root.id, loaderId: root.loaderId },
+      },
+      failedChild: true,
+      mixed: false,
+    };
+    auditDecision(
+      trace.audit,
+      'dispatch',
+      'Runtime.evaluate',
+      { expression: 'document.title' },
+      state,
+      { action: 'allow', replyFilter: 'rootRemote' }
+    );
+    auditDecision(
+      trace.audit,
+      'release',
+      'Runtime.evaluate',
+      { expression: 'document.title' },
+      state,
+      { result: {} }
+    );
+    const ev = {
+      sessionId: s,
+      method: 'Runtime.executionContextCreated',
+      params: {
+        context: {
+          id: 2,
+          uniqueId: 'fixture-private-unique',
+          origin: 'fixture-private-origin',
+          auxData: { isDefault: true, frameId: root.id },
+        },
+      },
+    };
+    const stock = await trace.stock(
+      { leg: 'guarded', client, targetId: 'target' },
+      backend,
+      async ({ client: wire, rootContextDelivered }) => {
+        await wire.send('Runtime.enable', {}, s);
+        backend.events.push(ev);
+        if (phase !== 'backend') client.events.push(ev);
+        if (['offered', 'destroyed', 'used'].includes(phase))
+          noteRootDelivery(rootContextDelivered, ev);
+        if (phase === 'destroyed')
+          noteRootDelivery(rootContextDelivered, {
+            sessionId: s,
+            method: 'Runtime.executionContextDestroyed',
+            params: { executionContextId: 2 },
+          });
+        if (phase === 'used' || phase === 'destroyed')
+          await wire.send(
+            'Runtime.evaluate',
+            { contextId: 2, expression: 'fixture-private-payload' },
+            s
+          );
+        return { page: { evaluate: async () => 1 }, close: async () => {} };
+      }
+    );
+    assert.equal(await stock.page.evaluate(() => 1), 1);
+    await stock.close();
+    const g = trace.snapshot().guarded;
+    assert.deepEqual(
+      [
+        g.backendRootCreated,
+        g.publicRootCreated,
+        g.transportedRoot,
+        g.stockSelectedRoot,
+        g.selectionAck,
+      ],
+      [
+        true,
+        phase !== 'backend',
+        ['offered', 'destroyed', 'used'].includes(phase),
+        phase === 'used',
+        phase === 'used',
+      ]
+    );
+    assert.equal(g.guardRoot, true);
+    assert.equal(g.admission, 'rootRemote');
+    assert.equal(g.release, 'released');
+    assert.equal(g.stockEvaluate, 'answered');
+    assert.doesNotMatch(JSON.stringify(g), /fixture-private|fixture-session/);
+  }
+});
 test('ordinary bookkeeping remains available but cannot reinstall a retired guarded reply', () => {
   const sessions = new Map(),
     params = { sessionId: 's', targetInfo: info },

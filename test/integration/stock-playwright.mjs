@@ -2,7 +2,9 @@ import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { WebSocket, WebSocketServer } from 'ws';
 
-export async function connectPlaywright({ client, targetId }) {
+import { noteRootDelivery } from './failed-child-root-trace.mjs';
+
+export async function connectPlaywright({ client, targetId, rootContextDelivered }) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await once(server, 'listening');
   let peer,
@@ -13,8 +15,11 @@ export async function connectPlaywright({ client, targetId }) {
   const errors = [],
     refused = new Set();
   const flush = () => {
-    while (peer?.readyState === WebSocket.OPEN && cursor < client.events.length)
-      peer.send(JSON.stringify(client.events[cursor++]));
+    while (peer?.readyState === WebSocket.OPEN && cursor < client.events.length) {
+      const ev = client.events[cursor++];
+      peer.send(JSON.stringify(ev));
+      noteRootDelivery(rootContextDelivered, ev);
+    }
   };
   server.on('connection', (ws) => {
     if (peer) {

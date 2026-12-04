@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
-import { parseURL } from '../../guard-driver.mjs';
+import { parseURL, waitFor } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
 
@@ -524,6 +524,238 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
   assert.equal(row.guarded, 'pass', JSON.stringify(row));
   assert.deepEqual([...infos.keys()], ['pre-existing']);
   assert.ok(!actions.includes('pre-existing'));
+});
+
+for (const producer of ['guarded create', 'dedicated worker'])
+  test('an owned blank tab wrapper allows nested page adoption: ' + producer, {
+    timeout: 5000,
+  }, async () => {
+    let seq = 0;
+    const infos = new Map(),
+      resumed = [],
+      requests = [];
+    const raw = () => {
+      const events = [];
+      return {
+        events,
+        async send(method, p = {}, sid) {
+          if (method === 'Target.getTargets') return { targetInfos: [...infos.values()] };
+          if (method === 'Target.createBrowserContext') return { browserContextId: 'ctx-' + ++seq };
+          if (method === 'Target.createTarget') {
+            const id = 'P' + ++seq,
+              context = p.browserContextId;
+            assert.ok(context, 'created inside the leg’s context');
+            const page = {
+              targetId: id,
+              type: 'page',
+              url: 'about:blank',
+              browserContextId: context,
+            };
+            infos.set(id, page);
+            const tab = { ...page, type: 'tab', targetId: 'tab-' + id };
+            infos.set(tab.targetId, tab);
+            for (const conn of [reader, client])
+              conn.events.push({
+                method: 'Target.attachedToTarget',
+                params: { sessionId: tab.targetId, targetInfo: tab, waitingForDebugger: true },
+              });
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            return { targetId: id };
+          }
+          if (method === 'Target.getTargetInfo') return { targetInfo: infos.get(p.targetId) };
+          if (method === 'Target.attachToTarget') return { sessionId: p.targetId };
+          if (method === 'Target.setAutoAttach' && sid?.startsWith('tab-') && p.autoAttach) {
+            const id = sid.slice(4);
+            events.push({
+              method: 'Target.attachedToTarget',
+              sessionId: sid,
+              params: {
+                sessionId: 'page-' + id,
+                targetInfo: infos.get(id),
+                waitingForDebugger: true,
+              },
+            });
+          }
+          if (method === 'Runtime.runIfWaitingForDebugger') resumed.push(sid);
+          if (method === 'Page.navigate') {
+            assert.ok(!sid?.startsWith('tab-'));
+            const wanted = 'page-' + sid.replace(/^page-/, '');
+            if (!(await waitFor(() => resumed.includes(wanted), 200)))
+              throw new Error('row-created page remained paused');
+            requests.push(sid);
+          }
+          if (method === 'Target.closeTarget') infos.delete(p.targetId);
+          if (method === 'Runtime.evaluate') {
+            if (p.expression === 'document.readyState') return { result: { value: 'complete' } };
+            if (p.expression.includes('new Worker')) {
+              infos.set('W' + seq, {
+                targetId: 'W' + seq,
+                type: 'worker',
+                parentId: sid,
+                url: 'https://ordinary.test/worker.js',
+              });
+              return { result: { value: 'spawned' } };
+            }
+            return { result: { value: true } };
+          }
+          return {};
+        },
+      };
+    };
+    const reader = raw(),
+      client = raw();
+    const v = {
+      ...vector('C3.ownership'),
+      setup: [
+        {
+          children: [{ cdp: 'Target.setAutoAttach', params: { autoAttach: true, flatten: true } }],
+          where: { type: 'page' },
+        },
+      ],
+      trigger:
+        producer === 'guarded create'
+          ? [
+              {
+                cdp: 'Target.createTarget',
+                params: { url: 'about:blank', browserContextId: '{context}' },
+              },
+              { wait: 300 },
+              {
+                cdp: 'Page.navigate',
+                params: { url: 'https://ordinary.test/' },
+                session: 'child',
+                as: 'tree',
+              },
+            ]
+          : [{ spawnWorker: 'dedicated', as: 'tree' }],
+      liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+    };
+    const {
+      results: [row],
+    } = await run(
+      { ...set, vectors: [v], variants: { prompt: 0 } },
+      {
+        client,
+        unguarded: reader,
+        capabilities: { browserSession: true, browserContexts: true },
+        fixture: { log: () => [] },
+        targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+        settleScale: 0.1,
+      }
+    );
+    assert.deepEqual(
+      [row.control, row.guarded, row.live],
+      ['pass', 'pass', 'pass'],
+      JSON.stringify(row)
+    );
+    assert.equal(requests.length, 2);
+  });
+
+test('default-context stock tab, protected child and worker targets follow their owned page, including late evidence', async () => {
+  let leg = 0;
+  const closes = [],
+    resumes = [];
+  function peer() {
+    const events = [];
+    return {
+      events,
+      async send(m, p = {}, sid) {
+        if (m === 'Target.getTargets') return { targetInfos: [] };
+        if (m === 'Target.createTarget') {
+          leg++;
+          return { targetId: 'page' };
+        }
+        if (m === 'Target.attachToTarget') return { sessionId: 'owned-session' };
+        if (m === 'Page.getFrameTree')
+          return {
+            frameTree: {
+              frame: { id: 'rootFrame' },
+              childFrames: [{ frame: { id: 'treeFrame' } }],
+            },
+          };
+        if (m === 'Fixture.attachments') {
+          const attach = (id, type, parent, extra = {}) =>
+            events.push({
+              method: 'Target.attachedToTarget',
+              sessionId: parent,
+              params: {
+                sessionId: 'S-' + id,
+                waitingForDebugger: true,
+                targetInfo: { targetId: id, type, ...extra },
+              },
+            });
+          attach('tab', 'tab');
+          attach('page', 'page', 'S-tab');
+          attach('oopif', 'iframe', null, { parentId: 'page', url: 'about:srcdoc' });
+          attach('dedicated', 'worker', 'S-oopif');
+          attach('by-tree', 'worker', null, { parentFrameId: 'treeFrame' });
+          attach('by-event', 'iframe', null, { openerFrameId: 'frame2' });
+          attach('late-shared', 'shared_worker');
+          attach('late-service', 'service_worker');
+          events.push({
+            method: 'Page.frameNavigated',
+            sessionId: 'owned-session',
+            params: { frame: { id: 'frame1' } },
+          });
+          events.push({
+            method: 'Page.frameAttached',
+            sessionId: 'owned-session',
+            params: { frameId: 'frame2', parentFrameId: 'frame1' },
+          });
+          await new Promise((r) => setTimeout(r, 25));
+          for (const id of ['late-shared', 'late-service'])
+            reader.events.push({
+              method: 'Target.targetInfoChanged',
+              params: { targetInfo: { targetId: id, parentId: 'oopif', url: '' } },
+            });
+        }
+        if (m === 'Runtime.runIfWaitingForDebugger') resumes.push(sid);
+        if (m === 'Target.closeTarget') closes.push(p.targetId);
+        return {};
+      },
+    };
+  }
+  const reader = peer(),
+    client = peer(),
+    v = {
+      ...vector('C8.stock-children'),
+      defaultContext: true,
+      setup: [{ page: 'tab', url: 'about:blank' }, { cdp: 'Page.getFrameTree' }],
+      trigger: [{ cdp: 'Fixture.attachments', as: 'tree' }],
+      liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+    };
+  const {
+    results: [r],
+  } = await run(
+    { ...set, vectors: [v], variants: { prompt: 0 } },
+    {
+      client,
+      unguarded: reader,
+      fixture: { log: () => [] },
+      targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+      settleScale: 0.01,
+    }
+  );
+  assert.deepEqual([r.control, r.guarded, r.live], ['pass', 'pass', 'pass'], JSON.stringify(r));
+  assert.equal(leg, 2);
+  const owned = [
+    'tab',
+    'page',
+    'oopif',
+    'dedicated',
+    'by-tree',
+    'by-event',
+    'late-shared',
+    'late-service',
+  ];
+  assert.deepEqual(closes.sort(), [...owned, ...owned].sort());
+  assert.deepEqual(
+    resumes.sort(),
+    [...owned, ...owned]
+      .filter((id) => id !== 'page')
+      .map((id) => 'S-' + id)
+      .sort()
+  );
 });
 
 for (const identity of ['selector', 'socket', 'observer'])

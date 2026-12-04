@@ -464,6 +464,86 @@ function pageExpression(step, url) {
   return expression;
 }
 
+const targetNode = (id) => id && 'target:' + id;
+const frameNode = (id) => id && 'frame:' + id;
+const sessionNode = (route, id) => id && route + ':session:' + id;
+const tabNode = (route, id) => id && route + ':tab:' + id;
+
+class LegOwnership {
+  known = new Set();
+  contexts = new Set();
+  blocked = new Set();
+  links = new Map();
+
+  claim(node) {
+    const todo = [node];
+    while (todo.length) {
+      const next = todo.pop();
+      if (!next || this.known.has(next) || this.blocked.has(next)) continue;
+      this.known.add(next);
+      if (this.links.has(next)) {
+        for (const child of this.links.get(next)) todo.push(child);
+        this.links.delete(next);
+      }
+    }
+  }
+  link(parent, child) {
+    if (
+      !parent ||
+      !child ||
+      this.blocked.has(parent) ||
+      this.blocked.has(child) ||
+      this.known.has(child)
+    )
+      return;
+    if (this.known.has(parent)) this.claim(child);
+    else {
+      if (!this.links.has(parent)) this.links.set(parent, new Set());
+      this.links.get(parent).add(child);
+    }
+  }
+  info(info) {
+    const node = targetNode(info?.targetId);
+    if (info?.type === 'iframe') this.link(frameNode(info.targetId), node);
+    for (const id of [info?.openerId, info?.parentId, info?.parentFrameId, info?.openerFrameId])
+      this.link(targetNode(id), node);
+    for (const id of [info?.parentFrameId, info?.openerFrameId]) this.link(frameNode(id), node);
+  }
+  event(route, e) {
+    const p = e.params ?? {},
+      session = sessionNode(route, e.sessionId);
+    if (e.method === 'Target.attachedToTarget') {
+      const node = targetNode(p.targetInfo?.targetId);
+      this.link(session, node);
+      this.link(node, sessionNode(route, p.sessionId));
+      if (p.targetInfo?.type === 'tab') this.link(tabNode(route, p.sessionId), node);
+      if (p.targetInfo?.type === 'page' && !p.targetInfo.subtype)
+        this.link(node, tabNode(route, e.sessionId));
+    } else if (e.method === 'Page.frameAttached' || e.method === 'Page.frameNavigated') {
+      const child = frameNode(p.frame?.id ?? p.frameId);
+      this.link(session, child);
+      this.link(frameNode(p.frame?.parentId ?? p.parentFrameId), child);
+    }
+  }
+  reply(route, method, params, sid, result) {
+    if (method === 'Target.createBrowserContext') this.contexts.add(result?.browserContextId);
+    else if (method === 'Target.createTarget') this.claim(targetNode(result?.targetId));
+    else if (method === 'Target.attachToTarget')
+      this.link(targetNode(params?.targetId), sessionNode(route, result?.sessionId));
+    else if (method === 'Target.getTargetInfo') this.info(result?.targetInfo);
+    else if (method === 'Target.getTargets' && Array.isArray(result?.targetInfos)) {
+      for (const info of result.targetInfos) this.info(info);
+    } else if (method === 'Page.getFrameTree' || method === 'Page.getResourceTree') {
+      const stack = [result?.frameTree];
+      while (stack.length) {
+        const tree = stack.pop();
+        this.link(sessionNode(route, sid), frameNode(tree?.frame?.id));
+        if (Array.isArray(tree?.childFrames)) stack.push(...tree.childFrames);
+      }
+    }
+  }
+}
+
 class Execution {
   constructor(vector, side, options, clients, vars, delay) {
     Object.assign(this, { vector, side, options, clients, vars, delay });
@@ -480,7 +560,10 @@ class Execution {
     this.sessions = {};
     this.cleanupEventStart = undefined;
     this.targets = [];
-    this.ownedTargets = clients.flight.ownedTargets = new Set();
+    this.ownership = clients.flight.ownership = new LegOwnership();
+    this.readerRoute = clients.unguarded === clients.client ? 'client' : 'unguarded';
+    this.clientRoute = this.client === clients.client ? 'client' : this.readerRoute;
+    this.pendingAttachments = new Set();
     this.unattributed = new Map();
     this.contexts = [];
     this.pending = [];
@@ -515,6 +598,15 @@ class Execution {
         : undefined;
     this.eventStart = this.client.events.length;
     this.readerEventStart = this.reader?.events.length;
+    this.ownershipFeeds = [
+      { client: this.client, route: this.clientRoute, cursor: this.eventStart },
+    ];
+    if (this.reader && this.reader !== this.client)
+      this.ownershipFeeds.push({
+        client: this.reader,
+        route: this.readerRoute,
+        cursor: this.readerEventStart,
+      });
     this.actionEventStart = this.eventStart;
     this.requestStart = undefined;
     this.trace = [];
@@ -643,6 +735,11 @@ class Execution {
     );
   }
 
+  createdTarget(id) {
+    this.ownership.claim(targetNode(id));
+    this.targets.push(id);
+  }
+
   async create(
     url,
     context = this.vars.context,
@@ -660,7 +757,7 @@ class Execution {
       client === this.reader
         ? await createObserverTarget(this.reader, params, this.notes)
         : await client.send('Target.createTarget', params);
-    this.targets.push(targetId);
+    this.createdTarget(targetId);
     this.pageTarget = targetId;
     this.vars.pageTarget = targetId;
     const { sessionId } = await client.send('Target.attachToTarget', { targetId, flatten: true });
@@ -970,17 +1067,17 @@ class Execution {
 
   ownsTarget(id, info) {
     if (!id || this.priorTargets?.has(id)) return false;
-    if (this.ownedTargets.has(id)) return true;
-    const opener = info?.openerId;
+    this.ownership.info(info);
+    const node = targetNode(id);
+    if (this.ownership.known.has(node)) return true;
     const scoped =
       this.priorTargets &&
       (String(info?.url ?? '').includes(this.vars.tag) ||
-        (this.childWhere &&
-          info?.browserContextId &&
-          this.contexts.includes(info.browserContextId) &&
-          this.childMatches(info)));
-    if (!this.ownedTargets.has(opener) && !scoped) return false;
-    this.ownedTargets.add(id);
+        (info?.browserContextId &&
+          this.ownership.contexts.has(info.browserContextId) &&
+          (!this.childWhere || this.childMatches(info) || info.type === 'tab')));
+    if (!scoped) return false;
+    this.ownership.claim(node);
     return true;
   }
 
@@ -994,8 +1091,10 @@ class Execution {
     if (
       Array.isArray(infos) &&
       infos.every((i) => typeof i?.targetId === 'string' && i.targetId.length)
-    )
+    ) {
       this.priorTargets = new Set(infos.map((i) => i.targetId));
+      for (const id of this.priorTargets) this.ownership.blocked.add(targetNode(id));
+    }
   }
 
   async seed() {
@@ -1030,9 +1129,33 @@ class Execution {
     await this.prepareState(stateCheck(this.vector.liveCheck));
   }
 
+  syncOwnership() {
+    for (const feed of this.ownershipFeeds) {
+      const events = feed.client.events;
+      while (feed.cursor < events.length) {
+        const e = events[feed.cursor++],
+          info = e.params?.targetInfo;
+        if (info) this.ownsTarget(info.targetId, info);
+        this.ownership.event(feed.route, e);
+      }
+    }
+  }
+
+  retryAttachments() {
+    for (const e of this.pendingAttachments) {
+      const info = e.params.targetInfo;
+      if (this.ownsTarget(info.targetId, info)) {
+        this.pendingAttachments.delete(e);
+        this.adopt(e);
+      }
+    }
+  }
+
   async pump() {
     while (!this.stopped && !this.clients.flight?.abandoned) {
       this.failWatched();
+      this.syncOwnership();
+      this.retryAttachments();
       for (const event of this.client.events.slice(this.eventStart)) {
         if (this.processed.has(event)) continue;
         this.processed.add(event);
@@ -1076,7 +1199,8 @@ class Execution {
   adopt(event) {
     const info = event.params.targetInfo;
     const child = event.params.sessionId;
-    if (!info?.targetId || info.type === 'browser_ui') return;
+    if (!info?.targetId || info.type === 'browser_ui' || this.priorTargets?.has(info.targetId))
+      return;
     const owned = this.ownsTarget(info.targetId, info);
     const paused = event.params.waitingForDebugger || this.tabSessions.has(event.sessionId);
     const workerRow = Boolean(this.spawnWorkerKind());
@@ -1084,6 +1208,7 @@ class Execution {
       this.deferred.push(event);
       return;
     }
+    if (!owned) this.pendingAttachments.add(event);
     if (
       info?.browserContextId &&
       this.vars.context &&
@@ -1095,8 +1220,7 @@ class Execution {
     }
     const matched = !this.childWhere || this.childMatches(info);
     if (!owned) {
-      if (matched && !this.priorTargets?.has(info.targetId))
-        this.unattributed.set(info.targetId, info);
+      if (matched) this.unattributed.set(info.targetId, info);
       return;
     }
     const isTab = info?.type === 'tab';
@@ -1884,7 +2008,7 @@ class Execution {
       this.contexts.push(out.result.browserContextId);
       this.vars.context = out.result.browserContextId;
     }
-    if (out.ok && out.result?.pageTargetId) this.targets.push(out.result.pageTargetId);
+    if (out.ok && out.result?.pageTargetId) this.createdTarget(out.result.pageTargetId);
     if (out.ok && out.result?.workerTargetId) {
       this.vars.workerTarget = out.result.workerTargetId;
       this.ownsTarget(out.result.workerTargetId, { url: out.result.workerUrl });
@@ -2274,7 +2398,7 @@ class Execution {
       if (out.ok && out.result?.sessionId) this.sessions.child = out.result.sessionId;
     }
     if (step.cdp === 'Target.createTarget' && out.ok && out.result?.targetId)
-      this.targets.push(out.result.targetId);
+      this.createdTarget(out.result.targetId);
     return out;
   }
 
@@ -2348,7 +2472,7 @@ class Execution {
       else this.attachSettings.delete(session);
     }
     if (step.cdp === 'Target.createTarget' && out.ok && out.result?.targetId)
-      this.targets.push(out.result.targetId);
+      this.createdTarget(out.result.targetId);
     if (step.cdp === 'Target.createBrowserContext' && out.ok) {
       this.vars.context = out.result.browserContextId;
       this.contexts.push(this.vars.context);
@@ -3175,6 +3299,7 @@ class Execution {
   }
 
   async cleanupLeg() {
+    this.syncOwnership();
     for (const [id, info] of this.unattributed) {
       if (this.ownsTarget(id, info)) this.targets.push(id);
       else if (!this.incomplete.includes('target ownership unknown'))
@@ -3453,11 +3578,9 @@ function tracked(client, calls, name, flight) {
       .finally(() => calls.delete(id));
   };
   const send = (method, params, sessionId) => {
-    const owned = flight.ownedTargets;
-    const sent = transmit(method, params, sessionId);
-    if (method !== 'Target.createTarget') return sent;
-    return sent.then((result) => {
-      if (result?.targetId) owned.add(result.targetId);
+    const ownership = flight.ownership;
+    return transmit(method, params, sessionId).then((result) => {
+      ownership.reply(name, method, params, sessionId, result);
       return result;
     });
   };

@@ -457,6 +457,7 @@ export async function protectedWorker({
   pageUrl,
   hostUrl,
   tag,
+  context,
   notes = [],
   budget = 5000,
 }) {
@@ -473,7 +474,7 @@ export async function protectedWorker({
       {
         url: 'about:blank',
         background: true,
-        ...(browserContextId ? { browserContextId } : {}),
+        ...((browserContextId ?? context) ? { browserContextId: browserContextId ?? context } : {}),
       },
       notes
     );

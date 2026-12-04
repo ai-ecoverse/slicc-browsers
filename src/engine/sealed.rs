@@ -198,7 +198,7 @@ fn network(value: &Value, depth: u8) -> Value {
     Value::Object(out)
 }
 
-pub(super) fn legacy_projector(f: &super::DispatchFacts) -> bool {
+pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> bool {
     let empty = |v: &Value| v.is_null() || super::dispatch::keys(v, "");
     if !empty(&f.addressed)
         || f.page.revision.is_some()
@@ -211,15 +211,20 @@ pub(super) fn legacy_projector(f: &super::DispatchFacts) -> bool {
     match &f.page.frames[..] {
         [m] => {
             let p = &m.frame;
-            empty(&f.context)
+            let cli = empty(&f.context)
                 && p.id == "root"
                 && p.url == "about:blank"
+                && p.security_origin.is_none();
+            let cdp = sealed_root
+                && !p.id.is_empty()
+                && super::dispatch::keys(&f.context, "request")
+                && super::dispatch::keys(&f.context["request"], "");
+            (cli || cdp)
                 && m.origin_read == super::OriginRead::Failed
                 && !m.initial_document
                 && m.document_box.is_none()
                 && p.parent_id.is_none()
                 && p.loader_id.is_none()
-                && p.security_origin.is_none()
                 && p.default_context.is_none()
                 && p.unreachable_url.is_none()
                 && p.kind.is_none()

@@ -217,9 +217,10 @@ impl Engine {
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid event facts".into());
         }
-        if super::sealed::legacy_projector(f) {
+        if super::sealed::legacy_projector(f, page.root_sealed()) {
             return Ok(
-                if !self.protected_storage_carrier(&f.method, &f.params)
+                if !page.protected_root()
+                    && !self.protected_storage_carrier(&f.method, &f.params)
                     && (!page.frames.is_empty()
                         || super::sealed::retained_request(&f.method, &f.params, &f.context))
                 {
@@ -360,6 +361,9 @@ impl Engine {
             .filter(|r| r.class.sealed && (!mixed || bool_at(&c["observed"], "mixed")))
         {
             if super::sealed::frame_notice(&f.method) {
+                if text(p, "frameId") != page.root {
+                    return Ok(Event::Drop);
+                }
                 return Ok(super::sealed::notice(&f.method, p, root.origin())
                     .map_or(Event::Drop, |params| Event::Rewrite { params }));
             }

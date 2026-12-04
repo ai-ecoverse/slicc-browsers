@@ -553,7 +553,7 @@
         "revision": { "type": "string", "minLength": 1 },
         "eventRoutes": {
           "type": "boolean",
-          "description": "Set true on every event in a guard implementing the eventRoutes capability, including when a receipt is missing. Either route fact also selects routed mode. If neither receipt is present and eventRoutes is not true, the caller retains legacy route treatment. A present but incomplete route never falls back to legacy. The pure project_sealed_payload (JS projectSealedPayload, Go ProjectSealedPayload) projects dialog and Network parameters without deciding delivery; unsupported methods have no projection. Released context-free synthetic failed-read root and empty-page retained-request projectors use that same projection, never raw delivery."
+          "description": "Set true on every event in a guard implementing the eventRoutes capability, including when a receipt is missing. Either route fact also selects routed mode. If neither receipt is present and eventRoutes is not true, the caller retains legacy route treatment. A present but incomplete route never falls back to legacy. The pure project_sealed_payload (JS projectSealedPayload, Go ProjectSealedPayload) projects dialog and Network parameters without deciding delivery; unsupported methods have no projection. Released unmeasured projector shapes use that same projection, never raw delivery: the CLI synthetic failed-read root, the CDP client's single parentless failed-read sealed frame with context exactly {request:{}} and optional securityOrigin, or its empty page with a retained sealed request. A revision, loader, session, route or placement fact disqualifies these compatibility cases."
         },
         "eventArrival": {
           "type": "object",
@@ -561,7 +561,21 @@
             "published": { "type": "boolean" },
             "generation": { "type": "string", "minLength": 1 },
             "targetId": { "type": "string", "minLength": 1 },
-            "sessionId": { "type": "string", "minLength": 1 }
+            "sessionId": { "type": "string", "minLength": 1 },
+            "method": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "frame": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "parentId": { "type": "string" },
+                "loaderId": { "type": "string" },
+                "url": { "type": "string" },
+                "initialDocument": { "type": "boolean" },
+                "attachPublished": { "type": "boolean" },
+                "verifiedOrdinary": { "type": "boolean" }
+              }
+            }
           },
           "description": "Immutable arrival stamp for every event, even immediate delivery. Snapshot the already published route's generation and targetId, published:true and the actual wire envelope sessionId (omit for a sessionless event). Never stamp at delivery, copy a replacement's receipt or use params.sessionId. An event arriving before publication cannot acquire a receipt later."
         },
@@ -586,7 +600,7 @@
         "ownFrames": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
-          "description": "Current frames of the receiving target before splicing any other target's tree. boundFrames authorizes tree projection, not attribution from another target. In routed mode only the attached frame or its explicitly owned descendants can claim content. A parent may announce a direct child attach or detach; its own same-process child's first commit and Document request require a placed ordinary creator. A fresh initial blank authorizes lifecycle, not early realm content. For an attach before measurement, eventArrival.method and eventArrival.frame must bind the initial id and parentId; for detach retain the ordinary frame snapshot with id, parentId, loaderId and verifiedOrdinary:true at arrival on the same published route. For a queued detach bind eventArrival.revision to the original observed revision. Never reconstruct that snapshot from later metadata."
+          "description": "Current frames of the receiving target before splicing any other target's tree. boundFrames authorizes tree projection, not attribution from another target. In routed mode only the attached frame or its explicitly owned descendants can claim content. A parent may announce a direct child attach or detach; its own same-process child's first commit and Document request require a placed ordinary creator. A fresh initial blank authorizes lifecycle, not early realm content. For an attach before measurement, eventArrival.method and eventArrival.frame must bind the initial id and parentId; for detach retain the ordinary frame snapshot with id, parentId, loaderId and verifiedOrdinary:true at arrival on the same published route. For a loaderless initial blank, retain initialDocument:true, the initial URL and attachPublished:true only if its attach was delivered on this very route. The detach is judged against that arrival snapshot; do not transfer publication to a reused frame ID. Initial-document loading notices do not authorize content. Scripted attaches may keep their stack only with an ordinary placed parent on the same route. For a queued detach bind eventArrival.revision to the original observed revision. Never reconstruct that snapshot from later metadata."
         },
         "framesComplete": {
           "type": "boolean",
@@ -594,10 +608,30 @@
         },
         "worker": {
           "type": "object",
-          "description": "Guard-verified live worker identity: sessionId and revision of the observing client, targetId, type, actual script url and verifiedOrdinary:true; owner is the independently verified current ordinary creator or registration document (measured frame facts, id, loaderId and verifiedOrdinary:true). Never attest after lock, failed read, seal or protected evidence. On a frameless worker route its targetId must be the session target. Only its observed ordinary default global establishes the realm that clients need for worker.evaluate. On a Log entry with workerId, bind the receipt to that exact worker and owning document instead of borrowing page origin."
+          "properties": {
+            "sessionId": { "type": "string" },
+            "revision": { "type": "string" },
+            "targetId": { "type": "string" },
+            "type": { "type": "string" },
+            "url": { "type": "string" },
+            "verifiedOrdinary": { "type": "boolean" },
+            "owner": { "type": "object" }
+          },
+          "description": "Guard-verified live worker identity: sessionId and revision of the observing client, targetId, type, actual script url and verifiedOrdinary:true. A dedicated worker additionally needs its independently verified current ordinary creator (measured frame facts, id, loaderId and verifiedOrdinary:true). Service and shared workers can outlive their clients: classify their own verified script URL and origin; no owner is required. Never attest after lock, failed read, seal or protected evidence. On a frameless worker route its targetId must be the session target. Only its observed ordinary default global establishes the realm that clients need for worker.evaluate. On a Log entry with workerId, bind the receipt to that exact worker and owning document instead of borrowing page origin."
         },
         "contentSource": {
           "type": "object",
+          "properties": {
+            "sessionId": { "type": "string" },
+            "revision": { "type": "string" },
+            "uniqueId": { "type": "string" },
+            "frameId": { "type": "string" },
+            "loaderId": { "type": "string" },
+            "targetId": { "type": "string" },
+            "method": { "type": "string" },
+            "exceptionId": { "type": "integer" },
+            "id": { "type": ["string", "integer"] }
+          },
           "description": "For exceptionRevoked and consoleProfileStarted/Finished, correlate the exceptionId or profile id with its independently observed source realm and method. Bind sessionId, revision, uniqueId and frameId plus loaderId (or worker targetId). No receipt means no content."
         },
         "realm": {

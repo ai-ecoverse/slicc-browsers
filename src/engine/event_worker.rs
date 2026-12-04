@@ -19,9 +19,6 @@ impl Proof<'_, '_> {
                 Some("worker" | "service_worker" | "shared_worker")
             )
             || w["verifiedOrdinary"] != true
-            || owner["verifiedOrdinary"] != true
-            || text(owner, "id").is_none()
-            || text(owner, "loaderId").is_none()
             || !text(w, "url").is_some_and(|url| {
                 let class = self.engine.url_class(url);
                 !class.protected && class.origin.is_some()
@@ -29,18 +26,24 @@ impl Proof<'_, '_> {
         {
             return false;
         }
-        MeasuredFrame::deserialize(owner).is_ok_and(|m| {
-            let class = self.engine.document_class(&m.frame, m.origin_read);
-            !class.protected
-                && !class.sealed
-                && class.origin.is_some()
-                && m.origin_read != super::OriginRead::Failed
-                && (self.page.frames.is_empty()
-                    || self.ordinary_event_frame(&owner["id"], false)
-                        && self.page.frames.get(m.frame.id.as_str()).is_some_and(|f| {
-                            f.facts.loader_id.as_deref() == text(owner, "loaderId")
-                        }))
-        })
+        if w["type"] != "worker" {
+            return true;
+        }
+        owner["verifiedOrdinary"] == true
+            && text(owner, "id").is_some()
+            && text(owner, "loaderId").is_some()
+            && MeasuredFrame::deserialize(owner).is_ok_and(|m| {
+                let class = self.engine.document_class(&m.frame, m.origin_read);
+                !class.protected
+                    && !class.sealed
+                    && class.origin.is_some()
+                    && m.origin_read != super::OriginRead::Failed
+                    && (self.page.frames.is_empty()
+                        || self.ordinary_event_frame(&owner["id"], false)
+                            && self.page.frames.get(m.frame.id.as_str()).is_some_and(|f| {
+                                f.facts.loader_id.as_deref() == text(owner, "loaderId")
+                            }))
+            })
     }
 
     pub(super) fn worker_realm(&self, r: &Value) -> bool {
@@ -83,7 +86,6 @@ impl Proof<'_, '_> {
         }
         (!self.routed() || c["framesComplete"] == true)
             && c["framesComplete"] != false
-            && !self.page.missing_placement()
             && worker.is_none_or(|id| self.ordinary_worker(id))
             && c.get("ownFrames").is_none_or(|a| {
                 a.as_array().is_some_and(|ids| {
@@ -98,7 +100,6 @@ impl Proof<'_, '_> {
                     || !self.owns(id)
                         && self.under_frame(f, self.page.root)
                         && !f.class.protected
-                        && !f.class.sealed
                         && !f.failed_read
                         && f.class.origin.is_some()
                         && f.facts.loader_id.as_deref().is_some_and(|l| !l.is_empty())

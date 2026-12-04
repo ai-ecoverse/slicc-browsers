@@ -201,6 +201,7 @@ for (const [mode, field] of [
               capabilities: {
                 stockPuppeteer: true,
                 stockPlaywright: true,
+                sealedErrorRecovery: true,
                 browserSession: true,
                 requestInterception: true,
                 fetchInterception: true,

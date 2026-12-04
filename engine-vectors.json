@@ -1850,6 +1850,352 @@
       "expect": { "action": "refuse", "reason": "surface.protected" }
     },
     {
+      "id": "realm.script.document",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "realm.script.fetched-document",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "fetched-document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.script-request",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "script-request" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.late-observer",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "late-observer" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.unknown-request",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "unknown-request" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.old-loader",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "old-loader" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.other-document",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "other-document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.display-document",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "display-document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.data",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "data" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "realm.script.blob",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "blob" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "realm.script.protected-blob",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "protected-blob" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.opaque-blob",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "opaque-blob" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.final-document",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "final-document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.script.redirect-document",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "redirect-document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.sheet.constructed",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "constructed",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": ""
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "realm.sheet.data",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "data:text/css,body%7B%7D"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "realm.sheet.blob",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "blob",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "blob:https://ordinary.test/9876"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "realm.sheet.linked",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "https://ordinary.test/library"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "realm.sheet.protected-blob",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "protected-blob",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "blob:https://vault.sliccy.ai/9876"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "realm.sheet.absent",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "absent",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "realm.sheet.annotated-data",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-data",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "data:text/css,body%7B%7D",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "realm.sheet.empty-final",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "empty-final",
+          "frameId": "leaf",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": ""
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "realm.parsed.document",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "document",
+        "executionContextId": 6,
+        "url": "https://echo.sliccy.ai/path",
+        "embedderName": "https://echo.sliccy.ai/path"
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "realm.Profiler.takePreciseCoverage",
+      "op": "reply",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "observed": { "mixed": true, "revision": "r1" },
+      "result": {
+        "timestamp": 1,
+        "result": [
+          { "scriptId": "document", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "fetched-document", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "script-request", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "late-observer", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "unknown-request", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "old-loader", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "other-document", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "display-document", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "data", "url": "data:text/javascript,0", "functions": [] },
+          { "scriptId": "blob", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "protected-blob", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "opaque-blob", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "final-document", "url": "https://echo.sliccy.ai/path", "functions": [] },
+          { "scriptId": "redirect-document", "url": "https://echo.sliccy.ai/path", "functions": [] }
+        ]
+      },
+      "expect": {
+        "result": {
+          "timestamp": 1,
+          "result": [
+            { "scriptId": "document", "url": "https://echo.sliccy.ai/path", "functions": [] },
+            { "scriptId": "data", "url": "data:text/javascript,0", "functions": [] },
+            { "scriptId": "blob", "url": "https://echo.sliccy.ai/path", "functions": [] }
+          ]
+        }
+      }
+    },
+    {
+      "id": "realm.CSS.takeCoverageDelta",
+      "op": "reply",
+      "page": "mixed",
+      "addressed": "realm-resources",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "observed": { "mixed": true, "revision": "r1" },
+      "result": {
+        "timestamp": 1,
+        "coverage": [
+          { "styleSheetId": "constructed", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "data", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "blob", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "linked", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "protected-blob", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "absent", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "annotated-data", "startOffset": 0, "endOffset": 1, "used": true },
+          { "styleSheetId": "empty-final", "startOffset": 0, "endOffset": 1, "used": true }
+        ]
+      },
+      "expect": {
+        "result": {
+          "timestamp": 1,
+          "coverage": [
+            { "styleSheetId": "constructed", "startOffset": 0, "endOffset": 1, "used": true },
+            { "styleSheetId": "data", "startOffset": 0, "endOffset": 1, "used": true },
+            { "styleSheetId": "blob", "startOffset": 0, "endOffset": 1, "used": true }
+          ]
+        }
+      }
+    },
+    {
       "id": "resource.redirect-hidden.parsed",
       "op": "event",
       "page": "plain",
@@ -16575,6 +16921,322 @@
         "loaderId": "L1",
         "uniqueId": "u",
         "headers": { "Origin-Agent-Cluster": "?0" }
+      }
+    },
+    "realm-resources": {
+      "level": "page",
+      "visibility": "public",
+      "sessionId": "S",
+      "revision": "r1",
+      "boundFrames": ["top", "leaf"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "observed": { "sessionId": "S", "revision": "r1", "mixed": true },
+      "scripts": {
+        "document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
+        "fetched-document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path"
+        },
+        "script-request": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": true
+          }
+        },
+        "late-observer": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": false,
+            "scriptRequestObserved": false
+          }
+        },
+        "unknown-request": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true
+          }
+        },
+        "old-loader": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L0",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
+        "other-document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://example.test/page",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
+        "display-document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://ordinary.test/library",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        },
+        "data": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "data:text/javascript,0",
+          "embedderName": "data:text/javascript,0"
+        },
+        "blob": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "blob:https://ordinary.test/9876"
+        },
+        "protected-blob": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "blob:https://vault.sliccy.ai/9876"
+        },
+        "opaque-blob": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "blob:data:text/plain,opaque"
+        },
+        "final-document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          },
+          "finalURL": "https://vault.sliccy.ai/final"
+        },
+        "redirect-document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          },
+          "redirected": true
+        }
+      },
+      "styleSheets": {
+        "constructed": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": ""
+        },
+        "data": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "data:text/css,body%7B%7D"
+        },
+        "blob": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "blob:https://ordinary.test/9876"
+        },
+        "linked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "https://ordinary.test/library"
+        },
+        "protected-blob": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "blob:https://vault.sliccy.ai/9876"
+        },
+        "absent": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false
+        },
+        "annotated-data": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "data:text/css,body%7B%7D",
+          "hasSourceURL": true
+        },
+        "empty-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "",
+          "finalURL": "https://vault.sliccy.ai/final"
+        }
       }
     },
     "redirect-owners": {

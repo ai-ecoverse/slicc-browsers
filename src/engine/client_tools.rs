@@ -88,17 +88,43 @@ impl Proof<'_, '_> {
         })
     }
 
-    fn final_resource(&self, r: &Value) -> bool {
+    fn final_resource(&self, r: &Value, field: &str, realm_owned: bool) -> bool {
+        let Some(source) = r[field].as_str() else {
+            return false;
+        };
+        let parsed = url::Url::parse(source);
+        if !source.is_empty() && (parsed.is_err() || self.engine.url(source)) {
+            return false;
+        }
         match r.get("finalURL") {
             Some(url) => self.real_url(url, false),
-            None => r["redirected"] == false,
+            None if r.get("redirected").is_some() => r["redirected"] == false,
+            None => {
+                realm_owned
+                    || source.is_empty()
+                    || parsed.is_ok_and(|url| match url.scheme() {
+                        "data" => true,
+                        "blob" => {
+                            let origin = url.origin();
+                            origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())
+                        }
+                        _ => false,
+                    })
+            }
         }
     }
 
-    fn public_script(&self, r: &Value) -> bool {
+    fn public_script(&self, r: &Value, document: &str) -> bool {
+        let proof = &r["inlineProof"];
+        let inline = r["embedderName"] == document
+            && proof["documentURL"] == document
+            && proof["networkFromBeforeCommit"] == true
+            && proof["scriptRequestObserved"] == false
+            && ["sessionId", "revision", "frameId", "loaderId"]
+                .iter()
+                .all(|k| same(proof, r, k));
         r["executionContextId"].as_u64().is_some_and(|id| id > 0)
-            && self.real_url(&r["embedderName"], true)
-            && (r["embedderName"] == "" || self.final_resource(r))
+            && (r["embedderName"] == "" || self.final_resource(r, "embedderName", inline))
             && r.get("debugSymbols").is_none_or(|v| {
                 v.as_array().is_some_and(|entries| {
                     entries.iter().all(|s| {
@@ -115,17 +141,17 @@ impl Proof<'_, '_> {
         r["isInline"] == true
             || (r["isInline"] == false
                 && r.get("hasSourceURL").is_none_or(|v| v == false)
-                && self.real_url(&r["sourceURL"], false)
-                && self.final_resource(r))
+                && self.final_resource(r, "sourceURL", false))
     }
 
     fn public_resource(&self, kind: &str, id: &str) -> Option<&Value> {
         let resource = self.facts[kind].get(id)?;
+        let owner = self.owner(resource)?;
         (resource["visibility"] == "public"
             && !bool_at(resource, "documentLocked")
-            && ordinary(self.owner(resource)?)
+            && ordinary(owner)
             && match kind {
-                "scripts" => self.public_script(resource),
+                "scripts" => self.public_script(resource, &owner.facts.url),
                 "styleSheets" => self.public_sheet(resource),
                 _ => false,
             })

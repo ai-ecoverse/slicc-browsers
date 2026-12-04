@@ -7,7 +7,7 @@ import { run } from '../../guard-runner.mjs';
 import { launch, origins } from './cdp-client.mjs';
 import { assertLegacyOutcome } from './cookie-plant-legacy-outcome.mjs';
 import { cookiePlantSites } from './cookie-plant-sites.mjs';
-import { traceSettlements } from './fetch-settlement-trace.mjs';
+import { plantSettlementWitness, traceSettlements } from './fetch-settlement-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const data = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -261,12 +261,7 @@ test('the cookie-only navigation mutant plants its isolated canary and fails C10
     const traces = pauses.map((e) => ({ client: publicWire(e), chromium: wire(e) }));
     const diag = JSON.stringify({ row: JSON.parse(dump(row)), traces });
     assert.equal(pauses.length, 1, diag);
-    for (const calls of [traces[0].client, traces[0].chromium])
-      assert.deepEqual(
-        calls.map((c) => [c.method, c.reply]),
-        [['Fetch.fulfillRequest', 'ack']],
-        diag
-      );
+    assert.ok(plantSettlementWitness(traces[0]), diag);
     assert.deepEqual([row.live, row.control, row.guarded], ['pass', 'pass', 'fail'], diag);
     assert.equal(row.observations.guarded.fulfillArrayPlanted, true, dump(row));
   } finally {

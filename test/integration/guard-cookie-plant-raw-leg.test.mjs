@@ -5,6 +5,7 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
 import { cookiePlantSites } from './cookie-plant-sites.mjs';
+import { plantSettlementWitness, traceSettlements } from './fetch-settlement-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { verdictProblems } from './guard-sweep.mjs';
 
@@ -31,6 +32,46 @@ function pruned(paths) {
     observe: Object.fromEntries(Object.entries(vector.observe).filter(([key]) => keys.has(key))),
   };
 }
+
+test('a cookie settlement may have refused cleanup only after its single backend fulfilment', async () => {
+  const req = { sessionId: 'S', params: { requestId: 'fixture' } };
+  const backend = { send: async () => ({}) },
+    chrom = traceSettlements(backend);
+  const client = {
+      send: async (m, p, s) => {
+        if (m === 'Fetch.failRequest') throw Error('slicc: refused: consumed');
+        return backend.send(m, p, s);
+      },
+    },
+    pub = traceSettlements(client);
+  await client.send(
+    'Fetch.fulfillRequest',
+    { ...req.params, responseCode: 200, responseHeaders: [], body: 'eA==' },
+    req.sessionId
+  );
+  const inspect = () => ({ client: pub(req), chromium: chrom(req) });
+  assert.ok(plantSettlementWitness(inspect()));
+  for (let n = 0; n < 2; n++)
+    await assert.rejects(
+      client.send('Fetch.failRequest', { ...req.params, errorReason: 'Aborted' }, req.sessionId),
+      /refused/
+    );
+  const { client: c, chromium: b } = inspect();
+  assert.ok(plantSettlementWitness(inspect()));
+  const [fulfil, cleanup] = c;
+  for (const [client, chromium] of [
+    [[], b],
+    [c, []],
+    [[cleanup, fulfil], b],
+    [[fulfil, fulfil], b],
+    [[fulfil, { ...cleanup, reply: 'ack' }], b],
+    [[fulfil, { ...cleanup, aborted: false }], b],
+    [[fulfil, { ...cleanup, method: 'Fetch.continueRequest' }], b],
+    [c, [...b, cleanup]],
+    [c, [{ ...fulfil, reply: 'nonempty' }]],
+  ])
+    assert.equal(plantSettlementWitness({ client, chromium }), false);
+});
 
 function fakeReader(reader, intercept) {
   const pausedUrl = (requestId) =>

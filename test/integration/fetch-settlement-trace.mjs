@@ -1,5 +1,22 @@
 const settlements = new Set(['Fetch.continueRequest', 'Fetch.fulfillRequest', 'Fetch.failRequest']);
 
+export function plantSettlementWitness({ client, chromium }) {
+  const fulfilled = (call) =>
+    call?.method === 'Fetch.fulfillRequest' &&
+    call.reply === 'ack' &&
+    call.status === 200 &&
+    call.body === true &&
+    call.headers === 'array';
+  return (
+    fulfilled(client[0]) &&
+    chromium.length === 1 &&
+    fulfilled(chromium[0]) &&
+    client
+      .slice(1)
+      .every((c) => c.method === 'Fetch.failRequest' && c.aborted && c.reply === 'refused')
+  );
+}
+
 export function traceSettlements(client) {
   const send = client.send.bind(client),
     sessions = new Map();
@@ -14,6 +31,7 @@ export function traceSettlements(client) {
       reply: 'pending',
       status: params.responseCode ?? null,
       failed: method === 'Fetch.failRequest' && params.errorReason === 'Failed',
+      aborted: method === 'Fetch.failRequest' && params.errorReason === 'Aborted',
       body: typeof params.body === 'string',
       headers: Array.isArray(params.responseHeaders)
         ? 'array'

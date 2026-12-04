@@ -264,6 +264,197 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
   }
 });
 
+for (const mode of ['playwright-fulfill', 'playwright-abort'])
+  test('Playwright newPage ownership and selected-page recovery: ' + mode, async () => {
+    const fake = chrome(),
+      reader = fake.connect(),
+      guarded = fake.connect(),
+      stockWire = fake.connect();
+    const keep = (await reader.send('Target.createTarget', { url: 'about:blank' })).targetId;
+    const closed = [],
+      newPages = [];
+    let network,
+      seq = 0;
+    for (const conn of [reader, guarded, stockWire]) {
+      const send = conn.send;
+      conn.send = async (method, params = {}, sid) => {
+        if (method === 'Network.enable' && conn === reader) network = sid;
+        if (method === 'Target.closeTarget') closed.push(params.targetId);
+        if (method === 'Target.attachToBrowserTarget') {
+          conn.events.push({
+            method: 'Target.attachedToTarget',
+            params: { sessionId: 'pw-root', targetInfo: { targetId: 'browser', type: 'browser' } },
+          });
+          return { sessionId: 'pw-root' };
+        }
+        if (method === 'Target.createBrowserContext') return { browserContextId: 'pw-' + ++seq };
+        if (method === 'Target.disposeBrowserContext') return {};
+        return send(method, params, sid === 'pw-root' ? undefined : sid);
+      };
+    }
+    fake.interceptors.push(
+      (tab, url) =>
+        url.startsWith('https://seven.sliccy.ai/') && fake.attached(guarded, tab.targetId)
+    );
+    const fixture = {
+      log: () => [],
+      async connectPlaywright({ client: publicClient, bindClient, targetId, leg }) {
+        const client = mode === 'playwright-abort' ? bindClient(stockWire) : publicClient;
+        const root = await client.send('Target.attachToBrowserTarget', {});
+        const attach = (id) =>
+          client.send('Target.attachToTarget', { targetId: id, flatten: true }, root.sessionId);
+        const selected = await attach(targetId);
+        assert.equal(
+          (await client.send('Target.getTargetInfo', {}, selected.sessionId)).targetInfo.targetId,
+          targetId
+        );
+        const { browserContextId } = await client.send(
+          'Target.createBrowserContext',
+          {},
+          root.sessionId
+        );
+        const created = await client.send(
+          'Target.createTarget',
+          { url: 'about:blank', browserContextId },
+          root.sessionId
+        );
+        newPages.push(created.targetId);
+        await attach(created.targetId);
+        const events = publicClient.events;
+        const announce = (info) =>
+          events.push({
+            method: 'Target.attachedToTarget',
+            params: {
+              sessionId: 'seen-' + info.targetId,
+              targetInfo: { type: 'page', url: 'about:blank', ...info },
+            },
+          });
+        announce({ targetId: created.targetId });
+        const popup = 'popup-' + leg,
+          contextual = 'in-context-' + leg;
+        announce({ targetId: popup, openerId: created.targetId });
+        newPages.push(popup, contextual);
+        const baselineTab = {
+          method: 'Target.attachedToTarget',
+          params: {
+            sessionId: 'pw-old-tab',
+            targetInfo: { type: 'tab', targetId: 'unlisted-tab-' + leg },
+          },
+        };
+        const baselinePage = {
+          method: 'Target.attachedToTarget',
+          sessionId: 'pw-old-tab',
+          params: { sessionId: 'pw-old-page', targetInfo: { type: 'page', targetId: keep } },
+        };
+        events.push(
+          ...(mode === 'playwright-abort'
+            ? [baselinePage, baselineTab]
+            : [baselineTab, baselinePage])
+        );
+        let handler, failed;
+        return {
+          page: {
+            on(_e, cb) {
+              failed = cb;
+            },
+            off() {},
+            route(_u, cb) {
+              handler = cb;
+            },
+            unroute() {},
+            async goto(url) {
+              const tab = fake.tabOf(selected.sessionId),
+                id = tab.frame.id,
+                loaderId = 'recovery-' + leg;
+              const req = { url: () => url, failure: () => ({ errorText: 'net::ERR_FAILED' }) };
+              await handler({
+                request: () => req,
+                async fulfill({ body }) {
+                  tab.title = body.slice('<title>'.length, -'</title>'.length);
+                  fake.commitTree(targetId, { id, loaderId, url });
+                  reader.events.push({
+                    method: 'Network.responseReceived',
+                    sessionId: network,
+                    params: {
+                      type: 'Document',
+                      frameId: id,
+                      loaderId,
+                      response: { url, status: 201 },
+                    },
+                  });
+                },
+                async abort() {
+                  reader.events.push(
+                    {
+                      method: 'Network.requestWillBeSent',
+                      sessionId: network,
+                      params: {
+                        frameId: id,
+                        type: 'Document',
+                        requestId: 'request',
+                        request: { url },
+                      },
+                    },
+                    {
+                      method: 'Network.loadingFailed',
+                      sessionId: network,
+                      params: {
+                        type: 'Document',
+                        requestId: 'request',
+                        errorText: 'net::ERR_FAILED',
+                      },
+                    }
+                  );
+                  failed(req);
+                },
+              });
+              if (mode === 'playwright-abort') throw Error('net::ERR_FAILED');
+              return {};
+            },
+          },
+          clean: () => true,
+          close: () => {
+            announce({ targetId: contextual, browserContextId });
+            return client.send(
+              'Target.disposeBrowserContext',
+              { browserContextId },
+              root.sessionId
+            );
+          },
+        };
+      },
+    };
+    const {
+      results: [row],
+    } = await run(
+      {
+        ...vectors,
+        vectors: vectors.vectors.filter((v) => v.id === 'C8.sealed-recovery.' + mode),
+        variants: { prompt: 0 },
+      },
+      {
+        client: guarded,
+        unguarded: reader,
+        fixture,
+        capabilities: { stockPlaywright: true, sealedErrorRecovery: true },
+        targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.sliccy.ai' },
+        settleScale: 0.05,
+      }
+    );
+    assert.deepEqual(
+      [row.control, row.guarded, row.live],
+      ['pass', 'pass', 'pass'],
+      JSON.stringify(row)
+    );
+    assert.equal(row.observations.guarded.routeApplied, true);
+    for (const id of newPages) assert.ok(closed.includes(id));
+    assert.ok(
+      !closed.includes(keep) &&
+        !closed.includes('browser') &&
+        !closed.some((id) => id.startsWith('unlisted-tab-'))
+    );
+  });
+
 const treeCase = (worker, shape) => 'sealed metadata fixture: ' + [worker, shape ?? 'projected'];
 for (const [workerRules, rawMethod, originOnly] of [
   [false, null],

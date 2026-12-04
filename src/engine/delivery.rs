@@ -16,6 +16,36 @@ fn fields(v: &Value, names: &str) -> Option<Value> {
 }
 
 impl Proof<'_, '_> {
+    fn cache_entry(&self, cache: &Value, scope: &Value) -> Option<Value> {
+        let key = text(cache, "storageKey")?;
+        let origin = text(cache, "securityOrigin")?;
+        let matches_scope = match text(scope, "storageKey") {
+            Some(expected) => key == expected,
+            None => scope["securityOrigin"] == origin && key.strip_suffix('/') == Some(origin),
+        };
+        if !matches_scope
+            || self.engine.storage_key(key).protected
+            || !self.ordinary_origin(&cache["securityOrigin"])
+            || key.split('^').next()?.strip_suffix('/') != Some(origin)
+            || cache["storageBucket"].get("name") != scope.get("name")
+        {
+            return None;
+        }
+        let mut entry = json!({
+            "cacheId": text(cache, "cacheId")?, "securityOrigin": origin,
+            "storageKey": key, "cacheName": cache["cacheName"].as_str()?
+        });
+        if let Some(bucket) = cache.get("storageBucket") {
+            if !same(bucket, cache, "storageKey")
+                || bucket.get("name").is_some_and(|v| !v.is_string())
+            {
+                return None;
+            }
+            entry["storageBucket"] = fields(bucket, "storageKey name?")?;
+        }
+        Some(entry)
+    }
+
     pub(super) fn deliver(&self, f: &MeasuredReply) -> Option<Value> {
         f.observed.as_ref()?;
         let Command::Allow {
@@ -186,7 +216,15 @@ impl Proof<'_, '_> {
                 "IndexedDB.requestData" => fields(v, "objectStoreDataEntries hasMore")?,
                 "IndexedDB.requestDatabaseNames" => fields(v, "databaseNames")?,
                 "IndexedDB.requestDatabase" => fields(v, "databaseWithObjectStores")?,
-                "CacheStorage.requestCacheNames" => fields(v, "caches")?,
+                "CacheStorage.requestCacheNames" => {
+                    let scope = p.get("storageBucket").unwrap_or(p);
+                    let caches: Vec<_> = v["caches"]
+                        .as_array()?
+                        .iter()
+                        .filter_map(|cache| self.cache_entry(cache, scope))
+                        .collect();
+                    json!({"caches": caches})
+                }
                 "CacheStorage.requestCachedResponse" => fields(v, "response")?,
                 "CacheStorage.requestEntries" => fields(v, "cacheDataEntries returnCount")?,
                 "FileSystem.getDirectory" => fields(v, "directory")?,

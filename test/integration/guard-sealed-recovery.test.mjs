@@ -186,7 +186,10 @@ for (const [mode, field] of [
                 connectPlaywright: async (args) =>
                   connectPlaywright({
                     ...args,
-                    client: args.leg === 'control' ? await connect(browser.ws) : args.client,
+                    client:
+                      args.leg === 'control'
+                        ? args.bindClient(await connect(browser.ws))
+                        : args.client,
                   }),
                 connectPuppeteer: async (args) =>
                   connectPuppeteer({

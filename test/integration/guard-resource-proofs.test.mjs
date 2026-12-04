@@ -15,7 +15,7 @@ const mutants = [
   ],
   [
     'self.final_resource(r, "embedderName", inline)',
-    'self.final_resource(r, "embedderName", r["embedderName"] == document)',
+    'self.final_resource(r, "embedderName", self.committed_url(r).is_some_and(|url| r["embedderName"] == url))',
     ['script.fetched-document'],
   ],
   [
@@ -43,6 +43,32 @@ const mutants = [
     "document.split_once('#').map_or(document, |(url, _)| url)",
     'document',
     ['script.committed-fragment'],
+  ],
+  [
+    'self.committed_url(r).is_some_and',
+    'self.owner(r).map(|owner| owner.facts.url.as_str()).is_some_and',
+    [
+      'history.push-state.command',
+      'history.push-state.source',
+      'history.push-state.coverage',
+      'history.replace-state.command',
+      'history.replace-state.source',
+      'history.replace-state.coverage',
+      'history.changed-commit.command',
+      'history.changed-commit.coverage',
+    ],
+  ],
+  ['!same(commit, r, "sessionId")', 'false', ['history.other-session.command']],
+  ['!same(commit, r, "loaderId")', 'false', ['history.prior-loader.command']],
+  [
+    '.get(text(r, "frameId")?)?',
+    '.as_object()?.values().next()?',
+    ['history.commit-on-other-frame.command'],
+  ],
+  [
+    'self.committed_url(r).is_some_and',
+    'self.committed_url(r).or_else(|| text(proof, "documentURL")).is_some_and',
+    ['history.no-commit.command'],
   ],
   ['proof["documentURL"] == document', 'true', ['script.other-document']],
   ['r["embedderName"] == document', 'r["url"] == document', ['script.display-document']],

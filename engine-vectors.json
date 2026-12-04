@@ -24,6 +24,37 @@
     "fnv1a64": "02296a9874e005d0"
   },
   "pages": {
+    "resource-history-push-state": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "leaf",
+          "parentId": "top",
+          "loaderId": "L4",
+          "url": "https://echo.sliccy.ai/pushed"
+        }
+      ],
+      "revision": "r1"
+    },
+    "resource-history-replace-state": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "leaf",
+          "parentId": "top",
+          "loaderId": "L4",
+          "url": "https://echo.sliccy.ai/replaced"
+        }
+      ],
+      "revision": "r1"
+    },
+    "resource-history-live-equals-script": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "leaf", "parentId": "top", "loaderId": "L4", "url": "https://echo.sliccy.ai/path" }
+      ],
+      "revision": "r1"
+    },
     "resource-fragment": {
       "frames": [
         { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
@@ -2081,6 +2112,153 @@
       "method": "Debugger.getScriptSource",
       "params": { "scriptId": "document" },
       "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "realm.history.push-state.command",
+      "op": "command",
+      "page": "resource-history-push-state",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "realm.history.push-state.source",
+      "op": "reply",
+      "page": "resource-history-push-state",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "observed": { "mixed": false, "revision": "r1" },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "result": { "scriptSource": "fixture" } }
+    },
+    {
+      "id": "realm.history.push-state.coverage",
+      "op": "reply",
+      "page": "resource-history-push-state",
+      "addressed": "realm-resources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "observed": { "mixed": false, "revision": "r1" },
+      "result": {
+        "timestamp": 1,
+        "result": [
+          { "scriptId": "document", "url": "https://echo.sliccy.ai/path", "functions": [] }
+        ]
+      },
+      "expect": {
+        "result": {
+          "timestamp": 1,
+          "result": [
+            { "scriptId": "document", "url": "https://echo.sliccy.ai/path", "functions": [] }
+          ]
+        }
+      }
+    },
+    {
+      "id": "realm.history.replace-state.command",
+      "op": "command",
+      "page": "resource-history-replace-state",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "realm.history.replace-state.source",
+      "op": "reply",
+      "page": "resource-history-replace-state",
+      "addressed": "realm-resources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "observed": { "mixed": false, "revision": "r1" },
+      "result": { "scriptSource": "fixture" },
+      "expect": { "result": { "scriptSource": "fixture" } }
+    },
+    {
+      "id": "realm.history.replace-state.coverage",
+      "op": "reply",
+      "page": "resource-history-replace-state",
+      "addressed": "realm-resources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "observed": { "mixed": false, "revision": "r1" },
+      "result": {
+        "timestamp": 1,
+        "result": [
+          { "scriptId": "document", "url": "https://echo.sliccy.ai/path", "functions": [] }
+        ]
+      },
+      "expect": {
+        "result": {
+          "timestamp": 1,
+          "result": [
+            { "scriptId": "document", "url": "https://echo.sliccy.ai/path", "functions": [] }
+          ]
+        }
+      }
+    },
+    {
+      "id": "realm.history.changed-commit.command",
+      "op": "command",
+      "page": "resource-history-live-equals-script",
+      "addressed": "realm-history-changed-commit",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.history.changed-commit.coverage",
+      "op": "reply",
+      "page": "resource-history-live-equals-script",
+      "addressed": "realm-history-changed-commit",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "observed": { "mixed": false, "revision": "r1" },
+      "result": {
+        "timestamp": 1,
+        "result": [
+          { "scriptId": "document", "url": "https://echo.sliccy.ai/path", "functions": [] }
+        ]
+      },
+      "expect": { "result": { "timestamp": 1, "result": [] } }
+    },
+    {
+      "id": "realm.history.commit-on-other-frame.command",
+      "op": "command",
+      "page": "resource-history-live-equals-script",
+      "addressed": "realm-history-other-frame",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.history.prior-loader.command",
+      "op": "command",
+      "page": "resource-history-live-equals-script",
+      "addressed": "realm-history-prior-loader",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.history.other-session.command",
+      "op": "command",
+      "page": "resource-history-live-equals-script",
+      "addressed": "realm-history-other-session",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "realm.history.no-commit.command",
+      "op": "command",
+      "page": "resource-history-live-equals-script",
+      "addressed": "realm-history-no-commit",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "document" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
     },
     {
       "id": "realm.script.late-request-release",
@@ -20870,7 +21048,176 @@
         "headers": { "Origin-Agent-Cluster": "?0" }
       }
     },
+    "realm-history-changed-commit": {
+      "level": "page",
+      "visibility": "public",
+      "revision": "r1",
+      "sessionId": "S",
+      "boundFrames": ["top", "leaf"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "observed": { "revision": "r1", "sessionId": "S", "mixed": false },
+      "scripts": {
+        "document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        }
+      },
+      "documentCommits": {
+        "leaf": { "sessionId": "S", "loaderId": "L4", "url": "https://echo.sliccy.ai/initial" }
+      }
+    },
+    "realm-history-other-frame": {
+      "level": "page",
+      "visibility": "public",
+      "revision": "r1",
+      "sessionId": "S",
+      "boundFrames": ["top", "leaf"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "observed": { "revision": "r1", "sessionId": "S", "mixed": false },
+      "scripts": {
+        "document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        }
+      },
+      "documentCommits": {
+        "top": { "sessionId": "S", "loaderId": "L4", "url": "https://echo.sliccy.ai/path#section" }
+      }
+    },
+    "realm-history-prior-loader": {
+      "level": "page",
+      "visibility": "public",
+      "revision": "r1",
+      "sessionId": "S",
+      "boundFrames": ["top", "leaf"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "observed": { "revision": "r1", "sessionId": "S", "mixed": false },
+      "scripts": {
+        "document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        }
+      },
+      "documentCommits": {
+        "leaf": { "sessionId": "S", "loaderId": "L3", "url": "https://echo.sliccy.ai/path#section" }
+      }
+    },
+    "realm-history-other-session": {
+      "level": "page",
+      "visibility": "public",
+      "revision": "r1",
+      "sessionId": "S",
+      "boundFrames": ["top", "leaf"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "observed": { "revision": "r1", "sessionId": "S", "mixed": false },
+      "scripts": {
+        "document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        }
+      },
+      "documentCommits": {
+        "leaf": {
+          "sessionId": "private",
+          "loaderId": "L4",
+          "url": "https://echo.sliccy.ai/path#section"
+        }
+      }
+    },
+    "realm-history-no-commit": {
+      "level": "page",
+      "visibility": "public",
+      "revision": "r1",
+      "sessionId": "S",
+      "boundFrames": ["top", "leaf"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "observed": { "revision": "r1", "sessionId": "S", "mixed": false },
+      "scripts": {
+        "document": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "executionContextId": 6,
+          "url": "https://echo.sliccy.ai/path",
+          "embedderName": "https://echo.sliccy.ai/path",
+          "inlineProof": {
+            "sessionId": "S",
+            "revision": "r1",
+            "frameId": "leaf",
+            "loaderId": "L4",
+            "documentURL": "https://echo.sliccy.ai/path",
+            "networkFromBeforeCommit": true,
+            "scriptRequestObserved": false
+          }
+        }
+      }
+    },
     "realm-resources": {
+      "documentCommits": {
+        "leaf": { "sessionId": "S", "loaderId": "L4", "url": "https://echo.sliccy.ai/path#section" }
+      },
       "level": "page",
       "visibility": "public",
       "sessionId": "S",

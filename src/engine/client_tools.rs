@@ -117,16 +117,26 @@ impl Proof<'_, '_> {
         }
     }
 
-    fn public_script(&self, r: &Value, document: &str) -> bool {
-        let document = document.split_once('#').map_or(document, |(url, _)| url);
+    fn committed_url(&self, r: &Value) -> Option<&str> {
+        let commit = self.facts["documentCommits"].get(text(r, "frameId")?)?;
+        if !same(commit, r, "sessionId") || !same(commit, r, "loaderId") {
+            return None;
+        }
+        let document = text(commit, "url")?;
+        Some(document.split_once('#').map_or(document, |(url, _)| url))
+    }
+
+    fn public_script(&self, r: &Value) -> bool {
         let proof = &r["inlineProof"];
-        let inline = r["embedderName"] == document
-            && proof["documentURL"] == document
-            && proof["networkFromBeforeCommit"] == true
-            && proof["scriptRequestObserved"] == false
-            && ["sessionId", "revision", "frameId", "loaderId"]
-                .iter()
-                .all(|k| same(proof, r, k));
+        let inline = self.committed_url(r).is_some_and(|document| {
+            r["embedderName"] == document
+                && proof["documentURL"] == document
+                && proof["networkFromBeforeCommit"] == true
+                && proof["scriptRequestObserved"] == false
+                && ["sessionId", "revision", "frameId", "loaderId"]
+                    .iter()
+                    .all(|k| same(proof, r, k))
+        });
         r["executionContextId"].as_u64().is_some_and(|id| id > 0)
             && (r["embedderName"] == "" || self.final_resource(r, "embedderName", inline))
             && r.get("debugSymbols").is_none_or(|v| {
@@ -155,7 +165,7 @@ impl Proof<'_, '_> {
             && !bool_at(resource, "documentLocked")
             && ordinary(owner)
             && match kind {
-                "scripts" => self.public_script(resource, &owner.facts.url),
+                "scripts" => self.public_script(resource),
                 "styleSheets" => self.public_sheet(resource),
                 _ => false,
             })

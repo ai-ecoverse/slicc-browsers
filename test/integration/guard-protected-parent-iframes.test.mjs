@@ -593,6 +593,180 @@ for (const name of ['refuseIframeReads', 'overblockOrdinaryFrames', 'ancestorRul
 }
 
 for (const workerRules of [false, true])
+  test('public file acknowledgment and object publication use the final realm, worker rules=' +
+    workerRules, { timeout: 10000 }, async () => {
+    const b = nestedFake({ rootLoader: 'L', srcdocTarget: false }),
+      reader = b.unguarded,
+      actor = b.client,
+      ordinary = 'https://ordinary.example.test',
+      url = ordinary + '/oopif-srcdoc?n=publication';
+    const { targetId } = await reader.send('Target.createTarget', { url }),
+      { sessionId: observer } = await reader.send('Target.attachToTarget', {
+        targetId,
+        flatten: true,
+      });
+    const { frameTree } = await reader.send('Page.getFrameTree', {}, observer),
+      root = frameTree.frame,
+      child = frameTree.childFrames[0].frame;
+    root.securityOrigin = ordinary;
+    Object.assign(child, { parentId: root.id, loaderId: 'child-loader' });
+    await reader.send('Target.detachFromTarget', { sessionId: observer });
+    const rs = reader.send.bind(reader),
+      as = actor.send.bind(actor);
+    reader.send = async (m, ...args) =>
+      m === 'DOM.getDocument'
+        ? {
+            root: {
+              nodeId: 1,
+              backendNodeId: 10,
+              nodeType: 9,
+              nodeName: '#document',
+              children: [{ nodeId: 2, backendNodeId: 11, nodeName: 'INPUT', nodeType: 1 }],
+            },
+          }
+        : rs(m, ...args);
+    let writes = 0,
+      changedNode = false,
+      duringDescribe,
+      hold;
+    const remote = { type: 'object', subtype: 'node', objectId: 'file-fixture' };
+    actor.send = async (m, p, s) => {
+      if (m === 'Runtime.evaluate' && p.expression === 'document.querySelector("input")')
+        return { result: remote };
+      if (m === 'DOM.describeNode' && p.objectId === remote.objectId) {
+        duringDescribe?.();
+        return { node: { backendNodeId: changedNode ? 12 : 11, nodeType: 1, nodeName: 'INPUT' } };
+      }
+      if (m === 'DOM.setFileInputFiles') {
+        writes++;
+        assert.deepEqual(p.files, []);
+        return {};
+      }
+      return as(m, p, s);
+    };
+    const guard = emulatedGuard(
+      {
+        ...b,
+        originReadFor: (f) =>
+          f.id === child.id && f.loaderId === child.loaderId ? 'failed' : undefined,
+      },
+      {
+        protectedOrigins: catalog.protectedOrigins,
+        originReadFault: true,
+        workerRules,
+        replyLatency: (m) => {
+          if (hold?.method === m && !hold.seen) {
+            hold.seen = true;
+            hold.entered.resolve();
+            return hold.gate.promise;
+          }
+          return 0;
+        },
+      }
+    );
+    try {
+      const { sessionId: s } = await guard.client.send('Target.attachToTarget', {
+        targetId,
+        flatten: true,
+      });
+      const ev = (method, params) => actor.events.push({ sessionId: s, method, params });
+      const realm = (u) =>
+        ev('Runtime.executionContextCreated', {
+          context: {
+            id: 7,
+            uniqueId: u,
+            origin: ordinary,
+            auxData: { frameId: root.id, isDefault: true },
+          },
+        });
+      const clear = () => ev('Runtime.executionContextsCleared', {});
+      realm('first');
+      const evaluate = () =>
+          guard.client.send(
+            'Runtime.evaluate',
+            { expression: 'document.querySelector("input")', contextId: 7 },
+            s
+          ),
+        upload = () =>
+          guard.client.send(
+            'DOM.setFileInputFiles',
+            { objectId: remote.objectId, backendNodeId: 11, files: [] },
+            s
+          );
+      const held = async (method, send) => {
+        hold = { method, entered: Promise.withResolvers(), gate: Promise.withResolvers() };
+        const result = send();
+        assert.ok(
+          await Promise.race([
+            hold.entered.promise.then(() => true),
+            result.then(
+              () => false,
+              () => false
+            ),
+          ]),
+          'expected a held inner result'
+        );
+        return { result, release: hold.gate.resolve };
+      };
+      const first = await held('Runtime.evaluate', evaluate);
+      await assert.rejects(upload(), /slicc: refused/);
+      assert.equal(writes, 0);
+      assert.ok(
+        !guard.client.messages.some(
+          (line) => JSON.parse(line).result?.result?.objectId === remote.objectId
+        )
+      );
+      first.release();
+      assert.deepEqual(await first.result, { result: remote });
+      const ordinaryAck = await held('DOM.setFileInputFiles', upload);
+      assert.equal(writes, 1);
+      ordinaryAck.release();
+      assert.deepEqual(await ordinaryAck.result, {});
+      const from = guard.client.messages.length,
+        staleAck = await held('DOM.setFileInputFiles', upload);
+      assert.equal(writes, 2);
+      clear();
+      staleAck.release();
+      await assert.rejects(staleAck.result, /slicc: refused/);
+      assert.equal(writes, 2);
+      assert.ok(
+        !guard.client.messages.slice(from).some((line) => Object.hasOwn(JSON.parse(line), 'result'))
+      );
+      realm('second');
+      const oldHandle = await held('Runtime.evaluate', evaluate);
+      clear();
+      realm('third');
+      assert.deepEqual(await evaluate(), { result: remote });
+      oldHandle.release();
+      await assert.rejects(oldHandle.result, /slicc: refused/);
+      assert.deepEqual(await upload(), {});
+      assert.equal(writes, 3);
+      const moved = await held('DOM.setFileInputFiles', upload);
+      changedNode = true;
+      moved.release();
+      await assert.rejects(moved.result, /slicc: refused/);
+      assert.equal(writes, 4);
+      changedNode = false;
+      const changedDocument = await held('Runtime.evaluate', evaluate);
+      duringDescribe = () => ev('DOM.documentUpdated', {});
+      changedDocument.release();
+      await assert.rejects(changedDocument.result, /slicc: refused/);
+      duringDescribe = undefined;
+      await assert.rejects(upload(), /slicc: refused/);
+      assert.equal(writes, 4);
+      assert.deepEqual(await evaluate(), { result: remote });
+      const detached = await held('DOM.setFileInputFiles', upload);
+      ev('Target.detachedFromTarget', { sessionId: s });
+      detached.release();
+      await assert.rejects(detached.result, /slicc: refused/);
+      assert.equal(writes, 5);
+    } finally {
+      hold?.gate.resolve();
+      await guard.stop();
+    }
+  });
+
+for (const workerRules of [false, true])
   test(
     'a failed iframe target stays discoverable and attachable with sealed content, worker rules=' +
       workerRules,

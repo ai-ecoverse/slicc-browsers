@@ -21,6 +21,7 @@ import {
   releaseRoute,
   tabStartup,
 } from './failed-child-placement.mjs';
+import { publicReplies } from './failed-child-publication.mjs';
 import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
@@ -28,7 +29,8 @@ import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
 import { sealedTreeReader, treeRead } from './sealed-tree-reader.mjs';
 import { applySignInHold, createSignInHoldState, isSignInHeld } from './sign-in-hold-emulator.mjs';
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms) =>
+  typeof ms?.then === 'function' ? ms : new Promise((resolve) => setTimeout(resolve, ms));
 
 async function listingDecision(check) {
   try {
@@ -1400,7 +1402,8 @@ function emulatedGuardPlain(browser, options = {}) {
         }),
       send: async (method, params, sessionId) => {
         const reply = await outcomeSend(method, params, sessionId);
-        messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
+        if (!options.publicReplies.owns(method, sessionId))
+          messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
         return reply;
       },
     },
@@ -2720,7 +2723,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         }),
       send: async (method, params, sessionId) => {
         const reply = await outcomeSend(method, params, sessionId);
-        messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
+        if (!options.publicReplies.owns(method, sessionId))
+          messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
         return reply;
       },
     },
@@ -3387,6 +3391,7 @@ export function emulatedGuard(browser, options = {}) {
   options = {
     ...options,
     holdState,
+    publicReplies: publicReplies(),
     signInHeld: (id) => isSignInHeld(holdState, id),
     sealedChildren: new Map(),
     originReads: originReadEvidence(browser.originReadFor),
@@ -3400,7 +3405,20 @@ export function emulatedGuard(browser, options = {}) {
 
   return {
     ...guard,
-    client,
+    client: {
+      ...client,
+      send: (method, params, session) =>
+        options.publicReplies.run(
+          method,
+          params,
+          session,
+          () => client.send(method, params, session),
+          (result) =>
+            client.messages.push(
+              JSON.stringify({ id: client.messages.length + 1, result, sessionId: session })
+            )
+        ),
+    },
     stop: async () => {
       closeMixedPage(browser.client);
       await guard.stop();

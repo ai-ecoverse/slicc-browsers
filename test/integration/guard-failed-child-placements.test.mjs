@@ -324,6 +324,12 @@ test('an already published page can supply one fresh frame-tree receipt, not a r
   created(1, false);
   assert.equal(found.valid(), false);
   created(2, true);
+  await assert.rejects(p.select(browser), /incomplete/);
+  p.event({
+    sessionId: 's',
+    method: 'Runtime.executionContextDestroyed',
+    params: { executionContextId: 1, executionContextUniqueId: 'u1' },
+  });
   const next = await p.select(browser);
   p.request('Page.disable', {}, 's')({});
   assert.equal(next.valid(), false);
@@ -364,6 +370,83 @@ test('stock identity bounds and duplicate events fail closed', async () => {
     );
     assert.equal(ctx.listenerCount('page'), 0);
   }
+});
+
+test('two live matching default realms never select the most recent one', async () => {
+  const root = {
+    id: 'r',
+    loaderId: 'L',
+    url: 'https://ordinary.test/f',
+    origin: 'https://ordinary.test',
+    verify: async () => true,
+  };
+  const e = publishedStockPage('T', root),
+    page = Object.assign(new EventEmitter(), { url: () => root.url, isClosed: () => false }),
+    context = Object.assign(new EventEmitter(), { pages: () => [page] }),
+    browser = { contexts: () => [context] };
+  const event = (method, params) => e.event({ method, params, sessionId: 's' }),
+    created = (id, uniqueId) =>
+      event('Runtime.executionContextCreated', {
+        context: {
+          id,
+          uniqueId,
+          origin: root.origin,
+          auxData: { frameId: root.id, isDefault: true },
+        },
+      }),
+    destroy = (id, u) =>
+      event('Runtime.executionContextDestroyed', {
+        executionContextId: id,
+        executionContextUniqueId: u,
+      });
+  e.event({
+    method: 'Target.attachedToTarget',
+    params: { sessionId: 's', targetInfo: { targetId: 'T', type: 'page', url: root.url } },
+  });
+  for (const m of ['Page.enable', 'Runtime.enable']) e.request(m, {}, 's')({});
+  e.request('Page.getFrameTree', {}, 's')({ frameTree: { frame: root } });
+  created(1, 'one');
+  created(1, 'one');
+  const positive = await e.select(browser);
+  let used = 0;
+  const read = () =>
+    positive.prove(async () => {
+      e.request('Runtime.evaluate', { contextId: 1 }, 's')({ result: { value: 1 } });
+      used++;
+    });
+  await read();
+  assert.equal(used, 1);
+  const pending = e.request('Runtime.evaluate', { contextId: 1 }, 's');
+  created(2, 'two');
+  assert.equal(positive.valid(), false);
+  await assert.rejects(e.select(browser), /incomplete/);
+  await assert.rejects(read(), /incomplete/);
+  assert.equal(used, 1);
+  const observations = [];
+  const waiting = e.wait(browser, (f) => observations.push(f.realmCandidates), undefined, 800);
+  destroy(2, 'mismatch');
+  assert.equal(observations.at(-1), 2);
+  destroy(2, 'two');
+  const recovered = await waiting;
+  assert.equal(recovered.page, page);
+  assert.equal(observations.at(-1), 1);
+  pending({ result: { objectId: 'stale' } });
+  await assert.rejects(
+    recovered.prove(async () =>
+      e.request('Runtime.callFunctionOn', { objectId: 'stale' }, 's')({})
+    ),
+    /incomplete/
+  );
+  assert.equal(positive.valid(), false);
+  created(1, 'another-unique');
+  destroy(1, undefined);
+  await assert.rejects(e.wait(browser, undefined, undefined, 15), /incomplete/);
+  assert.equal(used, 1);
+  event('Runtime.executionContextsCleared', {});
+  await assert.rejects(e.select(browser), /incomplete/);
+  created(1, 'one');
+  created(3, undefined);
+  await assert.rejects(e.select(browser), /incomplete/);
 });
 
 test('a selection deadline cancels a pending fixture verification without starting a later tree read', async () => {

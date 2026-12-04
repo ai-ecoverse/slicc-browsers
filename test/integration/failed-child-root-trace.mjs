@@ -396,6 +396,7 @@ export function rootTrace() {
             runtimeEnabled: x.runtimeEnabled,
             treeBound: x.treeBound,
             realmBound: x.realmBound,
+            realmCandidates: x.realmCandidates,
             overflow: x.overflow,
           };
         },

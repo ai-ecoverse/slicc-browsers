@@ -19,13 +19,20 @@ export function publishedStockPage(targetId, root) {
     }
     for (const id of ids) routes.delete(id);
   }
+  function realmsChanged(r) {
+    r.realmVersion++;
+    r.objects.clear();
+    const one = r.realms.size === 1 ? r.realms.values().next().value : null;
+    r.realm = one && !one.conflict ? one : null;
+  }
+  function clearRealms(r) {
+    r.realms.clear();
+    realmsChanged(r);
+  }
   function frame(r, f) {
     if (!same(r.frame, f)) {
       r.version++;
-      if (r.frame) {
-        r.realm = null;
-        r.objects.clear();
-      }
+      if (r.frame) clearRealms(r);
     }
     r.frame = f ? { id: f.id, loaderId: f.loaderId, url: f.url } : null;
   }
@@ -46,6 +53,8 @@ export function publishedStockPage(targetId, root) {
         runtimeEnabled: false,
         frame: null,
         realm: null,
+        realms: new Map(),
+        realmVersion: 0,
         objects: new Map(),
       });
       if (info.type === 'page') remember(pages, info.targetId, info.url);
@@ -69,38 +78,56 @@ export function publishedStockPage(targetId, root) {
     }
     const r = routes.get(s);
     if (r?.type !== 'page') return;
-    if (['Page.frameNavigated', 'Page.documentOpened'].includes(method) && !p.frame?.parentId)
+    if (['Page.frameNavigated', 'Page.documentOpened'].includes(method) && !p.frame?.parentId) {
+      if (method === 'Page.documentOpened') clearRealms(r);
       frame(r, p.frame);
+    }
     if (
       ['Page.frameDetached', 'Page.navigatedWithinDocument'].includes(method) &&
       r.frame?.id === p.frameId
     )
       frame(r, null);
     if (method === 'Runtime.executionContextCreated') {
-      const c = p.context,
-        valid =
-          Number.isSafeInteger(c?.id) &&
-          c.id > 0 &&
-          !!c.uniqueId &&
-          c.auxData?.isDefault &&
-          c.auxData.frameId === root.id &&
-          c.origin === root.origin;
-      if (valid && (r.realm?.unique !== c.uniqueId || r.realm?.id !== c.id)) {
-        r.realm = { id: c.id, unique: c.uniqueId };
-        r.objects.clear();
-      } else if (!valid && r.realm?.id === c?.id) {
-        r.realm = null;
-        r.objects.clear();
+      const c = p.context;
+      const valid =
+        c?.auxData?.isDefault === true && c.auxData.frameId === root.id && c.origin === root.origin;
+      if (
+        !Number.isSafeInteger(c?.id) ||
+        c.id <= 0 ||
+        typeof c.uniqueId !== 'string' ||
+        !c.uniqueId
+      ) {
+        if (valid) overflow = true;
+        return;
+      }
+      const k = JSON.stringify([c.id, c.uniqueId]);
+      if (valid) {
+        if (!r.realms.has(k)) {
+          remember(r.realms, k, { id: c.id, unique: c.uniqueId });
+          realmsChanged(r);
+        }
+      } else {
+        for (const candidate of r.realms.values())
+          if (candidate.id === c.id || candidate.unique === c.uniqueId) {
+            candidate.conflict = true;
+            realmsChanged(r);
+          }
       }
     }
-    if (
-      method === 'Runtime.executionContextsCleared' ||
-      (method === 'Runtime.executionContextDestroyed' &&
-        r.realm &&
-        (p.executionContextId === r.realm.id || p.executionContextUniqueId === r.realm.unique))
-    ) {
-      r.realm = null;
-      r.objects.clear();
+    if (method === 'Runtime.executionContextsCleared') clearRealms(r);
+    if (method === 'Runtime.executionContextDestroyed') {
+      const matches = [...r.realms].filter(
+        ([, c]) =>
+          (p.executionContextId === undefined || c.id === p.executionContextId) &&
+          (p.executionContextUniqueId === undefined || c.unique === p.executionContextUniqueId)
+      );
+      if (
+        matches.length === 1 &&
+        (p.executionContextId !== undefined || p.executionContextUniqueId !== undefined)
+      ) {
+        r.realms.delete(matches[0][0]);
+        realmsChanged(r);
+      }
     }
   }
   function route() {
@@ -134,8 +161,7 @@ export function publishedStockPage(targetId, root) {
             method.endsWith('.enable');
           if (method.endsWith('.disable')) {
             r.version++;
-            r.realm = null;
-            r.objects.clear();
+            clearRealms(r);
           }
         }
       };
@@ -157,6 +183,7 @@ export function publishedStockPage(targetId, root) {
     if (!['Runtime.evaluate', 'Runtime.callFunctionOn'].includes(method)) return;
     const ticket = checking,
       realm = r?.realm,
+      version = r?.realmVersion,
       owned =
         realm &&
         route()?.[1] === r &&
@@ -166,7 +193,12 @@ export function publishedStockPage(targetId, root) {
           r.objects.get(p.objectId) === realm);
     if (ticket && (!owned || ticket.sid !== s || !ticket.valid())) throw missing();
     return (result) => {
-      const current = owned && route()?.[1] === r && r.realm === realm && !result?.exceptionDetails;
+      const current =
+        owned &&
+        route()?.[1] === r &&
+        r.realm === realm &&
+        r.realmVersion === version &&
+        !result?.exceptionDetails;
       if (ticket && (checking !== ticket || !ticket.valid() || !current)) throw missing();
       if (current && result?.result?.objectId) remember(r.objects, result.result.objectId, realm);
       if (ticket) ticket.used = true;
@@ -192,6 +224,7 @@ export function publishedStockPage(targetId, root) {
       runtimeEnabled: !!r?.runtimeEnabled,
       treeBound: !!same(r?.frame, root),
       realmBound: !!r?.realm,
+      realmCandidates: Math.min(2, r?.realms.size ?? 0),
       overflow,
     };
     return { candidates, rows, facts };
@@ -223,13 +256,15 @@ export function publishedStockPage(targetId, root) {
     const [sid, entry] = pair,
       page = found[0],
       version = entry.version,
-      realm = entry.realm;
+      realm = entry.realm,
+      realmVersion = entry.realmVersion;
     const valid = () => {
       const current = candidates();
       return (
         route()?.[1] === entry &&
         entry.version === version &&
         entry.realm === realm &&
+        entry.realmVersion === realmVersion &&
         current.length === 1 &&
         current[0] === page
       );

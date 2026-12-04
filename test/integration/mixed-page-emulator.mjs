@@ -1,6 +1,7 @@
 import { PNG } from 'pngjs';
 import { engine } from '../../engine.mjs';
 import {
+  attachmentFence,
   beginAttach,
   bounded,
   discardLateReply,
@@ -12,8 +13,9 @@ import {
   resourceOwner,
   verifiedResource,
 } from './failed-child-placement.mjs';
+import { publicReplies } from './failed-child-publication.mjs';
 import { auditDecision } from './failed-child-root-trace.mjs';
-import { sessionReceipts } from './failed-child-session.mjs';
+import { realmFence, sessionReceipts } from './failed-child-session.mjs';
 
 const headless = 'HeadlessExperimental.beginFrame';
 const captures = new Set([
@@ -171,8 +173,16 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       arrivals.set(ev, begin(ev));
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
-  const handles = sessionReceipts(browser, send);
-  async function observe(session, measure, needNodes = false, routeMethod, filePair) {
+  const handles = sessionReceipts(browser, send),
+    publication = options.publicReplies ?? publicReplies();
+  async function observe(
+    session,
+    measure,
+    needNodes = false,
+    routeMethod,
+    filePair,
+    readOnly = false
+  ) {
     if (routeMethod) options.stockRouteAudit?.(routeMethod, session, 'observer-attach');
     const targetId = required(sessions.get(session)),
       measurementGeneration = generation(session);
@@ -238,7 +248,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         if (!info) break;
         verified.add(info.targetId);
         if (options.originReads?.isUnplaced?.(info.targetId)) {
-          options.originReads.unplaced(info, targetId);
+          if (!readOnly) options.originReads.unplaced(info, targetId);
           unknown.push(info.targetId);
           continue;
         }
@@ -261,7 +271,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           }
         } catch {
           unknown.push(info.targetId);
-          options.originReads?.unplaced?.(info, targetId);
+          if (!readOnly) options.originReads?.unplaced?.(info, targetId);
         }
       }
       for (const f of frames) {
@@ -390,7 +400,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         await handles.measureNodes(stamp, filePair, session, () =>
           send('DOM.getDocument', { depth: -1, pierce: true }, privateSession)
         );
-      views.set(session, stamp);
+      if (!readOnly) views.set(session, stamp);
       return stamp;
     } finally {
       await send('Target.detachFromTarget', { sessionId: privateSession });
@@ -551,6 +561,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       p.backendNodeId !== undefined
         ? p
         : undefined;
+    const identity = attachmentFence(browser.client, sessions, session),
+      cursor = browser.client.events?.length ?? 0;
     const before = await observe(session, measure, needNodes, method, filePair);
     if (guarded && !specialized) {
       if (!document && !attribution && !before.failedChild) return forward();
@@ -618,11 +630,35 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           sessions.get(session) !== before.targetId)
       )
         throw Error(e.refusal('session.changed'));
+      const slot =
+        filePair && before.failedChild ? (before.inputCurrent ?? (() => false)) : undefined;
+      const realmLive = realmFence(
+        browser.client,
+        session,
+        before.page.frames[0],
+        before.addressed.realm,
+        cursor
+      );
+      if (slot && (!identity() || !slot() || !realmLive()))
+        throw Error(e.refusal('session.changed'));
       const admission = e.command({ method, params: p, ...before });
       auditDecision(options.failedChildAudit, 'dispatch', method, p, before, admission);
       if (admission.action === 'refuse')
         options.stockRouteAudit?.(method, session, 'admission-refused');
       reject(admission);
+      const provisional = [
+        'Runtime.evaluate',
+        'Runtime.callFunctionOn',
+        'DOM.resolveNode',
+      ].includes(method);
+      if (
+        provisional &&
+        (!identity() ||
+          before.epoch !== (epochs.get(session) ?? 0) ||
+          before.startGeneration !== generation(session))
+      )
+        throw Error(e.refusal('session.changed'));
+      const producer = provisional ? handles.producer(session, before.placementKey) : undefined;
       const result = await forward(p);
       const after = await observe(session, measure, needNodes, undefined, filePair);
       await handles.bind(after, method, p, session);
@@ -676,11 +712,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           };
         }
       }
-      const provisional =
-        after.failedChild &&
-        ['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(method);
       const publish = provisional
-        ? await handles.save(after, method, p, result, session, before, true)
+        ? await handles.save(after, method, p, result, session, before, producer)
         : undefined;
       if (
         after.failedChild &&
@@ -747,8 +780,103 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       if (filtered.action === 'refuse')
         options.stockRouteAudit?.(method, session, 'release-refused');
       reject(filtered);
-      if (provisional) publish?.(filtered.result);
-      else await handles.save(after, method, p, filtered.result, session, before);
+      const remote = (v) => (method === 'DOM.resolveNode' ? v.object : v.result);
+      if (
+        slot ||
+        publish ||
+        (provisional && after.failedChild && remote(filtered.result)?.objectId)
+      ) {
+        const params = structuredClone(p),
+          dispatched = before.addressed.fileInputReceiver && {
+            ...before.addressed.fileInputReceiver,
+          },
+          realm = before.addressed.realm;
+        const live = () =>
+          identity() &&
+          realmLive() &&
+          before.epoch === (epochs.get(session) ?? 0) &&
+          before.startGeneration === generation(session) &&
+          (!slot || slot()) &&
+          (!publish || publish.current());
+        publication.stage(method, session, async (final) => {
+          const exposed = provisional && remote(final)?.objectId;
+          if (provisional && !exposed) return;
+          const refuse = () => {
+            throw Error(e.refusal('reply.unprojectable'));
+          };
+          if (!live() || (exposed && !publish?.matches(final))) refuse();
+          const deadline = performance.now() + 1500,
+            changes = browser.client.events?.length ?? 0;
+          const end = await bounded(deadline, () =>
+            observe(session, measure, needNodes, undefined, slot ? params : undefined, true)
+          );
+          await bounded(deadline, () => handles.bind(end, method, params, session));
+          if (slot) end.addressed.dispatchedFileInputReceiver = dispatched;
+          if (publish) {
+            const h = publish.stored;
+            if (
+              h.uniqueId !== realm?.uniqueId ||
+              h.frameId !== realm?.frameId ||
+              h.loaderId !== realm?.loaderId
+            )
+              refuse();
+            if (h.subtype === 'node') {
+              const n = end.addressed.backendNodes?.[h.backendNodeId];
+              const owner = await bounded(deadline, () =>
+                browser.client.send('DOM.describeNode', { objectId: h.objectId, depth: 0 }, session)
+              );
+              if (
+                !n ||
+                n.frameId !== h.frameId ||
+                n.loaderId !== h.loaderId ||
+                owner.node?.backendNodeId !== h.backendNodeId
+              )
+                refuse();
+            }
+            end.addressed.objects[h.objectId] = h;
+          }
+          if (
+            end.page.revision !== before.page.revision ||
+            end.changedDuringMeasurement ||
+            end.addressed.realm?.id !== realm.id ||
+            end.addressed.realm?.uniqueId !== realm.uniqueId ||
+            !live()
+          )
+            refuse();
+          reject(
+            e.reply({
+              method,
+              params,
+              result: final,
+              ...end,
+              observed: interval(before, end, session),
+            })
+          );
+          return () => {
+            if (
+              !live() ||
+              ((slot || publish?.stored.subtype === 'node') &&
+                (browser.client.events ?? [])
+                  .slice(changes)
+                  .some(
+                    (ev) =>
+                      ev.sessionId === session &&
+                      [
+                        'DOM.documentUpdated',
+                        'DOM.childNodeRemoved',
+                        'DOM.childNodeInserted',
+                        'DOM.setChildNodes',
+                        'DOM.shadowRootPopped',
+                        'DOM.shadowRootPushed',
+                      ].includes(ev.method)
+                  ))
+            )
+              refuse();
+            publish?.publish(final);
+          };
+        });
+      } else if (!provisional)
+        await handles.save(after, method, p, filtered.result, session, before);
       return filtered.result;
     }
     if (!options.protectedFrameDrivable && !before.failedChild && !captures.has(method))
@@ -1008,5 +1136,10 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         .catch(() => {});
     return { method: 'Slicc.probeIncomplete', sessionId: ev.sessionId, params: { reason } };
   };
-  return { command, event: (ev) => event(ev).catch((error) => failed(ev, error)) };
+  return {
+    command: options.publicReplies
+      ? command
+      : (m, p, s, forward) => publication.run(m, p, s, () => command(m, p, s, forward)),
+    event: (ev) => event(ev).catch((error) => failed(ev, error)),
+  };
 }

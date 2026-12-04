@@ -302,6 +302,33 @@ async function readRoute(client, sid, targetId, deadline, current, expected) {
     throw refused();
   return { info: { ...info }, frame };
 }
+export function attachmentFence(client, sessions, sid) {
+  const owner = sessions.get(sid),
+    ledger = books.get(sessions),
+    route = ledger?.routes.get(sid),
+    retired = ledger?.retired.get(sid),
+    parent = route?.parent;
+  const wire = detachFence(client, client.events?.length, sid, parent);
+  return () => {
+    const b = books.get(sessions);
+    return (
+      !!owner &&
+      sessions.get(sid) === owner &&
+      b?.routes.get(sid) === route &&
+      b?.retired.get(sid) === retired &&
+      wire() &&
+      (!route ||
+        currentParent(
+          sessions,
+          b,
+          parent,
+          route.parentTarget,
+          route.parentRoute,
+          route.parentEpoch
+        ))
+    );
+  };
+}
 function matchesRoute(route, measured) {
   return (
     sameInfo(route.info, measured.info) &&

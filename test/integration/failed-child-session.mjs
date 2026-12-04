@@ -53,6 +53,40 @@ function realms(events, session, root) {
   return [...active.values()];
 }
 
+export function realmFence(client, session, root, realm, start) {
+  let cursor = start,
+    live = true;
+  return () => {
+    if (!realm?.uniqueId) return false;
+    const events = client.events ?? [];
+    while (live && cursor < events.length) {
+      const ev = events[cursor++];
+      if (ev.sessionId !== session) continue;
+      const p = ev.params;
+      if (
+        ev.method === 'Runtime.executionContextsCleared' ||
+        (ev.method === 'Runtime.executionContextDestroyed' &&
+          (p.executionContextId === realm.id || p.executionContextUniqueId === realm.uniqueId)) ||
+        (['Page.frameNavigated', 'Page.documentOpened'].includes(ev.method) &&
+          p.frame?.id === root.id) ||
+        (ev.method === 'Runtime.executionContextCreated' &&
+          (p.context.id === realm.id) !== (p.context.uniqueId === realm.uniqueId))
+      )
+        live = false;
+    }
+    return (
+      live &&
+      realms(events, session, root).some(
+        (c) =>
+          c.id === realm.id &&
+          c.uniqueId === realm.uniqueId &&
+          c.origin === realm.origin &&
+          !!c.auxData?.isDefault === realm.isDefault
+      )
+    );
+  };
+}
+
 export function sessionReceipts(browser, read) {
   const handles = new Map(),
     worlds = new Map(),
@@ -61,10 +95,17 @@ export function sessionReceipts(browser, read) {
     if (map.get(session)?.rev !== rev) map.set(session, { rev, items: {} });
     return map.get(session).items;
   };
+  let serial = 0;
+  const orders = new WeakMap();
+  const producer = (session, key) => ({ items: store(handles, session, key), serial: ++serial });
+  const lookup = (map, s, key) => {
+    const entry = map.get(s);
+    return entry?.rev === key ? entry.items : undefined;
+  };
   const measureNodes = async (state, p, session, readDocument) => {
     const a = state.addressed,
       root = state.page.frames[0],
-      h = p && store(handles, session, state.placementKey)[p.objectId];
+      h = p && lookup(handles, session, state.placementKey)?.[p.objectId];
     const candidate =
       h?.published === true &&
       h.subtype === 'node' &&
@@ -100,13 +141,15 @@ export function sessionReceipts(browser, read) {
       realms(browser.client.events ?? [], session, root).some(
         (c) => c.id === h.id && c.uniqueId === h.uniqueId
       )
-    )
+    ) {
+      state.inputCurrent = () => lookup(handles, session, state.placementKey)?.[p.objectId] === h;
       a.fileInputReceiver = {
         ...state.receipt(root),
         uniqueId: h.uniqueId,
         objectId: h.objectId,
         backendNodeId: actual,
       };
+    }
   };
   const bind = async (state, m, p, session) => {
     const a = state.addressed,
@@ -123,7 +166,7 @@ export function sessionReceipts(browser, read) {
     };
     const current = (map, predicate) =>
       Object.fromEntries(
-        Object.entries(store(map, session, state.placementKey))
+        Object.entries(lookup(map, session, state.placementKey) ?? {})
           .filter(([, h]) => predicate(h))
           .map(([k, h]) => [k, { ...h, revision: r }])
       );
@@ -163,7 +206,7 @@ export function sessionReceipts(browser, read) {
       if (frame) a.frame = state.receipt(frame);
     }
   };
-  const save = async (state, m, p, result, session, before, provisional = false) => {
+  const save = async (state, m, p, result, session, before, producerTicket) => {
     const a = state.addressed,
       root = state.page.frames[0];
     if (m === 'DOM.getDocument' && result.root)
@@ -187,10 +230,14 @@ export function sessionReceipts(browser, read) {
           ? result.result
           : null;
     if (!obj?.objectId) return;
+    const token = producerTicket ?? producer(session, state.placementKey),
+      entries = lookup(handles, session, state.placementKey);
+    if (entries !== token.items || (orders.get(entries?.[obj.objectId]) ?? 0) > token.serial)
+      throw Error('slicc: refused: replaced handle generation');
     delete a.objects[obj.objectId];
-    const entries = store(handles, session, state.placementKey),
-      pending = { published: false };
+    const pending = { published: false };
     entries[obj.objectId] = pending;
+    orders.set(pending, token.serial);
     if (!a.realm || (!a.realm.isDefault && !a.confinedWorld)) return;
     let placement = a.frame,
       backendNodeId;
@@ -212,18 +259,24 @@ export function sessionReceipts(browser, read) {
       backendNodeId,
     };
     a.objects[obj.objectId] = stored;
-    const publish = (delivered) => {
+    const current = () =>
+      lookup(handles, session, state.placementKey) === entries && entries[obj.objectId] === pending;
+    const matches = (delivered) => {
       const remote = m === 'DOM.resolveNode' ? delivered.object : delivered.result;
-      if (
-        handles.get(session)?.items === entries &&
-        entries[obj.objectId] === pending &&
+      return (
         remote?.objectId === obj.objectId &&
-        remote.subtype === obj.subtype
-      )
-        entries[obj.objectId] = stored;
+        remote.subtype === obj.subtype &&
+        remote.type === obj.type
+      );
     };
-    if (provisional) return publish;
+    const publish = (delivered) => {
+      if (!current() || !matches(delivered))
+        throw Error('slicc: refused: object publication changed');
+      orders.set(stored, token.serial);
+      entries[obj.objectId] = stored;
+    };
+    if (producerTicket) return { current, matches, publish, stored };
     publish(result);
   };
-  return { bind, save, measureNodes };
+  return { bind, save, measureNodes, producer };
 }

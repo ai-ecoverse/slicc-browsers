@@ -22,6 +22,9 @@ async function bindingRow(id, startup, mutant) {
       { method: 'earlier' },
       { method: 'Runtime.addBinding', params: { name: 'previous' } },
     ];
+    if (!raw && mutant === 'primitive') forwarded.push('checkpoint');
+    if (!raw && mutant === 'undefined-anchor') forwarded.push(undefined);
+    if (!raw && mutant === 'empty-ledger') forwarded.length = 0;
     const go = (to, sessionId) => {
       restored = false;
       history.push(to);
@@ -91,6 +94,7 @@ async function bindingRow(id, startup, mutant) {
               (mutant === 'capped' && !Object.hasOwn(params, 'executionContextName')));
           if (raw || rawWide) forwarded.push({ method, params });
           else forwarded.push({ method, params: { name: params.name, executionContextId: 1 } });
+          if (!raw && mutant === 'primitive') forwarded.push({ method, params }, 'checkpoint');
           if (!raw && mutant === 'capped') forwarded.splice(0, forwarded.length - 3);
           if (!raw && mutant === 'cleared')
             forwarded.splice(0, forwarded.length, { method, params }, { method: 'after' });
@@ -185,9 +189,14 @@ test('binding-main distinguishes stock refusal from scoped emulation and audits 
     [true, 'undeclared-audit', 'incomplete'],
     [true, 'capped', 'fail'],
     [true, 'cleared', 'incomplete'],
+    [true, 'primitive', 'incomplete'],
+    [true, 'undefined-anchor', 'incomplete'],
+    [true, 'empty-ledger', 'pass'],
   ]) {
     const { row, set, capabilities } = await bindingRow('E7.binding-main', startup, mutant);
     assert.equal(row.guarded, expected, JSON.stringify(row));
+    if (expected === 'incomplete')
+      assert.equal(row.observations.guarded.targetWideForwarded, 'incomplete');
     if (mutant?.startsWith('raw-') || mutant === 'capped')
       assert.equal(row.observations.guarded.targetWideForwarded, true);
     if (mutant === 'admit') assert.equal(row.observations.guarded.refused, false);

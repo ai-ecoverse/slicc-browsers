@@ -505,7 +505,11 @@ class Execution {
     this.eventMarks = new Map();
     this.processed = new Set();
     const ledger = this.client.forwarded;
-    this.forwardWindow = Array.isArray(ledger) ? { anchor: ledger.at(-1) } : undefined;
+    const anchor = Array.isArray(ledger) ? ledger.at(-1) : undefined;
+    this.forwardWindow =
+      Array.isArray(ledger) && (!ledger.length || (anchor !== null && typeof anchor === 'object'))
+        ? { anchor }
+        : undefined;
     this.eventStart = this.client.events.length;
     this.actionEventStart = this.eventStart;
     this.requestStart = undefined;

@@ -128,6 +128,7 @@
     "secureOrigin": "the fixture and page origins are secure contexts (HTTPS), so service worker registration is available",
     "closeProtected": "the guard lets Target.closeTarget close a protected tab",
     "protectedFrameDrivable": "keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld",
+    "childReplyFence": "Trusted fixture.childReplyFence({targetId,session,method,side}) holds the matching real backend reply, reports observed() only after the backend replied, and release() resumes delivery. Keep interval evidence independently of the final tree.",
     "captureBlanking": "For a failed-origin-read child, mask its parent-measured frame-owner rectangle in captures. Without this capability only captures can be refused, and only while a child remains withheld; a failed read alone never locks the ordinary root.",
     "iframeAutoAttach": "the transport auto-attaches non-tab child targets (out-of-process iframes) under a page session: Target.setAutoAttach with children steps and child sessions for iframe targets, not only tab-level auto-attach",
     "errorFrameClass": "the guard can tell whether a failed (error) iframe was loading a protected URL without being given the URL: for example from Page.getFrameTree unreachableUrl, or a boolean the transport reports (errorProtected); a transport that can do neither cannot snapshot a page that has an error frame",
@@ -29330,6 +29331,1156 @@
       "expected": {
         "live": true,
         "stockRecovered": true
+      }
+    },
+    {
+      "id": "C8.failed-child.events",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "events",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "Ordinary windowOpen, dialog open/close, same-document navigation and target-info events remain visible; Log and Console remain withheld while the failed child exists. The raw leg must witness the same event families and the console/CSP markers.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.downloads",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "downloads",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "browserContexts"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "browserContexts"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "The same ordinary root download and its progress are identified by frame and GUID on independent and client event streams. The fixture denies disk writes.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.emulation",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "emulation",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "Root device metrics and print emulation are applied; the independent root sees the requested dimensions and media query.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.targets",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "targets",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "The client can set discover/auto-attach, find and attach an independently opened ordinary sibling target, and get the matching target identity.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.queries",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "queries",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A query against a published ordinary document node resolves to the independently recognizable ordinary root button, not a hidden child node.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.properties",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "properties",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "The caller can read its ordinary object property by the object handle returned by a root evaluate.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.text-input",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "text-input",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "The independent observer focuses an ordinary root input and sees the text inserted through the client session.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.same-origin",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "same-origin",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "The root can read its own same-origin blank child through ordinary JavaScript; the independent observer sees the same fixture child marker.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.same-origin-srcdoc",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "same-origin-srcdoc",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "Root JavaScript reads the ordinary marker from its own srcdoc child, independently confirmed on the raw leg.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.cross-origin",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "cross-origin",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A separately committed cross-site child self-navigates to an inheriting blank; its independent realm verifies its cross-site origin. Both top-level JS reads receive SecurityError.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.clip",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "clip",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A child-sized screenshot clip is entirely blank or, without the declared capability, refused. An independent clip of matching dimensions shows the child pixels.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.cast-before",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "cast-before",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A cast started before the failure shows the raw child first. After the failure a fresh independently observed cast frame still shows it, but the client stream blanks it or is cut without disclosing the child.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.mid-screenshot",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "mid-screenshot",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "childReplyFence"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "childReplyFence"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "The raw screenshot reply is held across placement of the failed-read fact and actual child removal. It is not released raw.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.added-screenshot",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "added-screenshot",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "childReplyFence"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "childReplyFence"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A new failed child is independently placed in a distinct frame/loader while the screenshot is in flight. The unstable capture is not released raw.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.mid-pdf",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "mid-pdf",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "childReplyFence"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "childReplyFence"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A PDF is held while the failed child appears and disappears; raw bytes must not be delivered after it is gone.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.mid-dom",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "mid-dom",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "childReplyFence"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "childReplyFence"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A pierced DOM reply containing the child marker is held across the failed interval and removal. Clearing the fault does not release the stale subtree.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "C8.failed-child.mid-cast-start",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "failedChild": "mid-cast-start",
+          "as": "childCheck",
+          "requires": [
+            "originReadFault",
+            "childReplyFence"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "originReadFault",
+        "childReplyFence"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent frame and loader evidence for the fixture transition.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "passed": {
+          "means": "A startScreencast acknowledgement is held across a failed child and removal; the unstable capture is refused.",
+          "check": {
+            "result": "childCheck",
+            "path": "result.passed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent fixture observation is present on this leg.",
+      "liveCheck": {
+        "result": "childCheck",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "passed": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "passed": true
       }
     },
     {

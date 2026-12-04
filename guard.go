@@ -53,6 +53,7 @@ const (
 	GuardCapInboundDelay            = "inboundDelay"
 	GuardCapOriginReadFault         = "originReadFault"
 	GuardCapCaptureBlanking         = "captureBlanking"
+	GuardCapChildReplyFence         = "childReplyFence"
 	GuardCapPersistentSubscriptions = "persistentSubscriptions"
 	GuardCapStockPuppeteer          = "stockPuppeteer"
 	GuardCapStockPlaywright         = "stockPlaywright"

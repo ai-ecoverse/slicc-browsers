@@ -75,7 +75,8 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
   const attached = await unguarded
     .send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
     .catch(() => null);
-  if (!attached?.sessionId) return inheriting;
+  const known = options.sealedChildren.get(info.targetId);
+  if (!attached?.sessionId) return !!known || catalog.target(info);
   try {
     const tree = await timedSend(
       unguarded,
@@ -88,7 +89,6 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
     const frame = tree?.frameTree?.frame;
     const committed = frame && (frame.url || frame.loaderId);
     if (committed && inheriting && catalog.inheriting(frame.url)) {
-      if (frame.id !== info.targetId || !frame.loaderId) return true;
       const own = await unguarded
         .send(
           'Runtime.evaluate',
@@ -96,36 +96,56 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
           attached.sessionId
         )
         .catch(() => null);
-      const ok =
-        !own?.exceptionDetails &&
-        typeof own?.result?.value === 'string' &&
-        own.result.value.length > 0;
-      const again = await timedSend(
-        unguarded,
-        'Page.getFrameTree',
-        {},
-        attached.sessionId,
-        1500,
-        'verify iframe origin read'
-      ).catch(() => null);
-      const current = again?.frameTree?.frame;
-      if (
-        current?.id !== frame.id ||
-        current.loaderId !== frame.loaderId ||
-        current.url !== frame.url
-      )
-        return true;
-      options.originReads.record(frame, ok);
-      const blocked = catalog.frame({
+      const ok = !own?.exceptionDetails && typeof own?.result?.value === 'string';
+      if (known || !ok || options.originReads.read(frame) === 'failed') {
+        if (!frame.id || !frame.loaderId) return true;
+        const again = await timedSend(
+          unguarded,
+          'Page.getFrameTree',
+          {},
+          attached.sessionId,
+          1500,
+          'verify iframe origin read'
+        ).catch(() => null);
+        const current = again?.frameTree?.frame;
+        if (
+          current?.id !== frame.id ||
+          current.loaderId !== frame.loaderId ||
+          current.url !== frame.url
+        )
+          return true;
+      }
+      const verified =
+        ok &&
+        (!known ||
+          known.loaderId !== frame.loaderId ||
+          !['', 'null', '://', 'about://'].includes(own.result.value));
+      options.originReads.record(frame, verified, info.parentId ?? info.parentFrameId ?? null);
+      const originRead = options.originReads.read(frame) ?? (ok ? 'ok' : 'failed');
+      const facts = {
         ...frame,
         type: 'iframe',
-        originRead: options.originReads.read(frame) ?? (ok ? 'ok' : 'failed'),
+        originRead,
         contextOrigin: ok ? own.result.value : undefined,
-      });
-      frameBlocked.set(frame.id, blocked);
-      return blocked;
+      };
+      const classification = catalog.frameClass(facts);
+      if (originRead === 'failed' && classification.sealed) {
+        options.sealedChildren.set(info.targetId, {
+          ...frame,
+          type: 'page',
+          observedParentId: frame.parentId,
+          parentId: undefined,
+          originRead,
+        });
+        frameBlocked.set(frame.id, true);
+        return false;
+      }
+      options.sealedChildren.delete(info.targetId);
+      frameBlocked.set(frame.id, classification.protected);
+      return classification.protected;
     }
-    if (!tree?.frameTree?.frame) return inheriting || catalog.target(info);
+    if (!tree?.frameTree?.frame) return !!known || catalog.target(info);
+    options.sealedChildren.delete(info.targetId);
     const blocked = catalog.frame({
       ...frame,
       url: info.url,
@@ -429,8 +449,10 @@ function ownFrames(unguarded, catalog, options, currentFrame) {
     )
       return true;
     if (sealedEvent(event, () => currentFrame(owner))) return true;
-    if (event.method === 'Target.targetDestroyed')
+    if (event.method === 'Target.targetDestroyed') {
+      options.sealedChildren.delete(event.params.targetId);
       return withheldTargets.delete(event.params.targetId);
+    }
     const context = event.params?.context;
     const frame = event.params?.frame;
     const frameId = frame?.id ?? event.params?.frameId;
@@ -499,6 +521,91 @@ function checkSealed(catalog, frame, method, params, traffic, sessionId) {
     if (dispatch.action === 'refuse') throw new Error(catalog.refusal(dispatch.reason));
   } else accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
   return accept;
+}
+
+function childInfo(info, catalog, options, frame) {
+  const child = options.sealedChildren.get(info.targetId);
+  if (!child) return projectTargetInfo(info, catalog, frame);
+  const origin = catalog.frameClass(child).origin ?? '';
+  return {
+    targetId: info.targetId,
+    type: 'iframe',
+    url: origin,
+    title: origin,
+    attached: info.attached,
+    browserContextId: info.browserContextId,
+  };
+}
+
+async function childEvent(e, catalog, options, sessions, client) {
+  if (!e) return e;
+  const owner = sessions.get(e.sessionId),
+    child = options.sealedChildren.get(owner);
+  if (!child) return e;
+  const out = catalog.event({ method: e.method, params: e.params, page: { frames: [child] } });
+  if (out.action === 'pass') return e;
+  if (out.action === 'rewrite') return { ...e, params: out.params };
+  if (out.action === 'internal' && e.method === 'Fetch.requestPaused')
+    await outcome(
+      client.send(
+        'Fetch.failRequest',
+        { requestId: e.params.requestId, errorReason: 'BlockedByClient' },
+        e.sessionId
+      )
+    );
+  if (out.action === 'internal' && e.method === 'Fetch.authRequired')
+    await outcome(
+      client.send(
+        'Fetch.continueWithAuth',
+        { requestId: e.params.requestId, authChallengeResponse: { response: 'CancelAuth' } },
+        e.sessionId
+      )
+    );
+  if (e.method === 'Page.screencastFrame')
+    await outcome(
+      client.send('Page.screencastFrameAck', { sessionId: e.params.sessionId }, e.sessionId)
+    );
+  return null;
+}
+
+async function childCommand(method, params, sid, run, catalog, options, sessions) {
+  const owner = sessions.get(sid),
+    child = options.sealedChildren.get(owner);
+  const input = { method, params, page: { frames: child ? [child] : [] } };
+  const denied = () => {
+    throw Error(catalog.refusal('surface.protected'));
+  };
+  if (child && catalog.command(input).action !== 'allow') denied();
+  const result = await run();
+  const current = options.sealedChildren.get(owner);
+  if (!child && !current) return result;
+  if (
+    !child ||
+    !current ||
+    current.id !== child.id ||
+    current.loaderId !== child.loaderId ||
+    sessions.get(sid) !== owner
+  )
+    denied();
+  let measured = result;
+  if (treeRead(method)) {
+    const frame = result.frameTree?.frame;
+    if (
+      frame?.id !== current.id ||
+      frame.loaderId !== current.loaderId ||
+      (frame.parentId && frame.parentId !== current.observedParentId)
+    )
+      denied();
+    measured = {
+      frameTree: {
+        frame: { ...frame, parentId: undefined },
+        ...(method === 'Page.getResourceTree' ? { resources: [] } : {}),
+      },
+    };
+  }
+  const out = catalog.reply({ ...input, result: measured });
+  if (out.action === 'refuse') denied();
+  return out.result;
 }
 
 function historyReply(catalog, frame, result) {
@@ -738,7 +845,7 @@ function emulatedGuardPlain(browser, options = {}) {
     )
       return { ...info, url: '', title: '' };
     learnFrames();
-    return projectTargetInfo(info, catalog, frames.get(info.targetId));
+    return childInfo(info, catalog, options, frames.get(info.targetId));
   };
   const recovery = recoveryFetch(
     catalog,
@@ -1017,7 +1124,13 @@ function emulatedGuardPlain(browser, options = {}) {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
         cursor++;
-        const event = mixed ? await mixed.event(raw) : raw;
+        const event = await childEvent(
+          mixed ? await mixed.event(raw) : raw,
+          catalog,
+          options,
+          sessions,
+          client
+        );
         if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         if (
@@ -1206,7 +1319,7 @@ function emulatedGuardPlain(browser, options = {}) {
       waitEvent: (pred, ms) =>
         new Promise((resolve, reject) => {
           const found = events.find(pred);
-          if (found) return resolve(found);
+          if (found !== undefined) return resolve(found);
           const waiter = { pred, resolve };
           waiters.add(waiter);
           setTimeout(() => {
@@ -1690,7 +1803,15 @@ function emulatedGuardPlain(browser, options = {}) {
       forwarded.push({ method, params: actual, sessionId, sentAt: Date.now() });
       return client.send(method, actual, sessionId);
     };
-    let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
+    let result = await childCommand(
+      method,
+      forward ?? {},
+      sessionId,
+      () => (mixed ? mixed.command(method, forward ?? {}, sessionId, send) : send()),
+      catalog,
+      options,
+      sessions
+    );
     if (projectSealed) result = projectSealed(result);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
@@ -2010,7 +2131,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     )
       return { ...info, url: '', title: '' };
     learnFrames();
-    return projectTargetInfo(info, catalog, frames.get(info.targetId));
+    return childInfo(info, catalog, options, frames.get(info.targetId));
   };
   const rewriteWorkerInfo = (info) => {
     if (options.emptyWorkerTargetInfo) return {};
@@ -2253,7 +2374,13 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
         cursor++;
-        let event = mixed ? await mixed.event(raw) : raw;
+        let event = await childEvent(
+          mixed ? await mixed.event(raw) : raw,
+          catalog,
+          options,
+          sessions,
+          client
+        );
         if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         const workerAttach =
@@ -2482,7 +2609,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       waitEvent: (pred, ms) =>
         new Promise((resolve, reject) => {
           const found = events.find(pred);
-          if (found) return resolve(found);
+          if (found !== undefined) return resolve(found);
           const waiter = { pred, resolve };
           waiters.add(waiter);
           setTimeout(() => {
@@ -2965,7 +3092,15 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       return client.send(method, actual, sessionId);
     };
     if (messages.length > 200) messages.splice(0, messages.length - 200);
-    let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
+    let result = await childCommand(
+      method,
+      forward ?? {},
+      sessionId,
+      () => (mixed ? mixed.command(method, forward ?? {}, sessionId, send) : send()),
+      catalog,
+      options,
+      sessions
+    );
     if (projectSealed) result = projectSealed(result);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
@@ -3121,6 +3256,7 @@ export function emulatedGuard(browser, options = {}) {
     ...options,
     holdState,
     signInHeld: (id) => isSignInHeld(holdState, id),
+    sealedChildren: new Map(),
     originReads: originReadEvidence(browser.originReadFor),
   };
   const guard = options.workerRules

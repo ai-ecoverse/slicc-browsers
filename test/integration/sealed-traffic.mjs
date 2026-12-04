@@ -122,12 +122,20 @@ export function projectSealedTraffic(event) {
 }
 
 export function originReadEvidence(source) {
-  const failures = new Map();
+  const failures = new Map(),
+    generations = new Map();
   return {
-    record(frame, ok) {
+    generation: (target) => [generations.get(target) ?? 0, generations.get(null) ?? 0],
+    record(frame, ok, target = null) {
       if (!frame.id || !frame.loaderId) return;
-      if (!ok) failures.set(frame.id, frame.loaderId);
-      else if (failures.get(frame.id) === frame.loaderId) failures.delete(frame.id);
+      if (!ok) {
+        if (failures.get(frame.id) !== frame.loaderId)
+          generations.set(target, (generations.get(target) ?? 0) + 1);
+        failures.set(frame.id, frame.loaderId);
+      } else if (failures.get(frame.id) === frame.loaderId) {
+        failures.delete(frame.id);
+        generations.set(target, (generations.get(target) ?? 0) + 1);
+      }
     },
     read(frame) {
       return frame.loaderId && failures.get(frame.id) === frame.loaderId

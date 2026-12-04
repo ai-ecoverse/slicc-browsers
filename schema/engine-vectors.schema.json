@@ -295,7 +295,7 @@
         "securityOrigin": { "type": "string" },
         "originRead": {
           "enum": ["ok", "failed", "none"],
-          "description": "Frame-local result for this document. A failed read on an inheriting child with no positive protection evidence seals its subtree, not its ordinary root. Report mixed only for actually protected or positively evidenced children; mixed:false is not permission to forward unprojected content or captures. Root JavaScript remains subject to browser same-origin isolation, not CDP reply filtering: a same-origin child is ordinary, and a blank inheriting a protected initiator is cross-origin to the ordinary root. This assumes origin-keyed agent clusters (the Chrome default, document.domain inert); protected pages opting out with Origin-Agent-Cluster: ?0 are outside this guarantee. Re-evaluate on a verified success and advance the composition revision."
+          "description": "Frame-local result for this document. A failed read on an inheriting child with no positive protection evidence seals its subtree, not its ordinary root. Report mixed only for actually protected or positively evidenced children; mixed:false is not permission to forward unprojected content or captures. Root JavaScript is admitted in its own default context, including when another sibling is protected. Browser same-origin policy, not CDP reply filtering, governs its access: a root-created same-origin blank/srcdoc document is readable, while reading a cross-origin child's document is denied. A descendant that is same-origin with the root remains reachable through window.frames even below a cross-origin child; a child can voluntarily postMessage its own data. Both are accepted. This assumes default origin-keyed agent clusters (document.domain inert); protected sites opting out with Origin-Agent-Cluster: ?0 are outside the guarantee. A failed child's target remains listed with origin-only metadata and attachable under the sealed allowlist; its descendants and content stay withheld. On a genuinely mixed page the existing page-session target-list restrictions still apply. Re-evaluate on a verified success and advance the composition revision."
         },
         "unreachableUrl": { "type": "string" },
         "type": { "type": "string" },
@@ -318,6 +318,11 @@
         "opener": { "type": "string" },
         "previous": { "type": "boolean" },
         "creator": { "type": "string" },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional independently verified target ID of this frame at this loader; it need not equal frameId. Do not alias two placed frames to one target."
+        },
         "documentBox": {
           "$ref": "#/$defs/rect",
           "description": "Document-relative CSS pixels in the actual beyond-viewport capture layout, not viewport bounds from before relayout."
@@ -418,7 +423,11 @@
       "required": ["revision", "mixed"],
       "properties": {
         "revision": { "type": "string", "minLength": 1 },
-        "mixed": { "type": "boolean" }
+        "mixed": { "type": "boolean" },
+        "failedChild": {
+          "type": "boolean",
+          "description": "Guard-owned OR over all observations of an unresolved failed-read child from dispatch through delivery, or from individual cast-frame observation through release. Include both endpoints and intervening transitions. Never infer false from a final ordinary tree. A true flag with no current mask/subtree, or a changed revision, refuses the capture or structured read; it does not lock the root. Adapters without a reliable interval observation must withhold the result."
+        }
       },
       "description": "Keep the dispatch-time mixed/revision proof plus the observed positive generation. Feed current facts again at release. No inference of a new document from a replay failure or an ID-only notification."
     },
@@ -546,6 +555,10 @@
         "guardPrivate": {
           "type": "boolean",
           "description": "Set for any guard-private command, reply or event, including indirect stack or scope references to private scripts or objects."
+        },
+        "nodes": {
+          "type": "object",
+          "description": "Guard-owned positive DOM node receipts keyed by public nodeId, bound to the request session, frame, loader and current revision. A query may start only from a verified ordinary node. Validate returned IDs against ordinary placements at release; 0 means no match."
         },
         "captureBlanking": {
           "type": "boolean",

@@ -96,7 +96,6 @@ impl Proof<'_, '_> {
 
     pub(super) fn root_evaluation(&self, method: &str, p: &Value) -> bool {
         self.page.failed_child_present()
-            && !self.page.mixed()
             && !self.page.root_sealed()
             && method == "Runtime.evaluate"
             && self.current()
@@ -149,7 +148,7 @@ impl Proof<'_, '_> {
         }
     }
 
-    fn handle(&self, id: &str) -> Option<&Value> {
+    pub(super) fn handle(&self, id: &str) -> Option<&Value> {
         let r = &self.facts["realm"];
         let h = self.facts["objects"].get(id)?;
         (text(h, "objectId") == Some(id)
@@ -159,7 +158,7 @@ impl Proof<'_, '_> {
         .then_some(h)
     }
 
-    fn arguments(&self, p: &Value) -> bool {
+    pub(super) fn arguments(&self, p: &Value) -> bool {
         p.get("arguments").is_none_or(|a| {
             a.as_array().is_some_and(|a| {
                 a.iter().all(|v| {
@@ -599,6 +598,24 @@ impl Engine {
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }
+        if let Some(scoped) = page.child_page(&f.page, &f.addressed) {
+            if f.method.starts_with("Target.")
+                && text(&f.params, "targetId").is_some_and(|id| {
+                    text(&f.addressed, "targetId") != Some(id)
+                        && page
+                            .target_frame(id)
+                            .is_none_or(|p| p.class.protected || page.below_failed_child(p))
+                })
+            {
+                return Ok(Command::Refuse {
+                    reason: "surface.protected",
+                });
+            }
+            return self.command(&DispatchFacts {
+                page: scoped,
+                ..f.clone()
+            });
+        }
         if f.method.starts_with("Fetch.")
             && f.params.get("requestId").is_some()
             && !page.root_sealed()
@@ -672,29 +689,16 @@ impl Engine {
                 reason: "resource.protected",
             });
         }
-        if page.failed_child_present() {
-            if f.method == "Target.getTargets" && keys(&f.params, "") {
-                return Ok(Command::Allow {
-                    reply_filter: Some("targetInfos"),
-                });
-            }
-            if f.method == "Target.getTargetInfo"
-                && keys(&f.params, "targetId?")
-                && text(&f.params, "targetId").is_none_or(|id| !page.hidden_child_id(id))
-            {
-                return Ok(Command::Allow {
-                    reply_filter: Some("targetInfo"),
-                });
-            }
-            if f.method == "Target.attachToTarget"
-                && text(&f.params, "targetId").is_some_and(|id| page.hidden_child_id(id))
-            {
-                return Ok(Command::Refuse {
-                    reason: "surface.protected",
-                });
-            }
+        let proof = Proof {
+            engine: self,
+            page: &page,
+            facts: &f.addressed,
+            revision: &f.page.revision,
+        };
+        if let Some(decision) = proof.failed_child_command(&f.method, &f.params) {
+            return Ok(decision);
         }
-        if !page.needs_projection() {
+        if !page.mixed() {
             let reply_filter = if !page.root_sealed() {
                 None
             } else if let Some(filter) = super::sealed::metadata_filter(&f.method) {

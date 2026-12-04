@@ -54,6 +54,28 @@ const unattributedPayload = (ev) =>
 const fetchEvent = (ev) =>
   ev.method === 'Fetch.requestPaused' || ev.method === 'Fetch.authRequired';
 
+function currentDefaultRealm(events, session, root) {
+  let realm;
+  for (const { method, params, sessionId } of events ?? []) {
+    if (sessionId !== session) continue;
+    if (
+      method === 'Runtime.executionContextsCleared' ||
+      (['Page.frameNavigated', 'Page.documentOpened'].includes(method) &&
+        params.frame?.id === root.id) ||
+      (method === 'Runtime.executionContextDestroyed' &&
+        (params.executionContextId === realm?.id ||
+          params.executionContextUniqueId === realm?.uniqueId))
+    )
+      realm = undefined;
+    if (
+      method === 'Runtime.executionContextCreated' &&
+      params.context.auxData?.isDefault &&
+      params.context.auxData.frameId === root.id
+    )
+      realm = params.context;
+  }
+  return realm;
+}
 const adapters = new WeakMap();
 export function closeMixedPage(client) {
   adapters.get(client)?.();
@@ -66,16 +88,36 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const reader = browser.unguarded,
     casts = new Map(),
     subscriptions = new Set(),
+    views = new Map(),
+    objects = new Map(),
+    nodes = new Map(),
     arrivals = new WeakMap(),
     failures = new Map(),
     epochs = new Map();
-  const begin = (ev) => {
+  const generation = (s) =>
+    JSON.stringify([
+      options.originReads?.generation?.(sessions.get(s)),
+      browser.failedChildGeneration?.(sessions.get(s)),
+    ]);
+  const begin = (ev, measure) => {
     const epoch = epochs.get(ev.sessionId) ?? 0;
-    return observe(ev.sessionId).then(
+    return observe(ev.sessionId, measure).then(
       (snapshot) => ({ snapshot, epoch }),
       (error) => ({ error })
     );
   };
+  const rootNotices = new Set([
+    'Page.windowOpen',
+    'Page.javascriptDialogOpening',
+    'Page.javascriptDialogClosed',
+    'Page.downloadWillBegin',
+    'Page.downloadProgress',
+    'Browser.downloadWillBegin',
+    'Browser.downloadProgress',
+    'Page.navigatedWithinDocument',
+    'Target.targetInfoChanged',
+  ]);
+  const downloadOwners = new Map();
   const unsubscribe = browser.client.listen?.((ev) => {
     if (
       [
@@ -87,6 +129,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       ].includes(ev.method)
     )
       epochs.set(ev.sessionId, (epochs.get(ev.sessionId) ?? 0) + 1);
+    if (ev.method === 'Page.screencastFrame' && casts.has(ev.sessionId) && options.originReadFault)
+      arrivals.set(ev, begin(ev, 'capture'));
     if (
       (fetchEvent(ev) && subscriptions.has(ev.sessionId)) ||
       (unattributedPayload(ev) && sessions.has(ev.sessionId))
@@ -95,7 +139,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   });
   const send = (method, params, sessionId) => reader.send(method, params, sessionId);
   async function observe(session, measure) {
-    const targetId = required(sessions.get(session));
+    const targetId = required(sessions.get(session)),
+      startGeneration = generation(session);
     const { sessionId: privateSession } = await send('Target.attachToTarget', {
       targetId,
       flatten: true,
@@ -142,25 +187,29 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const { targetInfos } = await send('Target.getTargets', {});
       const candidates = targetInfos.filter((t) => t.type === 'iframe');
       const parentOf = (t) => t.parentFrameId ?? (t.parentId === targetId ? root.id : t.parentId);
+      const verified = new Set();
       for (;;) {
         const info = candidates.find(
-          (t) =>
-            frames.some((f) => f.id === parentOf(t)) && !frames.some((f) => f.id === t.targetId)
+          (t) => !verified.has(t.targetId) && frames.some((f) => f.id === parentOf(t))
         );
         if (!info) break;
+        verified.add(info.targetId);
         const { sessionId: childSession } = await send('Target.attachToTarget', {
           targetId: info.targetId,
           flatten: true,
         });
         try {
           const { frameTree: tree } = await send('Page.getFrameTree', {}, childSession);
-          required(tree.frame.id === info.targetId && tree.frame.loaderId);
-          frames.push(
-            ...flatten(tree).map((f) => ({
-              ...f,
-              parentId: f.id === tree.frame.id ? parentOf(info) : f.parentId,
-            }))
-          );
+          required(tree.frame.id && tree.frame.loaderId);
+          for (const f of flatten(tree)) {
+            const parentId = f.id === tree.frame.id ? parentOf(info) : f.parentId,
+              existing = frames.find((entry) => entry.id === f.id);
+            if (existing)
+              required(existing.loaderId === f.loaderId && existing.parentId === parentId);
+            const placed = existing ?? { ...f, parentId };
+            if (f.id === tree.frame.id) placed.targetId = info.targetId;
+            if (!existing) frames.push(placed);
+          }
         } finally {
           await send('Target.detachFromTarget', { sessionId: childSession });
         }
@@ -200,7 +249,12 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         };
         frameOwners.set(backendNodeId, frame);
       }
-      const revision = JSON.stringify([epochs.get(session) ?? 0, frames, viewport]);
+      const revision = JSON.stringify([
+        epochs.get(session) ?? 0,
+        startGeneration,
+        frames,
+        viewport,
+      ]);
       const page = { frames, viewport, revision };
       const receipt = (frame) => ({
         frameId: frame?.id,
@@ -259,7 +313,20 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const failedChild = frames.some(
         (f) => f.parentId && f.originRead === 'failed' && verdict.frames[f.id]?.sealed
       );
-      return { page, addressed, mixed: verdict.mixed, failedChild, receipt, visual };
+      const stamp = {
+        page,
+        addressed,
+        mixed: verdict.mixed,
+        failedChild,
+        receipt,
+        visual,
+        startGeneration,
+      };
+      if (nodes.get(session)?.revision === revision) addressed.nodes = nodes.get(session).items;
+      if (objects.get(session)?.revision === revision)
+        addressed.objects = objects.get(session).items;
+      views.set(session, stamp);
+      return stamp;
     } finally {
       await send('Target.detachFromTarget', { sessionId: privateSession });
     }
@@ -267,6 +334,14 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const reject = (decision) => {
     if (decision.action === 'refuse') throw new Error(e.refusal(decision.reason));
   };
+  function interval(before, after, session) {
+    return {
+      mixed: before.mixed || after.mixed,
+      failedChild:
+        before.failedChild || after.failedChild || before.startGeneration !== generation(session),
+      revision: before.page.revision,
+    };
+  }
   async function command(method, p, session, forward) {
     if (failures.has(session)) {
       const error = failures.get(session);
@@ -278,94 +353,251 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     if (!session || !sessions.has(session)) return forward();
     const document =
       options.originReadFault &&
-      ['DOM.getDocument', 'Accessibility.getFullAXTree'].includes(method);
+      [
+        'DOM.getDocument',
+        'DOM.getFlattenedDocument',
+        'DOMSnapshot.captureSnapshot',
+        'Accessibility.getFullAXTree',
+        'Accessibility.getRootAXNode',
+        'Page.getFrameTree',
+        'Page.getResourceTree',
+      ].includes(method);
+    const scoped =
+      options.originReadFault &&
+      [
+        'Runtime.evaluate',
+        'Runtime.getProperties',
+        'DOM.querySelector',
+        'DOM.querySelectorAll',
+        'Input.insertText',
+        'Emulation.setDeviceMetricsOverride',
+        'Emulation.clearDeviceMetricsOverride',
+        'Emulation.setEmulatedMedia',
+        'Target.setAutoAttach',
+        'Target.getTargets',
+        'Target.getTargetInfo',
+        'Target.attachToTarget',
+        'Target.activateTarget',
+        'Page.setDownloadBehavior',
+        'Page.setInterceptFileChooserDialog',
+      ].includes(method);
     if (
       !document &&
+      !scoped &&
       !(captures.has(method) || method.startsWith('Input.dispatch') || method === 'Fetch.enable')
     )
       return forward();
-    const measure =
-      method === 'Input.dispatchKeyEvent'
-        ? 'focus'
-        : method === 'Input.dispatchMouseEvent'
-          ? { x: p.x, y: p.y }
-          : captures.has(method)
-            ? 'capture'
-            : undefined;
+    const measure = ['Input.dispatchKeyEvent', 'Input.insertText'].includes(method)
+      ? 'focus'
+      : method === 'Input.dispatchMouseEvent'
+        ? { x: p.x, y: p.y }
+        : captures.has(method)
+          ? 'capture'
+          : undefined;
     const before = await observe(session, measure);
-    if (document) {
-      if (!before.failedChild) return forward();
+    if (document || scoped) {
+      if (scoped && !before.failedChild) return forward();
       const bind = (state) => {
-        if (method === 'Accessibility.getFullAXTree') {
+        if (method === 'Runtime.getProperties') {
+          const h = state.addressed.objects?.[p.objectId];
+          if (h) state.addressed.realm = h;
+        }
+        if (method.startsWith('Accessibility.get')) {
           const target = state.page.frames.find((f) => f.id === p.frameId);
           required(target);
           state.addressed.frame = state.receipt(target);
         }
         return state;
       };
-      reject(e.command({ method, params: p, ...bind(before) }));
+      const admission = e.command({ method, params: p, ...bind(before) });
+      options.failedChildAudit?.({ method, filter: admission.replyFilter, mixed: before.mixed });
+      reject(admission);
       const result = await forward();
-      const after = await observe(session);
-      required(after.page.revision === before.page.revision);
+      const after = await observe(session, measure);
+      const observed = interval(before, after, session);
+      if (
+        (method.startsWith('Runtime.') || method.startsWith('DOM.query')) &&
+        before.page.revision !== after.page.revision
+      )
+        throw Error(e.refusal('reply.unprojectable'));
       const filtered = e.reply({
         method,
         params: p,
         result,
         ...bind(after),
-        observed: { mixed: before.mixed, revision: before.page.revision },
+        observed,
       });
       reject(filtered);
+      if (method === 'DOM.getDocument' && filtered.result.root) {
+        const items = {};
+        const walk = (n, f) => {
+          if (!f || !n) return;
+          if (n.nodeId > 0) items[n.nodeId] = { ...after.receipt(f), nodeId: n.nodeId };
+          for (const c of [...(n.children ?? []), ...(n.shadowRoots ?? [])]) walk(c, f);
+          if (n.contentDocument)
+            walk(
+              n.contentDocument,
+              after.page.frames.find((v) => v.id === n.frameId)
+            );
+        };
+        walk(filtered.result.root, after.page.frames[0]);
+        nodes.set(session, { revision: after.page.revision, items });
+      }
+      if (
+        method === 'Runtime.evaluate' &&
+        !p.uniqueContextId &&
+        !p.contextId &&
+        filtered.result.result?.objectId
+      ) {
+        const root = after.page.frames[0],
+          ctx = currentDefaultRealm(browser.client.events, session, root);
+        if (
+          ctx?.uniqueId &&
+          ctx.origin === root.securityOrigin &&
+          filtered.result.result.className === 'Object'
+        ) {
+          const id = filtered.result.result.objectId;
+          objects.set(session, {
+            revision: after.page.revision,
+            items: {
+              ...after.addressed.objects,
+              [id]: {
+                ...after.receipt(root),
+                id: ctx.id,
+                uniqueId: ctx.uniqueId,
+                origin: ctx.origin,
+                isDefault: true,
+                published: true,
+                objectId: id,
+              },
+            },
+          });
+        }
+      }
       return filtered.result;
     }
-    if (!options.protectedFrameDrivable && !before.failedChild) return forward();
+    if (!options.protectedFrameDrivable && !before.failedChild && !captures.has(method))
+      return forward();
     reject(e.command({ method, params: p, ...before }));
-    if (method === 'Page.startScreencast') casts.set(session, { ...before, params: p });
+    if (method === 'Page.startScreencast') {
+      required(unsubscribe);
+      casts.set(session, { ...before, params: p });
+    }
     if (method === 'Fetch.enable') {
       required(unsubscribe);
       subscriptions.add(session);
     }
-    const result = await forward(
-      method === 'Page.captureScreenshot' && (before.mixed || before.failedChild)
-        ? surfaceParams(p, before.visual)
-        : p
-    );
-    if (!captures.has(method)) return result;
-    const after = await observe(session, 'capture');
-    const observed = {
-      mixed: before.mixed || after.mixed || before.page.revision !== after.page.revision,
-      revision: before.page.revision,
-    };
-    const masked = e.reply({
-      method,
-      params: p,
-      result,
-      page: after.page,
-      addressed: after.addressed,
-      observed,
-    });
-    reject(masked);
-    if (method === 'Page.captureScreenshot' && masked.result.rects)
-      return { ...result, data: await redactor(result.data, masked.result.rects) };
-    return result;
+    try {
+      const result = await forward(
+        method === 'Page.captureScreenshot' && (before.mixed || before.failedChild)
+          ? surfaceParams(p, before.visual)
+          : p
+      );
+      if (!captures.has(method)) return result;
+      const after = await observe(session, 'capture');
+      const observed = interval(before, after, session);
+      if (before.page.revision !== after.page.revision && options.protectedFrameDrivable)
+        throw Error(e.refusal('reply.unprojectable'));
+      const masked = e.reply({
+        method,
+        params: p,
+        result,
+        page: after.page,
+        addressed: after.addressed,
+        observed,
+      });
+      reject(masked);
+      if (method === 'Page.captureScreenshot' && masked.result.rects)
+        return { ...result, data: await redactor(result.data, masked.result.rects) };
+      return result;
+    } catch (error) {
+      if (method === 'Page.startScreencast') {
+        casts.delete(session);
+        await browser.client.send('Page.stopScreencast', {}, session).catch(() => {});
+      }
+      throw error;
+    }
   }
   async function event(ev) {
     const s = ev.sessionId,
       p = ev.params;
     if (ev.method === 'Page.screencastFrame' && casts.has(s)) {
-      const before = casts.get(s),
+      const cast = casts.get(s),
+        arrival = await arrivals.get(ev);
+      if (arrival?.error) throw arrival.error;
+      const before = arrival?.snapshot ?? cast,
         after = await observe(s, 'capture');
-      const observed = { ...before.addressed.frame, mixed: before.mixed };
+      const observed = { ...before.addressed.frame, ...interval(before, after, s) };
       const decision = e.event({
         method: ev.method,
         params: p,
         page: after.page,
-        context: { ...after.addressed, observed, screencastParams: before.params },
+        context: { ...after.addressed, observed, screencastParams: cast.params },
       });
       if (decision.action === 'pass') return ev;
       if (decision.action === 'rewrite')
         return { ...ev, params: { ...p, data: await redactor(p.data, decision.params.rects) } };
       await browser.client.send('Page.screencastFrameAck', { sessionId: p.sessionId }, s);
       return null;
+    }
+    if (ev.method === 'Page.screencastFrame' && options.originReadFault && sessions.has(s)) {
+      await browser.client
+        .send('Page.screencastFrameAck', { sessionId: p.sessionId }, s)
+        .catch(() => {});
+      return null;
+    }
+    if (
+      options.originReadFault &&
+      (rootNotices.has(ev.method) ||
+        ev.method.startsWith('Log.') ||
+        ev.method.startsWith('Console.') ||
+        ev.method === 'Runtime.consoleAPICalled')
+    ) {
+      const session =
+        s ??
+        [...views].find(([, v]) =>
+          v.page.frames.some(
+            (f) => f.id === (p.frameId ?? downloadOwners.get(p.guid) ?? p.targetInfo?.targetId)
+          )
+        )?.[0];
+      const a = views.get(session);
+      if (a && generation(session) !== a.startGeneration) return null;
+      if (a?.failedChild) {
+        const root = a.page.frames[0];
+        let fid =
+          p.frameId ?? (p.targetInfo?.targetId === sessions.get(session) ? root.id : undefined);
+        if (ev.method === 'Page.windowOpen') {
+          const matches = (t) =>
+            t?.type === 'page' &&
+            t.openerId === sessions.get(session) &&
+            t.url === p.url &&
+            t.openerFrameId;
+          const popup = (await send('Target.getTargets', {})).targetInfos.filter(matches);
+          if (popup.length === 1) fid = popup[0].openerFrameId;
+          if (!popup.length && reader.waitEvent) {
+            const hit = await reader
+              .waitEvent(
+                (e) =>
+                  ['Target.targetCreated', 'Target.targetInfoChanged'].includes(e.method) &&
+                  matches(e.params.targetInfo),
+                700
+              )
+              .catch(() => null);
+            fid = hit?.params.targetInfo.openerFrameId;
+          }
+        }
+        if (ev.method.endsWith('.downloadWillBegin') && p.guid && fid)
+          downloadOwners.set(p.guid, fid);
+        const f = a.page.frames.find((frame) => frame.id === (fid ?? downloadOwners.get(p.guid)));
+        const context = {
+          ...a.addressed,
+          frame: f ? a.receipt(f) : {},
+          observed: { ...a.addressed.frame, mixed: a.mixed, failedChild: true },
+        };
+        const out = e.event({ method: ev.method, params: p, page: a.page, context });
+        if (out.action === 'rewrite') return { ...ev, params: out.params };
+        return out.action === 'pass' ? ev : null;
+      }
     }
     const payload = unattributedPayload(ev) && sessions.has(s);
     if (!payload && (!fetchEvent(ev) || !subscriptions.has(s))) return ev;
@@ -432,6 +664,10 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const failed = async (ev, cause) => {
     const reason = 'mixed-page observation failed: ' + String(cause?.message ?? cause);
     failures.set(ev.sessionId, new Error(reason));
+    if (ev.method === 'Page.screencastFrame')
+      await browser.client
+        .send('Page.screencastFrameAck', { sessionId: ev.params.sessionId }, ev.sessionId)
+        .catch(() => {});
     if (fetchEvent(ev))
       await browser.client
         .send(

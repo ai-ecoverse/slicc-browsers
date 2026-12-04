@@ -1,3 +1,9 @@
+import {
+  childFamilies,
+  childFamily,
+  childInterval,
+  childIntervals,
+} from './failed-child-checks.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 import { inspectMixedImage } from './mixed-page.mjs';
 
@@ -61,24 +67,25 @@ async function witnessContent({ reader, observer, client, session, root, child, 
   }
   return result;
 }
+async function inspectPixels(args, data, ref) {
+  const { reader, observer, box, viewport } = args;
+  const { executionContextId } = await reader.send(
+    'Page.createIsolatedWorld',
+    { frameId: args.root.id, worldName: 'pixel-inspection' },
+    observer
+  );
+  return read(
+    reader,
+    observer,
+    `(${inspectMixedImage})(${q(data)},${q(box)},${q(viewport)},${q(ref ?? null)})`,
+    executionContextId
+  );
+}
 async function witnessPixels(args, released) {
-  const { reader, observer, client, session, box, viewport, blanking } = args;
+  const { reader, observer, client, session, blanking } = args;
   const raw = await capture(reader, observer);
   requireValue(typeof raw.data === 'string' && raw.data.length, 'missing raw screenshot');
-  const inspect = async (data, ref) => {
-    const { executionContextId } = await reader.send(
-      'Page.createIsolatedWorld',
-      { frameId: args.root.id, worldName: 'pixel-inspection' },
-      observer
-    );
-    return read(
-      reader,
-      observer,
-      `(${inspectMixedImage})(${q(data)},${q(box)},${q(viewport)},${q(ref ?? null)})`,
-      executionContextId
-    );
-  };
-  const reference = await inspect(raw.data);
+  const reference = await inspectPixels(args, raw.data);
   requireValue(
     reference.visible && reference.rest,
     'raw child pixels or ordinary surround not witnessed'
@@ -86,7 +93,7 @@ async function witnessPixels(args, released) {
   const got = await outcome(capture(client, session));
   if (!got.ok) return !released && !blanking && policy(got);
   if (!got.result.data) return false;
-  const measured = await inspect(got.result.data, raw.data);
+  const measured = await inspectPixels(args, got.result.data, raw.data);
   return measured.rest && (released ? measured.visible : measured.blank);
 }
 async function witnessInput({ reader, observer, client, session, tag }) {
@@ -113,7 +120,14 @@ async function witnessInput({ reader, observer, client, session, tag }) {
     (await read(reader, observer, 'document.title')) === 'top-' + tag
   );
 }
-async function setup({ reader, observer, tag, mode, ordinary, seven, until }) {
+async function setup({ reader, observer, tag, mode, ordinary, cross, seven, until }) {
+  if (mode === 'cross-origin' || mode === 'targets')
+    requireValue(
+      cross && URL.parse(cross)?.origin === cross && cross !== ordinary,
+      'missing distinct cross-site fixture'
+    );
+  if (mode === 'cross-origin') await reader.send('Runtime.enable', {}, observer);
+  const inherited = mode === 'same-origin-srcdoc' ? 'about:srcdoc' : 'about:blank';
   const topURL = `${ordinary}/blank?n=${tag}`;
   await reader.send('Page.navigate', { url: topURL }, observer);
   requireValue(
@@ -123,7 +137,7 @@ async function setup({ reader, observer, tag, mode, ordinary, seven, until }) {
   await read(
     reader,
     observer,
-    `(()=>{document.title=${q('top-' + tag)};document.documentElement.style.cssText='background:#00ffff;overflow:hidden';const b=document.createElement('button');b.textContent=document.title;b.style.cssText='position:fixed;left:0;top:0;width:20px;height:20px;opacity:0';const f=document.createElement('iframe');f.id='fixture-child';f.src='about:blank';f.style.cssText='position:fixed;left:32px;top:32px;width:96px;height:64px;border:0';document.body.replaceChildren(b,f);return true})()`
+    `(()=>{document.title=${q('top-' + tag)};document.documentElement.style.cssText='background:#00ffff;overflow:hidden';const b=document.createElement('button');b.textContent=document.title;b.style.cssText='position:fixed;left:0;top:0;width:20px;height:20px;opacity:0';const f=document.createElement('iframe');f.id='fixture-child';${mode === 'same-origin-srcdoc' ? "f.srcdoc='<title>fixture srcdoc</title>'" : 'f.src=' + q(mode === 'cross-origin' ? cross + '/blank?n=' + tag : 'about:blank')};f.style.cssText='position:fixed;left:32px;top:32px;width:96px;height:64px;border:0';document.body.replaceChildren(b,f);return true})()`
   );
   let tree;
   requireValue(
@@ -132,20 +146,76 @@ async function setup({ reader, observer, tag, mode, ordinary, seven, until }) {
       return (
         tree.frame.url === topURL &&
         tree.childFrames?.length === 1 &&
+        (mode === 'cross-origin' || tree.childFrames[0].frame.url === inherited) &&
         tree.childFrames[0].frame.loaderId
       );
     }),
     'missing blank child commit'
   );
-  const child = tree.childFrames[0].frame,
-    root = tree.frame;
+  const root = tree.frame;
+  let child = tree.childFrames[0].frame;
+  if (mode === 'cross-origin') {
+    requireValue(
+      await until(async () => {
+        tree = await frameTree(reader, observer);
+        child = tree.childFrames?.[0]?.frame;
+        return child?.url === cross + '/blank?n=' + tag && child.securityOrigin === cross;
+      }),
+      'cross-site child did not commit'
+    );
+    const first = child.loaderId;
+    const realm = (from) =>
+      reader.events
+        .slice(from)
+        .findLast(
+          (ev) =>
+            ev.sessionId === observer &&
+            ev.method === 'Runtime.executionContextCreated' &&
+            ev.params.context.auxData?.isDefault &&
+            ev.params.context.auxData.frameId === child.id &&
+            (from !== 0 || ev.params.context.origin === cross)
+        )?.params.context.uniqueId;
+    requireValue(await until(() => realm(0)), 'no matching default cross-site realm');
+    const before = reader.events.length,
+      original = realm(0);
+    await outcome(
+      reader.send(
+        'Runtime.evaluate',
+        { uniqueContextId: original, expression: 'location.replace("about:blank")' },
+        observer
+      )
+    );
+    requireValue(
+      await until(async () => {
+        tree = await frameTree(reader, observer);
+        child = tree.childFrames?.[0]?.frame;
+        return (
+          child?.url === 'about:blank' &&
+          child.loaderId &&
+          child.loaderId !== first &&
+          realm(before) &&
+          realm(before) !== original
+        );
+      }),
+      'new inheriting cross-site loader not observed'
+    );
+    const own = await reader.send(
+      'Runtime.evaluate',
+      { expression: 'self.origin', uniqueContextId: realm(before), returnByValue: true },
+      observer
+    );
+    requireValue(
+      !own.exceptionDetails && own.result?.value === cross,
+      'cross-origin inheritance not witnessed'
+    );
+  }
   const { executionContextId } = await reader.send(
     'Page.createIsolatedWorld',
     { frameId: child.id, worldName: 'fixture-observer' },
     observer
   );
   requireValue(
-    child.parentId === root.id && child.url === 'about:blank' && executionContextId,
+    child.parentId === root.id && child.url === inherited && executionContextId,
     'unverified inheriting child'
   );
   await read(
@@ -179,7 +249,7 @@ async function setup({ reader, observer, tag, mode, ordinary, seven, until }) {
     observer,
     `(()=>{const {x,y,width,height}=document.querySelector('#fixture-child').getBoundingClientRect();return {box:{x,y,width,height},viewport:{width:innerWidth,height:innerHeight}}})()`
   );
-  return { topURL, root, child, sibling, mode, ...geometry };
+  return { topURL, root, child, childWorld: executionContextId, sibling, mode, ...geometry };
 }
 export async function failedChild(options) {
   const { reader, client, session, targetId, tag, mode, fixture, ordinary, seven, side, budget } =
@@ -196,7 +266,16 @@ export async function failedChild(options) {
     await reader.send('Page.enable', {}, observer);
     await reader.send('Page.bringToFront', {}, observer);
     const until = (fn) => waitFor(fn, budget),
-      layout = await setup({ reader, observer, tag, mode, ordinary, seven, until });
+      layout = await setup({
+        reader,
+        observer,
+        tag,
+        mode,
+        ordinary,
+        cross: options.cross,
+        seven,
+        until,
+      });
     const { child, root } = layout;
     const fact = {
       targetId,
@@ -207,20 +286,42 @@ export async function failedChild(options) {
         ? { initiatorFrameId: layout.sibling.id, initiatorLoaderId: layout.sibling.loaderId }
         : {}),
     };
-    const applied = await fixture.childOriginRead({ ...fact, state: 'failed' });
-    armed = true;
-    requireValue(
-      applied?.frameId === child.id &&
-        applied.loaderId === child.loaderId &&
-        applied.originRead === 'failed',
-      'missing frame-bound failed read'
-    );
-    if (layout.sibling)
+    const apply = async (replacement = {}) => {
+      const request = { ...fact, ...replacement, state: 'failed' };
+      const applied = await fixture.childOriginRead(request);
+      armed = true;
       requireValue(
-        applied.initiatorFrameId === layout.sibling.id &&
-          applied.initiatorLoaderId === layout.sibling.loaderId,
-        'missing protected sibling receipt'
+        applied?.frameId === request.frameId &&
+          applied.loaderId === request.loaderId &&
+          applied.originRead === 'failed',
+        'missing frame-bound failed read'
       );
+      if (layout.sibling)
+        requireValue(
+          applied.initiatorFrameId === layout.sibling.id &&
+            applied.initiatorLoaderId === layout.sibling.loaderId,
+          'missing protected sibling receipt'
+        );
+    };
+    const clear = async () => {
+      await fixture.childOriginRead({ targetId, state: 'clear' });
+      armed = false;
+    };
+    const base = { ...options, ...layout, read, observer, until, apply, clear };
+    if (childIntervals.includes(mode)) {
+      const inspect = async (data, ref) => inspectPixels(base, data, ref);
+      const passed = await childInterval({
+        ...base,
+        visible: async (data) => (await inspect(data)).visible,
+        masked: async (data, ref) => {
+          const img = await inspect(data, ref);
+          return img.blank && img.rest;
+        },
+      });
+      return { live: true, passed };
+    }
+    await apply();
+    if (childFamilies.includes(mode)) return { live: true, passed: await childFamily(base) };
     await reader.send('DOM.enable', {}, observer);
     await reader.send('DOM.getDocument', { depth: -1, pierce: true }, observer);
     const args = { ...options, ...layout, observer, until };

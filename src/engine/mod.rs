@@ -6,6 +6,7 @@ mod dispatch;
 mod documents;
 mod event;
 mod evidence;
+mod failed_child;
 pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;

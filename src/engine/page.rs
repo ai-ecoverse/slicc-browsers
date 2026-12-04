@@ -79,6 +79,7 @@ pub struct MeasuredFrame {
     #[serde(flatten)]
     pub frame: PageFrame,
     pub document_box: Option<Rect>,
+    pub target_id: Option<String>,
     #[serde(default)]
     pub origin_read: OriginRead,
     #[serde(default)]
@@ -90,6 +91,7 @@ impl From<PageFrame> for MeasuredFrame {
         Self {
             frame,
             document_box: None,
+            target_id: None,
             origin_read: OriginRead::None,
             initial_document: false,
         }
@@ -229,6 +231,7 @@ impl From<DocumentPageDecision> for PageDecision {
 pub(super) struct Placed<'a> {
     pub facts: &'a PageFrame,
     pub document_box: Option<&'a Rect>,
+    pub target_id: Option<&'a str>,
     pub class: DocumentClass,
     pub foreign_extension: bool,
     pub failed_read: bool,
@@ -303,11 +306,14 @@ impl Partition<'_> {
     }
     pub(super) fn hidden_session(&self, facts: &Value) -> bool {
         facts.get("level").and_then(Value::as_str) == Some("child")
-            && [facts.pointer("/frame/frameId"), facts.get("targetId")]
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .any(|id| self.hidden_child_id(id))
+            && (facts
+                .pointer("/frame/frameId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| self.hidden_child_id(id))
+                || facts
+                    .get("targetId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| self.covered_target(id)))
     }
 
     pub(super) fn hidden_child_id(&self, id: &str) -> bool {
@@ -460,6 +466,7 @@ impl Engine {
         Placed {
             facts: f,
             document_box,
+            target_id: None,
             class,
             foreign_extension,
             failed_read: origin_read == OriginRead::Failed,
@@ -496,6 +503,20 @@ impl Engine {
             page.viewport.as_ref(),
             locked,
         )?;
+        let mut targets = BTreeSet::new();
+        for f in &page.frames {
+            if let Some(id) = f.target_id.as_deref() {
+                if id.is_empty()
+                    || !targets.insert(id)
+                    || (id != f.frame.id && view.frames.contains_key(id))
+                {
+                    return Err("ambiguous target placement".into());
+                }
+                if let Some(p) = view.frames.get_mut(f.frame.id.as_str()) {
+                    p.target_id = Some(id);
+                }
+            }
+        }
         self.apply_evidence(page, &mut view)?;
         Ok(view)
     }

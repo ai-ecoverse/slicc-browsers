@@ -62,6 +62,7 @@ test('the raw sweep declares every required capability except its documented fix
   const required = new Set(published.vectors.flatMap((v) => v.requires ?? []));
   const missing = [...required].filter((capability) => capabilities[capability] !== true).sort();
   assert.deepEqual(missing, [
+    'childReplyFence',
     'explicitAttach',
     'inboundDelay',
     'originReadFault',

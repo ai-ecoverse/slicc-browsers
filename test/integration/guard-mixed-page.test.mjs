@@ -38,7 +38,11 @@ const metadata = {
   scrollOffsetY: 0,
 };
 const receipt = new Map([['client', 'target']]);
-function fixtureAdapter(origin = vault) {
+function fixtureAdapter(origin = vault, failedReadOptions) {
+  let fault = false,
+    failedEpoch = 0,
+    removed = false;
+  const masks = [];
   let owner = false,
     missing = false,
     loader = 'L2',
@@ -49,15 +53,19 @@ function fixtureAdapter(origin = vault) {
   const frames = () => ({
     frame: { id: 'root', loaderId: 'L1', url: top + '/doc', securityOrigin: top },
     childFrames: [
-      {
-        frame: {
-          id: 'child',
-          parentId: 'root',
-          loaderId: loader,
-          url: origin + '/blank',
-          securityOrigin: origin,
-        },
-      },
+      ...(removed
+        ? []
+        : [
+            {
+              frame: {
+                id: 'child',
+                parentId: 'root',
+                loaderId: loader,
+                url: failedReadOptions ? 'about:blank' : origin + '/blank',
+                securityOrigin: origin,
+              },
+            },
+          ]),
       ...(other
         ? [
             {
@@ -74,6 +82,7 @@ function fixtureAdapter(origin = vault) {
     ],
   });
   const browser = {
+    failedChildGeneration: () => failedEpoch,
     client: {
       listen(f) {
         generation = f;
@@ -140,9 +149,31 @@ function fixtureAdapter(origin = vault) {
     },
   };
   return {
-    adapter: mixedPageAdapter(browser, { protectedFrameDrivable: true }, receipt, (data, rects) =>
-      rects.length ? 'masked' : data
+    adapter: mixedPageAdapter(
+      browser,
+      failedReadOptions
+        ? {
+            ...failedReadOptions,
+            originReadFault: true,
+            originReads: { read: (f) => (f.id === 'child' && fault ? 'failed' : undefined) },
+          }
+        : { protectedFrameDrivable: true },
+      receipt,
+      (data, rects) => {
+        masks.push(rects);
+        return rects.length ? 'masked' : data;
+      }
     ),
+    masks,
+    setFault(v) {
+      if (fault !== v) failedEpoch++;
+      fault = v;
+    },
+    remove() {
+      if (fault) failedEpoch++;
+      removed = true;
+      fault = false;
+    },
     readerCalls,
     moreFrames() {
       other = true;
@@ -164,6 +195,81 @@ function fixtureAdapter(origin = vault) {
     },
   };
 }
+
+test('an ordinary command cannot release a raw screenshot, PDF, DOM or cast acknowledgement across a transient failed child', async () => {
+  for (const [method, p, result] of [
+    ['Page.captureScreenshot', {}, { data: 'frame' }],
+    ['Page.printToPDF', {}, { data: 'pdf' }],
+    ['DOM.getDocument', { depth: -1, pierce: true }, { root: { nodeId: 1, nodeType: 9 } }],
+    ['Page.startScreencast', { format: 'png' }, {}],
+  ]) {
+    const f = fixtureAdapter(top, { captureBlanking: true });
+    let forwarded = false;
+    await assert.rejects(
+      f.adapter.command(method, p, 'client', async () => {
+        forwarded = true;
+        f.setFault(true);
+        f.remove();
+        return result;
+      }),
+      /slicc: refused/
+    );
+    assert.equal(forwarded, true);
+    assert.deepEqual(await f.adapter.command(method, p, 'client', async () => result), result);
+  }
+});
+
+test('an earlier ordinary cast cuts or masks each new failed-child frame; a child clip masks the entire clipped output', async () => {
+  for (const enabled of [false, true]) {
+    const f = fixtureAdapter(top, { captureBlanking: enabled });
+    await f.adapter.command('Page.startScreencast', { format: 'png' }, 'client', async () => ({}));
+    f.setFault(true);
+    const frame = {
+      method: 'Page.screencastFrame',
+      sessionId: 'client',
+      params: { sessionId: 5, data: 'fixture', metadata },
+    };
+    f.arrival(frame);
+    const value = await f.adapter.event(frame);
+    if (enabled) {
+      assert.equal(value.params.data, 'masked');
+      assert.deepEqual(
+        (
+          await f.adapter.command(
+            'Page.captureScreenshot',
+            { clip: { ...box, scale: 1 } },
+            'client',
+            async () => ({ data: 'fixture' })
+          )
+        ).data,
+        'masked'
+      );
+      assert.deepEqual(f.masks.at(-1), [{ x: 0, y: 0, width: box.width, height: box.height }]);
+    } else {
+      assert.equal(value, null);
+      assert.equal(f.privateCalls.at(-1)[0], 'Page.screencastFrameAck');
+    }
+    f.remove();
+    const clean = { ...frame, params: { ...frame.params, sessionId: 6 } };
+    f.arrival(clean);
+    assert.equal((await f.adapter.event(clean)).params.data, 'fixture');
+  }
+});
+
+test('a queued frame observed with a failed child cannot pass after that child disappears during measurement', async () => {
+  const f = fixtureAdapter(top, { captureBlanking: true });
+  await f.adapter.command('Page.startScreencast', { format: 'png' }, 'client', async () => ({}));
+  f.setFault(true);
+  const ev = {
+    method: 'Page.screencastFrame',
+    sessionId: 'client',
+    params: { sessionId: 14, data: 'fixture', metadata },
+  };
+  f.arrival(ev);
+  f.remove();
+  assert.equal(await f.adapter.event(ev), null);
+  assert.deepEqual(f.privateCalls.at(-1), ['Page.screencastFrameAck', { sessionId: 14 }, 'client']);
+});
 
 test('the reference adapter consumes engine capture plans, refuses vault PDFs and binds actual input owners', async () => {
   for (const [origin, masked] of [

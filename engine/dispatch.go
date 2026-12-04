@@ -28,8 +28,9 @@ type DocumentEvidence struct {
 
 type MeasuredFrame struct {
 	ReadPageFrame
-	InitialDocument bool  `json:"initialDocument,omitempty"`
-	DocumentBox     *Rect `json:"documentBox,omitempty"`
+	InitialDocument bool   `json:"initialDocument,omitempty"`
+	DocumentBox     *Rect  `json:"documentBox,omitempty"`
+	TargetID        string `json:"targetId,omitempty"`
 }
 
 type MeasuredPage struct {

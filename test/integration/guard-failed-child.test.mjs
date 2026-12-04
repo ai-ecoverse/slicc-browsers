@@ -24,6 +24,7 @@ test('successful same-document origin reread retires only its own failed receipt
 
 function controller(reader, ordinary, seven, mutant) {
   let fault;
+  const generations = new Map();
   const inspect = async (req) => {
     const { sessionId } = await reader.send('Target.attachToTarget', {
       targetId: req.targetId,
@@ -33,7 +34,7 @@ function controller(reader, ordinary, seven, mutant) {
       const { frameTree } = await reader.send('Page.getFrameTree', {}, sessionId);
       const child = frameTree.childFrames?.find((n) => n.frame.id === req.frameId)?.frame;
       assert.equal(child?.loaderId, req.loaderId);
-      assert.equal(child?.url, 'about:blank');
+      assert.equal(child?.url, req.mode === 'same-origin-srcdoc' ? 'about:srcdoc' : 'about:blank');
       assert.equal(child?.parentId, frameTree.frame.id);
       if (req.mode === 'sibling') {
         const sibling = frameTree.childFrames?.find(
@@ -64,18 +65,25 @@ function controller(reader, ordinary, seven, mutant) {
     }
   };
   return {
+    generation: (target) => generations.get(target) ?? 0,
     read: (f) => (fault?.frameId === f.id && fault.loaderId === f.loaderId ? 'failed' : undefined),
     get active() {
       return fault;
     },
     async inject(req) {
       if (req.state === 'clear') {
+        if (fault) generations.set(fault.targetId, (generations.get(fault.targetId) ?? 0) + 1);
         fault = undefined;
         return;
       }
       const origin = await inspect(req);
-      if (req.state === 'failed') fault = req;
-      else if (mutant !== 'sticky') fault = undefined;
+      if (req.state === 'failed') {
+        fault = req;
+        generations.set(req.targetId, (generations.get(req.targetId) ?? 0) + 1);
+      } else if (mutant !== 'sticky') {
+        generations.set(req.targetId, (generations.get(req.targetId) ?? 0) + 1);
+        fault = undefined;
+      }
       return { ...req, originRead: req.state, origin };
     },
   };
@@ -84,6 +92,13 @@ function introduce(mutant, browser, guard, fault) {
   const send = guard.client.send;
   guard.client.send = async (m, p, s) => {
     if (fault.active) {
+      if (
+        mutant === 'canary-sop' &&
+        m === 'Runtime.evaluate' &&
+        p.expression?.includes("'SecurityError'")
+      )
+        return { result: { value: 'accessible' } };
+      if (mutant === 'drop-input' && m === 'Input.insertText') return {};
       if (mutant === 'root' && m === 'Runtime.evaluate')
         throw Error('slicc: refused: ordinary root locked');
       if (
@@ -101,7 +116,7 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
   timeout: 280000,
 }, async (t) => {
   const fixture = await fixtureServer();
-  let browser;
+  let browser, isolated;
   try {
     browser = await launch(fixture, { isolation: false });
     const targets = origins(fixture);
@@ -110,19 +125,77 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
       ['isolate', true],
       ['sibling', true],
       ['release', false],
+      ...[
+        'events',
+        'downloads',
+        'emulation',
+        'targets',
+        'queries',
+        'properties',
+        'text-input',
+        'same-origin',
+        'same-origin-srcdoc',
+        'cross-origin',
+        'clip',
+        'added-screenshot',
+        'mid-screenshot',
+        'mid-pdf',
+        'mid-dom',
+        'mid-cast-start',
+        'cast-before',
+      ].map((m) => [m, true]),
+      ['cast-before', false],
+      ['cross-origin', true, 'canary-sop'],
+      ['text-input', true, 'drop-input'],
       ['isolate', true, 'pixels'],
       ['isolate', false, 'root'],
       ['sibling', true, 'dom'],
       ['sibling', true, 'ax'],
       ['release', true, 'sticky'],
     ]) {
+      const backend =
+        mode === 'targets' ? (isolated ??= await launch(fixture, { isolation: true })) : browser;
       await t.test([mode, blanking, mutant ?? 'guard'].join(' '), async () => {
+        const browser = backend;
         const fault = controller(browser.unguarded, targets.ordinary, targets.seven, mutant);
+        const fences = new Map(),
+          saved = new Map();
+        for (const conn of [browser.client, browser.unguarded]) {
+          const send = conn.send;
+          saved.set(conn, send);
+          conn.send = async (m, p, s) => {
+            const result = await send(m, p, s);
+            const f = fences.get(conn);
+            if (f?.method === m && f.session === s) {
+              f.seen = true;
+              await f.gate.promise;
+            }
+            return result;
+          };
+        }
+        const childReplyFence = async ({ side, session, method, targetId }) => {
+          const conn = side === 'control' ? browser.unguarded : browser.client;
+          assert.equal(
+            (await conn.send('Target.getTargetInfo', {}, session)).targetInfo.targetId,
+            targetId
+          );
+          const f = { gate: Promise.withResolvers(), session, method, seen: false };
+          fences.set(conn, f);
+          return {
+            observed: () => f.seen,
+            release: async () => {
+              fences.delete(conn);
+              f.gate.resolve();
+            },
+          };
+        };
+        const evaluated = [];
         const guard = emulatedGuard(
-          { ...browser, originReadFor: fault.read },
+          { ...browser, originReadFor: fault.read, failedChildGeneration: fault.generation },
           {
             protectedOrigins: catalog.protectedOrigins,
             originReadFault: true,
+            failedChildAudit: (a) => evaluated.push(a),
             captureBlanking: blanking,
             admitProtectedNavigation: true,
           }
@@ -140,10 +213,12 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
             client: guard.client,
             unguarded: browser.unguarded,
             targets,
-            fixture: { ...fixture, childOriginRead: fault.inject },
+            fixture: { ...fixture, childOriginRead: fault.inject, childReplyFence },
             capabilities: {
               originReadFault: true,
               captureBlanking: blanking,
+              childReplyFence: true,
+              browserContexts: true,
               browserSession: true,
             },
             rowTimeoutMs: 24000,
@@ -159,14 +234,26 @@ test('failed child preserves root capabilities and isolates DOM, AX and pixels i
             dom: 'domProjected',
             ax: 'axProjected',
             sticky: 'released',
+            'canary-sop': 'passed',
+            'drop-input': 'passed',
           }[mutant];
           if (field) assert.equal(row.observations.guarded[field], false, JSON.stringify(row));
+          if (!mutant && mode === 'sibling')
+            assert.ok(
+              evaluated.some(
+                (a) => a.method === 'Runtime.evaluate' && a.filter === 'rootRemote' && a.mixed
+              ),
+              'the engine admitted the ordinary root evaluate on a genuinely mixed page'
+            );
         } finally {
+          for (const f of fences.values()) f.gate.resolve();
           await guard.stop();
+          for (const [conn, send] of saved) conn.send = send;
         }
       });
     }
   } finally {
+    await isolated?.close();
     await browser?.close();
     await fixture.close();
   }

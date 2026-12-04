@@ -325,6 +325,61 @@ for (const name of ['refuseIframeReads', 'overblockOrdinaryFrames', 'ancestorRul
   });
 }
 
+for (const workerRules of [false, true])
+  test(
+    'a failed iframe target stays discoverable and attachable with sealed content, worker rules=' +
+      workerRules,
+    async () => {
+      const browser = nestedFake(),
+        ordinary = 'https://ordinary.example.test';
+      const { targetId: root } = await browser.unguarded.send('Target.createTarget', {
+        url: ordinary + '/oopif-srcdoc?n=failed-read',
+      });
+      const id = (await browser.unguarded.send('Target.getTargets')).targetInfos.find(
+        (t) => t.parentId === root
+      ).targetId;
+      const send = browser.unguarded.send;
+      let unreadable = true;
+      browser.unguarded.send = async (m, p, s) => {
+        if (m === 'Runtime.evaluate' && p.expression === 'self.origin' && unreadable)
+          throw Error('fixture origin read failed');
+        const out = await send(m, p, s);
+        if (out.frameTree?.frame?.url === 'about:srcdoc')
+          out.frameTree.frame.loaderId = 'child-loader';
+        return out;
+      };
+      const guard = emulatedGuard(browser, {
+        protectedOrigins: catalog.protectedOrigins,
+        workerRules,
+      });
+      try {
+        const list = await guard.client.send('Target.getTargets', {});
+        const shown = list.targetInfos.find((t) => t.targetId === id);
+        assert.equal(shown?.url, ordinary);
+        assert.equal(shown?.title, ordinary);
+        const { sessionId } = await guard.client.send('Target.attachToTarget', {
+          targetId: id,
+          flatten: true,
+        });
+        assert.deepEqual(await guard.client.send('Runtime.enable', {}, sessionId), {});
+        await assert.rejects(
+          guard.client.send('Runtime.evaluate', { expression: 'location.href' }, sessionId),
+          /slicc: refused/
+        );
+        unreadable = false;
+        const released = await guard.client.send('Target.getTargetInfo', { targetId: id });
+        assert.equal(released.targetInfo.url, 'about:srcdoc');
+        assert.equal(
+          (await guard.client.send('Runtime.evaluate', { expression: 'location.href' }, sessionId))
+            .result.value,
+          'about:srcdoc'
+        );
+      } finally {
+        await guard.stop();
+      }
+    }
+  );
+
 test('the same iframe target follows its current own origin, including absent or opaque evidence', async () => {
   const browser = nestedFake();
   const page = await browser.unguarded.send('Target.createTarget', {

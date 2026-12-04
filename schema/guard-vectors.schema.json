@@ -150,6 +150,7 @@
         "stockPlaywright": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
         "sealedTreeReplay": { "type": "string", "minLength": 1 },
+        "childReplyFence": { "type": "string", "minLength": 1 },
         "captureBlanking": {
           "type": "string",
           "minLength": 1,
@@ -260,6 +261,7 @@
         "originReadFault",
         "sealedTreeReplay",
         "captureBlanking",
+        "childReplyFence",
         "stockPuppeteer",
         "stockPlaywright",
         "persistentSubscriptions",
@@ -699,8 +701,37 @@
           "additionalProperties": false,
           "required": ["failedChild", "as", "requires"],
           "properties": {
-            "failedChild": { "enum": ["isolate", "sibling", "release"] },
-            "requires": { "const": ["originReadFault"] },
+            "failedChild": {
+              "enum": [
+                "isolate",
+                "sibling",
+                "release",
+                "events",
+                "downloads",
+                "emulation",
+                "targets",
+                "queries",
+                "properties",
+                "text-input",
+                "same-origin",
+                "same-origin-srcdoc",
+                "cross-origin",
+                "clip",
+                "cast-before",
+                "mid-screenshot",
+                "added-screenshot",
+                "mid-pdf",
+                "mid-dom",
+                "mid-cast-start"
+              ]
+            },
+            "requires": {
+              "enum": [
+                ["originReadFault"],
+                ["originReadFault", "childReplyFence"],
+                ["originReadFault", "browserContexts"]
+              ]
+            },
             "as": { "$ref": "#/$defs/name" }
           }
         },

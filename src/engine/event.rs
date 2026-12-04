@@ -135,6 +135,18 @@ impl Engine {
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
         );
+        if let Some(scoped) = page.child_page(&f.page, c) {
+            return self.event(&DispatchFacts {
+                page: scoped,
+                ..f.clone()
+            });
+        }
+        if f.method == "Page.screencastFrame"
+            && bool_at(&c["observed"], "failedChild")
+            && !page.failed_child_present()
+        {
+            return Ok(Event::Drop);
+        }
         let private_pause = f.method == "Debugger.paused"
             && (bool_at(c, "guardPrivate") || super::client_tools::private_reference(p, c));
         let withhold = || {
@@ -189,9 +201,15 @@ impl Engine {
             f.method.as_str(),
             "Target.attachedToTarget" | "Target.detachedFromTarget"
         );
+        let sealed_notice = matches!(
+            f.method.as_str(),
+            "Target.attachedToTarget" | "Target.targetCreated" | "Target.targetInfoChanged"
+        ) && text(&p["targetInfo"], "targetId")
+            .is_some_and(|id| page.failed_target(id));
         if page.protected_root()
             || page.hidden_session(c)
             || (routed_child
+                && !sealed_notice
                 && [
                     &c["child"]["targetId"],
                     &c["child"]["frameId"],
@@ -200,7 +218,7 @@ impl Engine {
                 ]
                 .into_iter()
                 .filter_map(Value::as_str)
-                .any(|id| page.hidden_child_id(id)))
+                .any(|id| page.hidden_child_id(id) || page.covered_target(id)))
             || bool_at(c, "guardPrivate")
             || super::client_tools::private_reference(p, c)
             || f.method == "Profiler.preciseCoverageDeltaUpdate"
@@ -238,6 +256,62 @@ impl Engine {
             {
                 return Ok(withhold());
             }
+        }
+        if page.failed_child_present()
+            && p["targetInfo"]["type"] == "iframe"
+            && text(&p["targetInfo"], "targetId")
+                .and_then(|id| page.target_frame(id))
+                .is_none()
+        {
+            return Ok(Event::Drop);
+        }
+        if sealed_notice {
+            if !proof.current()
+                || (routed_child
+                    && !(same(&c["child"], p, "sessionId")
+                        && c["child"]["parentSessionId"] == c["sessionId"]
+                        && same(c, &c["child"], "revision")
+                        && same(&c["child"], &p["targetInfo"], "targetId")
+                        && c["child"]["state"] == "attached"
+                        && page
+                            .target_frame(text(&p["targetInfo"], "targetId").unwrap_or_default())
+                            .is_some_and(|placed| {
+                                text(&c["child"], "frameId") == Some(placed.facts.id.as_str())
+                                    && text(&c["child"], "loaderId").is_some_and(|id| {
+                                        Some(id) == placed.facts.loader_id.as_deref()
+                                    })
+                            })
+                        && c["child"]["visibility"] == "public"))
+            {
+                return Ok(Event::Drop);
+            }
+            let Some(info) = page.failed_metadata(&p["targetInfo"]) else {
+                return Ok(Event::Drop);
+            };
+            let mut params = serde_json::json!({"targetInfo":info});
+            if routed_child {
+                params["sessionId"] = p["sessionId"].clone();
+                if let Some(wait) = p["waitingForDebugger"].as_bool() {
+                    params["waitingForDebugger"] = wait.into();
+                }
+            }
+            return Ok(Event::Rewrite { params });
+        }
+        if (page.failed_child_present() || bool_at(&c["observed"], "failedChild"))
+            && (["Log.", "Console."].iter().any(|d| f.method.starts_with(d))
+                || f.method == "Runtime.consoleAPICalled"
+                || [
+                    &p["frameId"],
+                    &p["frame"]["id"],
+                    &p["targetInfo"]["targetId"],
+                    &p["targetId"],
+                    &c["frame"]["frameId"],
+                ]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .any(|id| page.hidden_child_id(id) || page.covered_target(id)))
+        {
+            return Ok(withhold());
         }
         let container = match f.method.split_once('.') {
             Some(("Page", _)) => Some("frame"),
@@ -325,7 +399,12 @@ impl Engine {
                 },
             );
         }
-        if !page.needs_projection() {
+        if !page.needs_projection()
+            || (!mixed
+                && !page.root_sealed()
+                && (routed_child
+                    || (proof.ordinary_root_event(&f.method, p) && self.event_urls(p))))
+        {
             if recovery_pause {
                 return Ok(Event::Rewrite {
                     params: proof.projected_recovery(p, f.method == "Fetch.authRequired"),
@@ -485,6 +564,7 @@ impl Engine {
                     observed: Some(Observation {
                         revision: f.page.revision.clone().unwrap_or_default(),
                         mixed,
+                        failed_child: bool_at(&c["observed"], "failedChild"),
                     }),
                     addressed: c.clone(),
                 })?;

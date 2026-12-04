@@ -1637,6 +1637,8 @@ class Execution {
           ordinary: this.vars.ordinary,
           seven: this.vars.seven,
           mode: step.failedChild,
+          browserContextId: this.vars.context,
+          cross: this.options.targets?.cross,
           fixture: this.options.fixture,
           side: this.side,
           blanking: declared('captureBlanking', this.options.capabilities),

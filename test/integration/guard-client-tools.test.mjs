@@ -68,6 +68,12 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
       const send = (m, p = {}) => transport.send(m, p, s);
       if (mode.endsWith('-redirect') && ['CSS.enable', 'Debugger.enable'].includes(method))
         await send('Network.enable');
+      if (
+        method === 'Runtime.addBinding' &&
+        !params.executionContextId &&
+        !params.executionContextName
+      )
+        throw Error('slicc: refused: target-wide registration');
       if (method === 'Page.addScriptToEvaluateOnNewDocument' && !mutant) {
         const options = { hook: hex(), secret: hex() };
         closeHook = await installPrivateHook({
@@ -125,6 +131,22 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
     },
   };
 }
+
+test('the startup fixture refuses both target-wide binding forms without forwarding either', async () => {
+  const guard = localFixtureGuard(
+    { send: () => assert.fail('unexpected forward') },
+    {},
+    {},
+    'sealed',
+    false
+  );
+  for (const scope of [{}, { executionContextName: '' }])
+    await assert.rejects(
+      guard.client.send('Runtime.addBinding', { name: 'sample', ...scope }),
+      /slicc: refused/
+    );
+  await guard.close();
+});
 
 test('undeclared client tools skip before any browser command', async () => {
   const client = {

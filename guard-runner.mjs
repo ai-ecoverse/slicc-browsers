@@ -503,6 +503,7 @@ class Execution {
     this.named = new Map();
     this.eventMarks = new Map();
     this.processed = new Set();
+    this.forwardStart = this.client.forwarded?.length;
     this.eventStart = this.client.events.length;
     this.actionEventStart = this.eventStart;
     this.requestStart = undefined;
@@ -2404,13 +2405,18 @@ class Execution {
 
   forwardedCheck(name, check, want) {
     const ledger = this.actor().forwarded;
-    if (!Array.isArray(ledger)) {
+    if (
+      !Array.isArray(ledger) ||
+      this.forwardStart === undefined ||
+      ledger.length < this.forwardStart
+    ) {
       if (want === undefined) return false;
       this.incomplete.push(`${name}: forwarding audit unavailable`);
       return 'incomplete';
     }
     const c = expand(check, this.vars);
-    const call = [...ledger]
+    const call = ledger
+      .slice(this.forwardStart)
       .reverse()
       .find(
         (entry) => entry.method === c.forwarded.method && matches(entry, c.forwarded.where ?? {})

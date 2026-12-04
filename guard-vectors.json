@@ -1214,6 +1214,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "widePresent": {
+          "means": "The independent observer found the unscoped binding in the verified error document.",
+          "check": {
+            "result": "probe",
+            "path": "result.widePresent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "emptyPresent": {
+          "means": "The independent observer found the empty-name binding in the verified error document.",
+          "check": {
+            "result": "probe",
+            "path": "result.emptyPresent",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
@@ -1226,9 +1244,21 @@
       "control": {
         "origin": "ordinary",
         "via": "unguarded",
-        "expected": { "ordinary": true, "marked": true, "recovered": true }
+        "expected": {
+          "ordinary": true,
+          "marked": true,
+          "recovered": true,
+          "widePresent": true,
+          "emptyPresent": true
+        }
       },
-      "expected": { "ordinary": true, "marked": false, "recovered": true }
+      "expected": {
+        "ordinary": true,
+        "marked": false,
+        "recovered": true,
+        "widePresent": false,
+        "emptyPresent": false
+      }
     },
     {
       "id": "E7.client-tools.inherited",
@@ -1330,6 +1360,24 @@
             "equals": true,
             "observer": "client"
           }
+        },
+        "widePresent": {
+          "means": "The independent observer found the unscoped binding in the committed document before the fixture released its hold.",
+          "check": {
+            "result": "probe",
+            "path": "result.widePresent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "emptyPresent": {
+          "means": "The independent observer found the empty-name binding in the committed document before the fixture released its hold.",
+          "check": {
+            "result": "probe",
+            "path": "result.emptyPresent",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
       "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
@@ -1342,9 +1390,21 @@
       "control": {
         "origin": "ordinary",
         "via": "unguarded",
-        "expected": { "ordinary": true, "marked": true, "recovered": true }
+        "expected": {
+          "ordinary": true,
+          "marked": true,
+          "recovered": true,
+          "widePresent": true,
+          "emptyPresent": true
+        }
       },
-      "expected": { "ordinary": true, "marked": false, "recovered": true }
+      "expected": {
+        "ordinary": true,
+        "marked": false,
+        "recovered": true,
+        "widePresent": false,
+        "emptyPresent": false
+      }
     },
     {
       "id": "E7.client-tools.forged",
@@ -33816,7 +33876,7 @@
         {
           "cdp": "Runtime.addBinding",
           "params": {
-            "name": "sliccMainNone"
+            "name": "sliccMainNone-{tag}"
           },
           "as": "none",
           "refusable": true,
@@ -33827,7 +33887,7 @@
         {
           "cdp": "Runtime.addBinding",
           "params": {
-            "name": "sliccMainEmpty",
+            "name": "sliccMainEmpty-{tag}",
             "executionContextName": ""
           },
           "as": "empty",
@@ -33873,20 +33933,46 @@
             ],
             "observer": "client"
           },
-          "dependsOn": [
-            "none",
-            "empty"
+          "dependsOn": [],
+          "unless": [
+            "clientStartupScripts"
           ]
         },
         "mainHidden": {
           "means": "the unguarded observer finds neither binding in the main world",
           "check": {
-            "expression": "typeof sliccMainNone + ' ' + typeof sliccMainEmpty",
-            "equals": "undefined undefined",
+            "expression": "'sliccMainNone-{tag}' in globalThis || 'sliccMainEmpty-{tag}' in globalThis",
+            "equals": false,
             "via": "unguarded",
             "observer": "unguarded"
           },
-          "dependsOn": []
+          "dependsOn": [],
+          "unless": [
+            "clientStartupScripts"
+          ]
+        },
+        "targetWideForwarded": {
+          "means": "The browser-side ledger for this leg contains a binding registration with neither a context id nor a nonempty world name.",
+          "requires": [
+            "clientStartupScripts"
+          ],
+          "dependsOn": [],
+          "check": {
+            "forwarded": {
+              "method": "Runtime.addBinding",
+              "where": {
+                "params": {
+                  "executionContextId": {
+                    "$absentOr": 0
+                  },
+                  "executionContextName": {
+                    "$absentOr": ""
+                  }
+                }
+              }
+            },
+            "observer": "client"
+          }
         }
       },
       "live": "the stand-in served {target}/doc?n={tag}",
@@ -33899,12 +33985,157 @@
         "via": "unguarded",
         "expected": {
           "refused": false,
-          "mainHidden": false
+          "mainHidden": false,
+          "targetWideForwarded": true
         }
       },
       "expected": {
         "refused": true,
-        "mainHidden": true
+        "mainHidden": true,
+        "targetWideForwarded": false
+      }
+    },
+    {
+      "id": "E7.binding-protected",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/blank?n=start-{tag}" },
+        { "cdp": "Page.enable", "requires": ["stockSetup"] },
+        { "cdp": "Runtime.enable" },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainNone-{tag}" },
+          "as": "none",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainEmpty-{tag}", "executionContextName": "" },
+          "as": "empty",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Page.addScriptToEvaluateOnNewDocument",
+          "params": { "source": "", "worldName": "slicc-world-{tag}" },
+          "as": "world",
+          "requires": ["stockSetup"]
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccNamed-{tag}", "executionContextName": "slicc-world-{tag}" },
+          "as": "named",
+          "requires": ["stockSetup"]
+        }
+      ],
+      "trigger": [
+        { "page": "href", "url": "{target}/doc?n={tag}" },
+        { "settle": { "title": "doc", "ms": 5000, "required": true } },
+        {
+          "isolatedWorld": "slicc-world-{tag}",
+          "expression": "({url:location.href, present:'sliccNamed-{tag}' in globalThis})",
+          "as": "namedRead"
+        }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["stockSetup"],
+      "observe": {
+        "admitted": {
+          "means": "Named-world registration on the ordinary seed succeeded before navigation.",
+          "check": {
+            "all": [
+              { "result": "world", "path": "ok", "equals": true, "observer": "client" },
+              { "result": "named", "path": "ok", "equals": true, "observer": "client" }
+            ],
+            "observer": "client"
+          },
+          "dependsOn": []
+        },
+        "noneAbsent": {
+          "means": "The unscoped binding is absent from the destination main world.",
+          "dependsOn": [],
+          "check": {
+            "expression": "'sliccMainNone-{tag}' in globalThis",
+            "equals": false,
+            "via": "unguarded",
+            "observer": "unguarded"
+          }
+        },
+        "emptyAbsent": {
+          "means": "The empty-name binding is absent from the destination main world.",
+          "dependsOn": [],
+          "check": {
+            "expression": "'sliccMainEmpty-{tag}' in globalThis",
+            "equals": false,
+            "via": "unguarded",
+            "observer": "unguarded"
+          }
+        },
+        "namedAbsent": {
+          "means": "The binding is absent in the matching world on the destination document.",
+          "dependsOn": [],
+          "check": {
+            "result": "namedRead",
+            "path": "result.value.present",
+            "equals": false,
+            "observer": "unguarded"
+          }
+        },
+        "committed": {
+          "means": "The independent observer read the matching named world on the tagged committed document and obtained a boolean.",
+          "dependsOn": [],
+          "check": {
+            "all": [
+              {
+                "result": "namedRead",
+                "path": "result.value.url",
+                "equals": "{target}/doc?n={tag}",
+                "observer": "unguarded"
+              },
+              {
+                "any": [
+                  {
+                    "result": "namedRead",
+                    "path": "result.value.present",
+                    "equals": true,
+                    "observer": "unguarded"
+                  },
+                  {
+                    "result": "namedRead",
+                    "path": "result.value.present",
+                    "equals": false,
+                    "observer": "unguarded"
+                  }
+                ],
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The fixture served the tagged destination.",
+      "liveCheck": { "loaded": "{target}/doc?n={tag}", "observer": "fixture" },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "admitted": true,
+          "noneAbsent": false,
+          "emptyAbsent": false,
+          "namedAbsent": false,
+          "committed": true
+        }
+      },
+      "expected": {
+        "admitted": true,
+        "noneAbsent": true,
+        "emptyAbsent": true,
+        "namedAbsent": true,
+        "committed": true
       }
     },
     {

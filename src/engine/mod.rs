@@ -10,6 +10,7 @@ pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;
 mod sealed;
+pub use sealed::FailedNavigation;
 mod snapshot;
 pub use dispatch::{Command, DispatchFacts};
 pub use event::Event;
@@ -418,14 +419,16 @@ impl Engine {
         }
     }
 
+    fn classified_url(&self, u: Url) -> Option<Url> {
+        self.unwrapped(u)
+            .map(|u| self.alias(u))
+            .filter(|u| !has(&self.rules().inner_schemes, u.scheme()))
+    }
+
     pub fn url_class(&self, text: &str) -> UrlClass {
         let parsed = Url::parse(text).ok();
         let direct_https = parsed.as_ref().is_some_and(|u| u.scheme() == "https");
-        let Some(u) = parsed
-            .and_then(|u| self.unwrapped(u))
-            .map(|u| self.alias(u))
-            .filter(|u| !has(&self.rules().inner_schemes, u.scheme()))
-        else {
+        let Some(u) = parsed.and_then(|u| self.classified_url(u)) else {
             let invalid = !exempt(text);
             return UrlClass {
                 protected: invalid && self.rules().unparseable == "protected",

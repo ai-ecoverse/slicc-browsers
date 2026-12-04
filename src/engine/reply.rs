@@ -181,7 +181,27 @@ impl Tree<'_, '_> {
             }
             return Some(children);
         }
-        let mut out = if placed.class.sealed {
+        let mut out = if placed.class.sealed
+            && parent.is_none()
+            && !f.url.is_empty()
+            && f.url == self.engine.rules().error_page.url
+        {
+            let failed = f.unreachable_url.as_deref()?;
+            if f.security_origin
+                .as_deref()
+                .is_some_and(|s| s != super::sealed::ERROR_ORIGIN)
+                || !self.engine.error_root_matches(frame, id, loader, failed)
+            {
+                return None;
+            }
+            json!({"frame": {
+                "id": id,
+                "loaderId": loader,
+                "url": f.url,
+                "securityOrigin": super::sealed::ERROR_ORIGIN,
+                "unreachableUrl": self.engine.failed_origin(failed)?
+            }})
+        } else if placed.class.sealed {
             let url = if parent.is_none() {
                 placed.origin()
             } else if f.url == self.engine.rules().error_page.url {

@@ -28265,7 +28265,7 @@
           }
         },
         "frameTreeProjected": {
-          "means": "The raw control sees the tagged failed URL. The guarded frame tree identifies the same root and loader, with origin-only URLs and no document fields.",
+          "means": "The raw control sees the tagged failed URL. The guarded tree preserves the error URL, opaque security origin, root and loader. Only the failed origin remains; document fields are absent.",
           "check": {
             "result": "sealedTree",
             "path": "result.frameTreeProjected",

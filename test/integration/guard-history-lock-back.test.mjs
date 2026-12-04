@@ -65,6 +65,7 @@ async function row(scenario) {
   browser.commits.push((tab) => {
     if (tab !== browser.tabOf(guardedSession) || !tab.url.startsWith(seven)) return;
     if (scenario === 'early content') deliver(css, {});
+    if (scenario === 'early unparsed') deliver('Network.loadingFinished');
     if (scenario === 'early origin')
       deliver('Network.requestWillBeSent', {
         frameId: tab.frame.id,
@@ -149,6 +150,7 @@ test('the ordinary window resizes and delivers two parameterless CSS events befo
 for (const [scenario, causes, method, when] of [
   ['early content', ['content-event'], css, 'before'],
   ['early origin', ['page-network-origin'], 'Network.requestWillBeSent', 'before'],
+  ['early unparsed', ['page-network-unparsed'], 'Network.loadingFinished', 'before'],
   ['late content', ['measured-content', 'content-event'], css, 'after'],
   ['late network', ['page-network-after-commit'], 'Network.loadingFinished', 'after'],
   ['target info', ['target-info'], 'Target.targetInfoChanged', 'before'],

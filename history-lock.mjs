@@ -175,7 +175,9 @@ function disclosure(e, session, targetId, origin, after) {
       : 'content-event';
   if (e.method.startsWith('Page.') || e.method.startsWith('Network.')) {
     if (after) return 'page-network-after-commit';
-    if (JSON.stringify(e.params)?.includes(origin)) return 'page-network-origin';
+    const params = JSON.stringify(e.params);
+    if (params === undefined) return 'page-network-unparsed';
+    if (params.includes(origin)) return 'page-network-origin';
   }
 }
 

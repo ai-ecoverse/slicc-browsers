@@ -21,6 +21,7 @@ const fresh = () => ({
   stockEvaluate: 'not-run',
   operations: { evaluate: 'not-run', click: 'not-run', fill: 'not-run', upload: 'not-run' },
   setupRoutes: [],
+  pagePremise: null,
   overflow: false,
 });
 export function auditDecision(audit, phase, method, p, state, decision) {
@@ -149,6 +150,7 @@ export function rootTrace() {
         'observer-attach',
         'renderer-tree',
         'renderer-tree-ok',
+        'tab-forward',
         'forward',
       ].includes(phase)
     )
@@ -373,6 +375,19 @@ export function rootTrace() {
         client: wrapped,
         rootContextDelivered: delivered,
         rootSelection: selection,
+        pagePremise: (x) => {
+          stage.pagePremise = {
+            candidates: x.candidates,
+            publicTargets: x.publicTargets,
+            sessions: x.sessions,
+            urlBound: x.urlBound,
+            pageEnabled: x.pageEnabled,
+            runtimeEnabled: x.runtimeEnabled,
+            treeBound: x.treeBound,
+            realmBound: x.realmBound,
+            overflow: x.overflow,
+          };
+        },
       });
       stage.factory = 'connected';
       const page = new Proxy(stock.page, {

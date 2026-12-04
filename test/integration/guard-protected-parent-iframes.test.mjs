@@ -18,7 +18,7 @@ const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
-function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling } = {}) {
+function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical = false } = {}) {
   const tabs = new Map();
   const sessions = new Map();
   const connections = [];
@@ -106,6 +106,24 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling } = {}) {
     await tick();
     if (sessionId && !sessions.has(sessionId))
       throw new Error(`Session with given id not found: ${sessionId}`);
+    const owner = tabs.get(sessions.get(sessionId));
+    if (physical && owner?.type === 'tab' && method === 'Page.getFrameTree')
+      throw Object.assign(Error('fixture tab has no Page domain'), { cdp: { code: -32601 } });
+    if (physical && method === 'Target.setAutoAttach' && params.autoAttach) {
+      const selected = !sessionId
+        ? [...tabs.values()].filter((t) => t.type === 'tab')
+        : owner?.type === 'tab'
+          ? [...tabs.values()].filter((t) => t.parentId === owner.targetId)
+          : [];
+      for (const t of selected)
+        await handle(
+          conn,
+          'Target.attachToTarget',
+          { targetId: t.targetId, flatten: true },
+          sessionId
+        );
+      return {};
+    }
     if (method === 'Target.setDiscoverTargets') {
       conn.discover = Boolean(params.discover);
       return {};
@@ -123,6 +141,16 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling } = {}) {
         },
         children: [],
       };
+      if (physical) {
+        const shell = [...tabs.values()].find((t) => t.type === 'tab') ?? {
+          type: 'tab',
+          targetId: 'fixture-tab',
+          url: tab.url,
+          title: '',
+        };
+        tabs.set(shell.targetId, shell);
+        tab.parentId = shell.targetId;
+      }
       tabs.set(tab.targetId, tab);
       discover('Target.targetCreated', tab);
       if (/\/oopif-nest\?/.test(tab.url)) {
@@ -214,6 +242,56 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling } = {}) {
     unguarded: connect(),
   };
 }
+
+test('ordinary stock tab startup measures the tab route, not a renderer, and keeps private page notices withheld', {
+  timeout: 4500,
+}, async () => {
+  const browser = nestedFake({ rootLoader: 'root-loader', physical: true }),
+    raw = browser.unguarded,
+    ordinary = 'https://ordinary.test/fixture';
+  const page = (await raw.send('Target.createTarget', { url: ordinary })).targetId;
+  const hidden = (await raw.send('Target.createTarget', { url: 'https://seven.sliccy.ai/fixture' }))
+    .targetId;
+  const routes = [],
+    original = raw.send.bind(raw);
+  raw.send = async (m, p, s) => {
+    if (m === 'Page.getFrameTree' && s) {
+      const info = (await original('Target.getTargetInfo', {}, s)).targetInfo;
+      if (info.type === 'tab') routes.push('renderer-read');
+    }
+    return original(m, p, s);
+  };
+  const guard = emulatedGuard(browser, {
+    protectedOrigins: catalog.protectedOrigins,
+    originReadFault: true,
+  });
+  const auto = { autoAttach: true, flatten: true, waitForDebuggerOnStart: true, filter: [{}] };
+  try {
+    assert.deepEqual(await guard.client.send('Target.setAutoAttach', auto), {});
+    const tab = (
+      await guard.client.waitEvent(
+        (e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.type === 'tab',
+        1000
+      )
+    ).params.sessionId;
+    assert.deepEqual(await guard.client.send('Target.setAutoAttach', auto, tab), {});
+    assert.deepEqual(await guard.client.send('Runtime.runIfWaitingForDebugger', {}, tab), {});
+    const event = await guard.client.waitEvent(
+      (e) => e.method === 'Target.attachedToTarget' && e.params.targetInfo?.targetId === page,
+      1000
+    );
+    assert.equal(event.sessionId, tab);
+    browser.client.events.push({ method: 'Page.loadEventFired', params: { timestamp: 4742 } });
+    await guard.client.waitEvent((e) => e.params?.timestamp === 4742, 1000);
+    assert.equal(
+      guard.client.events.some((e) => e.params?.targetInfo?.targetId === hidden),
+      false
+    );
+    assert.deepEqual(routes, []);
+  } finally {
+    await guard.stop();
+  }
+});
 
 for (const workerRules of [false, true])
   for (const order of ['reply-first', 'notice-first'])

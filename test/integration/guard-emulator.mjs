@@ -7,16 +7,19 @@ import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
 import {
   bindReply,
   bounded,
+  checkedTabStartup,
   deferAttachNotice,
   firstAttachNotice,
   foreignPlacement,
   guardedRoutes,
   noteSession,
   preserveReply,
+  publishedTab,
   readyAttachNotices,
   recordedReply,
   recordRoute,
   releaseRoute,
+  tabStartup,
 } from './failed-child-placement.mjs';
 import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
@@ -835,7 +838,7 @@ function emulatedGuardPlain(browser, options = {}) {
   const shields = new Map();
   const readyShields = new Map();
   const sessions = new Map();
-  const tabSessions = new Set();
+  const tabSessions = new Map();
   const privateTabPages = new Set();
   const leakedSessions = new Set();
   const frames = new Map();
@@ -1338,6 +1341,7 @@ function emulatedGuardPlain(browser, options = {}) {
         if ((!mentions(event) || admitPause) && !hidden(event))
           for (const packet of packets) {
             const exposed = sanitize(packet);
+            publishedTab(tabSessions, sessions, client, raw, exposed);
             recovery.published(exposed);
             messages.push(JSON.stringify(exposed));
             events.push(exposed);
@@ -1352,7 +1356,8 @@ function emulatedGuardPlain(browser, options = {}) {
         if (event.method !== 'Target.attachedToTarget') continue;
         const info = event.params.targetInfo;
         if (!noteSession(sessions, event)) continue;
-        if (info.type === 'tab') tabSessions.add(event.params.sessionId);
+        if (info.type === 'tab' && !tabSessions.has(event.params.sessionId))
+          tabSessions.set(event.params.sessionId, null);
         if (event.params.waitingForDebugger) children.add(event.params.sessionId);
         if (!pages.has(info.targetId) && !pages.has(info.openerId))
           foreign.add(event.params.sessionId);
@@ -1643,10 +1648,7 @@ function emulatedGuardPlain(browser, options = {}) {
         method === 'Target.attachToTarget' ||
         ((!options.closeProtected || options.refuseClose) && method === 'Target.closeTarget')) &&
       method !== 'Target.attachToTarget' &&
-      !(
-        tabSessions.has(sessionId) &&
-        (method === 'Target.setAutoAttach' || method === 'Runtime.runIfWaitingForDebugger')
-      ) &&
+      !tabStartup(tabSessions, sessionId, method) &&
       (await decision(targetId))
     )
       throw refusal('protected target');
@@ -1883,7 +1885,24 @@ function emulatedGuardPlain(browser, options = {}) {
       method,
       forward ?? {},
       sessionId,
-      () => (mixed ? mixed.command(method, forward ?? {}, sessionId, send) : send()),
+      () =>
+        guardedRoutes(options) && tabStartup(tabSessions, sessionId, method)
+          ? checkedTabStartup(
+              tabSessions,
+              sessions,
+              browser,
+              catalog,
+              sessionId,
+              method,
+              forward ?? {},
+              () => {
+                options.stockRouteAudit?.(method, sessionId, 'tab-forward');
+                return send();
+              }
+            )
+          : mixed
+            ? mixed.command(method, forward ?? {}, sessionId, send)
+            : send(),
       catalog,
       options,
       sessions
@@ -2270,7 +2289,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     );
   };
   const contexts = new Set();
-  const tabSessions = new Set();
+  const tabSessions = new Map();
   const cutFrameSessions = new Set();
   const casting = new Set();
   const castStopped = new Set();
@@ -2628,6 +2647,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         if ((!mentions(event) || admitPause) && !hidden(event))
           for (const packet of packets) {
             const exposed = sanitize(packet);
+            publishedTab(tabSessions, sessions, client, raw, exposed);
             recovery.published(exposed);
             messages.push(JSON.stringify(exposed));
             events.push(exposed);
@@ -2649,7 +2669,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
             await client
               .send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
               .catch(() => {});
-          if (type === 'tab') tabSessions.add(event.params.sessionId);
+          if (type === 'tab' && !tabSessions.has(event.params.sessionId))
+            tabSessions.set(event.params.sessionId, null);
         }
         if (event.method !== 'Target.attachedToTarget') continue;
         const info = event.params.targetInfo;
@@ -3186,7 +3207,26 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       method,
       forward ?? {},
       sessionId,
-      () => (mixed ? mixed.command(method, forward ?? {}, sessionId, send) : send()),
+      () =>
+        options.resumeUnexposed &&
+        guardedRoutes(options) &&
+        tabStartup(tabSessions, sessionId, method)
+          ? checkedTabStartup(
+              tabSessions,
+              sessions,
+              browser,
+              catalog,
+              sessionId,
+              method,
+              forward ?? {},
+              () => {
+                options.stockRouteAudit?.(method, sessionId, 'tab-forward');
+                return send();
+              }
+            )
+          : mixed
+            ? mixed.command(method, forward ?? {}, sessionId, send)
+            : send(),
       catalog,
       options,
       sessions

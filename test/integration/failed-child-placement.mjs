@@ -65,6 +65,103 @@ export function retireRoute(sessions, id) {
 export const guardedRoutes = (o) =>
   Boolean(o.originReadFault || o.sealedChildren?.size || o.originReads?.unresolved);
 export const recordedReply = (r) => replyPins.has(r);
+export const tabStartup = (tabs, s, m) =>
+  tabs.has(s) && (m === 'Target.setAutoAttach' || m === 'Runtime.runIfWaitingForDebugger');
+export function publishedTab(tabs, sessions, client, raw, event) {
+  const sid = event.params?.sessionId,
+    info = event.params?.targetInfo;
+  if (
+    event.method !== 'Target.attachedToTarget' ||
+    info?.type !== 'tab' ||
+    !sid ||
+    event.sessionId ||
+    !sameInfo(info, raw.params?.targetInfo) ||
+    raw.params.sessionId !== sid ||
+    raw.sessionId
+  )
+    return;
+  const cursor = client.events.lastIndexOf(raw);
+  if (
+    cursor < 0 ||
+    (sessions.has(sid) && sessions.get(sid) !== info.targetId) ||
+    !noteSession(sessions, event)
+  )
+    return;
+  tabs.set(sid, { info: { ...info }, cursor: cursor + 1 });
+}
+export async function checkedTabStartup(tabs, sessions, browser, catalog, sid, m, p, forward) {
+  const r = tabs.get(sid);
+  if (!r || !tabStartup(tabs, sid, m) || !p || typeof p !== 'object' || Array.isArray(p))
+    throw refused();
+  const keys = (x, k) => Object.keys(x).every((key) => k.includes(key));
+  if (
+    m === 'Runtime.runIfWaitingForDebugger'
+      ? !keys(p, [])
+      : !(
+          keys(p, ['autoAttach', 'flatten', 'waitForDebuggerOnStart', 'filter']) &&
+          p.flatten === true &&
+          p.autoAttach === true &&
+          p.waitForDebuggerOnStart === true &&
+          (p.filter === undefined ||
+            (Array.isArray(p.filter) &&
+              p.filter.length <= 32 &&
+              p.filter.every(
+                (x) =>
+                  x &&
+                  typeof x === 'object' &&
+                  !Array.isArray(x) &&
+                  keys(x, ['type', 'exclude']) &&
+                  (x.type === undefined || typeof x.type === 'string') &&
+                  (x.exclude === undefined || typeof x.exclude === 'boolean')
+              )))
+        )
+  )
+    throw refused();
+  const url = URL.parse(r.info.url);
+  if (
+    !url ||
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    !catalog ||
+    catalog.url(r.info.url)
+  )
+    throw refused();
+  const target = r.info.targetId,
+    deadline = performance.now() + 1500,
+    fence = detachFence(browser.client, r.cursor, sid, undefined);
+  let cursor = r.cursor,
+    stable = true;
+  const current = () => {
+    const evs = browser.client.events;
+    while (stable && cursor < evs.length) {
+      const ev = evs[cursor++],
+        p = ev.params;
+      if (
+        (ev.method === 'Target.attachedToTarget' && p.sessionId === sid) ||
+        (ev.method === 'Target.targetDestroyed' && p.targetId === target) ||
+        (ev.method === 'Target.targetInfoChanged' &&
+          p.targetInfo?.targetId === target &&
+          !sameInfo(r.info, p.targetInfo))
+      )
+        stable = false;
+    }
+    return stable && tabs.get(sid) === r && sessions.get(sid) === target && fence();
+  };
+  const confirm = async () => {
+    if (!current()) throw refused();
+    const { targetInfo } = await bounded(deadline, () =>
+      browser.unguarded.send('Target.getTargetInfo', { targetId: target })
+    );
+    if (!current() || !sameInfo(r.info, targetInfo)) throw refused();
+  };
+  await confirm();
+  const result = await bounded(deadline, forward);
+  await confirm();
+  if (!result || typeof result !== 'object' || Array.isArray(result) || Object.keys(result).length)
+    throw refused();
+  return {};
+}
 export function bindReply(sessions, options, targetId, result) {
   const sid = result.sessionId;
   if (!recordedReply(result) && !guardedRoutes(options)) {

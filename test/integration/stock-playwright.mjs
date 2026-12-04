@@ -35,6 +35,7 @@ export async function connectPlaywright({
   rootContextDelivered,
   rootSelection,
   fixturePage,
+  pagePremise,
 }) {
   const evidence = fixturePage ? publishedStockPage(targetId, fixturePage) : undefined;
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -100,7 +101,9 @@ export async function connectPlaywright({
     rootSelection?.('browser-connected');
     if (evidence) {
       rootSelection?.('checking-published-page');
-      const selected = await evidence.select(browser);
+      const selected = await evidence.select(browser, pagePremise, (s) =>
+        client.send('Page.getFrameTree', {}, s)
+      );
       rootSelection?.('published-page-selected');
       return { ...selected, close, clean: async () => !errors.length };
     }

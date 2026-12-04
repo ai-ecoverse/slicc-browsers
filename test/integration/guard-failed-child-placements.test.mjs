@@ -5,12 +5,14 @@ import {
   beginAttach,
   bindReply,
   bounded,
+  checkedTabStartup,
   deferAttachNotice,
   discardLateReply,
   endAttach,
   foreignPlacement,
   measuredTree,
   noteSession,
+  publishedTab,
   readyAttachNotices,
   recordRoute,
   releaseRoute,
@@ -29,6 +31,61 @@ import { matchStockPage } from './stock-playwright.mjs';
 const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
 const until = () => performance.now() + 1000;
+test('tab startup uses only a current published root-level tab, existing setup shapes and an empty acknowledgment', async () => {
+  const tab = { type: 'tab', targetId: 'ordinary-tab', url: 'https://ordinary.test/doc' },
+    sid = 'tab-session',
+    s = new Map(),
+    tabs = new Map(),
+    client = { events: [] },
+    ev = { method: 'Target.attachedToTarget', params: { sessionId: sid, targetInfo: tab } },
+    reader = { send: async () => ({ targetInfo: tab }) },
+    browser = { client, unguarded: reader },
+    policy = { url: () => false };
+  let count = 0;
+  const call = (
+      m,
+      p,
+      run = async () => {
+        count++;
+        return {};
+      }
+    ) => checkedTabStartup(tabs, s, browser, policy, sid, m, p, run),
+    resume = 'Runtime.runIfWaitingForDebugger',
+    aa = 'Target.setAutoAttach',
+    shape = { autoAttach: true, flatten: true, waitForDebuggerOnStart: true };
+  await assert.rejects(call(resume, {}), /refused/);
+  client.events.push(ev);
+  publishedTab(tabs, s, client, ev, ev);
+  assert.deepEqual(await call(aa, shape), {});
+  assert.deepEqual(await call(resume, {}), {});
+  for (const [m, p] of [
+    ['Runtime.enable', {}],
+    [resume, { sessionId: 'other' }],
+    [aa, { ...shape, flatten: false }],
+    [aa, { ...shape, waitForDebuggerOnStart: false }],
+    [aa, { ...shape, filter: [{ type: 'page', other: 1 }] }],
+  ])
+    await assert.rejects(call(m, p), /refused/);
+  assert.equal(count, 2);
+  policy.url = () => true;
+  await assert.rejects(call(resume, {}), /refused/);
+  policy.url = () => false;
+  reader.send = async () => ({ targetInfo: { ...tab, type: 'page' } });
+  await assert.rejects(call(resume, {}), /refused/);
+  assert.equal(count, 2);
+  reader.send = async () => ({ targetInfo: tab });
+  await assert.rejects(
+    call(resume, {}, async () => ({ notAnAck: true })),
+    /refused/
+  );
+  await assert.rejects(
+    call(resume, {}, async () => {
+      client.events.push({ method: 'Target.detachedFromTarget', params: { sessionId: sid } });
+      return {};
+    }),
+    /refused/
+  );
+});
 test('stock page selection needs unique published page, session, loader and default realm evidence', async () => {
   const target = 'row-target',
     sid = 'row-session',

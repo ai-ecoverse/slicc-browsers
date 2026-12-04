@@ -172,14 +172,47 @@ export function publishedStockPage(targetId, root) {
       if (ticket) ticket.used = true;
     };
   }
-  async function select(browser) {
-    const pair = route(),
-      candidates = () =>
-        browser
-          .contexts()
-          .flatMap((c) => c.pages())
-          .filter((p) => !p.isClosed() && p.url() === root.url);
-    const found = candidates();
+  async function select(browser, observation, fetchTree) {
+    const candidates = () =>
+      browser
+        .contexts()
+        .flatMap((c) => c.pages())
+        .filter((p) => !p.isClosed() && p.url() === root.url);
+    const report = () => {
+      const rows = [...routes].filter(([, r]) => r.type === 'page' && r.target === targetId),
+        r = rows.length === 1 ? rows[0][1] : undefined;
+      observation?.({
+        candidates: Math.min(candidates().length, 2),
+        publicTargets: Math.min([...pages.values()].filter((u) => u === root.url).length, 2),
+        sessions: Math.min(rows.length, 2),
+        urlBound: pages.get(targetId) === root.url,
+        pageEnabled: !!r?.pageEnabled,
+        runtimeEnabled: !!r?.runtimeEnabled,
+        treeBound: !!same(r?.frame, root),
+        realmBound: !!r?.realm,
+        overflow,
+      });
+      return rows;
+    };
+    const rows = report(),
+      found = candidates();
+    if (
+      !route() &&
+      fetchTree &&
+      found.length === 1 &&
+      !overflow &&
+      rows.length === 1 &&
+      pages.get(targetId) === root.url &&
+      [...pages.values()].filter((u) => u === root.url).length === 1
+    ) {
+      const [sid, r] = rows[0];
+      if (!r.frame && r.pageEnabled && r.runtimeEnabled && r.realm && (await root.verify())) {
+        const receipt = request('Page.getFrameTree', {}, sid);
+        receipt(await fetchTree(sid));
+        report();
+      }
+    }
+    const pair = route();
     if (!pair || found.length !== 1) throw missing();
     const [sid, entry] = pair,
       page = found[0],

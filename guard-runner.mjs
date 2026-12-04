@@ -480,6 +480,8 @@ class Execution {
     this.sessions = {};
     this.cleanupEventStart = undefined;
     this.targets = [];
+    this.ownedTargets = clients.flight.ownedTargets = new Set();
+    this.unattributed = new Map();
     this.contexts = [];
     this.pending = [];
     this.errors = [];
@@ -966,13 +968,20 @@ class Execution {
     }
   }
 
-  ownsTarget(id, opener) {
+  ownsTarget(id, info) {
     if (!id || this.priorTargets?.has(id)) return false;
-    return (
-      Boolean(this.priorTargets) ||
-      this.targets.includes(id) ||
-      (Boolean(opener) && this.targets.includes(opener))
-    );
+    if (this.ownedTargets.has(id)) return true;
+    const opener = info?.openerId;
+    const scoped =
+      this.priorTargets &&
+      (String(info?.url ?? '').includes(this.vars.tag) ||
+        (this.childWhere &&
+          info?.browserContextId &&
+          this.contexts.includes(info.browserContextId) &&
+          this.childMatches(info)));
+    if (!this.ownedTargets.has(opener) && !scoped) return false;
+    this.ownedTargets.add(id);
+    return true;
   }
 
   async snapshotTargets() {
@@ -1056,7 +1065,7 @@ class Execution {
         event.method === 'Target.attachedToTarget' &&
         event.params?.waitingForDebugger &&
         event.params?.sessionId &&
-        this.ownsTarget(event.params.targetInfo?.targetId, event.params.targetInfo?.openerId)
+        this.ownsTarget(event.params.targetInfo?.targetId, event.params.targetInfo)
       )
         await outcome(
           this.client.send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
@@ -1068,7 +1077,7 @@ class Execution {
     const info = event.params.targetInfo;
     const child = event.params.sessionId;
     if (!info?.targetId || info.type === 'browser_ui') return;
-    const owned = this.ownsTarget(info.targetId, info.openerId);
+    const owned = this.ownsTarget(info.targetId, info);
     const paused = event.params.waitingForDebugger || this.tabSessions.has(event.sessionId);
     const workerRow = Boolean(this.spawnWorkerKind());
     if (this.expectWhere && !this.childWhere) {
@@ -1086,8 +1095,8 @@ class Execution {
     }
     const matched = !this.childWhere || this.childMatches(info);
     if (!owned) {
-      if (!this.priorTargets && matched && !this.incomplete.includes('target ownership unknown'))
-        this.incomplete.push('target ownership unknown');
+      if (matched && !this.priorTargets?.has(info.targetId))
+        this.unattributed.set(info.targetId, info);
       return;
     }
     const isTab = info?.type === 'tab';
@@ -1878,7 +1887,8 @@ class Execution {
     if (out.ok && out.result?.pageTargetId) this.targets.push(out.result.pageTargetId);
     if (out.ok && out.result?.workerTargetId) {
       this.vars.workerTarget = out.result.workerTargetId;
-      if (this.ownsTarget(out.result.workerTargetId)) this.targets.push(out.result.workerTargetId);
+      this.ownsTarget(out.result.workerTargetId, { url: out.result.workerUrl });
+      this.targets.push(out.result.workerTargetId);
     }
     if (out.ok && out.result?.workerUrl && this.side === 'control')
       this.clients.priorWorker = {
@@ -2182,7 +2192,8 @@ class Execution {
     }
     this.vars.rawTarget = found.targetId;
     this.vars.rawTargetUrl = found.url;
-    if (this.ownsTarget(found.targetId, found.openerId)) this.targets.push(found.targetId);
+    this.ownsTarget(found.targetId, found);
+    this.targets.push(found.targetId);
     this.classifyFirstListing(listing, found, spec.urlPrefix);
     return { found: true, targetId: found.targetId, type: found.type };
   }
@@ -3164,6 +3175,11 @@ class Execution {
   }
 
   async cleanupLeg() {
+    for (const [id, info] of this.unattributed) {
+      if (this.ownsTarget(id, info)) this.targets.push(id);
+      else if (!this.incomplete.includes('target ownership unknown'))
+        this.incomplete.push('target ownership unknown');
+    }
     await this.cleanupDomainCookies();
     if (this.discovering)
       await this.answered(this.client.send('Target.setDiscoverTargets', { discover: false }));
@@ -3214,7 +3230,7 @@ class Execution {
       from: this.eventStart,
       tag: this.vars.tag,
       targets: this.targets,
-      ownsTarget: (id) => this.ownsTarget(id),
+      ownsTarget: (id, info) => this.ownsTarget(id, info),
       attachSessions: [...this.attachSettings.keys()],
     });
     if (this.reader && this.reader !== this.client)
@@ -3225,7 +3241,7 @@ class Execution {
         from: this.readerEventStart,
         tag: this.vars.tag,
         targets: this.targets,
-        ownsTarget: (id) => this.ownsTarget(id),
+        ownsTarget: (id, info) => this.ownsTarget(id, info),
         attachSessions: [],
       });
     this.targets = [];
@@ -3395,11 +3411,11 @@ function boundFrameTree(rawSend, client, params, sessionId) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function tracked(client, calls, name) {
+function tracked(client, calls, name, flight) {
   if (!client || typeof client.send !== 'function') return client;
   let next = 0;
   const rawSend = client.send.bind(client);
-  const send = (method, params, sessionId) => {
+  const transmit = (method, params, sessionId) => {
     const id = ++next;
     calls.set(id, { name, method, session: sessionId, since: Date.now() });
     if (!client.__sliccOnSend && !client.__sliccBoundGetFrameTree) {
@@ -3435,6 +3451,15 @@ function tracked(client, calls, name) {
         }
       )
       .finally(() => calls.delete(id));
+  };
+  const send = (method, params, sessionId) => {
+    const owned = flight.ownedTargets;
+    const sent = transmit(method, params, sessionId);
+    if (method !== 'Target.createTarget') return sent;
+    return sent.then((result) => {
+      if (result?.targetId) owned.add(result.targetId);
+      return result;
+    });
   };
   return new Proxy(client, {
     get(base, key) {
@@ -3527,10 +3552,10 @@ function reportSlot(row, opts, alive) {
 async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const { target, variant } = job;
   const calls = new Map();
-  const client = tracked(made.client, calls, 'client');
-  const unguarded =
-    made.unguarded === made.client ? client : tracked(made.unguarded, calls, 'unguarded');
   const flight = { calls, leg: undefined, phase: undefined, step: undefined };
+  const client = tracked(made.client, calls, 'client', flight);
+  const unguarded =
+    made.unguarded === made.client ? client : tracked(made.unguarded, calls, 'unguarded', flight);
   const clients = { ...made, client, unguarded, flight };
   const scoped = available(job.vector, target, opts.targets);
   const vector = scoped.vector ?? job.vector;
@@ -3716,8 +3741,8 @@ async function renew(job, opts, set, slot, clients, renewed, health) {
   if (!fresh.unguarded || fresh.unguarded === fresh.client)
     return 'client exit: the fresh client has no independent unguarded observer';
   health.observers.set(factory.instance, fresh.unguarded);
-  clients.client = tracked(fresh.client, clients.flight.calls, 'client');
-  clients.unguarded = tracked(fresh.unguarded, clients.flight.calls, 'unguarded');
+  clients.client = tracked(fresh.client, clients.flight.calls, 'client', clients.flight);
+  clients.unguarded = tracked(fresh.unguarded, clients.flight.calls, 'unguarded', clients.flight);
   return undefined;
 }
 

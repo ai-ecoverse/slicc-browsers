@@ -177,6 +177,7 @@ for (const [parallel, kill, states] of [
 for (const snapshot of ['complete', 'unavailable', 'malformed', 'no observer'])
   test('stock Puppeteer target ownership replay: ' + snapshot, async () => {
     const keep = ['CBD3C676F10700CF00598FD7EB533739', 'F77271D5BEE57456F5A1FFBE6C08E463'];
+    if (snapshot === 'complete') keep.push('preexisting-now-tagged');
     const pages = new Set(keep),
       closed = [],
       resumed = [],
@@ -201,25 +202,28 @@ for (const snapshot of ['complete', 'unavailable', 'malformed', 'no observer'])
             return { targetId: created };
           }
           if (method === 'Fixture.stock') {
-            const emit = (targetId, openerId) =>
+            const emit = (targetId, openerId, url) =>
               events.push({
                 method: 'Target.attachedToTarget',
                 params: {
                   sessionId: 'S-' + targetId,
                   waitingForDebugger: true,
-                  targetInfo: { type: 'page', targetId, openerId },
+                  targetInfo: { type: 'page', targetId, openerId, url },
                 },
               });
-            for (const target of keep) emit(target);
+            for (const target of keep)
+              emit(
+                target,
+                undefined,
+                target === 'preexisting-now-tagged' ? p.taggedUrl : undefined
+              );
             if (pages.has('between-legs')) emit('between-legs');
             const popup = 'popup-' + seq;
             pages.add(popup);
             emit(popup, created);
-            if (snapshot === 'complete') {
-              const orphan = 'new-' + seq;
-              pages.add(orphan);
-              emit(orphan);
-            }
+            const orphan = 'new-' + seq;
+            pages.add(orphan);
+            emit(orphan, undefined, p.taggedUrl);
             return {};
           }
           if (method === 'Target.closeTarget') {
@@ -236,7 +240,13 @@ for (const snapshot of ['complete', 'unavailable', 'malformed', 'no observer'])
       ...vector('C8.stock-replay'),
       defaultContext: true,
       setup: [{ cdp: 'Target.createTarget', params: { url: 'about:blank' } }],
-      trigger: [{ cdp: 'Fixture.stock', as: 'tree' }],
+      trigger: [
+        {
+          cdp: 'Fixture.stock',
+          params: { taggedUrl: 'https://ordinary.test/?n={tag}' },
+          as: 'tree',
+        },
+      ],
       liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
     };
     const {
@@ -266,10 +276,11 @@ for (const snapshot of ['complete', 'unavailable', 'malformed', 'no observer'])
         .map((id) => 'S-' + id)
         .sort()
     );
-    assert.deepEqual([...pages].sort(), [...keep, 'between-legs'].sort());
+    const unknown = snapshot === 'complete' ? [] : ['new-1', 'new-2'];
+    assert.deepEqual([...pages].sort(), [...keep, 'between-legs', ...unknown].sort());
     assert.deepEqual(
       snapshots,
-      snapshot === 'no observer' ? [] : [keep, [...keep, 'between-legs']]
+      snapshot === 'no observer' ? [] : [keep, [...keep, ...unknown.slice(0, 1), 'between-legs']]
     );
     if (snapshot === 'complete')
       assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
@@ -280,6 +291,125 @@ for (const snapshot of ['complete', 'unavailable', 'malformed', 'no observer'])
         'guarded target ownership unknown',
       ]);
     }
+  });
+
+for (const typeFilter of [false, true])
+  test('simultaneous rows on one browser do not adopt each other’s targets: ' + typeFilter, {
+    timeout: 5000,
+  }, async () => {
+    const rows = ['A', 'B'].map((id) => ({
+      ...vector(id),
+      defaultContext: true,
+      setup: [
+        { cdp: 'Fixture.ready' },
+        ...(typeFilter ? [{ children: [], where: { type: 'page' } }] : []),
+        { cdp: 'Target.createTarget', params: { url: 'about:blank' } },
+      ],
+      trigger: [
+        { cdp: 'Fixture.attach', as: 'tree', params: { url: 'https://ordinary.test/?n={tag}' } },
+      ],
+      liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+    }));
+    const pages = new Set(),
+      clients = [],
+      closes = [],
+      resumes = [],
+      snapshots = [];
+    const gates = [0, 1].map(() => ({
+      ready: Promise.withResolvers(),
+      attached: Promise.withResolvers(),
+      count: 0,
+    }));
+    const execution = await run(
+      { ...set, vectors: rows, variants: { prompt: 0 } },
+      {
+        parallel: 2,
+        browserInstance: () => 'same-browser',
+        clientFactory: ({ slot, vector: { id } }) => {
+          let leg = -1;
+          const events = [];
+          clients[slot] = events;
+          const conn = {
+            events,
+            async send(method, p = {}, sid) {
+              if (method === 'Target.getTargets') {
+                snapshots.push([...pages]);
+                return { targetInfos: [...pages].map((targetId) => ({ targetId, type: 'page' })) };
+              }
+              if (method === 'Fixture.ready') {
+                const gate = gates[++leg];
+                if (++gate.count === 2) gate.ready.resolve();
+                await gate.ready.promise;
+              }
+              if (method === 'Target.createTarget') {
+                const targetId = id + leg;
+                pages.add(targetId);
+                return { targetId };
+              }
+              if (method === 'Fixture.attach') {
+                if (id === 'B') {
+                  const page = id + leg,
+                    popup = page + '-popup';
+                  pages.add(popup);
+                  for (const view of clients)
+                    for (const info of [
+                      { targetId: page, url: 'about:blank' },
+                      { targetId: popup, openerId: page, url: p.url },
+                    ])
+                      view.push({
+                        method: 'Target.attachedToTarget',
+                        params: {
+                          sessionId: 'S-' + info.targetId,
+                          waitingForDebugger: true,
+                          targetInfo: { type: 'page', ...info },
+                        },
+                      });
+                  gates[leg].attached.resolve();
+                }
+                await gates[leg].attached.promise;
+              }
+              if (method === 'Runtime.runIfWaitingForDebugger') resumes.push([id, sid]);
+              if (method === 'Target.closeTarget') {
+                closes.push([id, p.targetId]);
+                pages.delete(p.targetId);
+              }
+              return {};
+            },
+          };
+          return { client: conn, unguarded: conn };
+        },
+        fixture: { log: () => [] },
+        targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+        settleScale: 0.01,
+      }
+    );
+    assert.deepEqual(snapshots.slice(0, 2), [[], []]);
+    assert.equal(execution.results[0].guarded, 'incomplete');
+    assert.ok(execution.results[0].incomplete.includes('guarded target ownership unknown'));
+    assert.deepEqual(
+      [execution.results[1].control, execution.results[1].guarded, execution.results[1].live],
+      ['pass', 'pass', 'pass']
+    );
+    assert.deepEqual(
+      closes.sort(),
+      [0, 1]
+        .flatMap((i) => [
+          ['A', 'A' + i],
+          ['B', 'B' + i],
+          ['B', 'B' + i + '-popup'],
+        ])
+        .sort()
+    );
+    assert.deepEqual(
+      resumes.sort(),
+      [0, 1]
+        .flatMap((i) => [
+          ['B', 'S-B' + i],
+          ['B', 'S-B' + i + '-popup'],
+        ])
+        .sort()
+    );
+    assert.equal(pages.size, 0);
   });
 
 test('jobs serialized across two workers share the same physical browser death', async () => {

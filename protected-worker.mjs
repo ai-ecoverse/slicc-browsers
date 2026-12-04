@@ -234,7 +234,7 @@ export async function releasePersistentWorkerSessions({
   for (const event of events.slice(from)) {
     if (event.method !== 'Target.attachedToTarget') continue;
     const info = event.params?.targetInfo;
-    if (!types.has(info?.type) || !ownsTarget(info.targetId)) continue;
+    if (!types.has(info?.type) || !ownsTarget(info.targetId, info)) continue;
     const sessionId = event.params?.sessionId;
     if (!sessionId || seen.has(sessionId)) continue;
     seen.set(sessionId, info?.targetId);
@@ -246,12 +246,13 @@ export async function releasePersistentWorkerSessions({
   const listed = await outcome(closer.send('Target.getTargets', {}));
   const byId = new Map((listed.result?.targetInfos ?? []).map((info) => [info.targetId, info]));
   for (const targetId of new Set(targets)) {
-    if (!ownsTarget(targetId) || byId.get(targetId)?.type === 'iframe') continue;
+    if (!ownsTarget(targetId, byId.get(targetId)) || byId.get(targetId)?.type === 'iframe')
+      continue;
     await outcome(closer.send('Target.closeTarget', { targetId }));
   }
   for (const info of listed.result?.targetInfos ?? []) {
     if (
-      ownsTarget(info.targetId) &&
+      ownsTarget(info.targetId, info) &&
       types.has(info.type) &&
       typeof info.url === 'string' &&
       tag &&

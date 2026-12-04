@@ -436,7 +436,7 @@ for (const mode of ['playwright-fulfill', 'playwright-abort'])
         client: guarded,
         unguarded: reader,
         fixture,
-        capabilities: { stockPlaywright: true },
+        capabilities: { stockPlaywright: true, sealedErrorRecovery: true },
         targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.sliccy.ai' },
         settleScale: 0.05,
       }

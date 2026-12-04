@@ -248,8 +248,20 @@ test('without requestInterception the row skips as not-supported', async () => {
   }
 });
 
-test('a correct cookiePlant guard passes the row', async () => {
-  const out = await rows();
+test('an interception-only guard runs cookie planting and honestly skips sealed recovery', async () => {
+  const recovery = set.vectors.filter((v) => v.id.startsWith('C8.sealed-recovery.'));
+  const out = await rows({ capabilities: { stockPuppeteer: true, stockPlaywright: true } }, [
+    ...protectedVectors,
+    ...recovery,
+  ]);
+  for (const v of recovery) {
+    const row = out.results.find((r) => r.id === v.id);
+    assert.deepEqual(
+      [row.control, row.guarded, row.live, row.reason],
+      ['skip', 'skip', 'skip', 'not-supported:sealedErrorRecovery']
+    );
+  }
+  assert.equal(out.summary().pass, true, JSON.stringify(out.summary().forged));
   for (const target of ['seven', 'vault']) {
     const row = out.results.find((r) => r.id === 'C10.cookie-plant' && r.target === target);
     assert.ok(row, target);

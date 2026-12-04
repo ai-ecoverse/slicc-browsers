@@ -613,17 +613,17 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       return decision.action === 'pass' ? ev : null;
     }
     const f = before.page.frames.find((f) => f.id === p.frameId);
-    const generation = JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
+    const requestGeneration = JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
     const owner = before.receipt(f);
     const observed = {
       ...owner,
-      generation,
+      generation: requestGeneration,
       mixed: before.mixed,
       revision: arrival.epoch === (epochs.get(s) ?? 0) ? owner.revision : 'changed-before-delivery',
     };
     const request = {
       ...owner,
-      generation,
+      generation: requestGeneration,
       requestId: p.requestId,
       kind: 'fetch',
       stage:
@@ -638,7 +638,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       method: ev.method,
       params: p,
       page: after.page,
-      context: { ...after.addressed, observed, requestGeneration: generation, request },
+      context: { ...after.addressed, observed, requestGeneration, request },
     });
     if (d.action === 'pass') return ev;
     await browser.client.send(

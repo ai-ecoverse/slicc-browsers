@@ -118,6 +118,43 @@ test('root stock protocol selectors bind to the current realm and independently 
   assert.equal(sent, before);
 });
 
+test('DOM mutation delivery uses composition evidence, independently of Fetch request generations', async () => {
+  const f = fixtureAdapter(top, {});
+  const event = {
+    method: 'DOM.attributeModified',
+    sessionId: 'client',
+    params: { nodeId: 2, name: 'title', value: 'ordinary' },
+  };
+  assert.deepEqual(await f.adapter.event(event), event);
+  f.setFault(true);
+  await f.adapter.command('DOM.getDocument', { depth: -1, pierce: true }, 'client', () =>
+    f.browser.unguarded.send('DOM.getDocument', {}, 'private')
+  );
+  assert.deepEqual(await f.adapter.event(event), event);
+  assert.equal(await f.adapter.event({ ...event, params: { ...event.params, nodeId: 91 } }), null);
+  const gate = Promise.withResolvers(),
+    entered = Promise.withResolvers(),
+    send = f.browser.unguarded.send;
+  f.browser.unguarded.send = async (...args) => {
+    const result = await send(...args);
+    if (args[0] === 'Page.getFrameTree') {
+      entered.resolve();
+      await gate.promise;
+    }
+    return result;
+  };
+  const delayed = f.adapter.event(event);
+  try {
+    await entered.promise;
+    f.setFault(false);
+    f.setFault(true);
+  } finally {
+    gate.resolve();
+  }
+  assert.equal(await delayed, null);
+  closeMixedPage(f.browser.client);
+});
+
 function fixtureAdapter(origin = vault, failedReadOptions) {
   let fault = false,
     failedEpoch = 0,

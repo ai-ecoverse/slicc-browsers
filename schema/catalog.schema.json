@@ -315,6 +315,91 @@
         "unparseableRefusal": {
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
         },
+        "clientStartupScripts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "methods",
+            "ordinary",
+            "install",
+            "binding",
+            "reservedBindingNames",
+            "identifier",
+            "privateScripts"
+          ],
+          "properties": {
+            "methods": {
+              "const": [
+                "Page.addScriptToEvaluateOnNewDocument",
+                "Runtime.addBinding",
+                "Runtime.removeBinding"
+              ]
+            },
+            "ordinary": { "$ref": "#/$defs/name" },
+            "install": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["guardInstalled", "prefixed"],
+              "properties": {
+                "guardInstalled": { "$ref": "#/$defs/name" },
+                "prefixed": { "$ref": "#/$defs/name" }
+              }
+            },
+            "reservedBindingNames": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Fixed minimum denylist: fresh Window, WorkerGlobalScope and inherited ECMAScript names. Independently require absence on the live verified realm; unknown evidence refuses."
+            },
+            "binding": {
+              "$ref": "#/$defs/name",
+              "description": "Never forward target-wide registration. Reject name collisions. Before release, await the scoped addBinding reply and reconfirm unique context, frame and loader. A backend replay into a new renderer reusing the number is potentially misplaced, not authorization: an inert stub can overwrite a same-named global in that unchecked document; no bindingCalled delivery or startup release."
+            },
+            "identifier": { "$ref": "#/$defs/name" },
+            "privateScripts": { "$ref": "#/$defs/name" }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["methods", "pauseSuppression", "projection", "withhold"],
+          "properties": {
+            "methods": {
+              "const": [
+                "Profiler.startPreciseCoverage",
+                "Profiler.takePreciseCoverage",
+                "Profiler.stopPreciseCoverage",
+                "Debugger.getScriptSource",
+                "Debugger.setSkipAllPauses",
+                "Debugger.setBreakpointsActive",
+                "CSS.startRuleUsageTracking",
+                "CSS.takeCoverageDelta",
+                "CSS.stopRuleUsageTracking"
+              ]
+            },
+            "pauseSuppression": { "const": { "skip": true, "active": false } },
+            "projection": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["scripts", "styleSheets", "owner"],
+              "properties": {
+                "scripts": { "const": "scriptId" },
+                "scriptResource": { "$ref": "#/$defs/name" },
+                "styleResource": { "$ref": "#/$defs/name" },
+                "styleSheets": { "const": "styleSheetId" },
+                "owner": { "$ref": "#/$defs/name" }
+              }
+            },
+            "withhold": {
+              "const": [
+                "Debugger.scriptParsed",
+                "CSS.styleSheetAdded",
+                "Profiler.preciseCoverageDeltaUpdate"
+              ]
+            }
+          }
+        },
         "documentLock": {
           "description": "A document lock on an ordinary root admits sealedAllowed, including Page.getFrameTree and Page.getResourceTree with mandatory frameTree reply projection. The same rule applies on mixed pages with a current root proof. No lock may refuse stock subscriptions or required stock emulation writes; admit and forward them without disclosing locked content or replay. On release, ordinary delivery resumes. Actually protected roots remain refused.",
           "type": "object",

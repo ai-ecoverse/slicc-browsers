@@ -119,6 +119,25 @@ fn released_page_and_reply_literals_remain_source_compatible() {
 }
 
 #[test]
+fn startup_wrapper_matches_the_utf8_digest() {
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let v = &v["startup"];
+    let mut options: slicc_browsers::StartupOptions =
+        serde_json::from_value(v["options"].clone()).unwrap();
+    for row in std::iter::once(v).chain(v["catalogs"].as_array().unwrap()) {
+        if let Some(catalog) = row["catalog"].as_str() {
+            options.catalog = catalog.to_owned();
+        }
+        let text = slicc_browsers::startup_script(v["source"].as_str().unwrap(), &options).unwrap();
+        let hash = text.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        });
+        assert_eq!(format!("{hash:016x}"), row["fnv1a64"].as_str().unwrap());
+    }
+    assert!(slicc_browsers::startup_script("", &Default::default()).is_err());
+}
+
+#[test]
 fn mixed_page_vectors_run_through_native_decisions() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();

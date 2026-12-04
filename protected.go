@@ -40,29 +40,48 @@ type ExtensionFrameRule struct {
 }
 
 type ProtectedOrigins struct {
-	ErrorPage            ErrorPageRule       `json:"errorPage"`
-	Domains              []string            `json:"domains"`
-	Hosts                []string            `json:"hosts"`
-	KeptOrigins          []string            `json:"keptOrigins,omitempty"`
-	Zones                []ProtectedZone     `json:"zones,omitempty"`
-	Schemes              []string            `json:"schemes"`
-	InnerSchemes         []string            `json:"innerSchemes"`
-	AnySchemes           []string            `json:"anySchemes"`
-	ProtectedSchemes     []string            `json:"protectedSchemes"`
-	SchemeExceptions     []string            `json:"schemeExceptions"`
-	AboutScheme          string              `json:"aboutScheme"`
-	TargetTypes          []string            `json:"targetTypes"`
-	Inheriting           []string            `json:"inheriting"`
-	Unparseable          string              `json:"unparseable"`
-	UnparseableRefusal   string              `json:"unparseableRefusal"`
-	ExtensionWorlds      *ExtensionWorldRule `json:"extensionWorlds,omitempty"`
-	ExtensionFrames      ExtensionFrameRule  `json:"extensionFrames"`
-	Refusal              string              `json:"refusal"`
-	SealedAllowed        []string            `json:"sealedAllowed,omitempty"`
-	SealedContent        []string            `json:"sealedContent,omitempty"`
-	SealedEvents         []string            `json:"sealedEvents,omitempty"`
-	SealedPreloadSources []string            `json:"sealedPreloadSources,omitempty"`
-	DocumentLock         *DocumentLockRule   `json:"documentLock,omitempty"`
+	ErrorPage            ErrorPageRule         `json:"errorPage"`
+	Domains              []string              `json:"domains"`
+	Hosts                []string              `json:"hosts"`
+	KeptOrigins          []string              `json:"keptOrigins,omitempty"`
+	Zones                []ProtectedZone       `json:"zones,omitempty"`
+	Schemes              []string              `json:"schemes"`
+	InnerSchemes         []string              `json:"innerSchemes"`
+	AnySchemes           []string              `json:"anySchemes"`
+	ProtectedSchemes     []string              `json:"protectedSchemes"`
+	SchemeExceptions     []string              `json:"schemeExceptions"`
+	AboutScheme          string                `json:"aboutScheme"`
+	TargetTypes          []string              `json:"targetTypes"`
+	Inheriting           []string              `json:"inheriting"`
+	Unparseable          string                `json:"unparseable"`
+	UnparseableRefusal   string                `json:"unparseableRefusal"`
+	ExtensionWorlds      *ExtensionWorldRule   `json:"extensionWorlds,omitempty"`
+	ExtensionFrames      ExtensionFrameRule    `json:"extensionFrames"`
+	Refusal              string                `json:"refusal"`
+	SealedAllowed        []string              `json:"sealedAllowed,omitempty"`
+	SealedContent        []string              `json:"sealedContent,omitempty"`
+	SealedEvents         []string              `json:"sealedEvents,omitempty"`
+	SealedPreloadSources []string              `json:"sealedPreloadSources,omitempty"`
+	DocumentLock         *DocumentLockRule     `json:"documentLock,omitempty"`
+	ClientStartupScripts *ClientStartupScripts `json:"clientStartupScripts,omitempty"`
+	Coverage             *Coverage             `json:"coverage,omitempty"`
+}
+
+type ClientStartupScripts struct {
+	Methods              []string          `json:"methods"`
+	Ordinary             string            `json:"ordinary"`
+	Install              map[string]string `json:"install"`
+	Binding              string            `json:"binding"`
+	ReservedBindingNames []string          `json:"reservedBindingNames,omitempty"`
+	Identifier           string            `json:"identifier"`
+	PrivateScripts       string            `json:"privateScripts"`
+}
+
+type Coverage struct {
+	Methods          []string          `json:"methods"`
+	PauseSuppression map[string]bool   `json:"pauseSuppression"`
+	Projection       map[string]string `json:"projection"`
+	Withhold         []string          `json:"withhold"`
 }
 
 type DocumentLockRule struct {

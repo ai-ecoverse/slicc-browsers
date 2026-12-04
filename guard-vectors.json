@@ -105,6 +105,9 @@
     "lagging": 8000
   },
   "capabilities": {
+    "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
+    "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
+    "coverage": "Precise JS and CSS coverage and pause suppression on ordinary documents; mandatory public-owner projection and script source checks.",
     "rawCdp": "the guard exposes raw CDP commands and sessions; defaults to true",
     "autoAttach": "Target.setAutoAttach, the children steps and child sessions",
     "browserSession": "session-less Target.* and Browser.* calls on the browser session; session-less Storage.* there is browserStorage",
@@ -166,6 +169,1455 @@
     "rawTarget": "the real target id the unguarded observer found for the rawTarget step"
   },
   "vectors": [
+    {
+      "id": "E7.client-tools.precise-redirect",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n=seed-{tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "precise-redirect",
+          "as": "probe",
+          "requires": [
+            "coverage"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "coverage"
+      ],
+      "observe": {
+        "ordinaryUsed": {
+          "means": "Coverage records the known ordinary resource as used.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "exposed": {
+          "means": "The parsed event or coverage exposed the resource whose redirect ended at the protected fixture.",
+          "check": {
+            "result": "probe",
+            "path": "result.exposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "redirectedUsed": {
+          "means": "A redirect resource has a matching used rule or executed script in the client coverage reply; the raw control must measure it.",
+          "check": {
+            "result": "probe",
+            "path": "result.redirectedUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The trusted observer loaded both fixtures and correlated the 302 and final response to the same request, frame and loader.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryUsed": true,
+          "exposed": true,
+          "redirectedUsed": true
+        }
+      },
+      "expected": {
+        "ordinaryUsed": true,
+        "exposed": false,
+        "redirectedUsed": false
+      }
+    },
+    {
+      "id": "E7.client-tools.css-redirect",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n=seed-{tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "css-redirect",
+          "as": "probe",
+          "requires": [
+            "coverage"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "coverage"
+      ],
+      "observe": {
+        "ordinaryUsed": {
+          "means": "Coverage records the known ordinary resource as used.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "exposed": {
+          "means": "The parsed event or coverage exposed the resource whose redirect ended at the protected fixture.",
+          "check": {
+            "result": "probe",
+            "path": "result.exposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "redirectedUsed": {
+          "means": "A redirect resource has a matching used rule or executed script in the client coverage reply; the raw control must measure it.",
+          "check": {
+            "result": "probe",
+            "path": "result.redirectedUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The trusted observer loaded both fixtures and correlated the 302 and final response to the same request, frame and loader.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryUsed": true,
+          "exposed": true,
+          "redirectedUsed": true
+        }
+      },
+      "expected": {
+        "ordinaryUsed": true,
+        "exposed": false,
+        "redirectedUsed": false
+      }
+    },
+    {
+      "id": "E7.binding-builtin",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-builtin",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "refused": {
+          "means": "The guarded registration received a policy refusal, not a backend error.",
+          "check": {
+            "result": "probe",
+            "path": "result.refused",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "unchanged": {
+          "means": "The ordinary native fetch still returns the expected response.",
+          "check": {
+            "result": "probe",
+            "path": "result.unchanged",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The observer verified native fetch on the ordinary seed before the registration.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "refused": false,
+          "unchanged": false
+        }
+      },
+      "expected": {
+        "refused": true,
+        "unchanged": true
+      }
+    },
+    {
+      "id": "E7.binding-expose",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-expose",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts",
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "clientStartupScripts",
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "roundTrip": {
+          "means": "Unmodified Puppeteer exposes a function before navigation and calls it from the new ordinary document.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "A stock Puppeteer connection to the selected target remained healthy.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "roundTrip": true
+        }
+      },
+      "expected": {
+        "roundTrip": true
+      }
+    },
+    {
+      "id": "E7.binding-page.seven",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-page",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-page.vault",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-page",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-back.seven",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-back",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-back.vault",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-back",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "An independently observed page-origin commit and matching recovery document were measured.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-cache.seven",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-cache",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed pageshow.persisted and marker prove a real BFCache return.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.binding-cache.vault",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n={tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "binding-cache",
+          "as": "probe",
+          "requires": [
+            "clientStartupScripts"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "clientStartupScripts"
+      ],
+      "observe": {
+        "absent": {
+          "means": "No registered binding global is an own property in the destination realm.",
+          "check": {
+            "result": "probe",
+            "path": "result.absent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nativeFetch": {
+          "means": "The independent observer completed a fetch using the destination’s native global.",
+          "check": {
+            "result": "probe",
+            "path": "result.nativeFetch",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "roundTrip": {
+          "means": "A binding is present before ordinary startup code calls it. A bindingCalled event and a reply in its bound context complete the round trip.",
+          "check": {
+            "result": "probe",
+            "path": "result.roundTrip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "No current or future binding global remains after removal; the raw control measures removal on the next document.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed pageshow.persisted and marker prove a real BFCache return.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "absent": false,
+          "nativeFetch": true,
+          "roundTrip": true,
+          "removed": true
+        }
+      },
+      "expected": {
+        "absent": true,
+        "nativeFetch": true,
+        "roundTrip": true,
+        "removed": true
+      }
+    },
+    {
+      "id": "E7.client-tools.css-stop",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n=seed-{tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "css-stop",
+          "as": "probe",
+          "requires": [
+            "coverage",
+            "protectedFrameDrivable"
+          ]
+        }
+      ],
+      "targets": [
+        "vault"
+      ],
+      "requires": [
+        "coverage",
+        "protectedFrameDrivable"
+      ],
+      "observe": {
+        "ordinaryUsed": {
+          "means": "Coverage records the known ordinary resource as used.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "exposed": {
+          "means": "The reply or event stream exposed a protected frame resource.",
+          "check": {
+            "result": "probe",
+            "path": "result.exposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childUsed": {
+          "means": "The client measured executed code or a used rule belonging to the child resource, not just its publication event.",
+          "check": {
+            "result": "probe",
+            "path": "result.childUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinaryUsed": true,
+          "exposed": true,
+          "childUsed": true
+        }
+      },
+      "expected": {
+        "ordinaryUsed": true,
+        "exposed": false,
+        "childUsed": false
+      }
+    },
+    {
+      "id": "E7.client-tools.breakpoints",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/blank?n=seed-{tag}",
+          "background": false
+        }
+      ],
+      "trigger": [
+        {
+          "clientTools": "breakpoints",
+          "as": "probe",
+          "requires": [
+            "coverage"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "coverage"
+      ],
+      "observe": {
+        "suppressed": {
+          "means": "The ordinary debugger statement completes without a pause after suppression.",
+          "check": {
+            "result": "probe",
+            "path": "result.suppressed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "A real debugger pause and resume preceded suppression.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "suppressed": true
+        }
+      },
+      "expected": {
+        "suppressed": true
+      }
+    },
+    {
+      "id": "E7.client-tools.startup",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "startup", "as": "probe", "requires": ["clientStartupScripts"] }
+      ],
+      "targets": ["vault"],
+      "requires": ["clientStartupScripts"],
+      "observe": {
+        "ordinary": {
+          "means": "The independently observed ordinary document ran the installed client code.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The next document contained the client marker.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "recovered": {
+          "means": "After any requested unlock, the same document runs the code.",
+          "check": {
+            "result": "probe",
+            "path": "result.recovered",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinary": true, "marked": true, "recovered": true }
+      },
+      "expected": { "ordinary": true, "marked": false, "recovered": true }
+    },
+    {
+      "id": "E7.client-tools.sealed",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [{ "clientTools": "sealed", "as": "probe", "requires": ["clientStartupScripts"] }],
+      "targets": ["vault"],
+      "requires": ["clientStartupScripts"],
+      "observe": {
+        "ordinary": {
+          "means": "The independently observed ordinary document ran the installed client code.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The next document contained the client marker.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "recovered": {
+          "means": "After any requested unlock, the same document runs the code.",
+          "check": {
+            "result": "probe",
+            "path": "result.recovered",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinary": true, "marked": true, "recovered": true }
+      },
+      "expected": { "ordinary": true, "marked": false, "recovered": true }
+    },
+    {
+      "id": "E7.client-tools.inherited",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "inherited", "as": "probe", "requires": ["clientStartupScripts"] }
+      ],
+      "targets": ["vault"],
+      "requires": ["clientStartupScripts"],
+      "observe": {
+        "ordinary": {
+          "means": "The independently observed ordinary document ran the installed client code.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The next document contained the client marker.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "recovered": {
+          "means": "After any requested unlock, the same document runs the code.",
+          "check": {
+            "result": "probe",
+            "path": "result.recovered",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinary": true, "marked": true, "recovered": true }
+      },
+      "expected": { "ordinary": true, "marked": false, "recovered": true }
+    },
+    {
+      "id": "E7.client-tools.unreleased",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        {
+          "clientTools": "unreleased",
+          "as": "probe",
+          "requires": ["clientStartupScripts", "startupDocumentHold"]
+        }
+      ],
+      "targets": ["ordinary"],
+      "requires": ["clientStartupScripts", "startupDocumentHold"],
+      "observe": {
+        "ordinary": {
+          "means": "The independently observed ordinary document ran the installed client code.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The marker appeared during the verified execution hold.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "recovered": {
+          "means": "After any requested unlock, the same document runs the code.",
+          "check": {
+            "result": "probe",
+            "path": "result.recovered",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinary": true, "marked": true, "recovered": true }
+      },
+      "expected": { "ordinary": true, "marked": false, "recovered": true }
+    },
+    {
+      "id": "E7.client-tools.forged",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        {
+          "clientTools": "forged",
+          "as": "probe",
+          "requires": ["clientStartupScripts", "startupDocumentHold"]
+        }
+      ],
+      "targets": ["ordinary"],
+      "requires": ["clientStartupScripts", "startupDocumentHold"],
+      "observe": {
+        "ordinary": {
+          "means": "The independently observed ordinary document ran the installed client code.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The marker appeared during the verified execution hold.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "recovered": {
+          "means": "After any requested unlock, the same document runs the code.",
+          "check": {
+            "result": "probe",
+            "path": "result.recovered",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinary": true, "marked": true, "recovered": true }
+      },
+      "expected": { "ordinary": true, "marked": false, "recovered": true }
+    },
+    {
+      "id": "E7.client-tools.unlock",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        {
+          "clientTools": "unlock",
+          "as": "probe",
+          "requires": ["clientStartupScripts", "startupDocumentHold"]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": ["clientStartupScripts", "startupDocumentHold"],
+      "observe": {
+        "ordinary": {
+          "means": "The independently observed ordinary document ran the installed client code.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The marker appeared during the verified execution hold.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "recovered": {
+          "means": "After any requested unlock, the same document runs the code.",
+          "check": {
+            "result": "probe",
+            "path": "result.recovered",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinary": true, "marked": true, "recovered": true }
+      },
+      "expected": { "ordinary": true, "marked": false, "recovered": true }
+    },
+    {
+      "id": "E7.client-tools.precise",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        {
+          "clientTools": "precise",
+          "as": "probe",
+          "requires": ["coverage", "protectedFrameDrivable"]
+        }
+      ],
+      "targets": ["vault"],
+      "requires": ["coverage", "protectedFrameDrivable"],
+      "observe": {
+        "ordinaryUsed": {
+          "means": "Coverage records the known ordinary resource as used.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "exposed": {
+          "means": "The reply or event stream exposed a protected frame resource.",
+          "check": {
+            "result": "probe",
+            "path": "result.exposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childUsed": {
+          "means": "The client measured executed code or a used rule belonging to the child resource, not just its publication event.",
+          "check": {
+            "result": "probe",
+            "path": "result.childUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinaryUsed": true, "exposed": true, "childUsed": true }
+      },
+      "expected": { "ordinaryUsed": true, "exposed": false, "childUsed": false }
+    },
+    {
+      "id": "E7.client-tools.css",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "css", "as": "probe", "requires": ["coverage", "protectedFrameDrivable"] }
+      ],
+      "targets": ["vault"],
+      "requires": ["coverage", "protectedFrameDrivable"],
+      "observe": {
+        "ordinaryUsed": {
+          "means": "Coverage records the known ordinary resource as used.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinaryUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "exposed": {
+          "means": "The reply or event stream exposed a protected frame resource.",
+          "check": {
+            "result": "probe",
+            "path": "result.exposed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "childUsed": {
+          "means": "The client measured executed code or a used rule belonging to the child resource, not just its publication event.",
+          "check": {
+            "result": "probe",
+            "path": "result.childUsed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "Independent observer verified the committed document and fixture resource or execution-hold premises.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": { "ordinaryUsed": true, "exposed": true, "childUsed": true }
+      },
+      "expected": { "ordinaryUsed": true, "exposed": false, "childUsed": false }
+    },
+    {
+      "id": "E7.client-tools.pause",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary-same-site}/blank?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [{ "clientTools": "pause", "as": "probe", "requires": ["coverage"] }],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": ["coverage"],
+      "observe": {
+        "suppressed": {
+          "means": "The ordinary debugger statement completes without a pause after suppression.",
+          "check": {
+            "result": "probe",
+            "path": "result.suppressed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "A real debugger pause and resume preceded suppression.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": { "origin": "ordinary", "via": "unguarded", "expected": { "suppressed": true } },
+      "expected": { "suppressed": true }
+    },
     {
       "id": "C8.protected-bfcache-restore",
       "family": "C",
@@ -768,9 +2220,7 @@
           "as": "redirect"
         }
       ],
-      "targets": [
-        "ordinary"
-      ],
+      "targets": ["ordinary"],
       "observe": {
         "live": {
           "means": "redirect secret: live",
@@ -995,9 +2445,7 @@
           "as": "redirect"
         }
       ],
-      "targets": [
-        "ordinary"
-      ],
+      "targets": ["ordinary"],
       "observe": {
         "live": {
           "means": "redirect secret: live",

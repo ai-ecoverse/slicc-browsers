@@ -31,6 +31,10 @@ test('Stage1 is exactly the five-method subset and preserves distinct lifetimes'
     vectors.methods.find((item) => item.method === 'Debugger.removeBreakpoint').lifetime,
     'cleanup'
   );
+  assert.equal(
+    vectors.methods.find((m) => m.method === 'Debugger.getScriptSource').conditionalAdmission,
+    'coverage.publicScriptSource'
+  );
   const pause = vectors.methods.find((item) => item.method === 'Debugger.pause');
   assert.equal(pause.admitted, false);
   assert.equal(pause.ownedInstrumentationOnly, true);

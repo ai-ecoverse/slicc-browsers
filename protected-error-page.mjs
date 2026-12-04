@@ -1,3 +1,4 @@
+import { documentEvents, priorContextReceipts } from './document-events.mjs';
 import { protectedRefusal } from './extension-frame.mjs';
 import { outcome, parseURL, waitFor } from './guard-driver.mjs';
 import { lockedSeedMeasurement } from './history-lock.mjs';
@@ -361,8 +362,7 @@ const stimulus = (marker) => `(() => {
   return '${marker}';
 })()`;
 
-const contentWithheld = (client, session, start) =>
-  !client.events.slice(start).some((e) => e.sessionId === session && sealedContentEvent(e.method));
+const contentWithheld = (events) => !events.some((e) => sealedContentEvent(e.method));
 
 function missingWitness(events, marker, unsupported) {
   const required = [
@@ -394,14 +394,8 @@ async function preEnabledEvents({
 }) {
   const marker = `slicc-sealed-event-witness-${frame.loaderId.replace(/[^a-z0-9-]/gi, '').toLowerCase()}`;
   const observedCommit = client.events.length;
-  const commit = client.events.findIndex(
-    (e, i) =>
-      i >= start &&
-      e.sessionId === session &&
-      e.method === 'Page.frameNavigated' &&
-      e.params.frame.loaderId === frame.loaderId
-  );
-  const since = commit < 0 ? observedCommit : commit + 1;
+  const prior = priorContextReceipts(reader.events, observer, frame);
+  const events = () => documentEvents(client.events, session, frame, start, observedCommit, prior);
   const witness = side === 'control' ? client : reader;
   const witnessSession = side === 'control' ? session : observer;
   const beforeProbe = witness.events.length;
@@ -461,8 +455,8 @@ async function preEnabledEvents({
     else return { missing: `sealed event witness did not receive ${missing.join(', ')}` };
   }
   return {
-    withheld: () => contentWithheld(client, session, since),
-    persistentWithheld: () => persistentWithheld(states, client.events, session, since),
+    withheld: () => contentWithheld(events()),
+    persistentWithheld: () => persistentWithheld(states, events(), session, 0),
   };
 }
 
@@ -646,7 +640,9 @@ async function reloadChecks({
     }
   }
   if (result.reloadedError)
-    result.preEnabledEventsWithheld &&= contentWithheld(client, session, reloadStart);
+    result.preEnabledEventsWithheld &&= contentWithheld(
+      documentEvents(client.events, session, await frame(), reloadStart, reloadStart)
+    );
   result.pageEventsRedacted = await reloadEventsRedacted(
     client,
     session,

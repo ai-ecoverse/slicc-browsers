@@ -18,7 +18,11 @@ import { fixture, pilot } from './fixtures/kept-origins.mjs';
 test('the JS artifacts require no dynamic code; the standalone file fits in 2 MiB', () => {
   for (const path of ['engine/engine-js.mjs', 'protected-js.mjs']) {
     const bytes = readFileSync(new URL(`../../${path}`, import.meta.url));
-    assert.doesNotMatch(bytes.toString(), /WebAssembly|(?:eval|Function|import)\s*\(/);
+    const names = catalog.protectedOrigins.clientStartupScripts.reservedBindingNames;
+    assert.doesNotMatch(
+      bytes.toString().replaceAll(JSON.stringify(names), '[]'),
+      /WebAssembly|(?:eval|Function|import)\s*\(/
+    );
     assert.ok(bytes.length <= 2 * 1024 * 1024, `${path}: ${bytes.length} bytes`);
   }
   assert.deepEqual(Object.keys(js), Object.keys(wasm));

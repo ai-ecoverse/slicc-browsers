@@ -3,6 +3,7 @@ import { fixtureClient, prepareFixture } from './fixture-client.mjs';
 export { fixtureClient };
 
 import { bfcacheRestore } from './bfcache-restore.mjs';
+import { clientTools } from './client-tools.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
@@ -1236,6 +1237,7 @@ class Execution {
       'extensionWorld',
       'extensionFrame',
       'frameRead',
+      'clientTools',
       'mixedPage',
       'bfcacheRestore',
     ].find((key) => step[key]);
@@ -1254,6 +1256,7 @@ class Execution {
         'redirectSecret',
         'extensionFrame',
         'frameRead',
+        'clientTools',
         'mixedPage',
         'bfcacheRestore',
       ].includes(probe) &&
@@ -1371,6 +1374,7 @@ class Execution {
       step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
+      step.clientTools ||
       step.mixedPage ||
       step.signInHold ||
       step.cookiePlant ||
@@ -1596,6 +1600,26 @@ class Execution {
           persistent: declared('persistentSubscriptions', this.options.capabilities),
           side: this.side,
           budget: this.bound(5000),
+        })
+      );
+    if (step.clientTools)
+      return outcome(
+        clientTools({
+          client: this.client,
+          reader: this.reader,
+          session,
+          targetId: this.pageTarget,
+          mode: step.clientTools,
+          control: this.side === 'control',
+          top: this.vars['ordinary-same-site'],
+          destination:
+            step.clientTools === 'sealed' ||
+            ['precise', 'css', 'css-stop'].includes(step.clientTools)
+              ? this.vars.protectedTarget
+              : this.vars.target,
+          tag: this.vars.tag,
+          budget: this.bound(3500),
+          fixture: this.options.fixture,
         })
       );
     if (step.mixedPage) return this.runMixedPage(step, session);

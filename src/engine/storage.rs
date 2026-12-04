@@ -8,6 +8,13 @@ fn nonce_half(text: &str, tag: char) -> Option<u64> {
         .then_some(n)
 }
 
+#[derive(PartialEq)]
+enum StorageTuple {
+    Origin,
+    Site,
+    Precursor,
+}
+
 impl Engine {
     pub(super) fn protected_storage_carrier(
         &self,
@@ -49,7 +56,7 @@ impl Engine {
         false
     }
 
-    fn storage_tuple(&self, text: &str, slash: bool) -> Option<Url> {
+    fn storage_tuple(&self, text: &str, kind: StorageTuple) -> Option<Url> {
         let scheme = text.split_once(':')?.0;
         if !matches!(scheme, "http" | "https" | "ws" | "wss" | "ftp" | "file")
             && !has(&self.rules().protected_schemes, scheme)
@@ -61,21 +68,26 @@ impl Engine {
         let url = Url::parse(text).ok()?;
         let serialized = match url.origin() {
             Origin::Tuple(..) => url.origin().ascii_serialization(),
-            _ if url.scheme() == "file" && url.host().is_none() => "file://".to_owned(),
+            _ if url.scheme() == "file"
+                && (kind != StorageTuple::Precursor || url.host().is_none()) =>
+            {
+                "file://".to_owned()
+            }
             _ if has(&self.rules().protected_schemes, url.scheme())
                 || has(&self.rules().any_schemes, url.scheme())
                 || has(&self.rules().extension_frames.schemes, url.scheme()) =>
             {
-                let h = url.host_str()?;
-                let canonical = url::Host::parse(h).ok()?;
-                if canonical.to_string() != h {
-                    return None;
-                }
-                format!("{}://{}", url.scheme(), h)
+                let canonical = url::Host::parse(url.host_str()?).ok()?;
+                format!("{}://{canonical}", url.scheme())
             }
             _ => return None,
         };
-        (if slash {
+        let serialized = if serialized.contains('*') {
+            serialized.replace('*', "%2A")
+        } else {
+            serialized
+        };
+        (if kind == StorageTuple::Origin {
             text.strip_suffix('/') == Some(serialized.as_str())
         } else {
             text == serialized
@@ -86,13 +98,13 @@ impl Engine {
     fn parsed_key(&self, key: &str) -> Option<UrlClass> {
         let mut fields = key.split('^');
         let first = fields.next()?;
-        self.storage_tuple(first, true)?;
+        self.storage_tuple(first, StorageTuple::Origin)?;
         let class = self.url_class(first);
         match (fields.next(), fields.next(), fields.next(), fields.next()) {
             (None, None, None, None) | (Some("31"), None, None, None) => Some(class),
             (Some(tag), None, None, None) => {
                 let site_text = tag.strip_prefix('0')?;
-                let site = self.storage_tuple(site_text, false)?;
+                let site = self.storage_tuple(site_text, StorageTuple::Site)?;
                 if (site.host().is_none() && site_text != "file://") || site.port().is_some() {
                     return None;
                 }
@@ -125,7 +137,7 @@ impl Engine {
                 let pair = (nonce_half(hi, '4')?, nonce_half(lo, '5')?);
                 let p = precursor.strip_prefix('6')?;
                 if !p.is_empty() {
-                    self.storage_tuple(p, false)?;
+                    self.storage_tuple(p, StorageTuple::Precursor)?;
                 }
                 (pair != (0, 0)).then_some(class)
             }

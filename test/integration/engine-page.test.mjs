@@ -42,6 +42,12 @@ test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI',
   const e = engine();
   const js = jsEngine();
   const standalone = protectedOrigins(catalog.protectedOrigins);
+  for (const { expected, rows } of vectors.errorRoots) {
+    for (const { id, targetId, frame, verified } of rows) {
+      for (const binding of [e, js, standalone])
+        assert.equal(binding.verifyErrorRoot(targetId, frame, expected), verified, id);
+    }
+  }
   for (const row of vectors.rows) {
     const input = facts(row);
     const args = row.op === 'har' ? [input.url, input.ownerProtected] : [input];
@@ -52,6 +58,27 @@ test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI',
     e.batch(vectors.rows.map((row) => ({ op: row.op, ...facts(row) }))),
     vectors.rows.map((row) => row.expect)
   );
+});
+
+test('a stacked guard can verify a projected error frame against its own failed navigation', () => {
+  const inner = engine();
+  const outer = jsEngine();
+  for (const id of [
+    'sealed-metadata.frame',
+    'sealed-metadata.resource',
+    'sealed-metadata.frame-unknown-origin',
+  ]) {
+    const receipt = facts(vectors.rows.find((row) => row.id === id));
+    const { id: frameId, loaderId, unreachableUrl: failedUrl } = receipt.page.frames[0];
+    const expected = { targetId: 'tab', frameId, loaderId, failedUrl };
+    const projected = inner.reply(receipt).result.frameTree.frame;
+    assert.equal(outer.verifyErrorRoot('tab', projected, expected), true, id);
+    assert.equal(
+      outer.verifyErrorRoot('tab', projected, { ...expected, loaderId: 'later' }),
+      false,
+      id
+    );
+  }
 });
 
 test('every mixed allowlist entry has a positive and a missing-proof row, with no prefix rules', () => {

@@ -9,6 +9,7 @@ pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;
 mod sealed;
+pub use sealed::FailedNavigation;
 mod snapshot;
 pub use dispatch::{Command, DispatchFacts};
 pub use event::Event;

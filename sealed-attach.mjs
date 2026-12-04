@@ -336,7 +336,15 @@ async function measureTrees({ client, reader, session, observer, failed, side })
   const result = { live: true };
   const expected = new URL(failed).origin;
   const root = (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame;
-  if (!root.id || !root.loaderId || root.unreachableUrl !== failed)
+  const error = 'chrome-error://chromewebdata/';
+  if (
+    !root.id ||
+    !root.loaderId ||
+    root.parentId !== undefined ||
+    root.url !== error ||
+    root.securityOrigin !== '://' ||
+    root.unreachableUrl !== failed
+  )
     return missing('no sealed root identity');
   for (const [method, key, resources] of [
     ['Page.getFrameTree', 'frameTreeProjected', false],
@@ -346,7 +354,9 @@ async function measureTrees({ client, reader, session, observer, failed, side })
     const matches = (f) => f?.id === root.id && f.loaderId === root.loaderId;
     const witnessed = (r) =>
       matches(r?.frameTree?.frame) &&
-      [r.frameTree.frame.url, r.frameTree.frame.unreachableUrl].includes(failed) &&
+      r.frameTree.frame.url === error &&
+      r.frameTree.frame.securityOrigin === '://' &&
+      r.frameTree.frame.unreachableUrl === failed &&
       !r.frameTree.childFrames?.length &&
       (!resources || Array.isArray(r.frameTree.resources));
     if (!witnessed(raw)) return missing(method + ' raw root did not expose the fixture failure');
@@ -366,9 +376,9 @@ async function measureTrees({ client, reader, session, observer, failed, side })
         (Array.isArray(tree.childFrames) && !tree.childFrames.length)) &&
       matches(f) &&
       onlyKeys(f, ['id', 'loaderId', 'url', 'securityOrigin', 'unreachableUrl']) &&
-      f.url === expected &&
+      f.url === error &&
       f.unreachableUrl === expected &&
-      f.securityOrigin === '' &&
+      f.securityOrigin === '://' &&
       (!resources || (Array.isArray(tree.resources) && !tree.resources.length));
   }
   return result;

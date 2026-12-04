@@ -1,6 +1,6 @@
 # slicc-browsers
 
-SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Go, Rust and npm share one version: a catalog, four vector sets and schemas for discovery, selection, launch and CDP guard tests.
+SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Go, Rust and npm share the catalog, conformance vectors and schemas at one version.
 
 | who | uses it for |
 | --- | --- |
@@ -153,7 +153,7 @@ Never navigate to, open, attach to, or read cookies or storage of:
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Targets use their own URL and origin (even inherited), not parent, opener or history. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal reads and captures. Sealed pages stay listed, attachable and navigable; trees show origin-only roots and placeholders for protected children. Under any document lock, guards forward stock subscriptions and emulation writes but withhold content, including replay, until unlock. Failed URL metadata and Page/Network events show only origins. After failed origin reads, dialogs dismiss without text; Network keeps origins, not headers or payloads. Request and response bodies stay unreadable. Refusal: `slicc: refused: target is on seven's origin`.
+Each target uses its own URL and origin, even if inherited. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal content, not listing, attach or navigation. Error trees keep the root and loader IDs, Chrome’s error URL and opaque origin, and only the failed origin. `verifyErrorRoot(targetId, frame, expected)` checks the guard’s own `{targetId, frameId, loaderId, failedUrl}` record. It proves only the root, never descendants or a history unlock. The proof expires at the next commit; re-read on every commit. Locks allow stock subscriptions and emulation writes, not content or replay. Failed URL metadata and Page/Network events keep only origins. On failed origin reads, dialogs dismiss without text; Network hides headers and bodies.
 
 Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
 

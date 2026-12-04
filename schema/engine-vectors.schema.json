@@ -167,6 +167,42 @@
       "description": "Named fixture sets of trusted, session-owned observations. They never come from CDP params. The adapter verifies the containing page revision again at release; revisions cover realm and handle liveness as well as placement. Before send, translate numeric or default Runtime selectors into the observed uniqueContextId; do not send an unpinned selector. At event observation retain the revision, session, frame, loader, unique realm or request hop generation. A queued Fetch item needs both that original observation and current placement at take time. An event pass authorizes this frame attribution only; existing cookie, header, redirect and other independent filters still apply. A screencast rewrite supplies a private mask plan, never raw pixels.",
       "additionalProperties": { "$ref": "#/$defs/proof" }
     },
+    "errorRoots": {
+      "type": "array",
+      "description": "verifyErrorRoot(targetId, frame, expected) proves only this top-level error root, not descendants, a history unlock or freshness after a later commit. Read a fresh tree on the trusted target route after every commit. Never take expected from the tree or the client: it is the guard's own recorded failed navigation for that target, frame and loader. Match unreachableUrl exactly, or to the projected bare origin (empty string for an unparseable failure).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expected", "rows"],
+        "properties": {
+          "expected": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["targetId", "frameId", "loaderId", "failedUrl"],
+            "properties": {
+              "targetId": { "type": "string", "minLength": 1 },
+              "frameId": { "type": "string", "minLength": 1 },
+              "loaderId": { "type": "string", "minLength": 1 },
+              "failedUrl": { "type": "string", "minLength": 1 }
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "targetId", "frame", "verified"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "targetId": { "type": "string" },
+                "frame": { "type": "object" },
+                "verified": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    },
     "invalidPages": {
       "type": "array",
       "items": {

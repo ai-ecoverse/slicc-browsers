@@ -1415,7 +1415,240 @@
       "protectedGeneration": 2
     }
   },
+  "errorRoots": [
+    {
+      "expected": {
+        "targetId": "T",
+        "frameId": "F",
+        "loaderId": "L",
+        "failedUrl": "https://seven.sliccy.ai:8443/private?q=1#frag"
+      },
+      "rows": [
+        {
+          "id": "raw",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443/private?q=1#frag",
+            "mimeType": "text/html"
+          },
+          "verified": true
+        },
+        {
+          "id": "projected",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": true
+        },
+        {
+          "id": "other-origin",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai"
+          },
+          "verified": false
+        },
+        {
+          "id": "other-path",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443/other"
+          },
+          "verified": false
+        },
+        {
+          "id": "live-protected",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "https://seven.sliccy.ai:8443/private?q=1#frag",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": false
+        },
+        {
+          "id": "missing-loader",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": false
+        },
+        {
+          "id": "stale-loader",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "previous",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": false
+        },
+        {
+          "id": "other-frame",
+          "targetId": "T",
+          "frame": {
+            "id": "another",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": false
+        },
+        {
+          "id": "child",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443",
+            "parentId": "parent"
+          },
+          "verified": false
+        },
+        {
+          "id": "other-target",
+          "targetId": "other",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": false
+        },
+        {
+          "id": "no-opaque-origin",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": false
+        },
+        {
+          "id": "unexpected-neutral",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": ""
+          },
+          "verified": false
+        }
+      ]
+    },
+    {
+      "expected": { "targetId": "T", "frameId": "F", "loaderId": "L", "failedUrl": "https://[" },
+      "rows": [
+        {
+          "id": "unknown-origin-neutral",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": ""
+          },
+          "verified": true
+        },
+        {
+          "id": "unknown-origin-not-neutral",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": false
+        },
+        {
+          "id": "missing-neutral",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://"
+          },
+          "verified": false
+        }
+      ]
+    }
+  ],
   "rows": [
+    {
+      "id": "sealed-metadata.frame-contradictory-origin",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "https://seven.sliccy.ai/private",
+            "unreachableUrl": "https://seven.sliccy.ai/secret"
+          }
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "sealed-metadata.frame-live-same-loader",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "https://seven.sliccy.ai/secret",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai/secret"
+          }
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
     {
       "id": "sealed.Runtime.compileScript",
       "op": "reply",
@@ -2258,7 +2491,7 @@
       "result": {
         "frameTree": {
           "frame": {
-            "securityOrigin": "https://seven.sliccy.ai/raw-origin?private",
+            "securityOrigin": "://",
             "adFrameStatus": { "adFrameType": "root", "explanations": ["private"] },
             "id": "top",
             "loaderId": "L1",
@@ -2284,9 +2517,9 @@
             "frame": {
               "id": "top",
               "loaderId": "L1",
-              "url": "https://seven.sliccy.ai",
+              "url": "chrome-error://chromewebdata/",
               "unreachableUrl": "https://seven.sliccy.ai",
-              "securityOrigin": ""
+              "securityOrigin": "://"
             }
           }
         }
@@ -2303,6 +2536,7 @@
             "id": "top",
             "loaderId": "L1",
             "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
             "unreachableUrl": "https://[",
             "title": "document title",
             "name": "private name",
@@ -2323,9 +2557,9 @@
             "frame": {
               "id": "top",
               "loaderId": "L1",
-              "url": "",
+              "url": "chrome-error://chromewebdata/",
               "unreachableUrl": "",
-              "securityOrigin": ""
+              "securityOrigin": "://"
             }
           }
         }
@@ -2362,6 +2596,7 @@
             "id": "top",
             "loaderId": "L1",
             "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
             "unreachableUrl": "https://seven.sliccy.ai/secret",
             "title": "document title",
             "name": "private name",
@@ -2429,9 +2664,9 @@
             "frame": {
               "id": "top",
               "loaderId": "L1",
-              "url": "https://seven.sliccy.ai",
+              "url": "chrome-error://chromewebdata/",
               "unreachableUrl": "https://seven.sliccy.ai",
-              "securityOrigin": ""
+              "securityOrigin": "://"
             },
             "childFrames": [
               {
@@ -2534,6 +2769,7 @@
             "id": "top",
             "loaderId": "L1",
             "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
             "unreachableUrl": "https://seven.sliccy.ai/secret",
             "title": "document title",
             "name": "private name",
@@ -2562,9 +2798,9 @@
             "frame": {
               "id": "top",
               "loaderId": "L1",
-              "url": "https://seven.sliccy.ai",
+              "url": "chrome-error://chromewebdata/",
               "unreachableUrl": "https://seven.sliccy.ai",
-              "securityOrigin": ""
+              "securityOrigin": "://"
             },
             "resources": []
           }
@@ -2582,6 +2818,7 @@
             "id": "top",
             "loaderId": "L1",
             "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
             "unreachableUrl": "https://[",
             "title": "document title",
             "name": "private name",
@@ -2609,9 +2846,9 @@
             "frame": {
               "id": "top",
               "loaderId": "L1",
-              "url": "",
+              "url": "chrome-error://chromewebdata/",
               "unreachableUrl": "",
-              "securityOrigin": ""
+              "securityOrigin": "://"
             },
             "resources": []
           }
@@ -2656,6 +2893,7 @@
             "id": "top",
             "loaderId": "L1",
             "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
             "unreachableUrl": "https://seven.sliccy.ai/secret",
             "title": "document title",
             "name": "private name",
@@ -2771,9 +3009,9 @@
             "frame": {
               "id": "top",
               "loaderId": "L1",
-              "url": "https://seven.sliccy.ai",
+              "url": "chrome-error://chromewebdata/",
               "unreachableUrl": "https://seven.sliccy.ai",
-              "securityOrigin": ""
+              "securityOrigin": "://"
             },
             "resources": [],
             "childFrames": [

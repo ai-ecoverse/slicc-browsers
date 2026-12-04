@@ -62,9 +62,10 @@ function normalize(text, r, inherits) {
 }
 
 export function classifier(config) {
-  const { protectedOrigins: r, seven = defaults.seven } = config.catalog
+  const { protectedOrigins, seven = defaults.seven } = config.catalog
     ? JSON.parse(config.catalog)
     : defaults;
+  const r = { zones: [], ...protectedOrigins };
   const sevenHost = new RegExp(seven.originHostPattern);
   const extra = [];
   for (const origin of config.extraOrigins) {
@@ -92,7 +93,7 @@ export function classifier(config) {
     const ptr = core.reserve(input.length) >>> 0;
     new Uint8Array(core.memory.buffer, ptr, input.length).set(input);
   };
-  write({ ...r, zones: r.zones ?? [], extra });
+  write({ ...r, extra });
   if (core.configure() !== 1) throw new TypeError('invalid origin policy');
   const inherits = (u) =>
     u.protocol === 'about:' && r.inheriting.includes('about:' + u.pathname.toLowerCase());

@@ -38,11 +38,15 @@ function realm(url, origin, wasm = true, strings = true) {
   );
 }
 
-test('startup ABI matches the fixed UTF-8 digest and fits the standalone JS budget', () => {
+function digest(script) {
   let hash = 0xcbf29ce484222325n;
-  for (const b of Buffer.from(wrapped))
+  for (const b of Buffer.from(script))
     hash = BigInt.asUintN(64, (hash ^ BigInt(b)) * 0x100000001b3n);
-  assert.equal(hash.toString(16).padStart(16, '0'), fnv1a64);
+  return hash.toString(16).padStart(16, '0');
+}
+
+test('startup ABI matches the fixed UTF-8 digest and fits the standalone JS budget', () => {
+  assert.equal(digest(wrapped), fnv1a64);
   assert.ok(Buffer.byteLength(wrapped) <= 300_000);
   for (const changes of [
     { secret: '' },
@@ -53,6 +57,22 @@ test('startup ABI matches the fixed UTF-8 digest and fits the standalone JS budg
   ])
     assert.throws(() => wrapStartupScript(source, { ...options, ...changes }));
 });
+
+for (const row of vectors.startup.catalogs)
+  test('startup catalog: ' + row.id, () => {
+    const custom = { ...options, catalog: row.catalog };
+    const script = wrapStartupScript(source, custom);
+    assert.equal(digest(script), row.fnv1a64);
+    for (const wasm of [true, false])
+      for (const doc of row.documents) {
+        const ctx = realm(doc.origin + '/', doc.origin, wasm);
+        vm.runInContext(script, ctx);
+        assert.equal(ctx.fixture, undefined);
+        assert.equal(typeof ctx[name], doc.released ? 'function' : 'undefined', doc.origin);
+        ctx[name]?.(options.secret);
+        assert.equal(ctx.fixture, doc.released ? 'é🍎' : undefined, doc.origin);
+      }
+  });
 
 test('the public classify-only source agrees with all engine URL roles in standalone and CSP realms', () => {
   assert.equal(vectors.startup.classification, 'protected.json:urls');

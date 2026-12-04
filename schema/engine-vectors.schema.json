@@ -13,6 +13,32 @@
       "required": ["source", "options", "fnv1a64"],
       "properties": {
         "classification": { "const": "protected.json:urls" },
+        "catalogs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "catalog", "fnv1a64", "documents"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "catalog": { "type": "string", "minLength": 1 },
+              "fnv1a64": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+              "documents": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["origin", "released"],
+                  "properties": {
+                    "origin": { "type": "string" },
+                    "released": { "type": "boolean" }
+                  }
+                }
+              }
+            }
+          }
+        },
         "source": { "type": "string" },
         "options": {
           "type": "object",

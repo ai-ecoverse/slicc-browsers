@@ -41,6 +41,12 @@ test('the copied files validate unchanged', async () => {
 });
 
 const broken = {
+  'a binding history exemption without an independent witness': [
+    (find) => {
+      row(find, 'E7.binding-protected').observe.backHidden.check.whenNotApplicable = 'admitted';
+    },
+    /backHidden requires an independent not-applicable witness/,
+  ],
   'a reference to a step no earlier step names': [
     (find) => {
       step(row(find, 'E7.init-script'), 'removeWorld').params.identifier.$result = 'later';

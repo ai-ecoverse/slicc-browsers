@@ -1364,6 +1364,7 @@
               "properties": {
                 "origin": { "type": "string", "minLength": 1 },
                 "away": { "type": "string", "minLength": 1 },
+                "seed": { "type": "string", "minLength": 1 },
                 "world": { "type": "string", "minLength": 1 },
                 "wide": { "type": "string", "minLength": 1 },
                 "empty": { "type": "string", "minLength": 1 },
@@ -1610,6 +1611,10 @@
             },
             "equals": {
               "$ref": "#/$defs/predicate"
+            },
+            "whenNotApplicable": {
+              "$ref": "#/$defs/name",
+              "description": "Only on the guarded leg, a not-applicable result with a reason may be omitted from the verdict when this independent boolean observation is true. The control still measures it."
             },
             "observer": {
               "enum": ["client", "unguarded"]

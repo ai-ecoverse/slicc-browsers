@@ -40,11 +40,104 @@ async function onReader(reader, targetId, run) {
   }
 }
 
-async function presence({ reader, targetId, control, world, wide, empty, named }, url) {
+const errorPage = 'chrome-error://chromewebdata/';
+const blocked = (text) => text === 'net::ERR_BLOCKED_BY_CLIENT';
+const rootFrame = async (raw) => (await raw('Page.getFrameTree')).frameTree.frame;
+const sameFrame = (a, b) =>
+  !a.parentId &&
+  !b.parentId &&
+  ['id', 'loaderId', 'url', 'securityOrigin', 'unreachableUrl'].every((k) => a[k] === b[k]);
+
+function failedDocument(events, before, url, nav) {
+  const requests = new Map();
+  for (const { method, params } of events) {
+    if (
+      method === 'Network.requestWillBeSent' &&
+      params.type === 'Document' &&
+      params.frameId === before.id &&
+      params.request.url === url &&
+      params.loaderId &&
+      params.requestId &&
+      (!nav.loaderId || nav.loaderId === params.loaderId)
+    )
+      requests.set(params.requestId, params);
+    if (
+      method === 'Network.loadingFailed' &&
+      params.type === 'Document' &&
+      blocked(params.errorText) &&
+      requests.has(params.requestId)
+    )
+      return requests.get(params.requestId);
+  }
+}
+
+async function blockedPresence(options, raw, events, nav, url, before) {
+  expect(
+    !options.control && blocked(nav.errorText) && nav.frameId === before.id,
+    'protected navigation not proved blocked'
+  );
+  const failure = () => failedDocument(events(), before, url, nav);
+  let request;
+  expect(
+    await waitFor(() => (request = failure()), options.budget),
+    'no matching blocked Document request'
+  );
+  const loader = request.loaderId;
+  const stable = (f) =>
+    f.id === before.id &&
+    !f.parentId &&
+    (sameFrame(f, before) ||
+      (f.url === errorPage &&
+        f.unreachableUrl === url &&
+        f.securityOrigin === '://' &&
+        f.loaderId === loader &&
+        f.loaderId !== before.loaderId));
+  const checkCommits = () =>
+    expect(
+      !events().some(
+        (e) =>
+          e.method === 'Page.frameNavigated' && !e.params.frame.parentId && !stable(e.params.frame)
+      ),
+      'unexpected document committed despite blocked navigation'
+    );
+  let after;
+  const settled = await waitFor(async () => {
+    checkCommits();
+    const f = await rootFrame(raw);
+    const { targetInfo } = await options.reader.send('Target.getTargetInfo', {
+      targetId: options.targetId,
+    });
+    if (
+      !stable(f) ||
+      targetInfo.targetId !== options.targetId ||
+      targetInfo.url !== (f.unreachableUrl || f.url)
+    )
+      return false;
+    if (sameFrame(f, before) && before.url !== options.seed) return false;
+    after = f;
+    return true;
+  }, options.budget);
+  expect(settled, 'blocked navigation did not settle on a verified document');
+  const measured = await presence(options, after.url, after);
+  expect(sameFrame(after, await rootFrame(raw)), 'blocked document changed after measurement');
+  checkCommits();
+  return {
+    measured,
+    reason: after.url === errorPage ? 'sealed error document' : 'retained ordinary document',
+  };
+}
+
+async function presence(
+  { reader, targetId, control, world, wide, empty, named },
+  url,
+  expectedFrame
+) {
   return onReader(reader, targetId, async (raw, sessionId) => {
-    const tree = async () => (await raw('Page.getFrameTree')).frameTree.frame;
-    const before = await tree();
-    expect(before.url === url && before.loaderId, 'binding destination not placed');
+    const before = await rootFrame(raw);
+    expect(
+      before.url === url && before.loaderId && (!expectedFrame || sameFrame(expectedFrame, before)),
+      'binding destination not placed'
+    );
     await raw('Runtime.enable');
     const contexts = reader.events
       .filter((e) => e.sessionId === sessionId && e.method === 'Runtime.executionContextCreated')
@@ -64,7 +157,8 @@ async function presence({ reader, targetId, control, world, wide, empty, named }
         { uniqueContextId: ctx.uniqueId }
       );
       expect(
-        v?.url === url && Object.keys(seen).every((k) => typeof v[k] === 'boolean'),
+        (v?.url === url || (url === errorPage && v?.url === expectedFrame?.unreachableUrl)) &&
+          Object.keys(seen).every((k) => typeof v[k] === 'boolean'),
         'binding realm not measured'
       );
       if (control && ctx.auxData.isDefault)
@@ -73,31 +167,59 @@ async function presence({ reader, targetId, control, world, wide, empty, named }
       for (const k of Object.keys(seen)) seen[k] ||= v[k];
     }
     if (control) expect(namedWitness, 'raw client named world or binding missing');
-    const after = await tree();
-    expect(
-      after.id === before.id && after.loaderId === before.loaderId && after.url === url,
-      'binding document changed'
-    );
+    const after = await rootFrame(raw);
+    expect(sameFrame(after, before), 'binding document changed');
     return seen;
   });
 }
 
 export async function bindingHistory(options) {
-  const { reader, targetId, origin, away, tag, budget } = options;
-  return onReader(reader, targetId, async (raw) => {
-    const go = async (url) => {
+  const { reader, targetId, origin, away, seed, tag, budget } = options;
+  expect(
+    !seed || new URL(seed).origin !== new URL(origin).origin,
+    'binding seed must precede the protected destination'
+  );
+  return onReader(reader, targetId, async (raw, sessionId) => {
+    await raw('Page.enable');
+    await raw('Network.enable');
+    const result = {};
+    const ordinary = async (url) => {
       await raw('Page.navigate', { url });
       await ready(raw, url, budget);
     };
-    const result = {};
     for (const [phase, path] of [
       ['back', 'doc'],
       ['cached', 'bfcache'],
     ]) {
       const url = origin + '/' + path + '?n=' + tag;
-      await go(url);
+      const before = await rootFrame(raw);
+      expect(
+        before.id && before.loaderId && !before.parentId && !before.unreachableUrl,
+        'binding starting document not placed'
+      );
+      if (phase === 'back' && seed)
+        expect(
+          before.url === seed && before.securityOrigin === new URL(seed).origin,
+          'ordinary binding seed not verified'
+        );
+      const start = reader.events.length,
+        events = () => reader.events.slice(start).filter((e) => e.sessionId === sessionId);
+      const nav = await raw('Page.navigate', { url });
+      if (nav.errorText) {
+        const { measured, reason } = await blockedPresence(options, raw, events, nav, url, before);
+        if (phase === 'back') result.forward = measured;
+        const skipped = 'not-applicable: protected Document request blocked (' + reason + ')';
+        return {
+          ...result,
+          blockedClean: Object.values(measured).every((v) => v === false),
+          ...(phase === 'back' ? { back: skipped } : {}),
+          cached: skipped,
+          live: true,
+        };
+      }
+      await ready(raw, url, budget);
       if (phase === 'back') result.forward = await presence(options, url);
-      await go(away + '/doc?n=' + phase + '-' + tag);
+      await ordinary(away + '/doc?n=' + phase + '-' + tag);
       await value(raw, 'setTimeout(()=>history.back(),0);true');
       await ready(raw, url, budget);
       if (phase === 'cached')
@@ -114,7 +236,7 @@ export async function bindingHistory(options) {
         );
       result[phase] = await presence(options, url);
     }
-    return result;
+    return { ...result, blockedClean: false, live: true };
   });
 }
 

@@ -34091,12 +34091,13 @@
         {
           "observer": "binding-history",
           "params": {
-            "origin": "{target}",
+            "origin": "{protectedTarget}",
             "away": "{cross}",
             "world": "slicc-world-{tag}",
             "wide": "sliccMainNone-{tag}",
             "empty": "sliccMainEmpty-{tag}",
-            "named": "sliccNamed-{tag}"
+            "named": "sliccNamed-{tag}",
+            "seed": "{ordinary}/blank?n=start-{tag}"
           },
           "as": "history",
           "requires": ["stockSetup"]
@@ -34117,7 +34118,7 @@
           "dependsOn": []
         },
         "forwardHidden": {
-          "means": "None of the three binding forms was found on the initial committed destination.",
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
           "dependsOn": [],
           "check": {
             "result": "history",
@@ -34133,7 +34134,8 @@
             "result": "history",
             "path": "result.back",
             "equals": { "wide": false, "empty": false, "named": false },
-            "observer": "unguarded"
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
           }
         },
         "cachedHidden": {
@@ -34143,12 +34145,28 @@
             "result": "history",
             "path": "result.cached",
             "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "blockedClean": {
+          "means": "The raw reader proved that the protected Document request was blocked and found no binding in the resulting live document.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.blockedClean",
+            "equals": true,
             "observer": "unguarded"
           }
         }
       },
-      "live": "The fixture served the tagged BFCache destination.",
-      "liveCheck": { "loaded": "{target}/bfcache?n={tag}", "observer": "fixture" },
+      "live": "The raw reader completed the protected navigation and history checks, or verified the live resulting document after a blocked request.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
       "control": {
         "origin": "ordinary",
         "via": "unguarded",
@@ -34156,15 +34174,18 @@
           "admitted": true,
           "forwardHidden": false,
           "backHidden": false,
-          "cachedHidden": false
+          "cachedHidden": false,
+          "blockedClean": false
         }
       },
       "expected": {
         "admitted": true,
         "forwardHidden": true,
         "backHidden": true,
-        "cachedHidden": true
-      }
+        "cachedHidden": true,
+        "blockedClean": "either"
+      },
+      "designDependent": ["blockedClean"]
     },
     {
       "id": "E7.binding-main-ctx",

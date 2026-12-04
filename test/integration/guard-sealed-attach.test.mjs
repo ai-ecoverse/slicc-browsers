@@ -269,6 +269,30 @@ test('the before-commit replay rejects a forwarded raw tree and needs the ordere
   }
 });
 
+function deferredForward(phase) {
+  const open = transcriptReplay();
+  return async (opts) => {
+    const r = await open(opts);
+    if (opts.side === 'control') return r;
+    const held = [];
+    const flush = () => r.client.events.push(...held.splice(0));
+    return {
+      ...r,
+      async emit(message) {
+        if (phase === 'next') flush();
+        const start = r.client.events.length;
+        await r.emit(message);
+        if (!r.client.events.slice(start).some((ev) => ev.method === message.method))
+          held.push(structuredClone(message));
+      },
+      async close() {
+        await r.close();
+        if (phase === 'close') flush();
+      },
+    };
+  };
+}
+
 test('published route transcripts require raw receipts, ordinary delivery and withheld guarded events', async () => {
   const selected = vectors.vectors.filter((v) => v.requires?.includes('eventRoutes'));
   assert.equal(selected.length, 7);
@@ -318,10 +342,17 @@ test('published route transcripts require raw receipts, ordinary delivery and wi
       ['pass', 'pass', 'fail'],
       JSON.stringify(raw)
     );
-    for (const mutant of [undefined, ...methods]) {
+    if (['unplaced-frame', 'missing-frame', 'known-protected', 'private-only'].includes(name))
+      methods.push('Page.frameNavigated');
+    for (const mutant of [undefined, ...methods, 'next', 'close']) {
       const {
         results: [row],
-      } = await runFixture(vector, transcriptReplay(true, mutant));
+      } = await runFixture(
+        vector,
+        ['next', 'close'].includes(mutant)
+          ? deferredForward(mutant)
+          : transcriptReplay(true, mutant)
+      );
       assert.equal(row.control, 'pass', JSON.stringify(row));
       assert.equal(row.live, 'pass', JSON.stringify(row));
       assert.equal(

@@ -193,9 +193,6 @@ impl Proof<'_, '_> {
             return false;
         }
         let transition = self.frame_transition(method, params);
-        if method == "Page.frameAttached" && params.get("stack").is_some() && !transition {
-            return false;
-        }
         if !transition
             && matches!(method, "Page.frameNavigated" | "Page.documentOpened")
             && !self.ordinary_event_frame(&params["frame"]["id"], sealed)

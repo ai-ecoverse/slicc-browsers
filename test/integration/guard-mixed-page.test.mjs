@@ -673,11 +673,40 @@ test('a private document pause is settled while the public request waits for its
       fake.deliver(wire, { sessionId, method: 'Network.requestWillBeSent', params });
       assert.deepEqual(await accepted, { sessionId, method: 'Network.requestWillBeSent', params });
       assert.ok(treeReads > 0);
-      assert.equal(continued, 1);
     } finally {
       release.resolve();
       await guard.stop();
     }
+    assert.equal(continued, 1);
+  }
+});
+
+test('private pause decisions finish in arrival order and the watch reuses each decision', async () => {
+  const f = fixtureAdapter(),
+    reader = f.browser.unguarded;
+  let notify;
+  reader.listen = (fn) => {
+    notify = fn;
+    return () => {};
+  };
+  const first = { method: 'Fetch.requestPaused', params: { requestId: 'first' } },
+    second = { method: 'Fetch.requestPaused', params: { requestId: 'second' } };
+  const gate = Promise.withResolvers(),
+    order = [];
+  try {
+    const settle = f.adapter.privatePauses(async (ev) => {
+      if (ev === first) await gate.promise;
+      order.push(ev);
+    });
+    notify(first);
+    notify(second);
+    await Promise.resolve();
+    gate.resolve();
+    await Promise.all([settle(first), settle(second)]);
+    assert.deepEqual(order, [first, second]);
+  } finally {
+    gate.resolve();
+    closeMixedPage(f.browser.client);
   }
 });
 
@@ -694,7 +723,7 @@ test('subscribed Network events do not probe a paused grandchild OOPIF on the pa
             type: 'iframe',
             targetId: 'remote',
             parentFrameId: 'child',
-            url: vault + '/grandchild',
+            url: top + '/ordinary-looking-grandchild',
           },
         ],
       };
@@ -830,6 +859,32 @@ test('Network observations cannot be delivered across disable, re-enable or rout
     await f.publishedClient.send('Target.detachFromTarget', { sessionId: 'client' });
     await f.publishedClient.send('Target.attachToTarget', { targetId: 'target' });
     assert.equal(await a.event(replaced), null);
+  } finally {
+    closeMixedPage(f.browser.client);
+  }
+});
+
+test('a pending Network.enable cannot subscribe a replacement attachment with the same session id', async () => {
+  const f = fixtureAdapter(top),
+    data = {
+      method: 'Network.dataReceived',
+      sessionId: 'client',
+      params: { requestId: 'q', data: 'fixture' },
+    };
+  const deliver = async () => {
+    f.arrival(data);
+    return f.adapter.event(data);
+  };
+  try {
+    await f.adapter.command('Network.enable', {}, 'client', async () => {
+      await f.publishedClient.send('Target.detachFromTarget', { sessionId: 'client' });
+      await f.publishedClient.send('Target.attachToTarget', { targetId: 'target' });
+      return {};
+    });
+    assert.equal(await deliver(), null);
+    assert.deepEqual(f.readerCalls, []);
+    await f.adapter.command('Network.enable', {}, 'client', async () => ({}));
+    assert.deepEqual(await deliver(), data);
   } finally {
     closeMixedPage(f.browser.client);
   }

@@ -22353,6 +22353,118 @@
       "expect": { "action": "drop" }
     },
     {
+      "id": "final.Page.frameScheduledNavigation.drop.event-child",
+      "op": "event",
+      "method": "Page.frameScheduledNavigation",
+      "params": {
+        "frameId": "child",
+        "delay": 0,
+        "reason": "scriptInitiated",
+        "url": "https://example.test/secret"
+      },
+      "page": "route-sealed-with-child",
+      "context": "event-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "final.Page.frameScheduledNavigation.drop.legacy",
+      "op": "event",
+      "method": "Page.frameScheduledNavigation",
+      "params": {
+        "frameId": "child",
+        "delay": 0,
+        "reason": "scriptInitiated",
+        "url": "https://example.test/secret"
+      },
+      "page": "route-sealed-with-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "final.Page.frameScheduledNavigation.pass.event-child",
+      "op": "event",
+      "method": "Page.frameScheduledNavigation",
+      "params": {
+        "frameId": "child",
+        "delay": 0,
+        "reason": "scriptInitiated",
+        "url": "https://example.test/secret"
+      },
+      "page": "event-child-placed",
+      "context": "event-child",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "final.Page.windowOpen.drop.event-child",
+      "op": "event",
+      "method": "Page.windowOpen",
+      "params": {
+        "frameId": "child",
+        "url": "https://example.test/secret",
+        "windowName": "fixture",
+        "windowFeatures": [],
+        "userGesture": false
+      },
+      "page": "route-sealed-with-child",
+      "context": "event-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "final.Page.windowOpen.drop.legacy",
+      "op": "event",
+      "method": "Page.windowOpen",
+      "params": {
+        "frameId": "child",
+        "url": "https://example.test/secret",
+        "windowName": "fixture",
+        "windowFeatures": [],
+        "userGesture": false
+      },
+      "page": "route-sealed-with-child",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "final.Page.windowOpen.pass.event-child",
+      "op": "event",
+      "method": "Page.windowOpen",
+      "params": {
+        "frameId": "child",
+        "url": "https://example.test/secret",
+        "windowName": "fixture",
+        "windowFeatures": [],
+        "userGesture": false
+      },
+      "page": "event-child-placed",
+      "context": "event-child",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "final.child-lifecycle.invalid-timestamp",
+      "op": "event",
+      "method": "Page.lifecycleEvent",
+      "params": { "frameId": "child", "timestamp": "fixture", "name": "load" },
+      "page": "route-sealed-with-child",
+      "context": "event-child",
+      "expect": { "action": "rewrite", "params": { "frameId": "child" } }
+    },
+    {
+      "id": "final.present-detach.extra-field",
+      "op": "event",
+      "method": "Page.frameDetached",
+      "params": { "frameId": "child", "reason": "remove", "extra": "fixture" },
+      "page": "fresh-blank",
+      "context": "r2-initial-current",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "final.unrelated-stack",
+      "op": "event",
+      "method": "Example.notice",
+      "params": { "frameId": "top", "stack": "fixture" },
+      "page": "plain",
+      "context": "event-realm",
+      "expect": { "action": "pass" }
+    },
+    {
       "id": "r4.cdp.no-raw",
       "op": "event",
       "method": "Example.notice",

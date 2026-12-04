@@ -278,7 +278,8 @@ impl Engine {
                 || proof.event_claims(&f.method, params, matches!(decision, Event::Rewrite { .. }))
             {
                 if let (Event::Pass, Some(params)) = (&decision, stackless) {
-                    if super::client_tools::private_reference(&f.params["stack"], proof.facts)
+                    if !proof.frame_transition(&f.method, &f.params)
+                        || super::client_tools::private_reference(&f.params["stack"], proof.facts)
                         || !proof.event_claims(&f.method, &f.params, false)
                     {
                         return Ok(Event::Rewrite { params });
@@ -337,7 +338,10 @@ impl Engine {
                     || self.sealed_content_event(&f.method)
                     || matches!(
                         f.method.as_str(),
-                        "Page.downloadWillBegin" | "Browser.downloadWillBegin"
+                        "Page.downloadWillBegin"
+                            | "Browser.downloadWillBegin"
+                            | "Page.windowOpen"
+                            | "Page.frameScheduledNavigation"
                     )))
             || c.get("visibility").is_some_and(|s| s != "public")
             || (routed_child && c["child"].get("visibility").is_some_and(|s| s != "public"))

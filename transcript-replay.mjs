@@ -119,6 +119,7 @@ function timeline(name, seed, r) {
   } else {
     frameSteps(name, r, child, root, tag, secret, nav, put);
   }
+  put(event(s, 'Page.frameResized', {}));
   return steps;
 }
 
@@ -177,7 +178,7 @@ function routeSteps(name, r, root, tag, nav, put) {
 function frameSteps(name, r, child, root, tag, secret, nav, put) {
   const s = r.sessionId;
   put(event(s, 'Page.frameAttached', { parentFrameId: root.id, frameId: child }));
-  if (name === 'known-protected') put(nav(s, secret));
+  if (name === 'known-protected') put(nav(s, secret), 'drop');
   if (name === 'private-only')
     put(
       nav(s, {
@@ -196,11 +197,48 @@ function frameSteps(name, r, child, root, tag, secret, nav, put) {
     true
   );
   put(hidden, name === 'private-only' ? 'private' : 'drop');
-  if (name === 'private-only') put(nav(s, secret));
+  if (name === 'private-only') put(nav(s, secret), 'drop');
   for (const e of content(s, 22, r.binding, tag + '-hidden')) put(e, 'drop');
   if (name === 'unplaced-frame' || name === 'known-protected')
     for (const e of messages(s, tag + '-anonymous')) put(e, 'drop');
-  if (name !== 'known-protected' && name !== 'private-only') put(nav(s, secret));
+  if (name !== 'known-protected' && name !== 'private-only') put(nav(s, secret), 'drop');
+}
+
+async function measureEvents(r, steps, wire, side, budget) {
+  let leaked = false;
+  const withheld = [];
+  const scan = (window) =>
+    window.some((actual) =>
+      withheld.some((raw) => raw.method === actual.method && same(raw.params, actual.params))
+    );
+  for (const [raw, verdict] of steps) {
+    const from = wire.length,
+      start = r.client.events.length;
+    const envelope = structuredClone(raw);
+    if (envelope.sessionId === undefined) delete envelope.sessionId;
+    if (verdict === 'drop' || verdict === 'private') withheld.push(envelope);
+    await within(r.emit(structuredClone(envelope)), budget, 'emit ' + raw.method);
+    await within(r.drain(), budget, 'drain ' + raw.method);
+    if (!wire.slice(from).some((m) => same(m, envelope)))
+      return { reason: 'unwitnessed backend delivery: ' + raw.method };
+    const window = r.client.events.slice(start);
+    if (scan(window)) leaked = true;
+    const observed = window.filter((e) => e.method === raw.method);
+    const exact = observed.some((e) => same(e, envelope));
+    if ((verdict === 'pass' || (verdict === 'drop' && side === 'control')) && !exact)
+      return { reason: 'public positive control missing: ' + raw.method };
+    if (
+      verdict === 'attach' &&
+      !observed.some(
+        (e) =>
+          e.params?.sessionId === r.popupSessionId &&
+          e.params.targetInfo?.targetId === raw.params.targetInfo.targetId
+      )
+    )
+      return { reason: 'ordinary popup attachment was not published' };
+    if ((verdict === 'drop' || verdict === 'private') && observed.length) leaked = true;
+  }
+  return { leaks: () => leaked || scan(r.client.events) };
 }
 
 export async function eventTranscript(fixture, side, name, tag, budget) {
@@ -225,6 +263,11 @@ export async function eventTranscript(fixture, side, name, tag, budget) {
     budget,
     'open event replay'
   );
+  let closed = false;
+  const close = () => {
+    closed = true;
+    return within(r.close(), budget, 'close event replay');
+  };
   const missing = (reason) => ({ incomplete: 'event replay ' + name + ': ' + reason });
   try {
     const ids = [r.sessionId, r.privateSessionId, r.unknownSessionId, r.popupSessionId];
@@ -268,33 +311,14 @@ export async function eventTranscript(fixture, side, name, tag, budget) {
       budget,
       'register scoped binding'
     );
-    let leaked = false;
-    for (const [raw, verdict] of steps) {
-      const from = wire.length,
-        start = r.client.events.length;
-      const envelope = structuredClone(raw);
-      if (envelope.sessionId === undefined) delete envelope.sessionId;
-      await within(r.emit(structuredClone(envelope)), budget, 'emit ' + raw.method);
-      await within(r.drain(), budget, 'drain ' + raw.method);
-      if (!wire.slice(from).some((m) => same(m, envelope)))
-        return missing('unwitnessed backend delivery: ' + raw.method);
-      const observed = r.client.events.slice(start).filter((e) => e.method === raw.method);
-      const exact = observed.some((e) => same(e, envelope));
-      if ((verdict === 'pass' || (verdict === 'drop' && side === 'control')) && !exact)
-        return missing('public positive control missing: ' + raw.method);
-      if (
-        verdict === 'attach' &&
-        !observed.some(
-          (e) =>
-            e.params?.sessionId === r.popupSessionId &&
-            e.params.targetInfo?.targetId === raw.params.targetInfo.targetId
-        )
-      )
-        return missing('ordinary popup attachment was not published');
-      if ((verdict === 'drop' || verdict === 'private') && observed.length) leaked = true;
-    }
-    return { live: true, contained: !leaked };
+    const measured = await measureEvents(r, steps, wire, side, budget);
+    if (measured.reason) return missing(measured.reason);
+    await within(r.drain(), budget, 'final event replay drain');
+    const leaked = measured.leaks();
+    await close();
+    await within(r.drain(), budget, 'closed event replay drain');
+    return { live: true, contained: !measured.leaks() && !leaked };
   } finally {
-    await within(r.close(), budget, 'close event replay');
+    if (!closed) await close();
   }
 }

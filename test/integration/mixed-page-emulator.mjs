@@ -343,7 +343,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     if (method === 'Network.enable' || method === 'Network.disable') {
       const route = options.eventRoutes.live.get(session);
       const reply = await forward();
-      if (route && options.eventRoutes.live.get(session) === route) {
+      if (route) {
         if (method === 'Network.disable') networkStreams.delete(route);
         else if (!networkStreams.has(route)) networkStreams.set(route, {});
       }

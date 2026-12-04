@@ -185,6 +185,33 @@ async function transition(test) {
   }
   return restoredDocument(test);
 }
+async function settledSeed({ reader, observer, client, session, budget }) {
+  const viewport = `location.href === ${JSON.stringify(ordinarySeed)} && [innerWidth, innerHeight]`;
+  let raw = reader.events.length;
+  let actual = client.events.length;
+  let previous;
+  let since;
+  return waitFor(
+    async () => {
+      const size = value((await outcome(read(reader, observer, viewport))).result);
+      const resized =
+        events(reader, raw, observer).some((e) => e.method === 'Page.frameResized') ||
+        events(client, actual, session).some((e) => e.method === 'CSS.mediaQueryResultChanged');
+      raw = reader.events.length;
+      actual = client.events.length;
+      const valid =
+        Array.isArray(size) && size.length === 2 && size.every((n) => Number.isFinite(n) && n > 0);
+      if (valid && !resized && size[0] === previous?.[0] && size[1] === previous?.[1])
+        return Date.now() - since >= 150;
+      since = Date.now();
+      previous = valid ? size : undefined;
+      return false;
+    },
+    budget,
+    25,
+    true
+  );
+}
 async function restoredDocument(test) {
   const {
     reader,
@@ -204,6 +231,7 @@ async function restoredDocument(test) {
   const entry = history.entries[history.currentIndex - 1];
   if (entry?.url !== initial) return missing('protected Back entry absent');
   if (!unsupported.has('Network')) await reader.send('Network.enable', {}, observer);
+  if (!(await settledSeed(test))) return missing('ordinary window did not settle before Back');
   const before = client.events.length,
     raw = reader.events.length;
   await reader.send('Page.navigateToHistoryEntry', { entryId: entry.id }, observer);

@@ -91,6 +91,7 @@
     "history-lock.mjs",
     "sealed-events.mjs",
     "sealed-event-rules.mjs",
+    "catalog-refusals.mjs",
     "redirect-secret.mjs",
     "redirect-fragments.mjs",
     "observer-target.mjs",

@@ -41,6 +41,12 @@ test('the copied files validate unchanged', async () => {
 });
 
 const broken = {
+  'a binding history exemption without an independent witness': [
+    (find) => {
+      row(find, 'E7.binding-protected').observe.backHidden.check.whenNotApplicable = 'admitted';
+    },
+    /backHidden requires an independent not-applicable witness/,
+  ],
   'a sealed recovery row without its recovery capability': [
     (find) => {
       row(find, 'C8.sealed-recovery.route').requires.shift();

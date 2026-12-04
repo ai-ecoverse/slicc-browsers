@@ -728,6 +728,18 @@ for (const v of guard.vectors ?? []) {
   for (const [name, o] of Object.entries(v.observe ?? {})) {
     if (!o.check) gv(`${v.id}: ${name} lacks a check`);
     checkRefusals(o.check, v.id);
+    const when = o.check?.whenNotApplicable;
+    const witness = v.observe[when];
+    if (
+      when &&
+      (when === name ||
+        o.check.observer !== 'unguarded' ||
+        witness?.check?.observer !== 'unguarded' ||
+        witness.check.equals !== true ||
+        want[when] !== 'either' ||
+        witness.check.whenNotApplicable)
+    )
+      gv(v.id + ': ' + name + ' requires an independent not-applicable witness');
     const ref = want[name]?.guardedExpectedFrom;
     if (v.control?.expected?.[name]?.guardedExpectedFrom)
       gv(v.id + ': control expectation cannot depend on topology: ' + name);

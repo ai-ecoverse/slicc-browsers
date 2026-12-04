@@ -1602,6 +1602,7 @@ class Execution {
       return outcome(
         bindingHistory({
           ...step.params,
+          navigate: (url) => this.actor().send('Page.navigate', { url }, session),
           reader: this.reader,
           targetId: this.pageTarget,
           tag: this.vars.tag,
@@ -2689,6 +2690,12 @@ class Execution {
       this.incomplete.push(name + ': no boolean frame observation');
       return 'incomplete';
     }
+    if (
+      check.whenNotApplicable &&
+      typeof value === 'string' &&
+      value.startsWith('not-applicable: ')
+    )
+      return value;
     if (value === 'not-supported') {
       if (name === 'jsonListed' && declared('jsonList', this.options.capabilities)) {
         const reason = 'jsonListed: jsonList declared but listing unavailable';

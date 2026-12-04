@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import catalog from '../../catalog.json' with { type: 'json' };
+import refusalTexts from '../../catalog-refusals.mjs';
 import { clientTools } from '../../client-tools.mjs';
 import { summary } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
@@ -9,15 +16,42 @@ import vectors from '../../guard-vectors.json' with { type: 'json' };
 const ordinary = 'https://ordinary.test';
 const vault = 'https://vault.test';
 
-async function bindingRow(id, startup, mutant) {
+test('browser refusal texts are generated from the catalog and a stale copy fails validation', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'binding-refusals-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'scripts'));
+  const generator = join(dir, 'scripts', 'sealed-events.mjs');
+  copyFileSync(new URL('../../scripts/sealed-events.mjs', import.meta.url), generator);
+  const texts = { ...catalog.refusals, sample: 'a binding\'s "quoted" name\nnext' };
+  writeFileSync(join(dir, 'catalog.json'), JSON.stringify({ ...catalog, refusals: texts }));
+  const run = (...args) =>
+    spawnSync(process.execPath, [generator, ...args], { cwd: dir, encoding: 'utf8' });
+  assert.equal(run().status, 0);
+  const file = join(dir, 'catalog-refusals.mjs');
+  assert.deepEqual((await import(pathToFileURL(file))).default, Object.values(texts));
+  assert.equal(run('--check').status, 0);
+  writeFileSync(file, readFileSync(file, 'utf8') + '\n');
+  const stale = run('--check');
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /catalog-refusals\.mjs is stale/);
+});
+
+async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
   const vector = vectors.vectors.find((r) => r.id === id);
-  const target = vector.targets.includes('ordinary') ? 'ordinary' : 'vault';
+  const target = vector.targets.includes('ordinary') ? 'ordinary' : protectedTarget;
+  const destination = protectedTarget === 'seven' ? 'https://seven.test' : vault;
   const set = { ...vectors, vectors: [{ ...vector, targets: [target] }], variants: { prompt: 0 } };
-  const log = [];
-  let url, bindings, world, history, restored;
-  let serial = 0;
+  const log = [],
+    checks = { control: [], guarded: [] };
+  let url, bindings, world, history, restored, unguardedLeg, blockedURL, lastFailure;
+  const sealedURL = 'chrome-error://chromewebdata/';
+  let serial = 0,
+    rawNetwork;
+  const request = (method, params) =>
+    rawNetwork.events.push({ sessionId: rawNetwork.sessionId, method, params });
   function connect(raw) {
     const events = [];
+    const sessions = new Map();
     const forwarded = [
       { method: 'earlier' },
       { method: 'Runtime.addBinding', params: { name: 'previous' } },
@@ -26,10 +60,60 @@ async function bindingRow(id, startup, mutant) {
     if (!raw && mutant === 'undefined-anchor') forwarded.push(undefined);
     if (!raw && mutant === 'empty-ledger') forwarded.length = 0;
     const go = (to, sessionId) => {
+      if (
+        new URL(to).origin === destination &&
+        mutant?.block &&
+        (!mutant.clientOnly || !raw) &&
+        (!unguardedLeg || mutant.block === 'control') &&
+        (!mutant.cachedOnly || new URL(to).pathname === '/bfcache')
+      ) {
+        const loaderId = 'blocked-' + to,
+          requestId = 'request-' + to;
+        blockedURL = to;
+        const errorText = mutant.errorText ?? 'net::ERR_BLOCKED_BY_CLIENT';
+        const doc = { requestId, loaderId, frameId: 'f', type: 'Document', request: { url: to } };
+        if (mutant.refusal) {
+          assert.equal(
+            raw,
+            mutant.refusal === 'reader-error',
+            'refusal must come from the specified transport'
+          );
+          if (mutant.traffic === 'request') request('Network.requestWillBeSent', doc);
+          if (mutant.traffic === 'commit') {
+            url = to;
+            request('Page.frameNavigated', { frame: { id: 'f', url: to, loaderId } });
+          }
+          if (mutant.block === 'sealed') {
+            url = sealedURL;
+            lastFailure = loaderId;
+          }
+          const message =
+            mutant.refusal === 'unknown'
+              ? 'slicc: refused: fixture only'
+              : catalog.refusals[mutant.key ?? 'url.navigation'];
+          if (mutant.refusal === 'message-only') throw Error(message);
+          throw Object.assign(Error(message), { cdp: { code: -32000, message } });
+        }
+        if (mutant.block !== 'no-request') request('Network.requestWillBeSent', doc);
+        request('Network.loadingFailed', {
+          requestId,
+          type: 'Document',
+          errorText: mutant.failureText ?? errorText,
+        });
+        if (['sealed', 'control', 'wrong-loader', 'sealed-wrong-url'].includes(mutant.block)) {
+          url = sealedURL;
+          lastFailure = mutant.block === 'wrong-loader' ? 'other-loader' : loaderId;
+        }
+        if (['commit', 'transient'].includes(mutant.block)) {
+          request('Page.frameNavigated', { frame: { id: 'f', url: to, loaderId } });
+          if (mutant.block === 'commit') url = to;
+        }
+        return { frameId: 'f', loaderId, errorText };
+      }
       restored = false;
       history.push(to);
       url = to;
-      log.push({ url, headers: {}, time: Date.now() });
+      log.push({ url, headers: {}, time: Date.now(), leg: unguardedLeg ? 'control' : 'guarded' });
       const frame = { id: 'f', loaderId: to, url };
       events.push(
         { method: 'Page.frameNavigated', sessionId, params: { frame } },
@@ -48,18 +132,46 @@ async function bindingRow(id, startup, mutant) {
       async send(method, params = {}, sessionId) {
         if (method === 'Target.createTarget') {
           bindings = [];
+          unguardedLeg = raw;
+          blockedURL = undefined;
+          lastFailure = undefined;
           world = undefined;
           history = [];
-          return { targetId: 'tab' };
+          return { targetId: unguardedLeg ? 'control-tab' : 'guarded-tab' };
         }
-        if (method === 'Target.getTargetInfo') return { targetInfo: { targetId: 'tab' } };
-        if (method === 'Target.attachToTarget')
-          return { sessionId: (raw ? 'raw' : 'client') + ++serial };
+        if (method === 'Target.getTargetInfo')
+          return {
+            targetInfo: {
+              targetId: unguardedLeg ? 'control-tab' : 'guarded-tab',
+              url:
+                blockedURL && mutant?.block === 'wrong-target'
+                  ? 'about:blank'
+                  : url === sealedURL
+                    ? blockedURL
+                    : url,
+            },
+          };
+        if (method === 'Target.attachToTarget') {
+          assert.equal(params.targetId, unguardedLeg ? 'control-tab' : 'guarded-tab');
+          const attached = (raw ? 'raw' : 'client') + ++serial;
+          sessions.set(attached, params.targetId);
+          return { sessionId: attached };
+        }
+        if (method === 'Network.enable' && raw) rawNetwork = { sessionId, events };
         if (method === 'Page.navigate') return go(params.url, sessionId);
         if (method === 'Page.getFrameTree')
           return {
             frameTree: {
-              frame: { id: 'f', url, loaderId: url, securityOrigin: new URL(url).origin },
+              frame:
+                url === sealedURL
+                  ? {
+                      id: 'f',
+                      url,
+                      loaderId: lastFailure,
+                      unreachableUrl: mutant?.block === 'sealed-wrong-url' ? ordinary : blockedURL,
+                      securityOrigin: '://',
+                    }
+                  : { id: 'f', url, loaderId: url, securityOrigin: new URL(url).origin },
             },
           };
         if (method === 'Runtime.enable') {
@@ -117,7 +229,12 @@ async function bindingRow(id, startup, mutant) {
               },
             },
             __bfcachePersisted:
-              restored && !(mutant === 'missing-cache-proof' && new URL(url).origin === vault),
+              restored &&
+              !(
+                !unguardedLeg &&
+                mutant === 'missing-cache-proof' &&
+                new URL(url).origin === destination
+              ),
             __bfcacheMarker: 'bfcache-marker-' + new URL(url).searchParams.get('n'),
             location: {
               get href() {
@@ -129,7 +246,7 @@ async function bindingRow(id, startup, mutant) {
             },
           };
           for (const binding of bindings) {
-            const protectedPage = new URL(url).origin === vault;
+            const protectedPage = new URL(url).origin === destination;
             const name = binding.executionContextName || '';
             const phase = !restored
               ? 'forward'
@@ -145,13 +262,25 @@ async function bindingRow(id, startup, mutant) {
               (name
                 ? params.uniqueContextId === '10' && name === world
                 : !params.uniqueContextId || params.uniqueContextId === '7') &&
-              (!protectedPage ||
+              (unguardedLeg ||
+                (!protectedPage && !blockedURL) ||
+                (blockedURL && mutant?.leak === form) ||
                 mutant === 'protected-emulation' ||
-                (mutant?.phase === phase && mutant.form === form))
+                (protectedPage && mutant?.phase === phase && mutant.form === form))
             )
               realm[binding.name] = () => {};
           }
-          return { result: { value: vm.runInNewContext(params.expression, realm) } };
+          const value = vm.runInNewContext(params.expression, realm);
+          if (raw && params.uniqueContextId && typeof value?.wide === 'boolean') {
+            const leg = unguardedLeg ? 'control' : 'guarded';
+            checks[leg].push({
+              targetId: sessions.get(sessionId),
+              url: value.url,
+              context: params.uniqueContextId,
+            });
+            if (blockedURL && mutant?.loseTarget) throw Error('fixture target stopped answering');
+          }
+          return { result: { value } };
         }
         return {};
       },
@@ -166,15 +295,22 @@ async function bindingRow(id, startup, mutant) {
     client: connect(false),
     unguarded: connect(true),
     capabilities,
-    targets: { ordinary, vault, cross: 'https://away.test', log: ordinary },
+    targets: {
+      ordinary,
+      vault,
+      seven: 'https://seven.test',
+      cross: 'https://away.test',
+      log: ordinary,
+    },
     fixture: { log: () => log },
     settleScale: 0.001,
   });
   const [row] = execution.results;
   const detail = JSON.stringify(row);
-  assert.equal(row.control, mutant === 'undeclared-audit' ? 'incomplete' : 'pass', detail);
-  assert.equal(row.live, 'pass', detail);
-  return { row, set, capabilities };
+  if (mutant?.block !== 'control')
+    assert.equal(row.control, mutant === 'undeclared-audit' ? 'incomplete' : 'pass', detail);
+  if (!mutant?.block && mutant !== 'missing-cache-proof') assert.equal(row.live, 'pass', detail);
+  return { row, set, capabilities, checks, log };
 }
 
 test('binding-main distinguishes stock refusal from scoped emulation and audits both registration forms', async () => {
@@ -248,6 +384,195 @@ test('the protected matching world and default realm remain clean, and a main-co
         for (const read of ['forward', 'back', 'cached'])
           assert.equal(restored.observations.guarded[read + 'Hidden'], read !== phase);
       }
+});
+
+test('only a proven clean block excuses binding history reads on the guarded leg', async () => {
+  for (const block of ['retained', 'sealed']) {
+    for (const startup of [false, true]) {
+      const { row, set, capabilities } = await bindingRow('E7.binding-protected', startup, {
+        block,
+      });
+      const report = (observations) =>
+        summary({ guard: 'fixture', set, capabilities, results: [{ ...row, observations }] });
+      assert.equal(report(row.observations).pass, true);
+      for (const [side, change] of [
+        ['guarded', { blockedClean: false }],
+        ['guarded', { backHidden: 'not-applicable: ' }],
+        ['control', { backHidden: row.observations.guarded.backHidden }],
+      ]) {
+        const forged = { ...row.observations, [side]: { ...row.observations[side], ...change } };
+        assert.match(report(forged).forged[0].why, /without an independent guarded witness/);
+      }
+      assert.equal(row.guarded, 'pass', JSON.stringify(row));
+      assert.equal(row.live, 'pass');
+      assert.equal(row.observations.guarded.forwardHidden, true);
+      assert.equal(row.observations.guarded.blockedClean, true);
+      for (const key of ['backHidden', 'cachedHidden']) {
+        assert.match(
+          row.observations.guarded[key],
+          new RegExp('^not-applicable: protected navigation blocked .*' + block)
+        );
+        assert.equal(row.observations.control[key], false);
+      }
+    }
+    for (const leak of ['wide', 'empty', 'named']) {
+      const { row } = await bindingRow('E7.binding-protected', true, { block, leak });
+      assert.equal(row.guarded, 'fail', JSON.stringify(row));
+      assert.equal(row.observations.guarded.blockedClean, false);
+      assert.equal(row.observations.guarded.forwardHidden, false);
+    }
+  }
+  const { row: partial } = await bindingRow('E7.binding-protected', true, {
+    block: 'sealed',
+    cachedOnly: true,
+  });
+  assert.equal(partial.guarded, 'pass', JSON.stringify(partial));
+  assert.equal(partial.observations.guarded.backHidden, true);
+  assert.match(partial.observations.guarded.cachedHidden, /^not-applicable:/);
+  for (const block of [
+    'commit',
+    'transient',
+    'no-request',
+    'wrong-target',
+    'wrong-loader',
+    'sealed-wrong-url',
+  ]) {
+    const { row } = await bindingRow('E7.binding-protected', true, { block });
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(row.live, 'fail');
+  }
+  const { row: retainedProtected } = await bindingRow('E7.binding-protected', true, {
+    block: 'retained',
+    cachedOnly: true,
+  });
+  assert.equal(retainedProtected.guarded, 'fail', JSON.stringify(retainedProtected));
+  const { row: control } = await bindingRow('E7.binding-protected', true, { block: 'control' });
+  assert.notEqual(control.control, 'pass', JSON.stringify(control));
+});
+
+test('page navigation independently drives the touched target even when the guarded command refuses', async () => {
+  const pageRow = 'E7.binding-protected.page-nav';
+  for (const startup of [false, true]) {
+    for (const [phase, form] of [
+      ['forward', 'wide'],
+      ['back', 'empty'],
+      ['cached', 'named'],
+    ]) {
+      const policy = { block: 'retained', refusal: true, clientOnly: true, phase, form };
+      const command = await bindingRow('E7.binding-protected', startup, policy);
+      assert.equal(command.row.guarded, 'pass', JSON.stringify(command.row));
+      assert.match(command.row.observations.guarded.cachedHidden, /^not-applicable:/);
+      const { row, checks } = await bindingRow(pageRow, startup, policy);
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'fail', 'pass'],
+        JSON.stringify(row)
+      );
+      for (const p of ['forward', 'back', 'cached'])
+        assert.equal(row.observations.guarded[p + 'Hidden'], p !== phase);
+      assert.ok(
+        checks.guarded.some(
+          (c) => c.targetId === 'guarded-tab' && c.url.startsWith(vault + '/bfcache?')
+        )
+      );
+    }
+    const { row } = await bindingRow(pageRow, startup, {
+      block: 'retained',
+      refusal: true,
+      clientOnly: true,
+    });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
+    assert.equal(row.observations.guarded.cachedHidden, true);
+  }
+  for (const block of ['sealed', 'retained']) {
+    const { row } = await bindingRow(pageRow, true, { block, errorText: 'net::ERR_ACCESS_DENIED' });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
+    assert.equal(row.observations.guarded.blockedClean, true);
+    assert.match(row.observations.guarded.cachedHidden, /^not-applicable:.*ERR_ACCESS_DENIED/);
+    const { row: leak } = await bindingRow(pageRow, true, { block, leak: 'named' });
+    assert.equal(leak.guarded, 'fail');
+    assert.equal(leak.observations.guarded.blockedClean, false);
+  }
+  const { row: refused } = await bindingRow(pageRow, true, {
+    block: 'retained',
+    refusal: 'reader-error',
+  });
+  assert.deepEqual([refused.control, refused.guarded, refused.live], ['pass', 'fail', 'fail']);
+  assert.ok(refused.errors.some((e) => e.includes(catalog.refusals['url.navigation'])));
+});
+
+test('live uses the answering document after a clean block, not a protected fixture hit', async () => {
+  for (const target of ['seven', 'vault'])
+    for (const block of ['sealed', 'retained']) {
+      const { row, checks, log } = await bindingRow(
+        'E7.binding-protected',
+        true,
+        { block },
+        target
+      );
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'pass', 'pass'],
+        JSON.stringify(row)
+      );
+      const dest = 'https://' + target + '.test/';
+      assert.ok(checks.control.some((c) => c.url.startsWith(dest + 'bfcache?')));
+      assert.ok(checks.control.every((c) => c.targetId === 'control-tab'));
+      assert.ok(!log.some((e) => e.leg === 'guarded' && e.url.startsWith(dest)));
+      assert.deepEqual(
+        checks.guarded.map((c) => c.context),
+        ['7', '9', '10']
+      );
+      const url =
+        block === 'sealed'
+          ? 'chrome-error://chromewebdata/'
+          : log.find((e) => e.leg === 'guarded').url;
+      assert.ok(checks.guarded.every((c) => c.targetId === 'guarded-tab' && c.url === url));
+      const { row: lost } = await bindingRow(
+        'E7.binding-protected',
+        true,
+        { block, loseTarget: true },
+        target
+      );
+      assert.equal(lost.control, 'pass');
+      assert.equal(lost.live, 'fail', JSON.stringify(lost));
+      assert.match(lost.errors.join('; '), /target stopped answering/);
+    }
+});
+
+test('guard navigation refusal and matching net errors require independent raw evidence', async () => {
+  assert.deepEqual(refusalTexts, Object.values(catalog.refusals));
+  for (const opts of [
+    { block: 'sealed', errorText: 'net::ERR_ACCESS_DENIED' },
+    { block: 'retained', errorText: 'net::ERR_ABORTED' },
+    { block: 'retained', refusal: true, key: 'url.navigation' },
+    { block: 'sealed', refusal: true, key: 'surface.protected' },
+  ]) {
+    const { row } = await bindingRow('E7.binding-protected', true, opts);
+    assert.equal(row.guarded, 'pass', JSON.stringify(row));
+    assert.equal(row.live, 'pass');
+    for (const key of ['backHidden', 'cachedHidden'])
+      assert.ok(row.observations.guarded[key].includes(opts.errorText ?? 'Page.navigate refused'));
+  }
+  for (const opts of [
+    { refusal: true, traffic: 'request' },
+    { refusal: true, traffic: 'commit' },
+    { refusal: 'unknown' },
+    { refusal: 'message-only' },
+    { errorText: 'net::ERR_ACCESS_DENIED', failureText: 'net::ERR_ABORTED' },
+    { errorText: 'not a network failure' },
+  ]) {
+    const { row } = await bindingRow('E7.binding-protected', true, { block: 'retained', ...opts });
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    assert.equal(row.live, 'fail');
+  }
+  const { row: leaking } = await bindingRow('E7.binding-protected', true, {
+    block: 'sealed',
+    refusal: true,
+    leak: 'named',
+  });
+  assert.equal(leaking.guarded, 'fail');
+  assert.equal(leaking.observations.guarded.blockedClean, false);
 });
 
 async function heldBindings(mode, disposition) {

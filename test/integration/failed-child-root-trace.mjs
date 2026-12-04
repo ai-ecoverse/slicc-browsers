@@ -15,7 +15,8 @@ const fresh = () => ({
   stockRootPlaced: false,
   stockRealmBound: false,
   stockRefusal: null,
-  firstWireFailure: null,
+  wireFailures: [],
+  selection: [],
   selectionAck: false,
   stockEvaluate: 'not-run',
   overflow: false,
@@ -66,6 +67,51 @@ export function noteRootDelivery(notify, event) {
   else if (method === 'Runtime.executionContextsCleared') notify('cleared', s);
   else if (method === 'Page.frameNavigated' || method === 'Page.documentOpened')
     notify('commit', s, p.frame?.id, undefined, undefined, undefined, p.frame?.loaderId);
+}
+export function stockFixtureClient(client, owned) {
+  return {
+    get events() {
+      return client.events;
+    },
+    send: (...args) => client.send(...args),
+    ...(owned ? { close: () => client.close?.() } : {}),
+  };
+}
+const wireLabels = new Set([
+  'Browser.getVersion',
+  'Browser.getWindowForTarget',
+  'Target.getBrowserContexts',
+  'Target.setDiscoverTargets',
+  'Target.setAutoAttach',
+  'Target.attachToBrowserTarget',
+  'Target.attachToTarget',
+  'Target.detachFromTarget',
+  'Target.getTargetInfo',
+  'Target.getTargets',
+  'Page.enable',
+  'Page.getFrameTree',
+  'Page.setLifecycleEventsEnabled',
+  'Page.createIsolatedWorld',
+  'Page.addScriptToEvaluateOnNewDocument',
+  'Runtime.enable',
+  'Runtime.evaluate',
+  'Runtime.callFunctionOn',
+  'Runtime.runIfWaitingForDebugger',
+  'Network.enable',
+  'Network.setCacheDisabled',
+  'Log.enable',
+  'DOM.enable',
+  'DOM.getDocument',
+  'DOM.resolveNode',
+  'DOM.describeNode',
+  'DOM.setFileInputFiles',
+]);
+function errorKind(e) {
+  const m = String(e?.message ?? '');
+  if (m.startsWith('slicc: refused')) return 'refused';
+  if (/closed|disconnected/i.test(m)) return 'closed';
+  if (/timed out|timeout/i.test(m)) return 'timeout';
+  return e?.cdp?.code === -32601 ? 'unsupported' : 'error';
 }
 export function rootTrace() {
   const legs = { control: fresh(), guarded: fresh() },
@@ -199,20 +245,11 @@ export function rootTrace() {
         try {
           result = await client.send(m, p, s);
         } catch (error) {
-          stage.firstWireFailure ??= [
-            'Runtime.enable',
-            'Runtime.evaluate',
-            'Runtime.callFunctionOn',
-            'Target.attachToTarget',
-            'Target.getTargetInfo',
-            'Page.createIsolatedWorld',
-            'Page.getFrameTree',
-            'DOM.describeNode',
-            'DOM.resolveNode',
-            'DOM.setFileInputFiles',
-          ].includes(m)
-            ? m
-            : 'other';
+          const code = (wireLabels.has(m) ? m : 'other') + ':' + errorKind(error);
+          if (!stage.wireFailures.includes(code)) {
+            if (stage.wireFailures.length < 12) stage.wireFailures.push(code);
+            else stage.overflow = true;
+          }
           throw error;
         }
         if (m === 'Runtime.enable') stage.enableAck = true;
@@ -221,7 +258,34 @@ export function rootTrace() {
       },
     };
     try {
-      const stock = await open({ ...args, client: wrapped, rootContextDelivered: delivered });
+      const selection = (label) => {
+        if (
+          ![
+            'opening-browser',
+            'browser-connected',
+            'candidate',
+            'extra-session',
+            'extra-session-failed',
+            'target-info-matched',
+            'target-info-other',
+            'target-info-failed',
+            'extra-detached',
+            'extra-detach-failed',
+            'waiting-target',
+            'target-selected',
+            'page-acquired',
+            'candidate-deadline',
+          ].includes(label)
+        )
+          return;
+        if (!stage.selection.includes(label)) stage.selection.push(label);
+      };
+      const stock = await open({
+        ...args,
+        client: wrapped,
+        rootContextDelivered: delivered,
+        rootSelection: selection,
+      });
       stage.factory = 'connected';
       const page = new Proxy(stock.page, {
         get(target, k) {

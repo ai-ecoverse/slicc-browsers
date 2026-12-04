@@ -6,7 +6,7 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { connect, launch, origins } from './cdp-client.mjs';
-import { rootTrace } from './failed-child-root-trace.mjs';
+import { rootTrace, stockFixtureClient } from './failed-child-root-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { originReadEvidence } from './sealed-traffic.mjs';
 import { connectPlaywright } from './stock-playwright.mjs';
@@ -162,8 +162,10 @@ async function chromiumCases(t, selected, stages) {
     for (const [mode, blanking, mutant] of selected) {
       const backend =
         mode === 'targets' ? (isolated ??= await launch(fixture, { isolation: true })) : browser;
-      await t.test([mode, blanking, mutant ?? 'guard'].join(' '), async () => {
-        const browser = backend;
+      await t.test([mode, blanking, mutant ?? 'guard'].join(' '), async (tc) => {
+        const ownBrowser = mode.startsWith('stock-'),
+          browser = ownBrowser ? await launch(fixture, { isolation: false }) : backend;
+        if (ownBrowser) tc.after(() => browser.close());
         const trace = stages ? rootTrace() : undefined;
         const fault = controller(browser.unguarded, targets.ordinary, targets.seven, mutant, trace);
         const fences = new Map(),
@@ -222,12 +224,10 @@ async function chromiumCases(t, selected, stages) {
           }
         );
         const stockConnect = async (args, factory) => {
-          const client = args.leg === 'control' ? await connect(browser.ws) : args.client;
-          return trace.stock(
-            { ...args, client },
-            args.leg === 'control' ? client : browser.client,
-            factory
-          );
+          const owned = args.leg === 'control',
+            actual = owned ? await connect(browser.ws) : args.client;
+          const client = stockFixtureClient(actual, owned);
+          return trace.stock({ ...args, client }, owned ? actual : browser.client, factory);
         };
         if (mutant) introduce(mutant, browser, guard, fault);
         try {

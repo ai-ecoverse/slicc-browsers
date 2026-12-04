@@ -4,7 +4,32 @@ import { WebSocket, WebSocketServer } from 'ws';
 
 import { noteRootDelivery } from './failed-child-root-trace.mjs';
 
-export async function connectPlaywright({ client, targetId, rootContextDelivered }) {
+export async function matchStockPage(page, targetId, stage) {
+  const step = async (work, fail) => {
+    try {
+      return await work();
+    } catch (error) {
+      stage?.(fail);
+      throw error;
+    }
+  };
+  stage?.('candidate');
+  const session = await step(() => page.context().newCDPSession(page), 'extra-session-failed');
+  stage?.('extra-session');
+  try {
+    const { targetInfo } = await step(
+      () => session.send('Target.getTargetInfo'),
+      'target-info-failed'
+    );
+    const ok = targetInfo.targetId === targetId;
+    stage?.(ok ? 'target-info-matched' : 'target-info-other');
+    return ok;
+  } finally {
+    await step(() => session.detach(), 'extra-detach-failed');
+    stage?.('extra-detached');
+  }
+}
+export async function connectPlaywright({ client, targetId, rootContextDelivered, rootSelection }) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await once(server, 'listening');
   let peer,
@@ -55,37 +80,33 @@ export async function connectPlaywright({ client, targetId, rootContextDelivered
     }
   };
   try {
+    rootSelection?.('opening-browser');
     browser = await chromium.connectOverCDP(`ws://127.0.0.1:${server.address().port}`, {
       noDefaults: true,
       timeout: 15000,
     });
-    const match = async (page) => {
-      const session = await page.context().newCDPSession(page);
-      try {
-        return (await session.send('Target.getTargetInfo')).targetInfo.targetId === targetId;
-      } finally {
-        await session.detach();
-      }
-    };
+    rootSelection?.('browser-connected');
     const contexts = browser.contexts();
     const selected = Promise.withResolvers();
     const candidate = (page) =>
-      match(page).then(
+      matchStockPage(page, targetId, rootSelection).then(
         (ok) => {
-          if (ok) selected.resolve(page);
+          if (ok) {
+            rootSelection?.('target-selected');
+            selected.resolve(page);
+          }
         },
         () => {}
       );
-    const deadline = setTimeout(
-      () =>
-        selected.reject(
-          Error(
-            'stock Playwright did not attach the selected fixture page; refused methods: ' +
-              [...refused].join(', ')
-          )
-        ),
-      8000
-    );
+    const deadline = setTimeout(() => {
+      rootSelection?.('candidate-deadline');
+      selected.reject(
+        Error(
+          'stock Playwright did not attach the selected fixture page; refused methods: ' +
+            [...refused].join(', ')
+        )
+      );
+    }, 8000);
     try {
       for (const context of contexts) {
         context.on('page', candidate);

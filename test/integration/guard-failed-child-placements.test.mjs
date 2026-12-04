@@ -16,12 +16,72 @@ import {
   releaseRoute,
   retireRoute,
 } from './failed-child-placement.mjs';
-import { auditDecision, noteRootDelivery, rootTrace } from './failed-child-root-trace.mjs';
+import {
+  auditDecision,
+  noteRootDelivery,
+  rootTrace,
+  stockFixtureClient,
+} from './failed-child-root-trace.mjs';
 import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
+import { matchStockPage } from './stock-playwright.mjs';
 
 const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
 const until = () => performance.now() + 1000;
+test('stock bridge cleanup cannot close a borrowed runner connection', async () => {
+  let closed = false;
+  const c = {
+    events: [],
+    send: async () => {
+      if (closed) throw Error('closed');
+      return {};
+    },
+    close: async () => {
+      closed = true;
+    },
+  };
+  const borrowed = stockFixtureClient(c, false),
+    dedicated = stockFixtureClient(c, true);
+  assert.equal(borrowed.events, c.events);
+  await borrowed.close?.();
+  assert.deepEqual(await borrowed.send('Page.enable'), {});
+  await dedicated.close();
+  await assert.rejects(c.send(), /closed/);
+});
+for (const failure of ['ok', 'other', 'session', 'info', 'detach'])
+  test('stock page identity probe distinguishes ' + failure, async () => {
+    const stages = [];
+    const page = {
+      context: () => ({
+        newCDPSession: async () => {
+          if (failure === 'session') throw Error('session');
+          return {
+            send: async () => {
+              if (failure === 'info') throw Error('info');
+              return { targetInfo: { targetId: failure === 'other' ? 'other' : 'fixture' } };
+            },
+            detach: async () => {
+              if (failure === 'detach') throw Error('detach');
+            },
+          };
+        },
+      }),
+    };
+    const found = matchStockPage(page, 'fixture', (s) => stages.push(s));
+    if (failure === 'ok' || failure === 'other') assert.equal(await found, failure === 'ok');
+    else await assert.rejects(found, new RegExp(failure));
+    assert.ok(
+      stages.includes(
+        {
+          ok: 'target-info-matched',
+          other: 'target-info-other',
+          session: 'extra-session-failed',
+          info: 'target-info-failed',
+          detach: 'extra-detach-failed',
+        }[failure]
+      )
+    );
+  });
 for (const mode of ['stock-playwright', 'stock-puppeteer'])
   test('ordinary title preflight refusal precedes the ' + mode + ' factory', async () => {
     const t = rootTrace();
@@ -162,6 +222,141 @@ test('stock stage evidence distinguishes creation, public event, transport and u
     assert.doesNotMatch(JSON.stringify(g), /fixture-private|fixture-session/);
   }
 });
+test('stock evidence marks stale, refused and truncated measurements without logging content', async () => {
+  const t = rootTrace(),
+    side = 'guarded',
+    s = 'S',
+    backend = { events: [] },
+    client = {
+      events: [],
+      send: async (m) => {
+        if (m === 'Runtime.callFunctionOn') throw Error('slicc: refused: dummy');
+        return {};
+      },
+    };
+  t.placed('target', root);
+  const wireEvent = (notify, m, p) =>
+    noteRootDelivery(notify, { method: m, sessionId: s, params: p });
+  const stock = await t.stock(
+    { client, leg: side, targetId: 'target' },
+    backend,
+    async ({ client: wire, rootContextDelivered: n, rootSelection: select }) => {
+      select('opening-browser');
+      select('opening-browser');
+      select('not-a-trace-label');
+      select('browser-connected');
+      await wire.send('Runtime.enable', {}, s);
+      const ctx = {
+        id: 4,
+        uniqueId: 'dummy-unique',
+        auxData: { frameId: root.id, isDefault: true },
+      };
+      wireEvent(n, 'Runtime.executionContextCreated', { context: ctx });
+      wireEvent(n, 'Runtime.executionContextsCleared', {});
+      await wire.send('Runtime.evaluate', { contextId: 4 }, s);
+      wireEvent(n, 'Page.frameNavigated', { frame: { id: root.id, loaderId: 'different' } });
+      wireEvent(n, 'Runtime.executionContextCreated', { context: ctx });
+      await assert.rejects(
+        wire.send('Runtime.callFunctionOn', { uniqueContextId: ctx.uniqueId }, s),
+        /refused/
+      );
+      const a = {
+        failed: true,
+        phase: 'dispatch',
+        target: 'target',
+        frame: root.id,
+        loader: root.loaderId,
+        rootPlaced: true,
+        realmBound: true,
+        context: true,
+        refused: true,
+        unavailable: true,
+      };
+      t.audit(a);
+      assert.equal(t.snapshot().guarded.stockRefusal, 'unavailable-context');
+      for (let i = 0; i < 65; i++) await wire.send('Runtime.enable', {}, 'f' + i);
+      backend.events.push(
+        ...Array.from({ length: 1025 }, () => ({ method: 'fixture', params: {} }))
+      );
+      return {
+        page: {
+          evaluate: async () => {
+            throw Error('fixture-private-content');
+          },
+          click: async () => true,
+        },
+        close: async () => {},
+      };
+    }
+  );
+  await assert.rejects(stock.page.evaluate(() => 0));
+  assert.equal(await stock.page.click(), true);
+  await stock.close();
+  const g = t.snapshot().guarded;
+  assert.equal(g.stockSelectedRoot, false);
+  assert.equal(g.stockEvaluate, 'failed');
+  assert.equal(g.overflow, true);
+  assert.deepEqual(g.wireFailures, ['Runtime.callFunctionOn:refused']);
+  assert.equal(g.stockRootPlaced, true);
+  assert.equal(g.stockRealmBound, true);
+  assert.deepEqual(g.selection, ['opening-browser', 'browser-connected']);
+  assert.doesNotMatch(JSON.stringify(g), /fixture-private|dummy-unique/);
+  await assert.rejects(
+    t.stock({ client, leg: 'control', targetId: 'target' }, backend, async () => {
+      throw Error('sample');
+    })
+  );
+  assert.equal(t.snapshot().control.factory, 'failed');
+});
+
+test('stock diagnostic failures are capped method/outcome labels, never backend error text', async () => {
+  const trace = rootTrace(),
+    backend = { events: [] },
+    client = {
+      events: [],
+      send: async (m) => {
+        if (m === 'Runtime.enable') throw Error('transport closed');
+        if (m === 'Target.getTargets') throw Error('fixture timeout');
+        throw Object.assign(Error('fixture-private-detail'), { cdp: { code: -32601 } });
+      },
+    };
+  trace.placed('target', root);
+  await assert.rejects(
+    trace.stock(
+      { client, leg: 'guarded', targetId: 'target' },
+      backend,
+      async ({ client: wire }) => {
+        for (const m of [
+          'Runtime.enable',
+          'Target.getTargets',
+          'Runtime.evaluate',
+          'Runtime.callFunctionOn',
+          'Target.attachToTarget',
+          'Target.getTargetInfo',
+          'Target.setDiscoverTargets',
+          'Page.enable',
+          'Page.getFrameTree',
+          'Page.setLifecycleEventsEnabled',
+          'Log.enable',
+          'Network.enable',
+          'DOM.enable',
+        ])
+          await assert.rejects(wire.send(m, {}, 's'));
+        throw Error('fixture stop');
+      }
+    )
+  );
+  const stage = trace.snapshot().guarded;
+  assert.equal(stage.wireFailures.length, 12);
+  assert.equal(stage.overflow, true);
+  assert.deepEqual(stage.wireFailures.slice(0, 3), [
+    'Runtime.enable:closed',
+    'Target.getTargets:timeout',
+    'Runtime.evaluate:unsupported',
+  ]);
+  assert.doesNotMatch(JSON.stringify(stage), /fixture-private-detail/);
+});
+
 test('ordinary bookkeeping remains available but cannot reinstall a retired guarded reply', () => {
   const sessions = new Map(),
     params = { sessionId: 's', targetInfo: info },

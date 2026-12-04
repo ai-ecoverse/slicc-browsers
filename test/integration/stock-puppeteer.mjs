@@ -4,7 +4,7 @@ import puppeteer from 'puppeteer-core';
 
 import { noteRootDelivery } from './failed-child-root-trace.mjs';
 
-export async function connectPuppeteer({ client, targetId, rootContextDelivered }) {
+export async function connectPuppeteer({ client, targetId, rootContextDelivered, rootSelection }) {
   let cursor = client.events.length;
   const errors = [];
   let closed = false;
@@ -49,10 +49,15 @@ export async function connectPuppeteer({ client, targetId, rootContextDelivered 
     }
   };
   try {
+    rootSelection?.('opening-browser');
     browser = await puppeteer.connect({ transport });
+    rootSelection?.('browser-connected');
+    rootSelection?.('waiting-target');
     const target = await browser.waitForTarget((t) => t._targetId === targetId, { timeout: 15000 });
+    rootSelection?.('target-selected');
     const page = await target.page();
     assert.ok(page);
+    rootSelection?.('page-acquired');
     return {
       page,
       close,

@@ -516,8 +516,155 @@ for (const workerRules of [false, true])
           guard.client.send('Runtime.evaluate', { expression: 'location.href' }, sessionId),
           /slicc: refused/
         );
-        unreadable = false;
-        const released = await guard.client.send('Target.getTargetInfo', { targetId: id });
+        const tree = (await guard.client.send('Page.getFrameTree', {}, sessionId)).frameTree;
+        assert.equal(tree.frame.loaderId, 'child-loader');
+        assert.equal(tree.childFrames?.length ?? 0, 0);
+        const raw = browser.client,
+          original = raw.send.bind(raw),
+          settled = [];
+        let moveTree = false,
+          held = false,
+          shiftedSession;
+        const gate = Promise.withResolvers(),
+          entered = Promise.withResolvers();
+        raw.send = async (m, p, s) => {
+          if (
+            s === sessionId &&
+            ['Fetch.failRequest', 'Fetch.continueWithAuth', 'Page.screencastFrameAck'].includes(m)
+          )
+            settled.push([m, p.requestId ?? p.sessionId]);
+          const answer = await original(m, p, s);
+          if (((s === sessionId && moveTree) || s === shiftedSession) && m === 'Page.getFrameTree')
+            return { frameTree: { frame: { ...answer.frameTree.frame, loaderId: 'other' } } };
+          if (s === sessionId && held && m === 'Runtime.enable') {
+            entered.resolve();
+            await gate.promise;
+          }
+          return answer;
+        };
+        moveTree = true;
+        await assert.rejects(
+          guard.client.send('Page.getFrameTree', {}, sessionId),
+          /slicc: refused/
+        );
+        moveTree = false;
+        for (const change of ['metadata', 'loader']) {
+          const target = change === 'metadata' ? root : id,
+            from = guard.client.events.length,
+            push = raw.events.push;
+          try {
+            raw.events.push = function (e) {
+              if (
+                e.method === 'Target.attachedToTarget' &&
+                e.params.targetInfo.targetId === target
+              ) {
+                if (change === 'loader') shiftedSession = e.params.sessionId;
+                else
+                  e = {
+                    ...e,
+                    params: {
+                      ...e.params,
+                      targetInfo: { ...e.params.targetInfo, url: ordinary + '/replaced' },
+                    },
+                  };
+              }
+              return push.call(this, e);
+            };
+            const next = await raw.send('Target.attachToTarget', {
+              targetId: target,
+              flatten: true,
+            });
+            const timestamp = change === 'metadata' ? 181 : 182;
+            push.call(raw.events, {
+              sessionId,
+              method: 'Page.loadEventFired',
+              params: { timestamp },
+            });
+            await guard.client.waitEvent(
+              (e) =>
+                e.sessionId === sessionId &&
+                e.method === 'Page.loadEventFired' &&
+                e.params.timestamp === timestamp,
+              1500
+            );
+            assert.ok(
+              !guard.client.events
+                .slice(from)
+                .some(
+                  (e) =>
+                    e.method === 'Target.attachedToTarget' && e.params.sessionId === next.sessionId
+                )
+            );
+          } finally {
+            raw.events.push = push;
+            shiftedSession = undefined;
+          }
+        }
+        const start = guard.client.events.length;
+        const ev = (method, params) => ({ sessionId, method, params });
+        raw.events.push(
+          ev('Page.frameAttached', { frameId: 'nested', parentFrameId: tree.frame.id }),
+          ev('Fetch.requestPaused', { requestId: 'q', request: { url: ordinary + '/asset' } }),
+          ev('Fetch.authRequired', { requestId: 'a', request: { url: ordinary + '/asset' } }),
+          ev('Page.screencastFrame', { sessionId: 17, data: 'fixture' }),
+          ev('Page.javascriptDialogOpening', {
+            frameId: tree.frame.id,
+            type: 'prompt',
+            url: ordinary + '/fixture',
+            message: 'fixture',
+            defaultPrompt: 'fixture',
+            hasBrowserHandler: true,
+          }),
+          ev('Page.loadEventFired', { timestamp: 1234 })
+        );
+        await guard.client.waitEvent(
+          (e) =>
+            e.sessionId === sessionId &&
+            e.method === 'Page.loadEventFired' &&
+            e.params.timestamp === 1234,
+          1500
+        );
+        assert.deepEqual(settled, [
+          ['Fetch.failRequest', 'q'],
+          ['Fetch.continueWithAuth', 'a'],
+          ['Page.screencastFrameAck', 17],
+        ]);
+        const delivered = guard.client.events.slice(start).filter((e) => e.sessionId === sessionId);
+        assert.equal(
+          delivered.find((e) => e.method === 'Page.javascriptDialogOpening').params.message,
+          ''
+        );
+        assert.ok(
+          !delivered.some((e) =>
+            [
+              'Page.frameAttached',
+              'Fetch.requestPaused',
+              'Fetch.authRequired',
+              'Page.screencastFrame',
+            ].includes(e.method)
+          )
+        );
+        held = true;
+        const pending = guard.client.send('Runtime.enable', {}, sessionId);
+        let released;
+        try {
+          assert.equal(
+            await Promise.race([
+              entered.promise.then(() => true),
+              pending.then(
+                () => false,
+                () => false
+              ),
+            ]),
+            true
+          );
+          unreadable = false;
+          released = await guard.client.send('Target.getTargetInfo', { targetId: id });
+        } finally {
+          gate.resolve();
+          raw.send = original;
+        }
+        await assert.rejects(pending, /slicc: refused/);
         assert.equal(released.targetInfo.url, 'about:srcdoc');
         assert.equal(
           (await guard.client.send('Runtime.evaluate', { expression: 'location.href' }, sessionId))
@@ -530,7 +677,68 @@ for (const workerRules of [false, true])
     }
   );
 
-for (const failure of ['attach', 'frame-tree-timeout'])
+test('an ordinary root tree preserves a failed child placeholder, not its nested documents', async () => {
+  const browser = nestedFake({ rootLoader: 'R' }),
+    raw = browser.unguarded;
+  const { targetId } = await raw.send('Target.createTarget', {
+    url: 'https://ordinary.example.test/oopif-srcdoc?n=tree',
+  });
+  const probe = (await raw.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+  const tree = (await raw.send('Page.getFrameTree', {}, probe)).frameTree;
+  const fid = tree.childFrames[0].frame.id;
+  tree.childFrames[0].frame.loaderId = 'C';
+  await raw.send('Target.detachFromTarget', { sessionId: probe });
+  const actor = browser.client,
+    send = actor.send.bind(actor);
+  actor.send = async (...args) => {
+    const r = await send(...args);
+    if (args[0] === 'Page.getFrameTree' && r.frameTree?.frame.id === tree.frame.id) {
+      const n = r.frameTree.childFrames[0];
+      return {
+        frameTree: {
+          ...r.frameTree,
+          childFrames: [
+            {
+              ...n,
+              childFrames: [
+                {
+                  frame: {
+                    id: 'fixture-leaf',
+                    parentId: fid,
+                    loaderId: 'leaf',
+                    url: 'about:blank',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      };
+    }
+    return r;
+  };
+  const guard = emulatedGuard(
+    {
+      ...browser,
+      originReadFor: (f) => (f.id === fid && f.loaderId === 'C' ? 'failed' : undefined),
+    },
+    { protectedOrigins: catalog.protectedOrigins }
+  );
+  try {
+    const { sessionId } = await guard.client.send('Target.attachToTarget', {
+      targetId,
+      flatten: true,
+    });
+    const got = (await guard.client.send('Page.getFrameTree', {}, sessionId)).frameTree;
+    assert.equal(got.frame.id, tree.frame.id);
+    assert.equal(got.childFrames[0].frame.id, fid);
+    assert.equal(got.childFrames[0].frame.securityOrigin, '');
+    assert.equal(got.childFrames[0].childFrames?.length ?? 0, 0);
+  } finally {
+    await guard.stop();
+  }
+});
+for (const failure of ['attach', 'frame-tree-timeout', 'stale-loader'])
   test('an unseen inheriting OOPIF stays withheld after ' + failure, async () => {
     const browser = nestedFake(),
       raw = browser.unguarded;
@@ -554,8 +762,16 @@ for (const failure of ['attach', 'frame-tree-timeout'])
         probes.add(out.sessionId);
         return out;
       }
+      if (failure === 'stale-loader' && probes.has(s) && m === 'Runtime.evaluate')
+        throw Error('fixture unanswered origin');
       if (m === 'Page.getFrameTree' && probes.has(s)) {
         unanswered++;
+        if (failure === 'stale-loader') {
+          const r = await send(m, p, s);
+          return {
+            frameTree: { frame: { ...r.frameTree.frame, loaderId: 'fixture-' + unanswered } },
+          };
+        }
         return new Promise(() => {});
       }
       return send(m, p, s);
@@ -565,6 +781,20 @@ for (const failure of ['attach', 'frame-tree-timeout'])
       const list = await guard.client.send('Target.getTargets', {});
       assert.ok(unanswered);
       assert.ok(!list.targetInfos.some((t) => t.targetId === target.targetId));
+      const marker = 734,
+        from = guard.client.events.length;
+      browser.client.events.push(
+        { method: 'Target.targetDestroyed', params: { targetId: target.targetId } },
+        { method: 'Page.loadEventFired', params: { timestamp: marker } }
+      );
+      await guard.client.waitEvent((e) => e.params.timestamp === marker, 1500);
+      assert.ok(
+        !guard.client.events
+          .slice(from)
+          .some(
+            (e) => e.method === 'Target.targetDestroyed' && e.params.targetId === target.targetId
+          )
+      );
     } finally {
       await guard.stop();
     }

@@ -164,6 +164,25 @@ test('root stock protocol selectors bind to the current realm and independently 
     ),
     { result: { type: 'boolean', value: true } }
   );
+  const world = await f.adapter.command(
+    'Page.createIsolatedWorld',
+    { frameId: 'root', worldName: 'ordinary-fixture', grantUniveralAccess: true },
+    'client',
+    async (p) => {
+      assert.equal(p.grantUniveralAccess, false);
+      f.browser.client.events.push(created(44, false));
+      return { executionContextId: 44 };
+    }
+  );
+  assert.equal(world.executionContextId, 44);
+  assert.deepEqual(
+    await call(
+      'Runtime.evaluate',
+      { expression: 'true', contextId: 44 },
+      { result: { type: 'boolean', value: true } }
+    ),
+    { result: { type: 'boolean', value: true } }
+  );
   const before = sent;
   for (const contextId of [99, 43])
     await assert.rejects(
@@ -195,6 +214,23 @@ test('DOM mutation delivery uses composition evidence, independently of Fetch re
   );
   assert.deepEqual(await f.adapter.event(event), event);
   assert.equal(await f.adapter.event({ ...event, params: { ...event.params, nodeId: 91 } }), null);
+  const inserted = {
+    method: 'DOM.childNodeInserted',
+    sessionId: 'client',
+    params: {
+      parentNodeId: 1,
+      previousNodeId: 0,
+      node: { nodeId: 77, backendNodeId: 11, nodeName: 'INPUT', nodeType: 1 },
+    },
+  };
+  assert.deepEqual(await f.adapter.event(inserted), inserted);
+  assert.equal(
+    await f.adapter.event({
+      ...inserted,
+      params: { ...inserted.params, node: { ...inserted.params.node, backendNodeId: 97 } },
+    }),
+    null
+  );
   const gate = Promise.withResolvers(),
     entered = Promise.withResolvers(),
     send = f.browser.unguarded.send;
@@ -216,6 +252,55 @@ test('DOM mutation delivery uses composition evidence, independently of Fetch re
   }
   assert.equal(await delayed, null);
   closeMixedPage(f.browser.client);
+});
+
+test('browser-level attachment verifies non-document routes and rechecks actual document and sealed loader', async () => {
+  for (const scenario of ['tab', 'different-loader', 'different-seal']) {
+    const selected = {
+        type: scenario === 'tab' ? 'tab' : 'iframe',
+        targetId: 'destination',
+        url: scenario === 'tab' ? '' : 'about:blank',
+      },
+      frame = { id: 'measured', loaderId: 'L', url: selected.url };
+    const f = fixtureAdapter(top, {
+      sealedChildren: new Map(
+        scenario === 'different-seal'
+          ? [[selected.targetId, { id: frame.id, loaderId: 'retired' }]]
+          : []
+      ),
+    });
+    const send = async (m, p, s) =>
+      m === 'Target.getTargetInfo'
+        ? { targetInfo: selected }
+        : m === 'Target.attachToTarget'
+          ? { sessionId: 'observer' }
+          : m === 'Page.getFrameTree'
+            ? {
+                frameTree: {
+                  frame:
+                    s === 'returned' && scenario === 'different-loader'
+                      ? { ...frame, loaderId: 'next' }
+                      : frame,
+                },
+              }
+            : {};
+    f.browser.unguarded.send = send;
+    f.browser.client.send = send;
+    const call = f.adapter.command(
+      'Target.attachToTarget',
+      { targetId: selected.targetId, flatten: true },
+      undefined,
+      async () => ({ sessionId: 'returned' })
+    );
+    if (scenario === 'tab') {
+      assert.deepEqual(await call, { sessionId: 'returned' });
+      assert.equal(f.sessions.get('returned'), selected.targetId);
+    } else {
+      await assert.rejects(call, /slicc: refused/);
+      assert.ok(!f.sessions.has('returned'));
+    }
+    closeMixedPage(f.browser.client);
+  }
 });
 
 test('an explicit attach publishes only its recorded session on the original route', async () => {
@@ -378,6 +463,20 @@ test('headless captures mask a verified raster, refuse unknown geometry and reta
   assert.deepEqual(pixel(box.x - 1, box.y), [0, 0, 0, 0]);
   assert.equal(f.masks.at(-1).length, 1);
   await assert.rejects(
+    f.adapter.command(m, p, 'client', async () => ({ ...image, screenshotData: 'not-a-raster' })),
+    /slicc: refused/
+  );
+  const changing = fixtureAdapter(top, { captureBlanking: true }, async (data, boxes) => {
+    changing.setFault(false);
+    return maskRaster(data, boxes);
+  });
+  changing.setFault(true);
+  await assert.rejects(
+    changing.adapter.command(m, p, 'client', async () => image),
+    /slicc: refused/
+  );
+  closeMixedPage(changing.browser.client);
+  await assert.rejects(
     f.adapter.command(m, p, 'client', async () => ({ ...image, screenshotData: raster(4, 4) })),
     /slicc: refused/
   );
@@ -389,6 +488,13 @@ test('headless captures mask a verified raster, refuse unknown geometry and reta
     /slicc: refused/
   );
   assert.deepEqual(await f.adapter.command(m, p, 'client', async () => image), image);
+  assert.deepEqual(await f.adapter.command(m, {}, 'client', async () => ({ hasDamage: false })), {
+    hasDamage: false,
+  });
+  await assert.rejects(
+    f.adapter.command(m, {}, 'client', async () => image),
+    /slicc: refused/
+  );
   closeMixedPage(f.browser.client);
 });
 
@@ -469,6 +575,16 @@ test('reference resource delivery compares against the selected completed ordina
     /slicc: refused/
   );
   assert.equal(sent, false);
+  const body = f.browser.client.send;
+  f.browser.client.send = async (...args) => {
+    const result = await body(...args);
+    f.setFault(false);
+    return result;
+  };
+  await assert.rejects(
+    f.adapter.command(m, params, 'client', async () => value),
+    /slicc: refused/
+  );
   closeMixedPage(f.browser.client);
 });
 
@@ -493,13 +609,19 @@ test('ordinary local and external attach replies are published only on a recorde
       return send(m, p, s);
     };
     let stale = false,
+      revoke = false,
       seq = 0;
-    f.browser.client.send = async (m) =>
-      m === 'Target.getTargetInfo'
+    f.browser.client.send = async (m) => {
+      if (revoke && m === 'Target.getTargetInfo') {
+        revoke = false;
+        f.setFault(false);
+      }
+      return m === 'Target.getTargetInfo'
         ? { targetInfo: info }
         : m === 'Page.getFrameTree'
           ? { frameTree: { frame: stale ? { ...frame, loaderId: 'changed' } : frame } }
           : {};
+    };
     const attach = () =>
       f.adapter.command(
         'Target.attachToTarget',
@@ -512,6 +634,12 @@ test('ordinary local and external attach replies are published only on a recorde
     stale = true;
     await assert.rejects(attach(), /slicc: refused/);
     assert.equal(f.sessions.has('issued2'), false);
+    if (id === 'target') {
+      stale = false;
+      revoke = true;
+      await assert.rejects(attach(), /slicc: refused/);
+      assert.equal(f.sessions.has('issued3'), false);
+    }
     if (id === 'elsewhere') {
       info.url = 'https://changed.test/doc';
       await assert.rejects(attach(), /slicc: refused/);
@@ -574,6 +702,13 @@ test('the reference adapter rechecks a foreign target path before returning targ
       targetInfo: child,
     }));
   assert.deepEqual(await read(), { targetInfo: child });
+  const local = { targetId: 'target', type: 'page', url: top + '/doc' };
+  assert.deepEqual(
+    await f.adapter.command('Target.getTargetInfo', {}, 'client', async () => ({
+      targetInfo: local,
+    })),
+    { targetInfo: local }
+  );
   complete = false;
   await assert.rejects(read(), /slicc: refused/);
   complete = true;
@@ -625,6 +760,144 @@ test('the reference adapter rechecks a foreign target path before returning targ
   );
   assert.equal(forwarded, false);
   closeMixedPage(f.browser.client);
+});
+
+test('root notices keep their verified origin, suppress stale correlation, and withhold all-frame logs', async () => {
+  const f = fixtureAdapter(top, {}),
+    a = f.adapter;
+  f.setFault(true);
+  await a.command('Runtime.enable', {}, 'client', async () => ({}));
+  const raw = f.browser.unguarded,
+    send = raw.send.bind(raw),
+    url = top + '/popup';
+  let listed = true;
+  const info = { type: 'page', url, openerId: 'target', openerFrameId: 'root' };
+  raw.send = async (m, ...args) =>
+    m === 'Target.getTargets' ? { targetInfos: listed ? [info] : [] } : send(m, ...args);
+  raw.waitEvent = async (pred) => {
+    const ev = { method: 'Target.targetCreated', params: { targetInfo: info } };
+    assert.ok(pred(ev));
+    return ev;
+  };
+  const window = { method: 'Page.windowOpen', params: { url }, sessionId: 'client' };
+  assert.deepEqual(await a.event(window), window);
+  listed = false;
+  assert.deepEqual(await a.event(window), window);
+  const download = {
+      method: 'Browser.downloadWillBegin',
+      params: { guid: 'ordinary', frameId: 'root', url: top + '/test' },
+    },
+    progress = {
+      method: 'Browser.downloadProgress',
+      params: { guid: 'ordinary', state: 'completed' },
+    };
+  assert.deepEqual(await a.event(download), download);
+  assert.deepEqual(await a.event(progress), progress);
+  const target = {
+    method: 'Target.targetInfoChanged',
+    sessionId: 'client',
+    params: {
+      targetInfo: { type: 'iframe', targetId: 'child', url: 'about:blank#marker', title: 'marker' },
+    },
+  };
+  const meta = await a.event(target);
+  assert.equal(meta.params.targetInfo.title, top);
+  assert.equal(meta.params.targetInfo.url, top);
+  const log = {
+    method: 'Log.entryAdded',
+    sessionId: 'client',
+    params: { entry: { text: 'marker' } },
+  };
+  assert.equal(await a.event(log), null);
+  f.setFault(false);
+  assert.equal(await a.event(window), null);
+  closeMixedPage(f.browser.client);
+});
+
+test('unclaimed and unmeasurable screencast frames are acknowledged without publication', async () => {
+  const f = fixtureAdapter(top, { captureBlanking: true }),
+    frame = {
+      method: 'Page.screencastFrame',
+      sessionId: 'client',
+      params: { sessionId: 17, data: 'marker', metadata },
+    };
+  assert.equal(await f.adapter.event(frame), null);
+  assert.deepEqual(f.privateCalls.pop(), ['Page.screencastFrameAck', { sessionId: 17 }, 'client']);
+  await f.adapter.command('Page.startScreencast', { format: 'png' }, 'client', async () => ({}));
+  f.missing();
+  f.arrival(frame);
+  assert.equal((await f.adapter.event(frame)).method, 'Slicc.probeIncomplete');
+  assert.deepEqual(f.privateCalls.pop(), ['Page.screencastFrameAck', { sessionId: 17 }, 'client']);
+  closeMixedPage(f.browser.client);
+});
+
+test('independent document probes merge matching ordinary OOPIF placements but not crossed loaders', async () => {
+  const f = fixtureAdapter(top, {}),
+    raw = f.browser.unguarded,
+    send = raw.send.bind(raw);
+  let mismatch = false;
+  raw.send = async (m, p, s) => {
+    if (m === 'Target.getTargets')
+      return {
+        targetInfos: [
+          { parentFrameId: 'root', targetId: 'oopif', type: 'iframe', url: 'about:blank' },
+        ],
+      };
+    if (m === 'Target.attachToTarget' && p.targetId === 'oopif')
+      return { sessionId: 'oopif-observer' };
+    if (m === 'Page.getFrameTree' && s === 'oopif-observer')
+      return {
+        frameTree: {
+          frame: { id: 'child', loaderId: mismatch ? 'new' : 'L2', url: 'about:blank' },
+          childFrames: [
+            { frame: { id: 'leaf', parentId: 'child', loaderId: 'L3', url: top + '/leaf' } },
+          ],
+        },
+      };
+    return send(m, p, s);
+  };
+  f.setFault(true);
+  const tree = () =>
+    f.adapter.command('Page.getFrameTree', {}, 'client', async () => ({
+      frameTree: {
+        frame: { id: 'root', loaderId: 'L1', url: top + '/doc' },
+        childFrames: [
+          { frame: { id: 'child', parentId: 'root', loaderId: 'L2', url: 'about:blank' } },
+        ],
+      },
+    }));
+  assert.equal((await tree()).frameTree.frame.id, 'root');
+  mismatch = true;
+  await assert.rejects(tree(), /slicc: refused/);
+  closeMixedPage(f.browser.client);
+});
+
+test('current and lazy ordinary replies cannot cross a detected composition change', async () => {
+  for (const lazy of [true, false]) {
+    const f = fixtureAdapter(),
+      facts = originReadEvidence(),
+      a = mixedPageAdapter(
+        f.browser,
+        lazy
+          ? { sealedChildren: new Map(), originReads: facts }
+          : { protectedFrameDrivable: true, originReads: facts },
+        f.sessions
+      );
+    const call = (cb) =>
+      a.command('Runtime.evaluate', { expression: 'document.title' }, 'client', cb);
+    assert.deepEqual(await call(async () => ({ result: { value: 'fixture' } })), {
+      result: { value: 'fixture' },
+    });
+    await assert.rejects(
+      call(async () => {
+        facts.unplaced({ targetId: 'new' }, 'target');
+        facts.placed('new');
+        return { result: { value: 'late' } };
+      }),
+      /slicc: refused/
+    );
+    closeMixedPage(f.browser.client);
+  }
 });
 
 function fixtureAdapter(origin = vault, failedReadOptions, rasterRedactor) {

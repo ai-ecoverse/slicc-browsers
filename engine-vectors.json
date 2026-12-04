@@ -1,6 +1,17 @@
 {
   "schema": 1,
   "pages": {
+    "sealedRecordOrigin": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://seven.sliccy.ai/secret",
+          "securityOrigin": "https://ordinary.test"
+        }
+      ]
+    },
     "sealedTreeUnknown": {
       "frames": [
         {
@@ -1417,6 +1428,89 @@
   },
   "errorRoots": [
     {
+      "expected": { "targetId": "T", "frameId": "F", "loaderId": "L", "failedUrl": "null" },
+      "rows": [
+        {
+          "id": "sentinel-not-failure",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "null"
+          },
+          "verified": false
+        }
+      ]
+    },
+    {
+      "expected": {
+        "targetId": "T",
+        "frameId": "F",
+        "loaderId": "L",
+        "failedUrl": "https://SEVEN.sliccy.ai.:8443/private"
+      },
+      "rows": [
+        {
+          "id": "normalized-tuple-origin",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "https://seven.sliccy.ai:8443"
+          },
+          "verified": true
+        }
+      ]
+    },
+    {
+      "expected": {
+        "targetId": "T",
+        "frameId": "F",
+        "loaderId": "L",
+        "failedUrl": "chrome://Settings./secret"
+      },
+      "rows": [
+        {
+          "id": "normalized-browser-origin",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "chrome://settings"
+          },
+          "verified": true
+        }
+      ]
+    },
+    {
+      "expected": {
+        "targetId": "T",
+        "frameId": "F",
+        "loaderId": "L",
+        "failedUrl": "file://SERVER/share/private"
+      },
+      "rows": [
+        {
+          "id": "normalized-file-origin",
+          "targetId": "T",
+          "frame": {
+            "id": "F",
+            "loaderId": "L",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "file://server"
+          },
+          "verified": true
+        }
+      ]
+    },
+    {
       "expected": {
         "targetId": "T",
         "frameId": "F",
@@ -1613,6 +1707,24 @@
     }
   ],
   "rows": [
+    {
+      "id": "sealed-metadata.frame-contradictory-record",
+      "op": "reply",
+      "page": "sealedRecordOrigin",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "chrome-error://chromewebdata/",
+            "unreachableUrl": "https://seven.sliccy.ai/secret",
+            "securityOrigin": "://"
+          }
+        }
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
     {
       "id": "sealed-metadata.frame-contradictory-origin",
       "op": "reply",

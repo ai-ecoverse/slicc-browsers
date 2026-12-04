@@ -3,7 +3,6 @@ use super::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
-pub(super) const ERROR_URL: &str = "chrome-error://chromewebdata/";
 pub(super) const ERROR_ORIGIN: &str = "://";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -20,29 +19,22 @@ impl Engine {
         let Some(url) = url::Url::parse(failed).ok().and_then(|u| self.unwrapped(u)) else {
             return Some(String::new());
         };
-        if let tuple @ url::Origin::Tuple(..) = url.origin() {
-            return Some(tuple.ascii_serialization());
-        }
-        if url.scheme() == "file" {
+        if url.scheme() == "file" && url.host().is_none() {
             return Some("file://".into());
         }
         let rules = self.rules();
-        if ![
-            &rules.protected_schemes,
-            &rules.any_schemes,
-            &rules.extension_frames.schemes,
-        ]
-        .iter()
-        .any(|schemes| super::has(schemes, url.scheme()))
+        if !matches!(url.origin(), url::Origin::Tuple(..))
+            && ![
+                &rules.protected_schemes,
+                &rules.any_schemes,
+                &rules.extension_frames.schemes,
+            ]
+            .iter()
+            .any(|schemes| super::has(schemes, url.scheme()))
         {
             return None;
         }
-        url.host_str()?;
-        Some(format!(
-            "{}://{}",
-            url.scheme(),
-            &url[url::Position::BeforeHost..url::Position::AfterPort]
-        ))
+        super::origin(&url)
     }
 
     pub(super) fn error_root_matches(
@@ -53,10 +45,9 @@ impl Engine {
         failed: &str,
     ) -> bool {
         frame.get("parentId").is_none()
-            && frame["type"] != "iframe"
             && text(frame, "id") == Some(id)
             && text(frame, "loaderId") == Some(loader)
-            && text(frame, "url") == Some(ERROR_URL)
+            && text(frame, "url") == Some(self.rules().error_page.url.as_str())
             && text(frame, "securityOrigin") == Some(ERROR_ORIGIN)
             && !super::exempt(failed)
             && frame["unreachableUrl"]

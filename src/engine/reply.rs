@@ -183,7 +183,8 @@ impl Tree<'_, '_> {
         }
         let mut out = if placed.class.sealed
             && parent.is_none()
-            && f.url == super::sealed::ERROR_URL
+            && !f.url.is_empty()
+            && f.url == self.engine.rules().error_page.url
         {
             let failed = f.unreachable_url.as_deref()?;
             if f.security_origin
@@ -196,7 +197,7 @@ impl Tree<'_, '_> {
             json!({"frame": {
                 "id": id,
                 "loaderId": loader,
-                "url": super::sealed::ERROR_URL,
+                "url": f.url,
                 "securityOrigin": super::sealed::ERROR_ORIGIN,
                 "unreachableUrl": self.engine.failed_origin(failed)?
             }})

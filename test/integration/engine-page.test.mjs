@@ -81,6 +81,28 @@ test('a stacked guard can verify a projected error frame against its own failed 
   }
 });
 
+test('stacked guards project and verify the loaded catalog’s error page', () => {
+  const custom = structuredClone(catalog);
+  custom.protectedOrigins.errorPage.url = 'custom-error://error/';
+  const inner = engine({ catalog: custom });
+  const outer = jsEngine({ catalog: custom });
+  const receipt = structuredClone(
+    facts(vectors.rows.find((r) => r.id === 'sealed-metadata.frame'))
+  );
+  const root = receipt.page.frames[0];
+  root.url = receipt.result.frameTree.frame.url = custom.protectedOrigins.errorPage.url;
+  const expected = {
+    targetId: 'T',
+    frameId: root.id,
+    loaderId: root.loaderId,
+    failedUrl: root.unreachableUrl,
+  };
+  const projected = inner.reply(receipt).result.frameTree.frame;
+  assert.equal(projected.url, custom.protectedOrigins.errorPage.url);
+  assert.equal(outer.verifyErrorRoot('T', projected, expected), true);
+  assert.equal(engine().verifyErrorRoot('T', projected, expected), false);
+});
+
 test('every mixed allowlist entry has a positive and a missing-proof row, with no prefix rules', () => {
   for (const op of ['command', 'event']) {
     const names = readFileSync(new URL(`../../src/engine/${op}.table`, import.meta.url), 'utf8')

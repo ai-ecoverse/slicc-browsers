@@ -20,7 +20,7 @@ const read = (path) => readFile(join(root, path), 'utf8');
 const ci = await read('.github/workflows/ci.yml');
 const pkg = JSON.parse(await read('package.json'));
 const release = JSON.parse(await read('.releaserc.json'));
-const pipeline = ci.split('\n  released:\n')[0];
+const pipeline = ci.split('\n  stock-clients:\n')[0];
 const input = (name) => pipeline.match(new RegExp(`\\n {6}${name}: (.+)\\n`))?.[1];
 const block = (name) =>
   pipeline.match(new RegExp(`\\n {6}${name}: \\|\\n((?: {8}.*\\n|\\n)+)`))?.[1] ?? '';
@@ -34,17 +34,28 @@ test('CI is one caller of slicc-shared-web pipeline.yml, at the version of the d
   assert.match(
     ci,
     new RegExp(
-      `\\njobs:\\n {2}ci:\\n {4}uses: ai-ecoverse/slicc-shared-web/\\.github/workflows/pipeline\\.yml@v${version.replaceAll('.', '\\.')}\\n {4}secrets: inherit\\n {4}with:\\n`
+      `\\njobs:\\n {2}ci:\\n {4}needs: stock-clients\\n {4}uses: ai-ecoverse/slicc-shared-web/\\.github/workflows/pipeline\\.yml@v${version.replaceAll('.', '\\.')}\\n {4}secrets: inherit\\n {4}with:\\n`
     )
   );
   assert.equal(ci.match(/uses: ai-ecoverse\/slicc-shared-web\//g).length, 1);
   assert.deepEqual(ci.split('\njobs:\n')[1].match(/^ {2}[a-z-]+:$/gm), [
     '  ci:',
+    '  stock-clients:',
     '  released:',
     '  crates:',
     '  go:',
     '  engine-artifact:',
   ]);
+});
+
+test('the hosted stock clients exercise both engine builds on the pinned link guard', () => {
+  const stock = job('stock-clients');
+  assert.match(stock, /runs-on: ubuntu-latest/);
+  assert.match(stock, /permissions:\n {6}contents: read/);
+  assert.match(stock, /binding: \[baseline, candidate\]/);
+  assert.match(stock, /repository: ai-ecoverse\/slicc-cli\n {10}ref: [a-f0-9]{40}\n/);
+  assert.match(stock, /go mod edit -replace/);
+  assert.match(stock, /TestStockLinkContract/);
 });
 
 test('CI runs on pull requests, merge groups and pushes to main with the pipeline permissions, and cancels only a superseded pull request run', () => {

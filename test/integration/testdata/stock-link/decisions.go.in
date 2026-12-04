@@ -1,0 +1,120 @@
+package cdp
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+
+	"github.com/ai-ecoverse/slicc-browsers/engine"
+)
+
+func stockTrace(row map[string]any) {
+	file, err := os.OpenFile(os.Getenv("STOCK_TRACE"), os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+	if err := json.NewEncoder(file).Encode(row); err != nil {
+		panic(err)
+	}
+}
+
+func (g *guard) stockDecision(c *command) string {
+	switch c.method {
+	case "Browser.setDownloadBehavior", "Browser.cancelDownload", "Browser.grantPermissions", "Browser.resetPermissions", "Browser.setPermission", "Browser.getWindowForTarget", "Browser.setWindowBounds", "Emulation.setDeviceMetricsOverride":
+	default:
+		return ""
+	}
+	if g.lost {
+		return "stock fixture lost connection"
+	}
+	stamp := strconv.FormatInt(int64(g.docIdentitySeq), 10)
+	connection := fmt.Sprintf("%p", g)
+	addr := map[string]any{"connectionId": connection, "generation": 1, "revision": stamp, "visibility": "public"}
+	page := engine.MeasuredPage{Revision: stamp, Frames: []engine.MeasuredFrame{}}
+	if c.session != "" {
+		addr["sessionId"] = c.session
+	}
+	if c.session == "" || g.browserSessions[c.session] {
+		receipt := map[string]any{"kind": "root", "live": true, "connectionId": connection, "generation": 1, "revision": stamp}
+		if c.session != "" {
+			receipt["kind"], receipt["sessionId"] = "session", c.session
+		}
+		addr["level"], addr["browserRoute"] = "browser", receipt
+	} else {
+		t := g.sessionTargetLocked(c.session)
+		if t == nil || t.typ != "page" || t.protected || t.gone {
+			return "not an ordinary fixture page"
+		}
+		addr["level"] = "page"
+		page.Frames = append(page.Frames, engine.MeasuredFrame{ReadPageFrame: engine.ReadPageFrame{PageFrame: engine.PageFrame{ID: t.id, URL: t.url}}})
+	}
+	addressed, err := json.Marshal(addr)
+	if err != nil {
+		panic(err)
+	}
+	params := c.params
+	if params == nil {
+		params = map[string]any{}
+	}
+	p, err := json.Marshal(params)
+	if err != nil {
+		panic(err)
+	}
+	result, err := engine.Default().Command(engine.DispatchFacts{Method: c.method, Params: p, Addressed: addressed, Page: page})
+	if err != nil {
+		return "stock engine decision failed: " + err.Error()
+	}
+	row := map[string]any{"method": c.method, "level": addr["level"], "action": result.Action, "params": params, "id": c.id, "session": c.session}
+	stockTrace(row)
+	if result.Action != "allow" || result.ReplyFilter != "" {
+		return "stock engine decision: " + result.Reason
+	}
+	return ""
+}
+
+func stockWindowReply(m message) bool {
+	if m.ID == nil || len(m.Result) > 1024 || len(m.Result) == 0 {
+		return false
+	}
+	var r struct {
+		WindowID int64 `json:"windowId"`
+	}
+	return json.Unmarshal(m.Result, &r) == nil && r.WindowID > 0
+}
+
+func stockDelivered(v browserVerdict, lookup bool) {
+	observe := func(raw []byte) {
+		var m message
+		if json.Unmarshal(raw, &m) != nil {
+			return
+		}
+		if lookup && m.ID != nil && len(m.Error) == 0 {
+			var p struct {
+				WindowID int64 `json:"windowId"`
+			}
+			if json.Unmarshal(m.Result, &p) == nil && p.WindowID > 0 {
+				stockTrace(map[string]any{"reply": "Browser.getWindowForTarget", "id": *m.ID, "session": m.SessionID, "windowId": p.WindowID})
+			}
+			return
+		}
+		if m.Method != "Browser.downloadWillBegin" && m.Method != "Browser.downloadProgress" {
+			return
+		}
+		var p struct {
+			GUID  string `json:"guid"`
+			State string `json:"state"`
+		}
+		if json.Unmarshal(m.Params, &p) != nil {
+			panic("bad download event")
+		}
+		stockTrace(map[string]any{"event": m.Method, "guid": p.GUID, "state": p.State})
+	}
+	if len(v.forward) > 0 {
+		observe(v.forward)
+	}
+	for _, raw := range v.page {
+		observe(raw)
+	}
+}

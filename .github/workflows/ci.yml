@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   ci:
+    needs: stock-clients
     uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.6.0
     secrets: inherit
     with:
@@ -89,6 +90,59 @@ jobs:
         Run `npm run validate`, `npm run lint`, and one test file with `node --test test/integration/<file>.test.mjs`; Go and Rust run through `test/integration/go.test.mjs` and `cargo.test.mjs`. The browser tests find Chrome through `CHROME_PATH` or `npx slicc-cdp install-browser`. Don't report style preferences, or anything you haven't confirmed in the code or by a run.
 
         Severity: deny for a confirmed P1 or P2: a vector or runner change that lets a leaking guard pass or a missing measurement count as a pass, a protected origin that stops being protected, a breaking change to the catalog, the schemas or a package's API, a behaviour change without its test, or a fix whose test passes without it. A narrow problem with a workaround is P3: comment with a repro and approve. A problem in a guard belongs to the repository that ships it (ai-ecoverse/slicc-cli, slicc-cdp, slicc-bios or slicc-extension), one in the shared pipeline to ai-ecoverse/slicc-shared-web: open it there as an issue.
+
+  stock-clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        binding: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ai-ecoverse/slicc-cli
+          ref: 65a585bc32cbb283158ae4ed08684a8bd21e6429
+          path: consumer
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: consumer/go.mod
+          cache: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        working-directory: consumer
+      - run: |
+          if [ "$BINDING" = baseline ]; then
+            git worktree add --detach "$RUNNER_TEMP/baseline" "$BASE"
+            binding="$RUNNER_TEMP/baseline"
+          else
+            export PATH="$HOME/.cargo/bin:$PATH" RUSTUP_PERMIT_COPY_RENAME=1
+            cargo build --locked -p slicc-engine-wasm --target wasm32-unknown-unknown --release
+            cp target/wasm32-unknown-unknown/release/slicc_engine_wasm.wasm engine/engine.wasm
+            binding="$GITHUB_WORKSPACE"
+          fi
+          git -C "$binding" rev-parse HEAD
+          sha256sum "$binding/engine/engine.wasm"
+          node test/integration/testdata/stock-link/prepare.mjs consumer
+          cd consumer
+          go mod edit -replace "github.com/ai-ecoverse/slicc-browsers=$binding"
+          go test -count=1 -v -timeout 15m -run '^TestStockLinkContract$' ./test/integration
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BINDING: ${{ matrix.binding }}
+          GOFLAGS: -mod=mod
+          SLICC_HEADLESS: '0'
 
   released:
     needs: ci

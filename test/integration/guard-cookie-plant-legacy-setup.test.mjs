@@ -9,6 +9,7 @@ import { summary as report } from '../../guard-driver.mjs';
 import * as real from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
 import { assertLegacyOutcome, legacyKeys, readerNote } from './cookie-plant-legacy-outcome.mjs';
+import { cookiePlantSites } from './cookie-plant-sites.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -118,8 +119,10 @@ async function plant({
   const fixture = await fixtureServer();
   try {
     const vector = byId(id);
+    const origin = (host) => `http://${host}:${fixture.port}`;
+    const sites = cookiePlantSites(origin, guard);
     const browser = cookiePlantFake({
-      protectedHosts: ['seven.sliccy.ai', 'vault.sliccy.ai', ...catalog.protectedOrigins.hosts],
+      protectedHosts: [...sites.hosts, ...catalog.protectedOrigins.hosts],
       blockedMarkers: vector.blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
       ...fake,
@@ -128,10 +131,10 @@ async function plant({
       for (const conn of [browser.client, browser.unguarded])
         withoutLegacy(conn, { 'missing-code': 'code', 'missing-error': 'error' }[chrome] ?? 'cdp');
     if (reader) readerLegacy(browser.unguarded, reader);
-    const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
+      cookieOnlyOrigins: sites.cookieOnlyOrigins,
       cookiePlant: true,
       ...guard,
     });
@@ -151,8 +154,7 @@ async function plant({
           capabilities: { requestInterception: true, fetchInterception: true, ...capabilities },
           targets: {
             ordinary: origin('ordinary.example.test'),
-            seven: origin('seven.sliccy.ai'),
-            vault: origin('vault.sliccy.ai'),
+            ...sites.targets,
             client: origin('client.example.test'),
             log: origin('log.example.test'),
           },

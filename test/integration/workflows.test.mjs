@@ -126,7 +126,7 @@ test('the pipeline runs on its own runners with the repo lint, keeps every job b
 test('npm test runs every test-glob file in exactly one node --test call, so the shards split them all', () => {
   assert.equal(input('test-glob'), 'test/integration/*.test.mjs');
   assert.doesNotMatch(pkg.scripts.test, /NODE_OPTIONS|npm run/);
-  const calls = pkg.scripts.test.split(' && ').filter((part) => part.startsWith('node --test '));
+  const calls = pkg.scripts.test.split('; ').filter((part) => part.startsWith('node --test '));
   assert.equal(calls.length, 2);
   const named = calls.flatMap((call) =>
     call.split(' ').filter((word) => word.endsWith('.test.mjs'))
@@ -137,11 +137,34 @@ test('npm test runs every test-glob file in exactly one node --test call, so the
   assert.ok(files.includes('test/integration/go.test.mjs'));
   assert.ok(files.includes('test/integration/cargo.test.mjs'));
   assert.ok(files.includes('test/integration/validate.test.mjs'));
-  for (const name of ['playwright', 'playwright-core', 'puppeteer'])
+  for (const name of ['playwright', 'puppeteer'])
     assert.equal(pkg.devDependencies[name], undefined, name);
+  assert.match(pkg.devDependencies['playwright-core'], /^\d+\.\d+\.\d+$/);
   assert.match(pkg.devDependencies['puppeteer-core'], /^\d+\.\d+\.\d+$/);
   assert.match(pkg.devDependencies['@ai-ecoverse/slicc-cdp'], /^\d+\.\d+\.\d+$/);
   for (const name of Object.keys(pkg.scripts)) assert.doesNotMatch(name, /^test:(guard|gates)/);
+});
+
+test('a failed test batch still runs the other batch and exits nonzero', () => {
+  for (const [first, second] of [
+    [0, 0],
+    [3, 0],
+    [0, 4],
+    [3, 4],
+  ]) {
+    const stub =
+      'node() { echo "$2"; case "$2" in --test-concurrency=1) return ' +
+      first +
+      ';; --test-concurrency=2) return ' +
+      second +
+      ';; *) return 99;; esac; }; ';
+    const out = spawnSync('sh', ['-c', stub + pkg.scripts.test], { encoding: 'utf8' });
+    assert.deepEqual(out.stdout.trim().split('\n'), [
+      '--test-concurrency=1',
+      '--test-concurrency=2',
+    ]);
+    assert.equal(out.status, second || first);
+  }
 });
 
 test('every integration test file but chromium-launch, gates and workflows is a strict row for the flaky hunter, which keeps the default globs and its default retry', () => {

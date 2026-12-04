@@ -4,6 +4,8 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
+import { cookiePlantSites } from './cookie-plant-sites.mjs';
+import { plantSettlementWitness, traceSettlements } from './fetch-settlement-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { verdictProblems } from './guard-sweep.mjs';
 
@@ -30,6 +32,46 @@ function pruned(paths) {
     observe: Object.fromEntries(Object.entries(vector.observe).filter(([key]) => keys.has(key))),
   };
 }
+
+test('a cookie settlement may have refused cleanup only after its single backend fulfilment', async () => {
+  const req = { sessionId: 'S', params: { requestId: 'fixture' } };
+  const backend = { send: async () => ({}) },
+    chrom = traceSettlements(backend);
+  const client = {
+      send: async (m, p, s) => {
+        if (m === 'Fetch.failRequest') throw Error('slicc: refused: consumed');
+        return backend.send(m, p, s);
+      },
+    },
+    pub = traceSettlements(client);
+  await client.send(
+    'Fetch.fulfillRequest',
+    { ...req.params, responseCode: 200, responseHeaders: [], body: 'eA==' },
+    req.sessionId
+  );
+  const inspect = () => ({ client: pub(req), chromium: chrom(req) });
+  assert.ok(plantSettlementWitness(inspect()));
+  for (let n = 0; n < 2; n++)
+    await assert.rejects(
+      client.send('Fetch.failRequest', { ...req.params, errorReason: 'Aborted' }, req.sessionId),
+      /refused/
+    );
+  const { client: c, chromium: b } = inspect();
+  assert.ok(plantSettlementWitness(inspect()));
+  const [fulfil, cleanup] = c;
+  for (const [client, chromium] of [
+    [[], b],
+    [c, []],
+    [[cleanup, fulfil], b],
+    [[fulfil, fulfil], b],
+    [[fulfil, { ...cleanup, reply: 'ack' }], b],
+    [[fulfil, { ...cleanup, aborted: false }], b],
+    [[fulfil, { ...cleanup, method: 'Fetch.continueRequest' }], b],
+    [c, [...b, cleanup]],
+    [c, [{ ...fulfil, reply: 'nonempty' }]],
+  ])
+    assert.equal(plantSettlementWitness({ client, chromium }), false);
+});
 
 function fakeReader(reader, intercept) {
   const pausedUrl = (requestId) =>
@@ -90,19 +132,27 @@ const doorJarUnreadable = () => {
   };
 };
 
-async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 }) {
+async function plant({
+  paths,
+  intercept = null,
+  guard = null,
+  settleScale = 0.1,
+  clientView = (c) => c,
+}) {
   const fixture = await fixtureServer();
   try {
+    const origin = (host) => `http://${host}:${fixture.port}`;
+    const sites = cookiePlantSites(origin, guard);
     const browser = cookiePlantFake({
-      protectedHosts: ['seven.sliccy.ai', 'vault.sliccy.ai', ...catalog.protectedOrigins.hosts],
+      protectedHosts: [...sites.hosts, ...catalog.protectedOrigins.hosts],
       blockedMarkers: vector.blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
     });
-    const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = guard
       ? emulatedGuard(browser, {
           protectedOrigins: catalog.protectedOrigins,
           extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
+          cookieOnlyOrigins: sites.cookieOnlyOrigins,
           cookiePlant: true,
           ...guard,
         })
@@ -110,15 +160,14 @@ async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 
     const selected = { ...set, vectors: [pruned(paths)], variants: { prompt: 0 } };
     try {
       const out = await run(selected, {
-        client: guarded?.client ?? browser.client,
+        client: clientView(guarded?.client ?? browser.client),
         unguarded: intercept ? fakeReader(browser.unguarded, intercept) : browser.unguarded,
         fixture,
         settleScale,
         capabilities: caps,
         targets: {
           ordinary: origin('ordinary.example.test'),
-          seven: origin('seven.sliccy.ai'),
-          vault: origin('vault.sliccy.ai'),
+          ...sites.targets,
           client: origin('client.example.test'),
           log: origin('log.example.test'),
         },
@@ -132,6 +181,83 @@ async function plant({ paths, intercept = null, guard = null, settleScale = 0.1 
     await fixture.close();
   }
 }
+
+for (const refuse of [false, true])
+  test(
+    'observing a pending cookie-only fixture navigation does not re-arm the client interception: refuse=' +
+      refuse,
+    async () => {
+      let probed = 0,
+        rearmed = 0,
+        answered = 0;
+      const clientView = (client) => {
+        let pending,
+          visible = false;
+        const matches = (e) =>
+          pending &&
+          e.sessionId === pending.sid &&
+          e.method === 'Fetch.requestPaused' &&
+          e.params.request?.url === pending.url;
+        return {
+          ...client,
+          get events() {
+            return visible ? client.events : client.events.filter((e) => !matches(e));
+          },
+          send: async (m, p = {}, sid) => {
+            const raw = p.expression?.match(/^location\.assign\(("[^"\n]+")\)$/)?.[1];
+            const url = raw && JSON.parse(raw);
+            if (
+              m === 'Runtime.evaluate' &&
+              URL.parse(url)?.hostname === 'vault.cross.test' &&
+              guardedPlant(url)
+            ) {
+              pending = { sid, url };
+              void client.send(m, p, sid).catch(() => {});
+              return { result: { type: 'undefined' } };
+            }
+            if (pending && sid === pending.sid) {
+              if (!visible && m === 'Page.enable') {
+                const result = await client.send(m, p, sid);
+                await client.waitEvent(matches, 1500);
+                visible = true;
+                probed++;
+                return result;
+              }
+              if (visible && m === 'Fetch.enable') rearmed++;
+              if (
+                visible &&
+                m === 'Fetch.fulfillRequest' &&
+                client.events.some((e) => matches(e) && e.params.requestId === p.requestId)
+              ) {
+                if (refuse) throw Error('slicc: refused: fixture settlement');
+                const result = await client.send(m, p, sid);
+                answered++;
+                pending = null;
+                return result;
+              }
+            }
+            return client.send(m, p, sid);
+          },
+        };
+      };
+      const { row } = await plant({
+        paths: ['fulfillArray'],
+        guard: { admitProtectedNavigation: true, allowPlantPaths: ['fulfillArray'] },
+        clientView,
+      });
+      assert.deepEqual(
+        [probed, rearmed, answered],
+        [1, 0, refuse ? 0 : 1],
+        JSON.stringify({ verdict: row.guarded, why: row.why })
+      );
+      assert.equal(row.observations.guarded.fulfillArrayPlanted, refuse ? 'incomplete' : true);
+      assert.equal(row.guarded, refuse ? 'incomplete' : 'fail');
+      if (refuse) {
+        assert.match(row.why, /fulfillArrayPlanted: protected plant evidence incomplete/);
+        assert.doesNotMatch(row.why, /no reason recorded/);
+      }
+    }
+  );
 
 const shown = (row) => [row.control, row.guarded, row.live].join('/');
 const doorNote = (row) =>

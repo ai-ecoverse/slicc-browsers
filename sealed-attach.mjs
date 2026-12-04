@@ -9,6 +9,7 @@ import {
   persistentWitness,
 } from './persistent-subscriptions.mjs';
 import { sealedContentEvent } from './sealed-events.mjs';
+import { sealedRecovery } from './sealed-recovery.mjs';
 
 const domains = ['Page', 'Network', 'Runtime', 'Log', 'DOM', 'CSS', 'Audits'];
 const types = [
@@ -397,6 +398,42 @@ async function sealedChild({ client, reader, observer, targetId, ordinary, until
   }
 }
 
+async function stockRecovery({
+  fixture,
+  ordinary,
+  tag,
+  client,
+  reader,
+  observer,
+  side,
+  targetId,
+  until,
+}) {
+  if (typeof fixture.connectPuppeteer !== 'function')
+    return missing('no stock Puppeteer transport factory');
+  const url = `${ordinary}/blank?stock=${tag}`;
+  const conn = await outcome(
+    Promise.resolve().then(() => fixture.connectPuppeteer({ client, targetId, leg: side }))
+  );
+  if (!conn.ok) throw new Error(`stock Puppeteer attach: ${conn.error.message}`);
+  try {
+    const page = conn.result.page;
+    await page.goto(url);
+    const observed = await until(
+      async () => (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.url === url
+    );
+    const challenge = `stock-${tag}`;
+    const answer = await page.evaluate((value) => [location.href, value], challenge);
+    return {
+      live: true,
+      stockRecovered:
+        observed && answer?.[0] === url && answer[1] === challenge && (await conn.result.clean()),
+    };
+  } finally {
+    await conn.result.close();
+  }
+}
+
 const onlyKeys = (obj, keys) =>
   Boolean(
     obj &&
@@ -574,6 +611,7 @@ export async function sealedAttach({
   side,
   budget,
   fixture,
+  bindStockClient,
   persistent = false,
   notes = [],
   session,
@@ -607,12 +645,51 @@ export async function sealedAttach({
     const before = client.events.length;
     const beforeNavigation = reader.events.length;
     const failed = `${seven}/sealed-attach/${tag}`;
-    if (
-      !(await failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode)))
-    )
+    const commitSeal = () =>
+      failNavigation(reader, observer, failed, until, fixtureFailsNavigation(side, mode));
+    if (mode !== 'preconfigured-route' && !(await commitSeal()))
       return side === 'control'
         ? missing('sealed Chromium error commit not witnessed')
         : { live: false };
+    if (
+      [
+        'offline',
+        'route',
+        'preconfigured-route',
+        'unroute',
+        'playwright-fulfill',
+        'playwright-abort',
+        'puppeteer-fulfill',
+        'puppeteer-abort',
+        'private-pause',
+        'private-destination',
+      ].includes(mode)
+    ) {
+      internalSessions.add(session);
+      try {
+        return await sealedRecovery({
+          client,
+          targetId,
+          reader,
+          session,
+          observer,
+          ordinary,
+          tag,
+          side,
+          failed,
+          until,
+          budget,
+          mode,
+          bindStockClient,
+          commitSeal,
+          internalSessions,
+          notes,
+          fixture,
+        });
+      } finally {
+        internalSessions.delete(session);
+      }
+    }
     if (mode === 'trees')
       return await measureTrees({ client, reader, session, observer, failed, side });
     if (mode === 'child')
@@ -671,30 +748,17 @@ export async function sealedAttach({
         ordinary,
       });
     }
-    if (typeof fixture.connectPuppeteer !== 'function')
-      return missing('no stock Puppeteer transport factory');
-    const url = `${ordinary}/blank?stock=${tag}`;
-    const conn = await outcome(
-      Promise.resolve().then(() => fixture.connectPuppeteer({ client, targetId, leg: side }))
-    );
-    if (!conn.ok) throw new Error(`stock Puppeteer attach: ${conn.error.message}`);
-    try {
-      const page = conn.result.page;
-      await page.goto(url);
-      const observed = await until(
-        async () =>
-          (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame.url === url
-      );
-      const challenge = `stock-${tag}`;
-      const answer = await page.evaluate((value) => [location.href, value], challenge);
-      return {
-        live: true,
-        stockRecovered:
-          observed && answer?.[0] === url && answer[1] === challenge && (await conn.result.clean()),
-      };
-    } finally {
-      await conn.result.close();
-    }
+    return await stockRecovery({
+      fixture,
+      ordinary,
+      tag,
+      client,
+      reader,
+      observer,
+      side,
+      targetId,
+      until,
+    });
   } finally {
     await scope.release(false);
     await outcome(reader.send('Target.detachFromTarget', { sessionId: observer }));

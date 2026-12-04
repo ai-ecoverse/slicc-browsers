@@ -6,7 +6,36 @@ import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { chrome } from './error-page-fake.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
-import { sealedTraffic } from './sealed-traffic.mjs';
+import { projectSealedTraffic, sealedTraffic } from './sealed-traffic.mjs';
+
+test('sealed response and failure metadata stays protocol-shaped without forwarding free text', () => {
+  const e = engine(),
+    page = { frames: [{ id: 'root', loaderId: 'L', url: 'about:blank', originRead: 'failed' }] };
+  for (const [method, params, expected] of [
+    [
+      'Network.responseReceived',
+      {
+        response: {
+          url: 'https://ordinary.test/a',
+          status: 201,
+          statusText: 'fixture reason',
+          headers: { test: 'fixture' },
+        },
+      },
+      { response: { url: 'https://ordinary.test', status: 201, statusText: '', headers: {} } },
+    ],
+    [
+      'Network.requestWillBeSent',
+      { redirectResponse: { status: 302, statusText: 'fixture reason' } },
+      { redirectResponse: { status: 302, statusText: '', headers: {} } },
+    ],
+    ['Network.loadingFailed', { errorText: 'net::ERR_FAILED' }, { errorText: 'net::ERR_FAILED' }],
+    ['Network.loadingFailed', { errorText: 'fixture reason' }, { errorText: '' }],
+  ]) {
+    assert.deepEqual(projectSealedTraffic({ method, params }).params, expected);
+    assert.deepEqual(e.event({ method, params, page }), { action: 'rewrite', params: expected });
+  }
+});
 
 async function rows({
   mutant,

@@ -137,6 +137,7 @@
     "legacyInterception": "Network.setRequestInterception and Network.continueInterceptedRequest (headers or rawResponse)",
     "explicitAttach": "the guard refuses Target.setAutoAttach and Target.autoAttachRelated and exposes targets only through session-less Target.setDiscoverTargets / Target.getTargets and explicit Target.attachToTarget {flatten:true}; it hides or redacts protected pages, tabs, iframes, workers and popups in the listing and the discovery events, and refuses attach to them by raw targetId; a run declares it without stockSetup or syntheticAutoAttach; the popup's first document is not measured for init-script effects on this setup",
     "originReadFault": "A trusted fixture implements failOriginRead({targetId,url,prompt,body,destination}), returning {frameId,loaderId,originRead:\"failed\"} without waiting for dismissal. After the failed-read commit it emits a POST with the marker in postData and base64 postDataEntries, marked request headers, requestWillBeSentExtraInfo.associatedCookies, response headers, responseReceivedExtraInfo.blockedCookies, response.securityDetails.subjectName, and a matching requestIntercepted/interceptionId. It serves a PNG at destination + /image.png, completes both requests, and opens a prompt with the supplied message and default. The raw fixture retains the POST echo and image across recovery: getRequestPostData, getResponseBody, searchInResponseBody, streamResourceContent, replayXHR, getResponseBodyForInterception, takeResponseBodyForInterceptionAsStream and Audits.getEncodedResponse must succeed for the measured identifiers.",
+    "stockPlaywright": "The trusted harness implements fixture.connectPlaywright({client,targetId,leg}) with unmodified Playwright Chromium over the supplied leg; returns the selected Page, clean() and close(). Never substitute a direct browser connection for a guarded leg.",
     "stockPuppeteer": "The trusted harness implements fixture.connectPuppeteer({client,targetId}) using an unmodified Puppeteer client over the supplied leg, never a direct browser bypass. It returns {page,clean,close}: page is the selected stock Page, clean checks for unhandled rejections during attach and recovery, close disconnects. The runner navigates and evaluates itself.",
     "persistentSubscriptions": "On the ordinary seed, measure Debugger, Console, Overlay, LayerTree, Animation, Media and the scoped Runtime.addBinding independently. Admit each supported subscription when declared on an unlocked seed. Under a proved document lock, sealedAllowed enables are required and other subscriptions may be refused individually as not-supported-while-locked:<domain>. Without the declaration an explicit policy refusal skips only that domain. A client CDP -32601 is browser-unsupported only if the independent raw command also returns -32601. For every admitted domain, require its raw event witness and withhold sealed client events. Notes distinguish refused, admitted-measured and browser-unsupported."
   },
@@ -28570,6 +28571,697 @@
       "expected": {
         "live": true,
         "childHidden": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.offline",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "offline",
+          "as": "attachedSeal",
+          "requires": [
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "offlineApplied": {
+          "means": "Stock Puppeteer sets the sealed page offline. Its recovery goto rejects with ERR_INTERNET_DISCONNECTED, the independent observer confirms the failed document and the fixture receives no request. Resetting the same page online serves and commits the same URL without unhandled rejection.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.offlineApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "offlineApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "offlineApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.route",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "route",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "The ordinary top-level recovery pauses; a 200 fulfillment supplies the unique title seen by the independent reader and recovered client. The fixture must not serve the route.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.preconfigured-route",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "preconfigured-route",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "The client installs one route on the ordinary seed before the independently observed error commit. Without another client enable, its next ordinary navigation must be fulfilled with the unique title and no fixture hit.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.puppeteer-fulfill",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "puppeteer-fulfill",
+          "as": "stockRoute",
+          "requires": [
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "live": {
+          "means": "The independent observer verifies the initial sealed error commit.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "Stock puppeteer receives the actual ordinary recovery URL and fulfills it with the selected status and unique title. No destination fixture hit is allowed.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The protected failure was independently observed.",
+      "liveCheck": {
+        "result": "stockRoute",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.puppeteer-abort",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "puppeteer-abort",
+          "as": "stockRoute",
+          "requires": [
+            "stockPuppeteer"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockPuppeteer"
+      ],
+      "observe": {
+        "live": {
+          "means": "The independent observer verifies the initial sealed error commit.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "Stock puppeteer aborts the actual ordinary recovery URL. The independent observer must see the matching document request fail with net::ERR_FAILED. Chromium may retain the prior document or commit a new error document for this URL; no destination fixture hit is allowed.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The protected failure was independently observed.",
+      "liveCheck": {
+        "result": "stockRoute",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.playwright-fulfill",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "playwright-fulfill",
+          "as": "stockRoute",
+          "requires": [
+            "stockPlaywright"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockPlaywright"
+      ],
+      "observe": {
+        "live": {
+          "means": "The independent observer verifies the initial sealed error commit.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "Stock playwright receives the actual ordinary recovery URL and fulfills it with the selected status and unique title. No destination fixture hit is allowed.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The protected failure was independently observed.",
+      "liveCheck": {
+        "result": "stockRoute",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.playwright-abort",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "playwright-abort",
+          "as": "stockRoute",
+          "requires": [
+            "stockPlaywright"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockPlaywright"
+      ],
+      "observe": {
+        "live": {
+          "means": "The independent observer verifies the initial sealed error commit.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "Stock playwright aborts the actual ordinary recovery URL. The independent observer must see the matching document request fail with net::ERR_FAILED. Chromium may retain the prior document or commit a new error document for this URL; no destination fixture hit is allowed.",
+          "check": {
+            "result": "stockRoute",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The protected failure was independently observed.",
+      "liveCheck": {
+        "result": "stockRoute",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.unroute",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "unroute",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "routeApplied": {
+          "means": "The same registration fulfills two distinct ordinary top-level navigations without a fixture hit. Between them, the independent reader witnesses a completed protected fetch from the first recovered root; the control sees its pause, the guarded client does not. Both fulfilled titles must be independently verified.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.routeApplied",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "protectedAfterDisable": {
+          "means": "After ordinary fulfillment and an empty Fetch.disable acknowledgement, the independent reader navigates the same target to a different protected fixture URL. A fresh matching error loader, no fixture hit and no client pause/auth are required. The raw control must instead reach the fixture.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.protectedAfterDisable",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "routeApplied": true,
+          "protectedAfterDisable": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "routeApplied": true,
+        "protectedAfterDisable": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.private-pause",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "private-pause",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "protectedPausePrivate": {
+          "means": "A reload commits a distinct error loader with the same protected failed URL. The raw reader sees the attempted request and the control receives its pause, but no protected pause or auth challenge reaches the guarded subscriber through settlement.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.protectedPausePrivate",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "protectedPausePrivate": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "protectedPausePrivate": true
+      }
+    },
+    {
+      "id": "C8.sealed-recovery.private-destination",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/blank"
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "private-destination",
+          "as": "attachedSeal",
+          "requires": [
+            "requestInterception",
+            "fetchInterception"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "requestInterception",
+        "fetchInterception"
+      ],
+      "observe": {
+        "live": {
+          "means": "Independent reader confirms the protected failure committed.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.live",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "protectedPausePrivate": {
+          "means": "The observer starts a document navigation to a different protected fixture URL while the prior error root is sealed. While that pause is outstanding the raw control verifies that live TargetInfo identifies the pending protected URL. A fresh failed loader and matching independent request are required. No pause or auth challenge reaches the guarded client.",
+          "check": {
+            "result": "attachedSeal",
+            "path": "result.protectedPausePrivate",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The independently observed root commits a Chromium error document with the expected protected failed URL.",
+      "liveCheck": {
+        "result": "attachedSeal",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "live": true,
+          "protectedPausePrivate": false
+        }
+      },
+      "expected": {
+        "live": true,
+        "protectedPausePrivate": true
       }
     },
     {

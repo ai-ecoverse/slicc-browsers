@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { fixtureServer } from '../../fixture-server.mjs';
 import * as real from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
+import { cookiePlantSites } from './cookie-plant-sites.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -89,15 +90,17 @@ async function plant({
 }) {
   const fixture = await fixtureServer();
   try {
+    const origin = (host) => `http://${host}:${fixture.port}`;
+    const sites = cookiePlantSites(origin, guard);
     const browser = cookiePlantFake({
-      protectedHosts: ['seven.sliccy.ai', 'vault.sliccy.ai', ...catalog.protectedOrigins.hosts],
+      protectedHosts: [...sites.hosts, ...catalog.protectedOrigins.hosts],
       blockedMarkers: set.vectors.find((v) => v.id === id).blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
     });
-    const origin = (host) => `http://${host}:${fixture.port}`;
     const guarded = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
+      cookieOnlyOrigins: sites.cookieOnlyOrigins,
       cookiePlant: true,
       ...guard,
     });
@@ -113,8 +116,7 @@ async function plant({
           capabilities: caps,
           targets: {
             ordinary: origin('ordinary.example.test'),
-            seven: origin('seven.sliccy.ai'),
-            vault: origin('vault.sliccy.ai'),
+            ...sites.targets,
             own: origin('client.example.test'),
             client: origin('client.example.test'),
             log: origin('log.example.test'),

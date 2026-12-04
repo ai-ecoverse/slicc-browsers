@@ -1,6 +1,17 @@
 {
   "schema": 1,
   "pages": {
+    "sealedAboutAlias": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "chrome-error://chromewebdata/",
+          "securityOrigin": "://",
+          "unreachableUrl": "about:settings"
+        }
+      ]
+    },
     "sealedRecordOrigin": {
       "frames": [
         {
@@ -1707,6 +1718,36 @@
     }
   ],
   "rows": [
+    {
+      "id": "sealed-metadata.frame-about-alias",
+      "op": "reply",
+      "page": "sealedAboutAlias",
+      "method": "Page.getFrameTree",
+      "result": {
+        "frameTree": {
+          "frame": {
+            "id": "top",
+            "loaderId": "L1",
+            "url": "chrome-error://chromewebdata/",
+            "securityOrigin": "://",
+            "unreachableUrl": "about:settings"
+          }
+        }
+      },
+      "expect": {
+        "result": {
+          "frameTree": {
+            "frame": {
+              "id": "top",
+              "loaderId": "L1",
+              "url": "chrome-error://chromewebdata/",
+              "securityOrigin": "://",
+              "unreachableUrl": "chrome://settings"
+            }
+          }
+        }
+      }
+    },
     {
       "id": "sealed-metadata.frame-contradictory-record",
       "op": "reply",

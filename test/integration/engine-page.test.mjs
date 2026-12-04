@@ -67,6 +67,7 @@ test('a stacked guard can verify a projected error frame against its own failed 
     'sealed-metadata.frame',
     'sealed-metadata.resource',
     'sealed-metadata.frame-unknown-origin',
+    'sealed-metadata.frame-about-alias',
   ]) {
     const receipt = facts(vectors.rows.find((row) => row.id === id));
     const { id: frameId, loaderId, unreachableUrl: failedUrl } = receipt.page.frames[0];

@@ -28,7 +28,7 @@ const methods = new Function(
   'exitsClient',
   'refusalError',
   'trustedClientOnly',
-  `return { ${source.slice(cdpStart, cdpEnd)}, ${source.slice(recordStart, recordEnd)} };`
+  `return class { ${source.slice(cdpStart, cdpEnd)} ${source.slice(recordStart, recordEnd)} }.prototype;`
 )(
   debuggerCleanup,
   debuggerPaused,

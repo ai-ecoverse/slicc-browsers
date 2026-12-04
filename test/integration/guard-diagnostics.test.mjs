@@ -490,7 +490,7 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
           if (params.expression === 'document.readyState') return { result: { value: 'complete' } };
           if (params.expression.includes('new Worker')) {
             const url = JSON.parse(params.expression.match(/new Worker\(("[^"]+")\)/)[1]);
-            const worker = { type: 'worker', targetId: 'W' + seq, openerId: page, url };
+            const worker = { ...foreign, targetId: 'W' + seq, openerId: page, url };
             infos.set(worker.targetId, worker);
             for (const conn of [client, reader])
               for (const info of [foreign, worker])

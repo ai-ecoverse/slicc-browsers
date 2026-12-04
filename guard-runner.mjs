@@ -2088,7 +2088,6 @@ class Execution {
         .every((url) => requests.some((entry) => entry.url === url))
     )
       throw Error('worker fixture document was not served');
-    let ownerDelivered = false;
     const listener = () => {
       const measured = new Set([undefined]);
       for (const e of this.client.events.slice(this.subscriptionStart)) {
@@ -2101,14 +2100,13 @@ class Execution {
         const child = e.params.sessionId;
         if (this.client === this.reader && host.observerSessions.has(child)) continue;
         const owner = e.params.targetInfo?.targetId === host.owner;
-        if (owner) ownerDelivered = true;
         if (!this.attachSettings.has(child) || this.detached(child)) continue;
         if (owner) return child;
         measured.add(child);
       }
     };
     await this.poll(() => (this.workerListener = listener()), 1500);
-    if (!this.workerListener && (this.side === 'control' || ownerDelivered))
+    if (!this.workerListener && this.side === 'control')
       throw Error('worker host subscription was not armed');
     if (this.side === 'control') this.eventMarks.set(step.as, this.client.events.length);
     return host.start();
@@ -3417,6 +3415,7 @@ class Execution {
             )
           )
             observed[name] = 'incomplete';
+        if (this.calls.tabs?.ok === false) observed.admitted = false;
       }
       const { live, liveWhy } = missingWorker
         ? { live: 'incomplete' }

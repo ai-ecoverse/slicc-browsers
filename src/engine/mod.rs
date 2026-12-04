@@ -17,6 +17,7 @@ pub use sealed::{project_sealed_payload, FailedNavigation};
 mod snapshot;
 pub use dispatch::{Command, DispatchFacts};
 pub use event::Event;
+mod recovery;
 mod reply;
 mod rules;
 mod storage;

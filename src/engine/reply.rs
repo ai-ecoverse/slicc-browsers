@@ -474,7 +474,7 @@ impl Engine {
             || super::client_tools::private_reference(&facts.params, &facts.addressed)
             || super::client_tools::private_reference(&error, &facts.addressed)
             || page.root_sealed()
-            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
+            || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.mixed()
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
@@ -535,8 +535,14 @@ impl Engine {
                 .addressed
                 .get("visibility")
                 .is_some_and(|v| v != "public")
-            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
-            || self.sealed_refusal(&page, &facts.method, &facts.params)
+            || self.retained_request(&facts.method, &facts.params, &facts.addressed)
+            || self.sealed_refusal(
+                &page,
+                &facts.method,
+                &facts.params,
+                &facts.addressed,
+                &facts.page.revision,
+            )
         {
             return Ok(refuse("surface.protected"));
         }
@@ -596,8 +602,9 @@ impl Engine {
                 refuse("reply.unprojectable")
             });
         }
-        if root_sealed && super::sealed::ack(&facts.method) {
-            let proven = !mixed
+        if let Some(filter) = super::sealed::reply_filter(&facts.method).filter(|_| root_sealed) {
+            let proven = facts.method == "Fetch.disable"
+                || !mixed
                 || (facts.observed.is_some()
                     && matches!(
                         super::dispatch::Proof {
@@ -608,23 +615,23 @@ impl Engine {
                         }
                         .admit(&facts.method, &facts.params),
                         super::Command::Allow {
-                            reply_filter: Some("ack")
-                        }
+                            reply_filter: Some(proved_filter)
+                        } if proved_filter==filter
                     ));
-            return Ok(
-                if proven
-                    && facts
-                        .result
-                        .as_object()
-                        .is_some_and(|reply| reply.is_empty())
-                {
-                    Reply::Result {
-                        result: facts.result,
-                    }
-                } else {
-                    refuse("reply.unprojectable")
-                },
-            );
+            let shape = match filter {
+                "networkRuleIds" => super::sealed::rule_ids(&facts.params, &facts.result),
+                _ => facts
+                    .result
+                    .as_object()
+                    .is_some_and(|reply| reply.is_empty()),
+            };
+            return Ok(if proven && shape {
+                Reply::Result {
+                    result: facts.result,
+                }
+            } else {
+                refuse("reply.unprojectable")
+            });
         }
         if !mixed
             && root_sealed

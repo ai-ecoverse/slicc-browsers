@@ -41,6 +41,7 @@ pub const CAP_INBOUND_DELAY: &str = "inboundDelay";
 pub const CAP_ORIGIN_READ_FAULT: &str = "originReadFault";
 pub const CAP_PERSISTENT_SUBSCRIPTIONS: &str = "persistentSubscriptions";
 pub const CAP_STOCK_PUPPETEER: &str = "stockPuppeteer";
+pub const CAP_STOCK_PLAYWRIGHT: &str = "stockPlaywright";
 pub const CAP_SECURE_ORIGIN: &str = "secureOrigin";
 pub const CAP_FORWARD_AUDIT: &str = "forwardAudit";
 pub const CAP_FRAME_OWNERSHIP_PROBE: &str = "frameOwnershipProbe";

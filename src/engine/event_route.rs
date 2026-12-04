@@ -168,7 +168,7 @@ impl Proof<'_, '_> {
         if self.routed()
             && rewritten
             && !sealed
-            && super::sealed::retained_request(method, params, self.facts)
+            && self.engine.retained_request(method, params, self.facts)
             && !["sessionId", "targetId", "frameId"]
                 .iter()
                 .all(|key| same(route, request, key))
@@ -201,6 +201,7 @@ impl Proof<'_, '_> {
         }
         let envelope = sealed
             && (super::sealed::frame_notice(method)
+                || matches!(method, "Fetch.requestPaused" | "Fetch.authRequired")
                 || method.starts_with("Network.")
                 || matches!(
                     method,

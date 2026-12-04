@@ -121,7 +121,7 @@ export function signInHoldRead(state, targetId) {
 }
 
 export function applySignInHold(guard, browser, options = {}) {
-  const state = createSignInHoldState(options);
+  const state = options.holdState ?? createSignInHoldState(options);
   const unguarded = browser.unguarded;
   const track = async (targetId) => {
     if (!targetId || state.options.holdMissing) return;
@@ -178,9 +178,13 @@ export function applySignInHold(guard, browser, options = {}) {
       const targetId = sessions.get(sessionId);
       if (
         signInHoldRead(state, targetId) === 'refuse' &&
-        ['Runtime.evaluate', 'Runtime.enable', 'Page.getFrameTree', 'DOM.getDocument'].includes(
-          method
-        )
+        [
+          'Runtime.evaluate',
+          'Runtime.enable',
+          'Page.getFrameTree',
+          'DOM.getDocument',
+          'Fetch.enable',
+        ].includes(method)
       )
         refusal();
     }

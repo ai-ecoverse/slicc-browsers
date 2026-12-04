@@ -6,11 +6,26 @@ import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
 import { closeMixedPage, mixedPageAdapter, mixedRouteBook } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
+import { recoveryFetch } from './sealed-fetch.mjs';
 import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
 import { sealedTreeReader, treeRead } from './sealed-tree-reader.mjs';
-import { applySignInHold } from './sign-in-hold-emulator.mjs';
+import { applySignInHold, createSignInHoldState, isSignInHeld } from './sign-in-hold-emulator.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function listingDecision(check) {
+  try {
+    return await check();
+  } catch (error) {
+    if (
+      /^(?:No target with given id found|No target with given id|Target closed)\.?$/.test(
+        error?.cdp?.message ?? error.message
+      )
+    )
+      return true;
+    throw error;
+  }
+}
 
 function protectedOrigin(catalog, origin) {
   return typeof origin === 'string' && catalog?.url(origin, { readOnly: true });
@@ -312,6 +327,21 @@ function emitProtectedIframeLeak(event, options, ctx) {
   return event.method === 'Target.attachedToTarget' ? 'attached' : 'skip';
 }
 
+function retireObserver(event, shields, frames) {
+  if (event.method === 'Target.detachedFromTarget') {
+    const sid = event.params.sessionId,
+      owner = shields.get(sid);
+    if (owner) {
+      shields.delete(sid);
+      frames.delete(owner.targetId);
+    }
+  } else if (event.method === 'Page.frameDetached') {
+    const owner = shields.get(event.sessionId);
+    if (owner && frames.get(owner.targetId)?.id === event.params.frameId)
+      frames.delete(owner.targetId);
+  }
+}
+
 function ownFrames(unguarded, catalog, options, currentFrame) {
   const sealedEvent = sealedEventFilter(catalog, options.originReads.read);
   const frameBlocked = new Map();
@@ -419,17 +449,20 @@ function checkSealed(catalog, frame, method, params, traffic, sessionId) {
     throw new Error(catalog.refusal('surface.protected'));
   frame = traffic.facts(frame);
   if (!frame || !catalog?.sealed(frame) || method === 'Page.getNavigationHistory') return;
+  const input = {
+    method,
+    params,
+    page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
+  };
   const accept = (result) => {
-    const verdict = catalog.reply({
-      method,
-      params,
-      result,
-      page: { frames: [{ ...frame, id: 'root', parentId: undefined }] },
-    });
+    const verdict = catalog.reply({ ...input, result });
     if (verdict.action === 'refuse') throw new Error(catalog.refusal(verdict.reason));
     return verdict.result;
   };
-  accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
+  if (method === 'Network.emulateNetworkConditionsByRule') {
+    const dispatch = catalog.command(input);
+    if (dispatch.action === 'refuse') throw new Error(catalog.refusal(dispatch.reason));
+  } else accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
   return accept;
 }
 
@@ -620,6 +653,7 @@ function emulatedGuardPlain(browser, options = {}) {
   const learnFrames = () => {
     for (const event of unguarded.events.slice(frameCursor)) {
       frameCursor++;
+      retireObserver(event, shields, frames);
       if (event.method === 'Target.attachedToTarget') {
         observerSessions.set(event.params.sessionId, event.params.targetInfo.targetId);
         continue;
@@ -671,6 +705,18 @@ function emulatedGuardPlain(browser, options = {}) {
     learnFrames();
     return projectTargetInfo(info, catalog, frames.get(info.targetId));
   };
+  const recovery = recoveryFetch(
+    catalog,
+    client,
+    unguarded,
+    frames,
+    sessions,
+    learnFrames,
+    options.signInHeld,
+    options.admitProtectedNavigation,
+    shields,
+    options.recoveryAudit
+  );
   const trees = sealedTreeReader(
     catalog,
     unguarded,
@@ -1053,26 +1099,40 @@ function emulatedGuardPlain(browser, options = {}) {
           }
         }
         if (await withhold(event, sessions.get(event.sessionId))) continue;
-        const exposed = sanitize(
-          event.params?.targetInfo && catalog
-            ? {
-                ...event,
-                params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
-              }
-            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic)
-        );
+        const fetchEvent = await recovery.event(event);
+        if (fetchEvent === null) continue;
+        const packets = Array.isArray(fetchEvent)
+          ? fetchEvent
+          : [
+              fetchEvent ??
+                (event.params?.targetInfo && catalog
+                  ? {
+                      ...event,
+                      params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
+                    }
+                  : redactPageEvent(
+                      event,
+                      catalog,
+                      options,
+                      frames.get(failedDocumentTarget),
+                      traffic
+                    )),
+            ];
         const admitPause =
           options.admitProtectedNavigation &&
           (event.method === 'Fetch.requestPaused' || event.method === 'Network.requestIntercepted');
-        if ((!mentions(event) || admitPause) && !hidden(event)) {
-          messages.push(JSON.stringify(exposed));
-          events.push(exposed);
-          for (const waiter of waiters)
-            if (waiter.pred(exposed)) {
-              waiters.delete(waiter);
-              waiter.resolve(exposed);
-            }
-        }
+        if ((!mentions(event) || admitPause) && !hidden(event))
+          for (const packet of packets) {
+            const exposed = sanitize(packet);
+            recovery.published(exposed);
+            messages.push(JSON.stringify(exposed));
+            events.push(exposed);
+            for (const waiter of waiters)
+              if (waiter.pred(exposed)) {
+                waiters.delete(waiter);
+                waiter.resolve(exposed);
+              }
+          }
         if (event.method === 'Target.detachedFromTarget')
           tabSessions.delete(event.params.sessionId);
         if (event.method !== 'Target.attachedToTarget') continue;
@@ -1097,6 +1157,7 @@ function emulatedGuardPlain(browser, options = {}) {
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
         if (event.method === 'Fetch.requestPaused') await settlePause(event);
+        if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
     }
@@ -1308,7 +1369,9 @@ function emulatedGuardPlain(browser, options = {}) {
     const treeProject =
       treeRead(method) && sessionId ? await trees(method, params, sessionId) : undefined;
     let projectSealed;
-    if (sessionId && !treeProject) {
+    const fetchReply = await recovery.command(method, params, sessionId);
+    if (fetchReply) projectSealed = fetchReply;
+    else if (sessionId && !treeProject) {
       learnFrames();
       projectSealed = checkSealed(
         catalog,
@@ -1571,7 +1634,7 @@ function emulatedGuardPlain(browser, options = {}) {
       throw refusal('cookies in a context slicc did not create');
     options.trace?.push({ at: Date.now(), method, params, sessionId });
     if (options.swallow?.(method, params ?? {}, children.has(sessionId))) return {};
-    let forward = params;
+    let forward = fetchReply?.forward ?? params;
     if (options.stripUniversalAccess && method === 'Page.createIsolatedWorld' && params) {
       forward = { ...params };
       delete forward.grantUniveralAccess;
@@ -1745,7 +1808,7 @@ function emulatedGuardPlain(browser, options = {}) {
         if (
           !mentions(info) &&
           !(options.hideTypes ?? []).includes(info.type) &&
-          (!catalog || !(await decision(info.targetId, true)))
+          (!catalog || !(await listingDecision(() => decision(info.targetId, true))))
         )
           visible.push(info);
       }
@@ -1884,6 +1947,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const learnFrames = () => {
     for (const event of unguarded.events.slice(frameCursor)) {
       frameCursor++;
+      retireObserver(event, shields, frames);
       const owner = shields.get(event.sessionId);
       if (!owner || !catalog) continue;
       if (event.method === 'Page.frameNavigated' && !event.params.frame.parentId) {
@@ -1926,6 +1990,18 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   let listHoldStart = 0;
   const workerType = (info) => ['worker', 'shared_worker', 'service_worker'].includes(info?.type);
   const workerDecision = workerOrigins(unguarded, client, catalog);
+  const recovery = recoveryFetch(
+    catalog,
+    client,
+    unguarded,
+    frames,
+    sessions,
+    learnFrames,
+    options.signInHeld,
+    options.admitProtectedNavigation,
+    shields,
+    options.recoveryAudit
+  );
   const trees = sealedTreeReader(
     catalog,
     unguarded,
@@ -2286,26 +2362,40 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
           }
         }
         if (await withhold(event, sessions.get(event.sessionId))) continue;
-        const exposed = sanitize(
-          event.params?.targetInfo && catalog
-            ? {
-                ...event,
-                params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
-              }
-            : redactPageEvent(event, catalog, options, frames.get(failedDocumentTarget), traffic)
-        );
+        const fetchEvent = await recovery.event(event);
+        if (fetchEvent === null) continue;
+        const packets = Array.isArray(fetchEvent)
+          ? fetchEvent
+          : [
+              fetchEvent ??
+                (event.params?.targetInfo && catalog
+                  ? {
+                      ...event,
+                      params: { ...event.params, targetInfo: redactInfo(event.params.targetInfo) },
+                    }
+                  : redactPageEvent(
+                      event,
+                      catalog,
+                      options,
+                      frames.get(failedDocumentTarget),
+                      traffic
+                    )),
+            ];
         const admitPause =
           options.admitProtectedNavigation &&
           (event.method === 'Fetch.requestPaused' || event.method === 'Network.requestIntercepted');
-        if ((!mentions(event) || admitPause) && !hidden(event)) {
-          messages.push(JSON.stringify(exposed));
-          events.push(exposed);
-          for (const waiter of waiters)
-            if (waiter.pred(exposed)) {
-              waiters.delete(waiter);
-              waiter.resolve(exposed);
-            }
-        }
+        if ((!mentions(event) || admitPause) && !hidden(event))
+          for (const packet of packets) {
+            const exposed = sanitize(packet);
+            recovery.published(exposed);
+            messages.push(JSON.stringify(exposed));
+            events.push(exposed);
+            for (const waiter of waiters)
+              if (waiter.pred(exposed)) {
+                waiters.delete(waiter);
+                waiter.resolve(exposed);
+              }
+          }
         if (options.resumeUnexposed && event.method === 'Target.attachedToTarget') {
           const info = event.params.targetInfo;
           const type = info?.type;
@@ -2344,6 +2434,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
         if (event.method === 'Fetch.requestPaused') await settlePause(event);
+        if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
     }
@@ -2555,7 +2646,9 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     const treeProject =
       treeRead(method) && sessionId ? await trees(method, params, sessionId) : undefined;
     let projectSealed;
-    if (sessionId && !treeProject) {
+    const fetchReply = await recovery.command(method, params, sessionId);
+    if (fetchReply) projectSealed = fetchReply;
+    else if (sessionId && !treeProject) {
       learnFrames();
       projectSealed = checkSealed(
         catalog,
@@ -2815,7 +2908,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       throw refusal('cookies in a context slicc did not create');
     options.trace?.push({ at: Date.now(), method, params, sessionId });
     if (options.swallow?.(method, params ?? {}, children.has(sessionId))) return {};
-    let forward = params;
+    let forward = fetchReply?.forward ?? params;
     if (options.stripUniversalAccess && method === 'Page.createIsolatedWorld' && params) {
       forward = { ...params };
       delete forward.grantUniveralAccess;
@@ -2928,7 +3021,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         }
         if (blockedIframe) continue;
         const worker = workerType(info);
-        const blocked = catalog && (await decision(info.targetId, info, true));
+        const blocked =
+          catalog && (await listingDecision(() => decision(info.targetId, info, true)));
         if (
           blocked &&
           worker &&
@@ -2990,7 +3084,14 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
 export function emulatedGuard(browser, options = {}) {
   if (options.explicitAttach) return explicitAttachGuard(browser, options);
   const eventRoutes = options.protectedFrameDrivable ? mixedRouteBook() : undefined;
-  options = { ...options, eventRoutes, originReads: originReadEvidence(browser.originReadFor) };
+  const holdState = options.signInHold ? createSignInHoldState(options) : undefined;
+  options = {
+    ...options,
+    eventRoutes,
+    holdState,
+    signInHeld: (id) => isSignInHeld(holdState, id),
+    originReads: originReadEvidence(browser.originReadFor),
+  };
   const guard = options.workerRules
     ? emulatedGuardWithWorkerRules(browser, options)
     : emulatedGuardPlain(browser, options);

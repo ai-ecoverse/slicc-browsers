@@ -227,7 +227,7 @@ impl Engine {
                 if !page.protected_root()
                     && !self.protected_storage_carrier(&f.method, &f.params)
                     && (!page.frames.is_empty()
-                        || super::sealed::retained_request(&f.method, &f.params, &f.context))
+                        || self.retained_request(&f.method, &f.params, &f.context))
                 {
                     super::project_sealed_payload(&f.method, &f.params)
                         .map_or(Event::Drop, |params| Event::Rewrite { params })
@@ -317,6 +317,38 @@ impl Engine {
                 Event::Drop
             }
         };
+        let private_destination = |u: &Value| {
+            u.as_str()
+                .is_some_and(|url| !url.is_empty() && self.url(url))
+        };
+        if pause
+            && (private_destination(&p["request"]["url"])
+                || private_destination(&p["authChallenge"]["origin"])
+                || private_destination(&c["request"]["url"])
+                || (bool_at(&c["request"], "privateResponse")
+                    && text(&c["request"], "overrideUrl").is_some()
+                    && text(p, "networkId")
+                        .is_some_and(|id| Some(id) == text(&c["request"], "requestId"))))
+        {
+            return Ok(Event::Internal);
+        }
+        if super::sealed::matching_request(&f.method, p, &c["request"])
+            && text(&c["request"], "overrideUrl").is_some()
+        {
+            let private = |value: &Value| value.as_str().is_none_or(|url| !self.ordinary_http(url));
+            if bool_at(&c["request"], "privateResponse")
+                || (f.method == "Network.responseReceived" && private(&p["response"]["url"]))
+                || (f.method == "Network.requestWillBeSent"
+                    && (private(&p["request"]["url"])
+                        || p.get("redirectResponse")
+                            .is_some_and(|r| private(&r["url"]))))
+                || f.method.ends_with("ExtraInfo")
+                || f.method == "Network.responseReceivedEarlyHints"
+            {
+                return Ok(Event::Drop);
+            }
+        }
+        let recovery_pause = page.root_sealed() && pause && proof.recovery_pause(&f.method, p);
         let routed_child = matches!(
             f.method.as_str(),
             "Target.attachedToTarget" | "Target.detachedFromTarget"
@@ -334,7 +366,7 @@ impl Engine {
             || ((page.root_sealed()
                 || bool_at(c, "documentLocked")
                 || bool_at(&c["observed"], "documentLocked"))
-                && (pause
+                && ((pause && !recovery_pause)
                     || self.sealed_content_event(&f.method)
                     || matches!(
                         f.method.as_str(),
@@ -412,7 +444,7 @@ impl Engine {
             _ => None,
         };
         let delivery = || {
-            if super::sealed::retained_request(&f.method, p, c) {
+            if self.retained_request(&f.method, p, c) {
                 if let Some(params) = super::project_sealed_payload(&f.method, p) {
                     return Event::Rewrite { params };
                 }
@@ -542,6 +574,11 @@ impl Engine {
             return Ok(delivery());
         }
         if !mixed {
+            if recovery_pause {
+                return Ok(Event::Rewrite {
+                    params: proof.projected_recovery(p, f.method == "Fetch.authRequired"),
+                });
+            }
             if routed_child
                 && self.plain_child(proof, p, f.method == "Target.attachedToTarget") != Some(true)
             {
@@ -682,6 +719,14 @@ impl Engine {
             }
             _ => false,
         };
-        Ok(if attributed { delivery() } else { withhold() })
+        Ok(if attributed && recovery_pause {
+            Event::Rewrite {
+                params: proof.projected_recovery(p, f.method == "Fetch.authRequired"),
+            }
+        } else if attributed {
+            delivery()
+        } else {
+            withhold()
+        })
     }
 }

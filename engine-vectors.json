@@ -273,6 +273,56 @@
       ],
       "revision": "v1"
     },
+    "recoveryMixed": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://seven.sliccy.ai/secret"
+        },
+        {
+          "id": "hidden",
+          "parentId": "top",
+          "url": "https://vault.sliccy.ai/document",
+          "loaderId": "L2"
+        }
+      ],
+      "revision": "v1"
+    },
+    "stockOrdinaryFailedError": {
+      "revision": "v1",
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://ordinary.test/old"
+        }
+      ]
+    },
+    "recoveryError": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://seven.sliccy.ai/secret"
+        }
+      ],
+      "revision": "v1"
+    },
+    "recoveryBadURL": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "http://["
+        }
+      ],
+      "revision": "v1"
+    },
     "sealedSeven": {
       "frames": [
         {
@@ -4718,13 +4768,3369 @@
       }
     },
     {
-      "id": "open.Fetch.enable",
+      "id": "command.Network.emulateNetworkConditions.proved",
+      "op": "command",
+      "method": "Network.emulateNetworkConditions",
+      "page": "recoveryMixed",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "recoveryMixedRoot",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.Network.emulateNetworkConditions.unproved",
+      "op": "command",
+      "method": "Network.emulateNetworkConditions",
+      "page": "recoveryMixed",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "command.Fetch.fulfillRequest.proved",
+      "op": "command",
+      "method": "Fetch.fulfillRequest",
+      "page": "recoveryMixed",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "recoveryMixedRoot",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.Fetch.fulfillRequest.unproved",
+      "op": "command",
+      "method": "Fetch.fulfillRequest",
+      "page": "recoveryMixed",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.no-hold-evidence",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryUnknownHold",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.reply.mixed-response",
+      "op": "reply",
+      "page": "recoveryMixed",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "recoveryMixedRoot",
+      "observed": {
+        "revision": "v1",
+        "mixed": true
+      },
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.missing",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.recoveryHeld",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryHeld",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.recoveryChild",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryChild",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.recoveryStale",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryStale",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.recoveryMoved",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryMoved",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.recoveryForeign",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryForeign",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.recoveryDetached",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryDetached",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.failed-read",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.enable.unparseable",
+      "op": "command",
+      "page": "recoveryBadURL",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryUnparseable",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "teardown.command.ordinary-lock",
+      "op": "command",
+      "page": "plain",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "document-lock",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "teardown.reply.ordinary-lock",
+      "op": "reply",
+      "page": "plain",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "document-lock",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "teardown.command.sealed-mixed",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Fetch.disable",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "teardown.reply.sealed-mixed",
+      "op": "reply",
+      "page": "recoveryMixed",
+      "method": "Fetch.disable",
+      "params": {},
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "teardown.command.nonempty-params",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {
+        "patterns": []
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "teardown.reply.nonempty-params",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {
+        "patterns": []
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "teardown.command.private-session",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "private-session",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "teardown.reply.private-session",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "private-session",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "teardown.command.protected-root",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Fetch.disable",
+      "params": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "teardown.reply.protected-root",
+      "op": "reply",
+      "page": "protectedTop",
+      "method": "Fetch.disable",
+      "params": {},
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "teardown.no-content-in-ack",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "result": {
+        "body": "extra"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.missing",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.recoveryHeld",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryHeld",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.recoveryChild",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryChild",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.recoveryStale",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryStale",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.recoveryMoved",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryMoved",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.recoveryForeign",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryForeign",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.recoveryDetached",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryDetached",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.failed-read",
+      "op": "command",
+      "page": "failedOriginRead",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.Fetch.disable.unparseable",
+      "op": "command",
+      "page": "recoveryBadURL",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryUnparseable",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryAttached",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.missing",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.recoveryHeld",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryHeld",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.recoveryChild",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryChild",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.recoveryStale",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryStale",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.recoveryMoved",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryMoved",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.recoveryForeign",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryForeign",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.recoveryDetached",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryDetached",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.failed-read",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryAttached",
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.enable.unparseable",
+      "op": "reply",
+      "page": "recoveryBadURL",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*",
+            "resourceType": "Document",
+            "requestStage": "Request"
+          }
+        ],
+        "handleAuthRequests": true
+      },
+      "addressed": "recoveryUnparseable",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryAttached",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.missing",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.recoveryHeld",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryHeld",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.recoveryChild",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryChild",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.recoveryStale",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryStale",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.recoveryMoved",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryMoved",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.recoveryForeign",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryForeign",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.recoveryDetached",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryDetached",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.failed-read",
+      "op": "reply",
+      "page": "failedOriginRead",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryAttached",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.reply.Fetch.disable.unparseable",
+      "op": "reply",
+      "page": "recoveryBadURL",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "recoveryUnparseable",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.command.patterns.all",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {},
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.patterns.wildcard",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [{}]
+      },
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.patterns.body",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "resourceType": "Document",
+            "requestStage": "Response"
+          }
+        ]
+      },
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.patterns.subresource",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "resourceType": "XHR"
+          }
+        ]
+      },
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.command.override",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.command.rules",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "networkRuleIds"
+      }
+    },
+    {
+      "id": "command.Network.overrideNetworkState.proved",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "recoveryMixedRoot",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.Network.emulateNetworkConditionsByRule.proved",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          },
+          {
+            "urlPattern": "https://ordinary.test/*",
+            "latency": 15,
+            "downloadThroughput": 800000,
+            "uploadThroughput": 300000
+          }
+        ]
+      },
+      "addressed": "recoveryMixedRoot",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "networkRuleIds"
+      }
+    },
+    {
+      "id": "command.Network.overrideNetworkState.unproved",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.overrideNetworkState",
+      "params": { "offline": true, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1 },
+      "expect": { "action": "refuse", "reason": "session.changed" }
+    },
+    {
+      "id": "command.Network.emulateNetworkConditionsByRule.unproved",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "network-setting.command.protected",
+      "op": "command",
+      "page": "protectedTop",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.command.wrong-value",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": "true",
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.command.unknown-rule-field",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1,
+            "headers": {}
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.reply.override",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "network-setting.reply.override-content",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "result": {
+        "body": "private"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.rules",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "result": {
+          "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.clear",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": []
+      },
+      "result": {
+        "ruleIds": []
+      },
+      "expect": {
+        "result": {
+          "ruleIds": []
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.mixed",
+      "op": "reply",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          },
+          {
+            "urlPattern": "https://ordinary.test/*",
+            "latency": 15,
+            "downloadThroughput": 800000,
+            "uploadThroughput": 300000
+          }
+        ]
+      },
+      "addressed": "recoveryMixedRoot",
+      "observed": {
+        "mixed": true,
+        "revision": "v1"
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396", "09D5D4C61CAB45109B79BF9381AFC154"]
+      },
+      "expect": {
+        "result": {
+          "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396", "09D5D4C61CAB45109B79BF9381AFC154"]
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.ordinary-root-mixed",
+      "op": "reply",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "page": "seven",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "latency": 100,
+            "downloadThroughput": 5000,
+            "uploadThroughput": 3000,
+            "urlPattern": ""
+          }
+        ]
+      },
+      "addressed": "plain-worker",
+      "observed": {
+        "revision": "r1",
+        "mixed": true
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "result": {
+          "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+        }
+      }
+    },
+    {
+      "id": "network-setting.reply.ordinary-root-mixed-extra",
+      "op": "reply",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "page": "seven",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "latency": 100,
+            "downloadThroughput": 5000,
+            "uploadThroughput": 3000,
+            "urlPattern": ""
+          }
+        ]
+      },
+      "addressed": "plain-worker",
+      "observed": {
+        "revision": "r1",
+        "mixed": true
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"],
+        "content": "unexpected"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.mixed-no-observation",
+      "op": "reply",
+      "page": "recoveryMixed",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "addressed": "recoveryMixedRoot",
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.extra",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"],
+        "headers": {}
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.bad-id",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["https://private.test/path"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.count",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          },
+          {
+            "urlPattern": "https://ordinary.test/*",
+            "latency": 15,
+            "downloadThroughput": 800000,
+            "uploadThroughput": 300000
+          }
+        ]
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.reply.missing-ids",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "result": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "recovery.command.offline",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "recoveryAttached",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.reply.offline-reply",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "recoveryAttached",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.command.fulfill",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.reply.fulfill",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "recoveryRequest",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.command.unpublished",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "recoveryPending",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.protected",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "recoveryPrivate",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.overrides",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "https://ordinary.test/path"
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.continue",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.command.no-body",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.getResponseBody",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.command.headers",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s=",
+        "responseHeaders": []
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.Network.setCacheDisabled.proved",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.setCacheDisabled",
+      "params": {
+        "cacheDisabled": true
+      },
+      "addressed": "recoveryMixedRoot",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "command.Network.setCacheDisabled.unproved",
+      "op": "command",
+      "page": "recoveryMixed",
+      "method": "Network.setCacheDisabled",
+      "params": {
+        "cacheDisabled": true
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "session.changed"
+      }
+    },
+    {
+      "id": "stock-route.cache-type",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.setCacheDisabled",
+      "params": {
+        "cacheDisabled": "yes"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.fulfill.binaries",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 404,
+        "responsePhrase": "Not Found",
+        "binaryResponseHeaders": "WA==",
+        "body": "dGVzdA=="
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "stock-route.fulfill.redirect",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 302,
+        "responseHeaders": [
+          {
+            "name": "Location",
+            "value": "https://ordinary.test/next"
+          }
+        ]
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "stock-route.abort",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "r",
+        "errorReason": "Aborted"
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "stock-route.abort.stale",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "r",
+        "errorReason": "Failed"
+      },
+      "addressed": "stockStaleRevision",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.continue.overrides",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "https://ordinary.test/next?fixture",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "ordinary"
+          }
+        ],
+        "postData": "dGVzdA=="
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "stock-route.continue.protected",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "https://seven.sliccy.ai/private"
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.auth.ordinary",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueWithAuth",
+      "params": {
+        "requestId": "r",
+        "authChallengeResponse": {
+          "response": "Default"
+        }
+      },
+      "addressed": "stockAuthReceipt",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "stock-route.auth.no-challenge",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueWithAuth",
+      "params": {
+        "requestId": "r",
+        "authChallengeResponse": {
+          "response": "Default"
+        }
+      },
+      "addressed": "recoveryRequest",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.enable.ordinary-failed-lock",
+      "op": "command",
+      "page": "stockOrdinaryFailedError",
+      "method": "Fetch.enable",
+      "params": {
+        "patterns": [
+          {
+            "urlPattern": "*"
+          }
+        ]
+      },
+      "addressed": "stockOrdinaryFailure",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.pause.mixed",
+      "op": "event",
+      "method": "Fetch.requestPaused",
+      "page": "recoveryMixed",
+      "params": {
+        "requestId": "r",
+        "networkId": "n1",
+        "resourceType": "Document",
+        "frameId": "top",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "Accept": "text/html",
+            "Referer": "https://seven.sliccy.ai/secret"
+          }
+        }
+      },
+      "context": "stockMixedPause",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "r",
+          "networkId": "n1",
+          "resourceType": "Document",
+          "frameId": "top",
+          "request": {
+            "method": "GET",
+            "url": "https://ordinary.test/recover?tag",
+            "headers": {
+              "Accept": "text/html"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "stock-route.pause.stale",
+      "op": "event",
+      "method": "Fetch.requestPaused",
+      "page": "recoveryError",
+      "params": {
+        "requestId": "r",
+        "networkId": "n1",
+        "resourceType": "Document",
+        "frameId": "top",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "Accept": "text/html",
+            "Referer": "https://seven.sliccy.ai/secret"
+          }
+        }
+      },
+      "context": "stockStaleRevision",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "stock-route.pause.ordinary-failed-lock",
+      "op": "event",
+      "method": "Fetch.requestPaused",
+      "page": "stockOrdinaryFailedError",
+      "params": {
+        "requestId": "r",
+        "networkId": "n1",
+        "resourceType": "Document",
+        "frameId": "top",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "Accept": "text/html",
+            "Referer": "https://seven.sliccy.ai/secret"
+          }
+        }
+      },
+      "context": "stockOrdinaryFailure",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "stock-route.auth.projected",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.authRequired",
+      "params": {
+        "requestId": "r",
+        "networkId": "n1",
+        "resourceType": "Document",
+        "frameId": "top",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "Accept": "text/html",
+            "Referer": "https://seven.sliccy.ai/secret"
+          }
+        },
+        "authChallenge": {
+          "source": "Server",
+          "origin": "https://ordinary.test",
+          "scheme": "basic",
+          "realm": "fixture"
+        }
+      },
+      "context": "stockAuthReceipt",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "r",
+          "networkId": "n1",
+          "resourceType": "Document",
+          "frameId": "top",
+          "request": {
+            "method": "GET",
+            "url": "https://ordinary.test/recover?tag",
+            "headers": {
+              "Accept": "text/html"
+            }
+          },
+          "authChallenge": {
+            "source": "Server",
+            "origin": "https://ordinary.test",
+            "scheme": "basic",
+            "realm": "fixture"
+          }
+        }
+      }
+    },
+    {
+      "id": "stock-route.unpublished.Fetch.continueRequest",
+      "op": "command",
+      "page": "plain",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "not-issued"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "request.pause"
+      }
+    },
+    {
+      "id": "stock-route.unpublished.Fetch.failRequest",
+      "op": "command",
+      "page": "plain",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "not-issued"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "request.pause"
+      }
+    },
+    {
+      "id": "stock-route.unpublished.Fetch.fulfillRequest",
+      "op": "command",
+      "page": "plain",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "not-issued"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "request.pause"
+      }
+    },
+    {
+      "id": "stock-route.unpublished.Fetch.getResponseBody",
+      "op": "command",
+      "page": "plain",
+      "method": "Fetch.getResponseBody",
+      "params": {
+        "requestId": "not-issued"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "request.pause"
+      }
+    },
+    {
+      "id": "stock-route.unpublished.Fetch.continueWithAuth",
+      "op": "command",
+      "page": "plain",
+      "method": "Fetch.continueWithAuth",
+      "params": {
+        "requestId": "not-issued"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "request.pause"
+      }
+    },
+    {
+      "id": "stock-route.legacy-rate.extra",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "uploadThroughput": -1,
+        "downloadThroughput": -1,
+        "extra": true
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.legacy-rate.type",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": "zero",
+        "uploadThroughput": -1,
+        "downloadThroughput": -1
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.legacy-rate.queue",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "uploadThroughput": -1,
+        "downloadThroughput": -1,
+        "packetQueueLength": -1
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.refuse.data-url",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "addressed": "stockInvaliddataurl",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.refuse.credentials",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "addressed": "stockInvalidcredentials",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.refuse.image",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "addressed": "stockInvalidimage",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.refuse.response",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "addressed": "stockInvalidresponse",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.status.99",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "addressed": "recoveryRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 99
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "stock-route.status.600",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "addressed": "recoveryRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 600
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.ordinary",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://ordinary.test/next",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.protected",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://seven.sliccy.ai/fixture"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.malformed",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "http://["
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.headers",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "Name With Space",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.mixed.value",
+      "op": "command",
+      "page": "mixed",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "invalid\nfixture"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.ordinary",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://ordinary.test/next",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "continue.validation.plain.protected",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "https://seven.sliccy.ai/fixture"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.malformed",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "url": "http://["
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.headers",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "Name With Space",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.plain.value",
+      "op": "command",
+      "page": "plain",
+      "addressed": "fetch-request",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "q",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "invalid\nfixture"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.ordinary",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "https://ordinary.test/next",
+        "method": "POST",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.protected",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "https://seven.sliccy.ai/fixture"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.malformed",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "url": "http://["
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.headers",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "headers": [
+          {
+            "name": "Name With Space",
+            "value": "ordinary"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.validation.recoveryMixed.value",
+      "op": "command",
+      "page": "recoveryMixed",
+      "addressed": "recoveryMixedRoot",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r",
+        "headers": [
+          {
+            "name": "X-Route",
+            "value": "invalid\nfixture"
+          }
+        ]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.event.unicode-headers",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "X-Public": "café→https://ordinary.test/fixture",
+            "X-Private": "café→https://vault.sliccy.ai/private"
+          }
+        },
+        "networkId": "n1"
+      },
+      "context": "recoveryRequest",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "r",
+          "frameId": "top",
+          "resourceType": "Document",
+          "request": {
+            "url": "https://ordinary.test/recover?tag",
+            "method": "GET",
+            "headers": {
+              "X-Public": "café→https://ordinary.test/fixture"
+            }
+          },
+          "networkId": "n1"
+        }
+      }
+    },
+    {
+      "id": "continue.response.body.waiting",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-waiting",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.protected",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-protected",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.unknown",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-unknown",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.private-hop",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-private-hop",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "continue.response.body.ordinary",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.getResponseBody",
+      "params": {
+        "requestId": "n1"
+      },
+      "addressed": "override-ordinary",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "continue.response.private-fetch-notice",
+      "op": "event",
+      "page": "plain",
+      "context": "override-private-hop",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "paused",
+        "networkId": "n1",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/next"
+        }
+      },
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "continue.response.classify.response",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "context": "override-ordinary",
+      "params": {
+        "requestId": "n1",
+        "response": {
+          "url": "https://seven.sliccy.ai/fixture"
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "continue.response.classify.redirect",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "context": "override-ordinary",
+      "params": {
+        "requestId": "n1",
+        "request": {
+          "url": "https://ordinary.test/next"
+        },
+        "redirectResponse": {
+          "url": "http://["
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "continue.response.classify.extra",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "context": "override-ordinary",
+      "params": {
+        "requestId": "n1",
+        "headers": {
+          "X-Fixture": "discard"
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "sealed.stock.loading-failed.failed",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.loadingFailed",
+      "params": {
+        "requestId": "n",
+        "type": "Document",
+        "errorText": "net::ERR_FAILED"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "type": "Document",
+          "errorText": "net::ERR_FAILED"
+        }
+      }
+    },
+    {
+      "id": "sealed.stock.loading-failed.blocked",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.loadingFailed",
+      "params": {
+        "requestId": "n",
+        "type": "Document",
+        "errorText": "net::ERR_BLOCKED_BY_CLIENT"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "type": "Document",
+          "errorText": "net::ERR_BLOCKED_BY_CLIENT"
+        }
+      }
+    },
+    {
+      "id": "sealed.stock.loading-failed.tainted",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.loadingFailed",
+      "params": {
+        "requestId": "n",
+        "type": "Document",
+        "errorText": "net::ERR_FAILED: fixture metadata"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "type": "Document",
+          "errorText": ""
+        }
+      }
+    },
+    {
+      "id": "sealed.stock.redirect.reason-phrase",
+      "op": "event",
+      "page": "failedOriginRead",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "n",
+        "redirectResponse": {
+          "url": "https://public.test/doc",
+          "status": 302,
+          "statusText": "PRIVATE REASON",
+          "headers": {
+            "x": "discard"
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n",
+          "redirectResponse": {
+            "url": "https://public.test",
+            "status": 302,
+            "statusText": "",
+            "headers": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "stock-route.response.public",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "context": "stockOverrideHop",
+      "params": {
+        "requestId": "n1",
+        "response": {
+          "url": "https://ordinary.test/result",
+          "headers": {
+            "X-Fixture": "discard"
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n1",
+          "response": {
+            "url": "https://ordinary.test",
+            "statusText": "",
+            "headers": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "stock-route.response.private",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "context": "stockOverrideHop",
+      "params": {
+        "requestId": "n1",
+        "response": {
+          "url": "https://seven.sliccy.ai/fixture",
+          "headers": {
+            "X-Fixture": "discard"
+          }
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "stock-route.response.unknown",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "context": "stockOverrideHop",
+      "params": {
+        "requestId": "n1",
+        "response": {
+          "url": "http://[",
+          "headers": {
+            "X-Fixture": "discard"
+          }
+        }
+      },
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "recovery.pending.ordinary",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "Accept": "text/html",
+            "X-Fixture": "ordinary",
+            "Referer": "https://seven.sliccy.ai/secret",
+            "X-Private": "from=https%3A%2F%2Fseven.sliccy.ai%2Fsecret",
+            "X-Private-Link": "<https://vault.sliccy.ai/private>",
+            "X-Malformed": "http://[",
+            "Cookie": "discard"
+          }
+        },
+        "networkId": "n1"
+      },
+      "context": "livePublicRecovery",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "r",
+          "frameId": "top",
+          "resourceType": "Document",
+          "request": {
+            "method": "GET",
+            "url": "https://ordinary.test/recover?tag",
+            "headers": {
+              "Accept": "text/html",
+              "X-Fixture": "ordinary"
+            }
+          },
+          "networkId": "n1"
+        }
+      }
+    },
+    {
+      "id": "recovery.pending.protected",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://vault.sliccy.ai/blocked?fixture",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "livePrivateRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.unparseable",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://[",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveInvalidRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.unrelated-target",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveOtherRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.reported-url-mismatch",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/other?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "livePublicRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.stale-loader",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveStaleRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.held",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "fixture"
+          }
+        }
+      },
+      "context": "liveHeldRecovery",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.public",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.private",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "livePrivateRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.mismatch",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "liveOtherRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.unpublished",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "liveUnpublishedRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.stale",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "liveStaleRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.fulfill.reply",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "r",
+        "responseCode": 200,
+        "body": "b2s="
+      },
+      "addressed": "livePublicRecovery",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.pending.continue.public",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.private",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePrivateRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.mismatch",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "liveOtherRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.unpublished",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "liveUnpublishedRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.stale",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "liveStaleRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.continue.reply",
+      "op": "reply",
+      "page": "recoveryError",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePublicRecovery",
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "recovery.pending.no-new-authority.Fetch.enable",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.enable",
+      "params": {},
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.pending.revoke.Fetch.disable",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.disable",
+      "params": {},
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "recovery.pending.no-new-authority.Fetch.getResponseBody",
+      "op": "command",
+      "page": "recoveryError",
+      "method": "Fetch.getResponseBody",
+      "params": {
+        "requestId": "r"
+      },
+      "addressed": "livePublicRecovery",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "recovery.event.ordinary",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "Accept": "text/html",
+            "X-Fixture": "ordinary",
+            "Referer": "https://seven.sliccy.ai/secret",
+            "X-Private": "from=https%3A%2F%2Fseven.sliccy.ai%2Fsecret",
+            "X-Private-Link": "<https://vault.sliccy.ai/private>",
+            "X-Malformed": "http://[",
+            "Cookie": "discard"
+          }
+        },
+        "networkId": "n1"
+      },
+      "context": "recoveryRequest",
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "r",
+          "frameId": "top",
+          "resourceType": "Document",
+          "request": {
+            "url": "https://ordinary.test/recover?tag",
+            "method": "GET",
+            "headers": {
+              "Accept": "text/html",
+              "X-Fixture": "ordinary"
+            }
+          },
+          "networkId": "n1"
+        }
+      }
+    },
+    {
+      "id": "recovery.event.missing",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "private"
+          }
+        }
+      },
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.different-request",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "old",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "private"
+          }
+        }
+      },
+      "context": "recoveryRequest",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.late-response",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "private"
+          }
+        },
+        "responseStatusCode": 200
+      },
+      "context": "recoveryRequest",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.mismatched-frame",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "other",
+        "resourceType": "Document",
+        "request": {
+          "method": "GET",
+          "url": "https://ordinary.test/recover?tag",
+          "headers": {
+            "cookie": "private"
+          }
+        }
+      },
+      "context": "recoveryRequest",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.private",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "url": "https://seven.sliccy.ai/secret"
+        }
+      },
+      "context": "recoveryPrivate",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.unparseable",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "url": "http://["
+        }
+      },
+      "context": "recoveryRequest",
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.plain.Fetch.requestPaused",
+      "op": "event",
+      "page": "plain",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "url": "https://seven.sliccy.ai/secret"
+        }
+      },
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.plain.Fetch.authRequired",
+      "op": "event",
+      "page": "plain",
+      "method": "Fetch.authRequired",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "url": "https://seven.sliccy.ai/secret"
+        },
+        "authChallenge": {
+          "origin": "https://seven.sliccy.ai"
+        }
+      },
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.recoveryError.Fetch.requestPaused",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "url": "https://seven.sliccy.ai/secret"
+        }
+      },
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "recovery.event.recoveryError.Fetch.authRequired",
+      "op": "event",
+      "page": "recoveryError",
+      "method": "Fetch.authRequired",
+      "params": {
+        "requestId": "r",
+        "frameId": "top",
+        "resourceType": "Document",
+        "request": {
+          "url": "https://seven.sliccy.ai/secret"
+        },
+        "authChallenge": {
+          "origin": "https://seven.sliccy.ai"
+        }
+      },
+      "expect": {
+        "action": "internal"
+      }
+    },
+    {
+      "id": "sealed.unverified.Fetch.enable",
       "op": "reply",
       "page": "sealedSeven",
       "method": "Fetch.enable",
       "result": {},
       "expect": {
-        "result": {}
+        "action": "refuse",
+        "reason": "surface.protected"
       }
     },
     {
@@ -4732,16 +8138,6 @@
       "op": "reply",
       "page": "sealedSeven",
       "method": "Page.disable",
-      "result": {},
-      "expect": {
-        "result": {}
-      }
-    },
-    {
-      "id": "open.Fetch.disable",
-      "op": "reply",
-      "page": "sealedSeven",
-      "method": "Fetch.disable",
       "result": {},
       "expect": {
         "result": {}
@@ -5532,6 +8928,14 @@
         "action": "allow",
         "replyFilter": "targetInfos"
       }
+    },
+    {
+      "id": "open.Fetch.disable",
+      "op": "reply",
+      "page": "sealedSeven",
+      "method": "Fetch.disable",
+      "result": {},
+      "expect": { "result": {} }
     },
     {
       "id": "document-lock.tree.frame.plain",
@@ -6767,6 +10171,7 @@
         "response": {
           "url": "https://example.test/path",
           "status": 200,
+          "statusText": "PRIVATE REASON",
           "headers": {
             "Test": "private"
           },
@@ -6784,6 +10189,7 @@
           "response": {
             "url": "https://example.test",
             "status": 200,
+            "statusText": "",
             "headers": {}
           }
         }
@@ -16863,7 +20269,12 @@
           "requestId": "doc",
           "type": "Document",
           "hasExtraInfo": true,
-          "response": { "url": "https://example.test", "status": 200, "headers": {} }
+          "response": {
+            "url": "https://example.test",
+            "status": 200,
+            "statusText": "",
+            "headers": {}
+          }
         }
       }
     },
@@ -20809,7 +24220,7 @@
         "params": {
           "frameId": "F1",
           "requestId": "q",
-          "response": { "url": "https://example.test", "headers": {} }
+          "response": { "url": "https://example.test", "statusText": "", "headers": {} }
         }
       },
       "context": "r2-cdp"
@@ -20881,7 +24292,7 @@
         "params": {
           "frameId": "F2",
           "requestId": "q",
-          "response": { "url": "https://example.test", "headers": {} }
+          "response": { "url": "https://example.test", "statusText": "", "headers": {} }
         }
       },
       "context": "r2-cdp"
@@ -22238,7 +25649,12 @@
         "params": {
           "frameId": "T",
           "requestId": "q",
-          "response": { "url": "https://example.test", "status": 200, "headers": {} }
+          "response": {
+            "url": "https://example.test",
+            "status": 200,
+            "statusText": "",
+            "headers": {}
+          }
         }
       },
       "context": "r4-cdp-network"
@@ -22313,7 +25729,12 @@
         "params": {
           "frameId": "F2",
           "requestId": "q",
-          "response": { "url": "https://example.test", "status": 200, "headers": {} }
+          "response": {
+            "url": "https://example.test",
+            "status": 200,
+            "statusText": "",
+            "headers": {}
+          }
         }
       },
       "context": "r4-cdp-network"
@@ -24869,6 +28290,931 @@
       "observed": { "mixed": false, "sessionId": "seed", "revision": "r1", "documentLocked": false }
     },
     "released-lock": { "documentLocked": false },
+    "recoveryMixedRoot": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "hidden"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "recoveryUnknownHold": {
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "recoveryAttached": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      }
+    },
+    "recoveryUnparseable": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "http://[#frag"
+      }
+    },
+    "stockAuthReceipt": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "auth",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true,
+        "authOrigin": "https://ordinary.test"
+      }
+    },
+    "stockStaleRevision": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "old",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "old",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "old",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "stockMixedPause": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "hidden"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "mixed": true,
+        "generation": "g"
+      }
+    },
+    "stockOrdinaryFailure": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/old"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      },
+      "documentLocked": true
+    },
+    "stockInvaliddataurl": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "data:text/plain,fixture",
+        "published": true
+      }
+    },
+    "stockInvalidcredentials": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://fixture:fixture@ordinary.test/a",
+        "published": true
+      }
+    },
+    "stockInvalidimage": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Image",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "stockInvalidresponse": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "response",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "override-waiting": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new"
+      }
+    },
+    "override-protected": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "https://seven.sliccy.ai/fixture"
+      }
+    },
+    "override-unknown": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "http://["
+      }
+    },
+    "override-private-hop": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "https://ordinary.test/after",
+        "privateResponse": true
+      }
+    },
+    "override-ordinary": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "overrideUrl": "https://ordinary.test/new",
+        "responseUrl": "https://ordinary.test/after"
+      }
+    },
+    "stockOverrideHop": {
+      "request": {
+        "kind": "network",
+        "requestId": "n1",
+        "sealed": true,
+        "overrideUrl": "https://ordinary.test/overridden"
+      }
+    },
+    "recoveryRequest": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "livePublicRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "livePrivateRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://vault.sliccy.ai/blocked?fixture"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://vault.sliccy.ai/blocked?fixture",
+        "published": true
+      }
+    },
+    "liveInvalidRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://["
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://[",
+        "published": true
+      }
+    },
+    "liveOtherRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/other?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "liveHeldRecovery": {
+      "signInHold": true,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "liveStaleRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "changed"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": true
+      }
+    },
+    "liveUnpublishedRecovery": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/recover?tag"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": false
+      }
+    },
+    "recoveryPending": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://ordinary.test/recover?tag",
+        "published": false
+      }
+    },
+    "recoveryPrivate": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "requestGeneration": "g",
+      "request": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "requestId": "r",
+        "generation": "g",
+        "kind": "fetch",
+        "resourceType": "Document",
+        "stage": "request",
+        "url": "https://seven.sliccy.ai/secret",
+        "published": true
+      }
+    },
+    "recoveryChild": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "child",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      }
+    },
+    "recoveryForeign": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "other",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      }
+    },
+    "recoveryDetached": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": false,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      }
+    },
+    "recoveryStale": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "old"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      }
+    },
+    "recoveryMoved": {
+      "signInHold": false,
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://ordinary.test/"
+      }
+    },
+    "recoveryHeld": {
+      "sessionId": "S",
+      "revision": "v1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "v1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "targetId": "T",
+      "targetInfo": {
+        "targetId": "T",
+        "attached": true,
+        "type": "page",
+        "url": "https://seven.sliccy.ai/secret#current"
+      },
+      "signInHold": true
+    },
     "ev-queued-stale": {
       "queued": true,
       "sessionId": "S",

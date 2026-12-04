@@ -147,7 +147,9 @@
           "description": "Probe each ordinary-page persistent subscription independently. A declared guard admits every raw-supported method; an undeclared guard may refuse individual subscriptions. For any seed enable, gated or not, only matching raw and client CDP -32601 results on the same transport establish browser-unsupported:<domain>; other non-gated refusals fail on an unlocked seed. Under a proved document lock, sealedAllowed subscriptions remain required; policy refusal of any other subscription skips only its witness (not-supported-while-locked:<domain>). Admitted subscriptions must not leak locked content, including replay."
         },
         "stockPuppeteer": { "type": "string", "minLength": 1 },
+        "stockPlaywright": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
+        "sealedTreeReplay": { "type": "string", "minLength": 1 },
         "inboundDelay": {
           "type": "string",
           "minLength": 1
@@ -165,6 +167,9 @@
           "minLength": 1,
           "description": "Declared with forwardAudit, the audit reply on a history-restore session also carries commands: the ordered list the harness observed the browser receiving; it is judged from the first probe on; commands the row's scenario issues before it are not probes. The list covers that session from the hold's start until the audit, client- or guard-originated, each {method, params}, taken from the harness's own record of the wire between the guard and the browser and never from anything the guard reports about itself, and each audit's list starts with the previous one's. Before detaching, the runner waits up to 400 ms for a held DOM.getDocument reply; a reply delivered after that wait is not observable to it."
         },
+        "clientStartupScripts": { "type": "string", "minLength": 1 },
+        "startupDocumentHold": { "type": "string", "minLength": 1 },
+        "coverage": { "type": "string", "minLength": 1 },
         "stockSetup": {
           "type": "string",
           "minLength": 1
@@ -248,11 +253,16 @@
         "siteIsolationOff",
         "inboundDelay",
         "originReadFault",
+        "sealedTreeReplay",
         "stockPuppeteer",
+        "stockPlaywright",
         "persistentSubscriptions",
         "secureOrigin",
         "forwardAudit",
         "frameOwnershipProbe",
+        "clientStartupScripts",
+        "startupDocumentHold",
+        "coverage",
         "stockSetup",
         "syntheticAutoAttach",
         "closeProtected",
@@ -647,9 +657,35 @@
           "additionalProperties": false,
           "required": ["sealedAttach", "as"],
           "properties": {
-            "sealedAttach": { "enum": ["burst", "puppeteer", "child", "trees"] },
+            "sealedAttach": {
+              "enum": [
+                "burst",
+                "puppeteer",
+                "child",
+                "trees",
+                "beforeCommit",
+                "offline",
+                "route",
+                "preconfigured-route",
+                "private-pause",
+                "private-destination",
+                "unroute",
+                "puppeteer-fulfill",
+                "puppeteer-abort",
+                "playwright-fulfill",
+                "playwright-abort"
+              ]
+            },
             "as": { "$ref": "#/$defs/name" },
-            "requires": { "enum": [["stockPuppeteer"], ["iframeAutoAttach"]] }
+            "requires": {
+              "enum": [
+                ["stockPuppeteer"],
+                ["stockPlaywright"],
+                ["iframeAutoAttach"],
+                ["sealedTreeReplay"],
+                ["requestInterception", "fetchInterception"]
+              ]
+            }
           }
         },
         {
@@ -815,6 +851,37 @@
             "as": {
               "$ref": "#/$defs/name"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["clientTools", "as", "requires"],
+          "properties": {
+            "clientTools": {
+              "enum": [
+                "startup",
+                "sealed",
+                "inherited",
+                "unreleased",
+                "forged",
+                "unlock",
+                "precise",
+                "css",
+                "binding-builtin",
+                "binding-expose",
+                "binding-page",
+                "binding-back",
+                "binding-cache",
+                "css-redirect",
+                "precise-redirect",
+                "css-stop",
+                "breakpoints",
+                "pause"
+              ]
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "$ref": "#/$defs/requires" }
           }
         },
         {
@@ -1310,6 +1377,29 @@
             "on": {
               "$ref": "#/$defs/on"
             }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["observer", "params", "as", "requires"],
+          "properties": {
+            "observer": { "const": "binding-history" },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["origin", "away", "world", "wide", "empty", "named"],
+              "properties": {
+                "origin": { "type": "string", "minLength": 1 },
+                "away": { "type": "string", "minLength": 1 },
+                "world": { "type": "string", "minLength": 1 },
+                "wide": { "type": "string", "minLength": 1 },
+                "empty": { "type": "string", "minLength": 1 },
+                "named": { "type": "string", "minLength": 1 }
+              }
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["stockSetup"] }
           }
         },
         {

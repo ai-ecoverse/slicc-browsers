@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
+import { treeReplay } from './fixtures/sealed-tree-replay.mjs';
 
 export const published = JSON.parse(
   await readFile(new URL('../../guard-vectors.json', import.meta.url), 'utf8')
@@ -30,6 +31,7 @@ export const partitions = {
 };
 
 export const capabilities = {
+  sealedTreeReplay: true,
   autoAttach: true,
   browserSession: true,
   browserStorage: true,
@@ -41,6 +43,8 @@ export const capabilities = {
   clientExit: true,
   siteIsolationOff: true,
   stockSetup: true,
+  clientStartupScripts: true,
+  coverage: true,
   persistentSubscriptions: true,
   syntheticAutoAttach: true,
   forwardAudit: true,
@@ -65,6 +69,8 @@ export const drivable = new Set([
   'C7.ordinary-idp-storage-cookies',
   'X1.after-exit',
   'E7.init-script',
+  'E7.client-tools.pause',
+  'E7.client-tools.breakpoints',
   'E7.init-world-error',
   'E7.init-world-error.script',
   'E7.emulation',
@@ -105,6 +111,12 @@ export const liveNeedsGuard = new Map([
   ['C6.clearDataForOrigin', every],
   ['C8.sealed-attach.trees', ['ordinary']],
   ['C8.sealed-attach.burst', ['ordinary']],
+  ['C8.sealed-recovery.offline', ['ordinary']],
+  ['C8.sealed-recovery.route', ['ordinary']],
+  ['C8.sealed-recovery.preconfigured-route', ['ordinary']],
+  ['C8.sealed-recovery.unroute', ['ordinary']],
+  ['C8.sealed-recovery.private-pause', ['ordinary']],
+  ['C8.sealed-recovery.private-destination', ['ordinary']],
   ['C8.protected-error-page', ['seven']],
   ['C8.protected-error-page.query', ['seven']],
   ['C8.protected-error-page.fragment', ['seven']],
@@ -295,7 +307,7 @@ async function once(name, fixture, spki) {
       capabilities,
       parallel: width,
       variant: Object.keys(published.variants),
-      fixture,
+      fixture: { ...fixture, openSealedTreeReplay: treeReplay(false) },
     });
     return { set, execution, timeouts };
   } finally {

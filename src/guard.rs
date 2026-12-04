@@ -41,9 +41,13 @@ pub const CAP_INBOUND_DELAY: &str = "inboundDelay";
 pub const CAP_ORIGIN_READ_FAULT: &str = "originReadFault";
 pub const CAP_PERSISTENT_SUBSCRIPTIONS: &str = "persistentSubscriptions";
 pub const CAP_STOCK_PUPPETEER: &str = "stockPuppeteer";
+pub const CAP_STOCK_PLAYWRIGHT: &str = "stockPlaywright";
 pub const CAP_SECURE_ORIGIN: &str = "secureOrigin";
 pub const CAP_FORWARD_AUDIT: &str = "forwardAudit";
 pub const CAP_FRAME_OWNERSHIP_PROBE: &str = "frameOwnershipProbe";
+pub const CAP_CLIENT_STARTUP_SCRIPTS: &str = "clientStartupScripts";
+pub const CAP_STARTUP_DOCUMENT_HOLD: &str = "startupDocumentHold";
+pub const CAP_COVERAGE: &str = "coverage";
 pub const CAP_STOCK_SETUP: &str = "stockSetup";
 pub const CAP_SYNTHETIC_AUTO_ATTACH: &str = "syntheticAutoAttach";
 pub const CAP_CLOSE_PROTECTED: &str = "closeProtected";
@@ -293,6 +297,8 @@ pub struct Step {
     pub extension_frame: Option<String>,
     #[serde(rename = "mixedPage", skip_serializing_if = "Option::is_none")]
     pub mixed_page: Option<String>,
+    #[serde(rename = "clientTools", skip_serializing_if = "Option::is_none")]
+    pub client_tools: Option<String>,
     #[serde(rename = "frameRead", skip_serializing_if = "Option::is_none")]
     pub frame_read: Option<String>,
     #[serde(rename = "bfcacheRestore", skip_serializing_if = "Option::is_none")]

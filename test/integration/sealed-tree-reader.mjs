@@ -3,7 +3,8 @@ export const treeRead = (method) =>
 
 export function sealedTreeReader(catalog, reader, frames, shields, sessions, learn, traffic) {
   const refuse = () => {
-    throw new Error(catalog.refusal('reply.unprojectable'));
+    const message = catalog.refusal('reply.unprojectable');
+    throw Object.assign(new Error(message), { cdp: { code: -32000, message } });
   };
   return async (method, params, sid) => {
     if (!catalog) return;
@@ -55,7 +56,10 @@ export function sealedTreeReader(catalog, reader, frames, shields, sessions, lea
     }
     return async (result) => {
       const end = await snapshot();
-      if (!start && !end) return;
+      if (!start && !end) {
+        if (catalog.sealed(result?.frameTree?.frame)) refuse();
+        return;
+      }
       if (!end || !start || end.page.revision !== start.page.revision) refuse();
       const verdict = catalog.reply({
         ...end,

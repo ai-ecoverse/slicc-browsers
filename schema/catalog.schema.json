@@ -315,6 +315,91 @@
         "unparseableRefusal": {
           "const": "slicc: refused: slicc can't parse this URL, so it could be a protected page"
         },
+        "clientStartupScripts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "methods",
+            "ordinary",
+            "install",
+            "binding",
+            "reservedBindingNames",
+            "identifier",
+            "privateScripts"
+          ],
+          "properties": {
+            "methods": {
+              "const": [
+                "Page.addScriptToEvaluateOnNewDocument",
+                "Runtime.addBinding",
+                "Runtime.removeBinding"
+              ]
+            },
+            "ordinary": { "$ref": "#/$defs/name" },
+            "install": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["guardInstalled", "prefixed"],
+              "properties": {
+                "guardInstalled": { "$ref": "#/$defs/name" },
+                "prefixed": { "$ref": "#/$defs/name" }
+              }
+            },
+            "reservedBindingNames": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 },
+              "description": "Fixed minimum denylist: fresh Window, WorkerGlobalScope and inherited ECMAScript names. Independently require absence on the live verified realm; unknown evidence refuses."
+            },
+            "binding": {
+              "$ref": "#/$defs/name",
+              "description": "Never forward target-wide registration. Reject name collisions. Before release, await the scoped addBinding reply and reconfirm unique context, frame and loader. A backend replay into a new renderer reusing the number is potentially misplaced, not authorization: an inert stub can overwrite a same-named global in that unchecked document; no bindingCalled delivery or startup release."
+            },
+            "identifier": { "$ref": "#/$defs/name" },
+            "privateScripts": { "$ref": "#/$defs/name" }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["methods", "pauseSuppression", "projection", "withhold"],
+          "properties": {
+            "methods": {
+              "const": [
+                "Profiler.startPreciseCoverage",
+                "Profiler.takePreciseCoverage",
+                "Profiler.stopPreciseCoverage",
+                "Debugger.getScriptSource",
+                "Debugger.setSkipAllPauses",
+                "Debugger.setBreakpointsActive",
+                "CSS.startRuleUsageTracking",
+                "CSS.takeCoverageDelta",
+                "CSS.stopRuleUsageTracking"
+              ]
+            },
+            "pauseSuppression": { "const": { "skip": true, "active": false } },
+            "projection": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["scripts", "styleSheets", "owner"],
+              "properties": {
+                "scripts": { "const": "scriptId" },
+                "scriptResource": { "$ref": "#/$defs/name" },
+                "styleResource": { "$ref": "#/$defs/name" },
+                "styleSheets": { "const": "styleSheetId" },
+                "owner": { "$ref": "#/$defs/name" }
+              }
+            },
+            "withhold": {
+              "const": [
+                "Debugger.scriptParsed",
+                "CSS.styleSheetAdded",
+                "Profiler.preciseCoverageDeltaUpdate"
+              ]
+            }
+          }
+        },
         "documentLock": {
           "description": "A document lock on an ordinary root admits sealedAllowed, including Page.getFrameTree and Page.getResourceTree with mandatory frameTree reply projection. The same rule applies on mixed pages with a current root proof. No lock may refuse stock subscriptions or required stock emulation writes; admit and forward them without disclosing locked content or replay. On release, ordinary delivery resumes. Actually protected roots remain refused.",
           "type": "object",
@@ -327,7 +412,7 @@
           }
         },
         "sealedAllowed": {
-          "description": "Exact commands allowed on a sealed document. Stock attach subscriptions are forwarded; replayed and subsequent content events from sealed documents are withheld. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable still requires the guard’s request restrictions. The two Page tree reads on a sealed root require the frameTree reply filter: keep frame and loader IDs, emit the verified bare origin (empty when unknown) for the root URL and failed URL, and no document text, feature lists or resources from sealed frames. Protected children remain placeholders. Ordinary descendants keep their ordinary URLs and resources, not resources at protected URLs or iframe names supplied by a sealed or protected parent of a sealed-root tree. Target metadata reads require targetInfo or targetInfos projection. Exact sealedAllowed entries take precedence over sealedContent wildcards. Unlisted commands are refused except for the separately checked sealedPreloadSources shape.",
+          "description": "Exact commands allowed on a sealed document. Stock attach subscriptions and network condition writes are forwarded. State overrides and legacy network conditions accept only an empty acknowledgement; rule-based conditions accept only ruleIds, one opaque Chromium token per requested rule. Replayed and subsequent content events from sealed documents are withheld. Projected HTTP responses and redirect responses contain an empty statusText and headers object, never the upstream reason phrase. Projected Network.loadingFailed events expose only exact, recognized network error codes or an empty string. Target discovery is redacted, Page.enable is for lifecycle and navigation, and Fetch.enable on a seal requires the already-attached public top-level page session, current root/loader/revision, and live target URL matching the protected or unparseable failed URL except its fragment. Origin-read seals, child sessions and sign-in holds cannot acquire recovery authority. Parameterless Fetch.disable only revokes the client’s own interception and accepts an empty acknowledgement, including on sealed or locked roots without recovery evidence. Do not forward it to a guard-owned interception session: on a shared backend remove only that client’s registrations, preserve the guard’s patterns and private settlement of protected requests and auth challenges. Actual protected roots and non-public sessions retain their restrictions. While sealed, narrow omitted/wildcard filters to Document/Request before forwarding; incompatible explicit stages/types are refused; only proved ordinary recovery notices may be delivered. A new commit retires the old recovery receipt and its handles. Keep client subscription intent separately until disable: on an independently witnessed ordinary commit restore its original client filters. An already-installed ordinary route may serve a later recovery only after a new independent top-level error commit and fresh Fetch.enable proof for that target, session, sealed loader, revision and client filters. No new sealed document inherits recovery authority. During a request-stage document pause Chromium can publish a pending target URL before the next commit. With the original session, target, root, sealed loader and revision still current, the live target URL must match either the failed URL as above or the exact ordinary destination from the guard-owned pause receipt. No other URL establishes identity. A pending URL never authorizes setup, body access, or a protected or unparseable destination. An ordinary request-stage document pause exposes its requestId, networkId when present, frameId, resourceType, method, full ordinary URL and sanitized request headers. Remove Referer, credentials and fields containing a protected or unparseable failed URL, including encoded values. Recheck the actual request and challenge origins before delivery. Only delivered, current-generation IDs can continue (including ordinary URL, method, header and body overrides), fulfill, fail or answer an ordinary server authentication challenge. Independently classify the actual response and each redirect after an override; a delivered ID does not grant body access to a private response. Protected destinations and protected challenges stay private. The two Page tree reads on a sealed root require the frameTree reply filter: keep frame and loader IDs. For a verified Chromium error root preserve the error URL and opaque securityOrigin, and expose only the failed origin (empty for an unparseable failure). Other locked roots expose only their verified origin. Sealed frames expose no document text, feature lists or resources. Protected children remain placeholders. Ordinary descendants keep their ordinary URLs and resources, not resources at protected URLs or iframe names supplied by a sealed or protected parent of a sealed-root tree. Target metadata reads require targetInfo or targetInfos projection. Exact sealedAllowed entries take precedence over sealedContent wildcards. Unlisted commands are refused except for the separately checked sealedPreloadSources shape.",
           "type": "array",
           "uniqueItems": true,
           "items": {

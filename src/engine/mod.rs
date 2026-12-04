@@ -1,5 +1,6 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod client_tools;
 mod delivery;
 mod dispatch;
 mod documents;
@@ -9,9 +10,11 @@ pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;
 mod sealed;
+pub use sealed::FailedNavigation;
 mod snapshot;
 pub use dispatch::{Command, DispatchFacts};
 pub use event::Event;
+mod recovery;
 mod reply;
 mod rules;
 mod storage;
@@ -377,38 +380,56 @@ impl Engine {
     ) -> Option<Role> {
         let r = self.rules();
         let s = u.scheme();
-        if has(&r.any_schemes, s) || has(&r.protected_schemes, s) {
-            if !has(&r.any_schemes, s) && has(&r.scheme_exceptions, &format!("{s}://{h}")) {
-                return None;
-            }
-            return Some(if s == "file" {
+        use crate::origin_policy::{DomainRole, OriginPolicy};
+        let policy = OriginPolicy {
+            any_schemes: &r.any_schemes,
+            protected_schemes: &r.protected_schemes,
+            scheme_exceptions: &r.scheme_exceptions,
+            schemes: &r.schemes,
+            domains: &r.domains,
+            hosts: &r.hosts,
+            extra: &self.extra,
+        };
+        match policy.classify(
+            s,
+            h,
+            o.unwrap_or_default(),
+            r.zones
+                .iter()
+                .map(|z| (z.domain.as_str(), z.unprotected_labels.as_slice())),
+        ) {
+            DomainRole::Ordinary => None,
+            DomainRole::Extra => Some(Role::Extra),
+            DomainRole::Scheme => Some(if s == "file" {
                 Role::File
             } else if has(&r.extension_frames.schemes, s) {
                 Role::Extension
             } else {
                 Role::Browser
-            });
+            }),
+            DomainRole::Site => Some(
+                if direct_https
+                    && s == "https"
+                    && u.host_str().is_some_and(|host| self.catalog.seven(host))
+                {
+                    Role::Seven
+                } else {
+                    Role::Slicc
+                },
+            ),
         }
-        if has(&r.schemes, s) && r.protects_normal(h) {
-            if direct_https
-                && s == "https"
-                && u.host_str().is_some_and(|host| self.catalog.seven(host))
-            {
-                return Some(Role::Seven);
-            }
-            return Some(Role::Slicc);
-        }
-        o.filter(|o| has(&self.extra, o)).map(|_| Role::Extra)
+    }
+
+    fn classified_url(&self, u: Url) -> Option<Url> {
+        self.unwrapped(u)
+            .map(|u| self.alias(u))
+            .filter(|u| !has(&self.rules().inner_schemes, u.scheme()))
     }
 
     pub fn url_class(&self, text: &str) -> UrlClass {
         let parsed = Url::parse(text).ok();
         let direct_https = parsed.as_ref().is_some_and(|u| u.scheme() == "https");
-        let Some(u) = parsed
-            .and_then(|u| self.unwrapped(u))
-            .map(|u| self.alias(u))
-            .filter(|u| !has(&self.rules().inner_schemes, u.scheme()))
-        else {
+        let Some(u) = parsed.and_then(|u| self.classified_url(u)) else {
             let invalid = !exempt(text);
             return UrlClass {
                 protected: invalid && self.rules().unparseable == "protected",

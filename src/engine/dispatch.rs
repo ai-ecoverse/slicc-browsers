@@ -365,6 +365,12 @@ impl Proof<'_, '_> {
             "focus" if rw("focus") => "ack",
             "ack" if rw("frame") => "ack",
             "top" if self.root() => "ack",
+            "networkRules" if self.root() && super::sealed::network_setting(method, p) => {
+                "networkRuleIds"
+            }
+            "cacheSetting" if self.root() && p["cacheDisabled"].is_boolean() => "ack",
+            "conditions" if self.root() && super::sealed::network_setting(method, p) => "ack",
+            "fulfill" if self.recovery_command(method, p) => "ack",
             "dialog"
                 if rw("dialog")
                     && bool_at(&a["dialog"], "published")
@@ -500,6 +506,7 @@ impl Proof<'_, '_> {
                 reply_filter: Some(filter),
             },
             None => deny(match class {
+                "fulfill" => "request.pause",
                 "hit" | "focus" | "touch" => "input.protected",
                 "world" | "eval" | "call" | "props" | "node" => "world.unavailable",
                 "pause" | "auth" | "pauseBody" => "request.pause",
@@ -518,7 +525,34 @@ impl Engine {
         page: &Partition<'_>,
         method: &str,
         params: &Value,
+        addressed: &Value,
+        revision: &Option<String>,
     ) -> bool {
+        if method == "Fetch.continueRequest" && !self.fetch_continue(params) {
+            return true;
+        }
+        if method.starts_with("Fetch.")
+            && (page.root_sealed()
+                || text(params, "frameId")
+                    .and_then(|id| page.frames.get(id))
+                    .is_some_and(|p| p.class.sealed))
+        {
+            if matches!(method, "Fetch.enable" | "Fetch.disable")
+                && !super::has(
+                    self.rules().sealed_allowed.as_deref().unwrap_or_default(),
+                    method,
+                )
+            {
+                return true;
+            }
+            return !Proof {
+                engine: self,
+                page,
+                facts: addressed,
+                revision,
+            }
+            .recovery_command(method, params);
+        }
         (page.root_sealed()
             || text(params, "frameId")
                 .and_then(|id| page.frames.get(id))
@@ -536,7 +570,8 @@ impl Engine {
                 method,
             ) || (super::sealed::metadata_filter(method) == Some("frameTree")
                 && !params.is_null()
-                && !keys(params, "")))
+                && !keys(params, ""))
+                || !super::sealed::network_setting(method, params))
     }
 
     pub fn command(&self, f: &DispatchFacts) -> Result<Command, String> {
@@ -544,9 +579,29 @@ impl Engine {
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }
+        if f.method.starts_with("Fetch.")
+            && f.params.get("requestId").is_some()
+            && !page.root_sealed()
+            && !page.mixed()
+            && !(Proof {
+                engine: self,
+                page: &page,
+                facts: &f.addressed,
+                revision: &f.page.revision,
+            })
+            .published_fetch(&f.params)
+        {
+            return Ok(Command::Refuse {
+                reason: "request.pause",
+            });
+        }
         if page.protected_root()
-            || self.sealed_refusal(&page, &f.method, &f.params)
-            || super::sealed::retained_request(&f.method, &f.params, &f.addressed)
+            || bool_at(&f.addressed, "guardPrivate")
+            || (bool_at(&f.addressed, "privatePause")
+                && (f.params.get("callFrameId").is_some() || f.method.starts_with("Debugger.")))
+            || super::client_tools::private_reference(&f.params, &f.addressed)
+            || self.sealed_refusal(&page, &f.method, &f.params, &f.addressed, &f.page.revision)
+            || self.retained_request(&f.method, &f.params, &f.addressed)
             || f.addressed.get("visibility").is_some_and(|v| v != "public")
         {
             return Ok(Command::Refuse {
@@ -571,13 +626,27 @@ impl Engine {
                 reason: "storage.unscoped",
             });
         }
+        if page.root_sealed() && f.method == "Fetch.disable" {
+            return Ok(Command::Allow {
+                reply_filter: Some("ack"),
+            });
+        }
+        if self.client_tool(&f.method, &f.params) {
+            return Ok(Proof {
+                engine: self,
+                page: &page,
+                facts: &f.addressed,
+                revision: &f.page.revision,
+            }
+            .client_command(&f.method, &f.params));
+        }
         if !page.mixed() {
             let reply_filter = if !page.root_sealed() {
                 None
             } else if let Some(filter) = super::sealed::metadata_filter(&f.method) {
                 Some(filter)
-            } else if super::sealed::ack(&f.method) {
-                Some("ack")
+            } else if let Some(filter) = super::sealed::reply_filter(&f.method) {
+                Some(filter)
             } else if f.method == "Page.addScriptToEvaluateOnNewDocument" {
                 Some("sealedPreload")
             } else {

@@ -58,6 +58,7 @@ impl Proof<'_, '_> {
         let p = &f.params;
         Some(match filter {
             "ack" => json!({}),
+            "networkRuleIds" if super::sealed::rule_ids(p, v) => v.clone(),
             "layout" => {
                 let mut result = serde_json::Map::new();
                 for (k, shape) in [

@@ -107,6 +107,10 @@ check('catalog', catalog, 'catalog.json');
     'Target.setDiscoverTargets',
     'Runtime.enable',
     'Network.enable',
+    'Network.setCacheDisabled',
+    'Network.emulateNetworkConditions',
+    'Network.overrideNetworkState',
+    'Network.emulateNetworkConditionsByRule',
     'Log.enable',
     'DOM.enable',
     'CSS.enable',
@@ -686,6 +690,7 @@ for (const v of guard.vectors ?? []) {
       st.extensionFrame ||
       st.unparseable ||
       st.errorPage ||
+      st.sealedAttach ||
       st.closeProtectedShape ||
       st.protectedParentIframes ||
       st.signInHold ||
@@ -773,6 +778,24 @@ for (const v of guard.vectors ?? []) {
       want.push('browserStorage');
     if (st.cdp === 'Target.createBrowserContext' || st.cdp === 'Target.disposeBrowserContext')
       want.push('browserContexts');
+    if (st.clientTools) {
+      needs.add(
+        [
+          'precise',
+          'css',
+          'css-stop',
+          'css-redirect',
+          'precise-redirect',
+          'pause',
+          'breakpoints',
+        ].includes(st.clientTools)
+          ? 'coverage'
+          : 'clientStartupScripts'
+      );
+      if (st.clientTools === 'binding-expose') needs.add('stockPuppeteer');
+      if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
+        needs.add('startupDocumentHold');
+    }
     if (st.mixedPage) {
       needs.add('protectedFrameDrivable');
       needs.add('secureOrigin');
@@ -835,7 +858,9 @@ for (const v of guard.vectors ?? []) {
     }
     if (st.as) named.add(st.as);
   }
-  const worlds = new Set(steps.filter((st) => st.isolatedWorld).map((st) => st.as));
+  const worlds = new Set(
+    steps.filter((st) => st.isolatedWorld || st.observer === 'binding-history').map((st) => st.as)
+  );
   const watching = steps.some((st) => st.observer);
   const leaves = (check) =>
     check && typeof check === 'object'

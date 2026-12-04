@@ -54,9 +54,13 @@ const (
 	GuardCapOriginReadFault         = "originReadFault"
 	GuardCapPersistentSubscriptions = "persistentSubscriptions"
 	GuardCapStockPuppeteer          = "stockPuppeteer"
+	GuardCapStockPlaywright         = "stockPlaywright"
 	GuardCapSecureOrigin            = "secureOrigin"
 	GuardCapForwardAudit            = "forwardAudit"
 	GuardCapFrameOwnershipProbe     = "frameOwnershipProbe"
+	GuardCapClientStartupScripts    = "clientStartupScripts"
+	GuardCapStartupDocumentHold     = "startupDocumentHold"
+	GuardCapCoverage                = "coverage"
 	GuardCapStockSetup              = "stockSetup"
 	GuardCapSyntheticAttach         = "syntheticAutoAttach"
 	GuardCapCloseProtected          = "closeProtected"
@@ -228,6 +232,7 @@ type GuardStep struct {
 	Unparseable            bool            `json:"unparseable,omitempty"`
 	ExtensionWorld         string          `json:"extensionWorld,omitempty"`
 	ExtensionFrame         string          `json:"extensionFrame,omitempty"`
+	ClientTools            string          `json:"clientTools,omitempty"`
 	MixedPage              string          `json:"mixedPage,omitempty"`
 	FrameRead              string          `json:"frameRead,omitempty"`
 	BFCacheRestore         string          `json:"bfcacheRestore,omitempty"`

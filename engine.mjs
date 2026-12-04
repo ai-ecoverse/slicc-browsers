@@ -176,6 +176,8 @@ export function engine(config = {}) {
     targetClass: (facts) => call({ ...facts, op: 'targetClass' }),
     frameClass: (facts) => call({ ...facts, op: 'frameClass' }),
     sealed: (facts) => call({ ...facts, op: 'sealed' }),
+    verifyErrorRoot: (targetId, frame, expected) =>
+      call({ op: 'verifyErrorRoot', targetId, frame, expected }),
     kept: (url) => call({ op: 'kept', url }),
     keptTarget: (facts) => call({ ...facts, op: 'keptTarget' }),
     unparseable: (url) => call({ op: 'unparseable', url }),

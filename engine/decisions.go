@@ -165,6 +165,17 @@ func (e *Engine) TargetClass(facts TargetFacts) (URLClass, error) {
 	return classify(e, targetRequest{"targetClass", facts})
 }
 
+type FailedNavigation struct {
+	TargetID  string `json:"targetId"`
+	FrameID   string `json:"frameId"`
+	LoaderID  string `json:"loaderId"`
+	FailedURL string `json:"failedUrl"`
+}
+
+func (e *Engine) VerifyErrorRoot(targetID string, frame json.RawMessage, expected FailedNavigation) (bool, error) {
+	return call[bool](e, map[string]any{"op": "verifyErrorRoot", "targetId": targetID, "frame": frame, "expected": expected})
+}
+
 type ReadTargetFacts struct {
 	TargetFacts
 	OriginRead string `json:"originRead,omitempty"`

@@ -73,6 +73,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
     page: matcher.page,
     capture: matcher.capture,
     reply: matcher.reply,
+    verifyErrorRoot: matcher.verifyErrorRoot,
     frame: (input) => matcher.frame(facts(input)),
     targetClass: (input) => matcher.targetClass(facts(input)),
     frameClass: (input) => matcher.frameClass(facts(input)),

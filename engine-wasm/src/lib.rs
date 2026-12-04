@@ -122,6 +122,10 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
             e.frame(&facts)
         }
         "sealed" => e.sealed(&facts::<ReadFrameFacts>(request)?),
+        "verifyErrorRoot" => field("targetId").is_ok_and(|target| {
+            facts(request["expected"].clone())
+                .is_ok_and(|expected| e.verify_error_root(target, &request["frame"], &expected))
+        }),
         "targetClass" | "frameClass" => {
             let facts: ReadFrameFacts =
                 serde_json::from_value(request).map_err(|e| e.to_string())?;

@@ -141,6 +141,17 @@ fn startup_wrapper_matches_the_utf8_digest() {
 fn mixed_page_vectors_run_through_native_decisions() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    for group in v["errorRoots"].as_array().unwrap() {
+        let expected = serde_json::from_value(group["expected"].clone()).unwrap();
+        for row in group["rows"].as_array().unwrap() {
+            assert_eq!(
+                e.verify_error_root(row["targetId"].as_str().unwrap(), &row["frame"], &expected),
+                row["verified"].as_bool().unwrap(),
+                "{}",
+                row["id"]
+            );
+        }
+    }
     for row in v["invalidPages"].as_array().unwrap() {
         let page = serde_json::from_value(row["page"].clone()).unwrap();
         let msg = row["error"].as_str().unwrap();

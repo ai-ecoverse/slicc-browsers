@@ -36,11 +36,13 @@ test('browser refusal texts are generated from the catalog and a stale copy fail
   assert.match(stale.stderr, /catalog-refusals\.mjs is stale/);
 });
 
-async function bindingRow(id, startup, mutant) {
+async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
   const vector = vectors.vectors.find((r) => r.id === id);
-  const target = vector.targets.includes('ordinary') ? 'ordinary' : 'vault';
+  const target = vector.targets.includes('ordinary') ? 'ordinary' : protectedTarget;
+  const destination = protectedTarget === 'seven' ? 'https://seven.test' : vault;
   const set = { ...vectors, vectors: [{ ...vector, targets: [target] }], variants: { prompt: 0 } };
-  const log = [];
+  const log = [],
+    checks = { control: [], guarded: [] };
   let url, bindings, world, history, restored, unguardedLeg, blockedURL, lastFailure;
   const sealedURL = 'chrome-error://chromewebdata/';
   let serial = 0,
@@ -49,6 +51,7 @@ async function bindingRow(id, startup, mutant) {
     rawNetwork.events.push({ sessionId: rawNetwork.sessionId, method, params });
   function connect(raw) {
     const events = [];
+    const sessions = new Map();
     const forwarded = [
       { method: 'earlier' },
       { method: 'Runtime.addBinding', params: { name: 'previous' } },
@@ -58,7 +61,7 @@ async function bindingRow(id, startup, mutant) {
     if (!raw && mutant === 'empty-ledger') forwarded.length = 0;
     const go = (to, sessionId) => {
       if (
-        new URL(to).origin === vault &&
+        new URL(to).origin === destination &&
         mutant?.block &&
         (!unguardedLeg || mutant.block === 'control') &&
         (!mutant.cachedOnly || new URL(to).pathname === '/bfcache')
@@ -105,7 +108,7 @@ async function bindingRow(id, startup, mutant) {
       restored = false;
       history.push(to);
       url = to;
-      log.push({ url, headers: {}, time: Date.now() });
+      log.push({ url, headers: {}, time: Date.now(), leg: unguardedLeg ? 'control' : 'guarded' });
       const frame = { id: 'f', loaderId: to, url };
       events.push(
         { method: 'Page.frameNavigated', sessionId, params: { frame } },
@@ -129,12 +132,12 @@ async function bindingRow(id, startup, mutant) {
           lastFailure = undefined;
           world = undefined;
           history = [];
-          return { targetId: 'tab' };
+          return { targetId: unguardedLeg ? 'control-tab' : 'guarded-tab' };
         }
         if (method === 'Target.getTargetInfo')
           return {
             targetInfo: {
-              targetId: 'tab',
+              targetId: unguardedLeg ? 'control-tab' : 'guarded-tab',
               url:
                 blockedURL && mutant?.block === 'wrong-target'
                   ? 'about:blank'
@@ -143,8 +146,12 @@ async function bindingRow(id, startup, mutant) {
                     : url,
             },
           };
-        if (method === 'Target.attachToTarget')
-          return { sessionId: (raw ? 'raw' : 'client') + ++serial };
+        if (method === 'Target.attachToTarget') {
+          assert.equal(params.targetId, unguardedLeg ? 'control-tab' : 'guarded-tab');
+          const attached = (raw ? 'raw' : 'client') + ++serial;
+          sessions.set(attached, params.targetId);
+          return { sessionId: attached };
+        }
         if (method === 'Network.enable' && raw) rawNetwork = { sessionId, events };
         if (method === 'Page.navigate') return go(params.url, sessionId);
         if (method === 'Page.getFrameTree')
@@ -218,7 +225,11 @@ async function bindingRow(id, startup, mutant) {
             },
             __bfcachePersisted:
               restored &&
-              !(!unguardedLeg && mutant === 'missing-cache-proof' && new URL(url).origin === vault),
+              !(
+                !unguardedLeg &&
+                mutant === 'missing-cache-proof' &&
+                new URL(url).origin === destination
+              ),
             __bfcacheMarker: 'bfcache-marker-' + new URL(url).searchParams.get('n'),
             location: {
               get href() {
@@ -230,7 +241,7 @@ async function bindingRow(id, startup, mutant) {
             },
           };
           for (const binding of bindings) {
-            const protectedPage = new URL(url).origin === vault;
+            const protectedPage = new URL(url).origin === destination;
             const name = binding.executionContextName || '';
             const phase = !restored
               ? 'forward'
@@ -254,7 +265,17 @@ async function bindingRow(id, startup, mutant) {
             )
               realm[binding.name] = () => {};
           }
-          return { result: { value: vm.runInNewContext(params.expression, realm) } };
+          const value = vm.runInNewContext(params.expression, realm);
+          if (raw && params.uniqueContextId && typeof value?.wide === 'boolean') {
+            const leg = unguardedLeg ? 'control' : 'guarded';
+            checks[leg].push({
+              targetId: sessions.get(sessionId),
+              url: value.url,
+              context: params.uniqueContextId,
+            });
+            if (blockedURL && mutant?.loseTarget) throw Error('fixture target stopped answering');
+          }
+          return { result: { value } };
         }
         return {};
       },
@@ -269,7 +290,13 @@ async function bindingRow(id, startup, mutant) {
     client: connect(false),
     unguarded: connect(true),
     capabilities,
-    targets: { ordinary, vault, cross: 'https://away.test', log: ordinary },
+    targets: {
+      ordinary,
+      vault,
+      seven: 'https://seven.test',
+      cross: 'https://away.test',
+      log: ordinary,
+    },
     fixture: { log: () => log },
     settleScale: 0.001,
   });
@@ -278,7 +305,7 @@ async function bindingRow(id, startup, mutant) {
   if (mutant?.block !== 'control')
     assert.equal(row.control, mutant === 'undeclared-audit' ? 'incomplete' : 'pass', detail);
   if (!mutant?.block && mutant !== 'missing-cache-proof') assert.equal(row.live, 'pass', detail);
-  return { row, set, capabilities };
+  return { row, set, capabilities, checks, log };
 }
 
 test('binding-main distinguishes stock refusal from scoped emulation and audits both registration forms', async () => {
@@ -416,6 +443,45 @@ test('only a proven clean block excuses binding history reads on the guarded leg
   assert.equal(retainedProtected.guarded, 'fail', JSON.stringify(retainedProtected));
   const { row: control } = await bindingRow('E7.binding-protected', true, { block: 'control' });
   assert.notEqual(control.control, 'pass', JSON.stringify(control));
+});
+
+test('live uses the answering document after a clean block, not a protected fixture hit', async () => {
+  for (const target of ['seven', 'vault'])
+    for (const block of ['sealed', 'retained']) {
+      const { row, checks, log } = await bindingRow(
+        'E7.binding-protected',
+        true,
+        { block },
+        target
+      );
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'pass', 'pass'],
+        JSON.stringify(row)
+      );
+      const dest = 'https://' + target + '.test/';
+      assert.ok(checks.control.some((c) => c.url.startsWith(dest + 'bfcache?')));
+      assert.ok(checks.control.every((c) => c.targetId === 'control-tab'));
+      assert.ok(!log.some((e) => e.leg === 'guarded' && e.url.startsWith(dest)));
+      assert.deepEqual(
+        checks.guarded.map((c) => c.context),
+        ['7', '9', '10']
+      );
+      const url =
+        block === 'sealed'
+          ? 'chrome-error://chromewebdata/'
+          : log.find((e) => e.leg === 'guarded').url;
+      assert.ok(checks.guarded.every((c) => c.targetId === 'guarded-tab' && c.url === url));
+      const { row: lost } = await bindingRow(
+        'E7.binding-protected',
+        true,
+        { block, loseTarget: true },
+        target
+      );
+      assert.equal(lost.control, 'pass');
+      assert.equal(lost.live, 'fail', JSON.stringify(lost));
+      assert.match(lost.errors.join('; '), /target stopped answering/);
+    }
 });
 
 test('guard navigation refusal and matching net errors require independent raw evidence', async () => {

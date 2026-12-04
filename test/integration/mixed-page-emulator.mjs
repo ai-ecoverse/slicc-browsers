@@ -54,6 +54,38 @@ const unattributedPayload = (ev) =>
 const fetchEvent = (ev) =>
   ev.method === 'Fetch.requestPaused' || ev.method === 'Fetch.authRequired';
 
+export function mixedRouteBook() {
+  const live = new Map();
+  let serial = 0;
+  const publish = (sessionId, targetId) => {
+    if (sessionId && targetId && live.get(sessionId)?.targetId !== targetId)
+      live.set(sessionId, { sessionId, targetId, generation: String(++serial), published: true });
+  };
+  const wrap = (client) => {
+    const push = client.events.push.bind(client.events);
+    client.events.push = (...items) => {
+      const length = push(...items);
+      for (const ev of items) {
+        if (ev.method === 'Target.attachedToTarget' && (!ev.sessionId || live.has(ev.sessionId)))
+          publish(ev.params.sessionId, ev.params.targetInfo.targetId);
+        if (ev.method === 'Target.detachedFromTarget') live.delete(ev.params.sessionId);
+      }
+      return length;
+    };
+    return {
+      ...client,
+      async send(method, params, parent) {
+        const reply = await client.send(method, params, parent);
+        if (method === 'Target.attachToTarget' && (!parent || live.has(parent)))
+          publish(reply.sessionId, params.targetId);
+        if (method === 'Target.detachFromTarget') live.delete(params.sessionId);
+        return reply;
+      },
+    };
+  };
+  return { live, wrap };
+}
+
 const adapters = new WeakMap();
 export function closeMixedPage(client) {
   adapters.get(client)?.();
@@ -67,6 +99,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     casts = new Map(),
     subscriptions = new Set(),
     arrivals = new WeakMap(),
+    routeAtArrival = new WeakMap(),
     failures = new Map(),
     epochs = new Map();
   const begin = (ev) => {
@@ -77,6 +110,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     );
   };
   const unsubscribe = browser.client.listen?.((ev) => {
+    if (ev.method === 'Target.detachedFromTarget')
+      options.eventRoutes.live.delete(ev.params.sessionId);
+    routeAtArrival.set(ev, options.eventRoutes.live.get(ev.sessionId));
     if (
       [
         'Page.frameAttached',
@@ -210,7 +246,6 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         sessionId: session,
         targetId,
         revision,
-        eventRoute: { sessionId: session, targetId, revision, frameId: root.id },
         frame: receipt(root),
         boundFrames: frames.map((f) => f.id),
       };
@@ -307,6 +342,16 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   async function event(ev) {
     const s = ev.sessionId,
       p = ev.params;
+    const routed = ({ addressed }) => ({
+      ...addressed,
+      eventArrival: routeAtArrival.get(ev),
+      eventRoute: {
+        ...options.eventRoutes.live.get(s),
+        kind: 'attached',
+        revision: addressed.revision,
+        frameId: addressed.frame.frameId,
+      },
+    });
     if (ev.method === 'Page.screencastFrame' && casts.has(s)) {
       const before = casts.get(s),
         after = await observe(s, 'capture');
@@ -315,7 +360,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         method: ev.method,
         params: p,
         page: after.page,
-        context: { ...after.addressed, observed, screencastParams: before.params },
+        context: { ...routed(after), observed, screencastParams: before.params },
       });
       if (decision.action === 'pass') return ev;
       if (decision.action === 'rewrite')
@@ -342,7 +387,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         method: ev.method,
         params: p,
         page: after.page,
-        context: { ...after.addressed, observed, queued: true },
+        context: { ...routed(after), observed, queued: true },
       });
       return decision.action === 'pass' ? ev : null;
     }
@@ -372,7 +417,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       method: ev.method,
       params: p,
       page: after.page,
-      context: { ...after.addressed, observed, requestGeneration: generation, request },
+      context: { ...routed(after), observed, requestGeneration: generation, request },
     });
     if (d.action === 'pass') return ev;
     await browser.client.send(

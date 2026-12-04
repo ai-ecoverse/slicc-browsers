@@ -183,7 +183,7 @@ impl Engine {
             facts: &f.context,
             revision: &f.page.revision,
         };
-        if proof.event_route() {
+        if proof.event_route(&f.method) {
             let decision = self.routed_event(f, &proof)?;
             if matches!(decision, Event::Drop | Event::Internal)
                 || proof.event_claims(

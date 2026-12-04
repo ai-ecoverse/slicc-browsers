@@ -4,7 +4,7 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
-import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
+import { closeMixedPage, mixedPageAdapter, mixedRouteBook } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
 import { sealedTreeReader, treeRead } from './sealed-tree-reader.mjs';
@@ -2987,13 +2987,15 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
 
 export function emulatedGuard(browser, options = {}) {
   if (options.explicitAttach) return explicitAttachGuard(browser, options);
-  options = { ...options, originReads: originReadEvidence(browser.originReadFor) };
+  const eventRoutes = options.protectedFrameDrivable ? mixedRouteBook() : undefined;
+  options = { ...options, eventRoutes, originReads: originReadEvidence(browser.originReadFor) };
   const guard = options.workerRules
     ? emulatedGuardWithWorkerRules(browser, options)
     : emulatedGuardPlain(browser, options);
   let client = guard.client;
   if (options.signInHold) client = applySignInHold(client, browser, options);
   if (options.cookiePlant) client = applyCookiePlant(client, options);
+  if (eventRoutes) client = eventRoutes.wrap(client);
   if (!options.protectedFrameDrivable && client === guard.client) return guard;
   return {
     ...guard,

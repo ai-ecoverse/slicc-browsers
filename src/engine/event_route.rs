@@ -10,10 +10,31 @@ impl Proof<'_, '_> {
         .any(|p| Some(p.facts.id.as_str()) == id)
     }
 
-    pub(super) fn event_route(&self) -> bool {
+    pub(super) fn event_route(&self, method: &str) -> bool {
         let c = self.facts;
         let route = &c["eventRoute"];
+        let at = &c["eventArrival"];
         self.current()
+            && route["published"] == true
+            && at["published"] == true
+            && same(route, at, "generation")
+            && same(route, at, "targetId")
+            && match text(route, "kind") {
+                Some("attached") => same(at, route, "sessionId"),
+                Some("pageRoot") => {
+                    at.get("sessionId").is_none()
+                        && c["level"] == "page"
+                        && self.page.root.is_some()
+                        && text(route, "frameId") == self.page.root
+                }
+                Some("browserRoot") => {
+                    at.get("sessionId").is_none()
+                        && c["level"] == "browser"
+                        && !method.starts_with("Runtime.")
+                        && !method.starts_with("Page.")
+                }
+                _ => false,
+            }
             && ["sessionId", "targetId", "revision"]
                 .iter()
                 .all(|key| same(c, route, key))

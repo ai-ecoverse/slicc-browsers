@@ -450,6 +450,14 @@
         }
       ]
     },
+    "route-popup": {
+      "frames": [{ "id": "popup-frame", "url": "https://example.test/popup", "loaderId": "L1" }],
+      "revision": "r1"
+    },
+    "route-opener": {
+      "frames": [{ "id": "opener-frame", "url": "https://example.test/opener", "loaderId": "L1" }],
+      "revision": "r1"
+    },
     "route-sealed-with-child": {
       "revision": "r1",
       "frames": [
@@ -10032,6 +10040,180 @@
       "expect": { "action": "refuse", "reason": "session.changed" }
     },
     {
+      "id": "route.not-published",
+      "op": "event",
+      "method": "Page.loadEventFired",
+      "params": { "timestamp": 1 },
+      "page": "plain",
+      "context": "route-not-published",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.arrival-not-published",
+      "op": "event",
+      "method": "Page.loadEventFired",
+      "params": { "timestamp": 1 },
+      "page": "plain",
+      "context": "route-arrival-not-published",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.replaced",
+      "op": "event",
+      "method": "Page.loadEventFired",
+      "params": { "timestamp": 1 },
+      "page": "plain",
+      "context": "route-replaced",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.kind-unknown",
+      "op": "event",
+      "method": "Page.loadEventFired",
+      "params": { "timestamp": 1 },
+      "page": "plain",
+      "context": "route-kind-unknown",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.sessionless-flattened.Runtime.executionContextsCleared",
+      "op": "event",
+      "method": "Runtime.executionContextsCleared",
+      "params": {},
+      "page": "plain",
+      "context": "route-sessionless-flat",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.sessionless-browser.Runtime.executionContextsCleared",
+      "op": "event",
+      "method": "Runtime.executionContextsCleared",
+      "params": {},
+      "page": "unobserved",
+      "context": "event-browser-route",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.sessionless-page.Runtime.executionContextsCleared",
+      "op": "event",
+      "method": "Runtime.executionContextsCleared",
+      "params": {},
+      "page": "plain",
+      "context": "route-page-root",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "route.sessionless-flattened.Page.loadEventFired",
+      "op": "event",
+      "method": "Page.loadEventFired",
+      "params": { "timestamp": 1 },
+      "page": "plain",
+      "context": "route-sessionless-flat",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.sessionless-browser.Page.loadEventFired",
+      "op": "event",
+      "method": "Page.loadEventFired",
+      "params": { "timestamp": 1 },
+      "page": "unobserved",
+      "context": "event-browser-route",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.sessionless-page.Page.loadEventFired",
+      "op": "event",
+      "method": "Page.loadEventFired",
+      "params": { "timestamp": 1 },
+      "page": "plain",
+      "context": "route-page-root",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "route.cross-target-ancestor-claim",
+      "op": "event",
+      "method": "Runtime.executionContextCreated",
+      "params": {
+        "context": {
+          "id": 4,
+          "uniqueId": "u",
+          "origin": "https://example.test",
+          "auxData": { "isDefault": true, "frameId": "top" }
+        }
+      },
+      "page": "event-child-placed",
+      "context": "route-other-tree",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.popup-own-context",
+      "op": "event",
+      "method": "Runtime.executionContextCreated",
+      "params": {
+        "context": {
+          "id": 4,
+          "uniqueId": "u",
+          "origin": "https://example.test",
+          "auxData": { "isDefault": true, "frameId": "popup-frame" }
+        }
+      },
+      "page": "route-popup",
+      "context": "route-popup",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "route.opener-own-context",
+      "op": "event",
+      "method": "Runtime.executionContextCreated",
+      "params": {
+        "context": {
+          "id": 4,
+          "uniqueId": "u",
+          "origin": "https://example.test",
+          "auxData": { "isDefault": true, "frameId": "opener-frame" }
+        }
+      },
+      "page": "route-opener",
+      "context": "route-opener",
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "route.popup-other-ordinary-default",
+      "op": "event",
+      "method": "Runtime.executionContextCreated",
+      "params": {
+        "context": {
+          "id": 4,
+          "uniqueId": "u",
+          "origin": "https://example.test",
+          "auxData": { "isDefault": true, "frameId": "opener-frame" }
+        }
+      },
+      "page": "route-popup",
+      "context": "route-popup-foreign-claim",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.popup-other-ordinary-frame",
+      "op": "event",
+      "method": "Page.frameNavigated",
+      "params": {
+        "frame": { "id": "opener-frame", "loaderId": "L1", "url": "https://example.test/opener" }
+      },
+      "page": "route-popup",
+      "context": "route-popup-foreign-claim",
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "route.notified-child-private-loader",
+      "op": "event",
+      "method": "Runtime.bindingCalled",
+      "params": { "name": "sample", "payload": "fixture", "executionContextId": 4 },
+      "page": "event-child-placed",
+      "context": "route-private-replacement",
+      "expect": { "action": "drop" }
+    },
+    {
       "id": "route.unrecorded.Runtime.executionContextCreated",
       "op": "event",
       "method": "Runtime.executionContextCreated",
@@ -17203,6 +17385,369 @@
     }
   ],
   "proofs": {
+    "route-not-published": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": false,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-arrival-not-published": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": false,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-replaced": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "new",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-sessionless-flat": {
+      "eventArrival": { "targetId": "target", "published": true, "generation": "a1" },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-page-root": {
+      "eventArrival": { "targetId": "target", "published": true, "generation": "a1" },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "pageRoot",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-kind-unknown": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-other-tree": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "child"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-popup": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "popup",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "popup",
+        "revision": "r1",
+        "frameId": "popup-frame"
+      },
+      "targetId": "popup",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["popup-frame"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "popup-frame",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-opener": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "opener",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "opener",
+        "revision": "r1",
+        "frameId": "opener-frame"
+      },
+      "targetId": "opener",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["opener-frame"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "opener-frame",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-popup-foreign-claim": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "popup",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "popup",
+        "revision": "r1",
+        "frameId": "popup-frame"
+      },
+      "targetId": "popup",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["popup-frame", "opener-frame"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "opener-frame",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "route-private-replacement": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "child"
+      },
+      "targetId": "target",
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": ["top", "child"],
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "private-replacement",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
     "route-unrecorded-third": {
       "targetId": "target",
       "sessionId": "third",
@@ -17241,7 +17786,16 @@
       "visibility": "public",
       "level": "page",
       "boundFrames": ["top"],
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
       "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
         "sessionId": "other",
         "targetId": "target",
         "revision": "r1",
@@ -17255,7 +17809,16 @@
       "visibility": "public",
       "level": "page",
       "boundFrames": ["top"],
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
       "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
         "sessionId": "S",
         "targetId": "target",
         "revision": "r1",
@@ -17263,7 +17826,16 @@
       }
     },
     "route-proved-child": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
       "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
         "sessionId": "S",
         "targetId": "target",
         "revision": "r1",
@@ -17294,10 +17866,38 @@
       "visibility": "public",
       "level": "page",
       "boundFrames": ["top"],
-      "eventRoute": { "sessionId": "S", "targetId": "other", "revision": "r1", "frameId": "top" }
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "other",
+        "revision": "r1",
+        "frameId": "top"
+      }
     },
     "route-stale-sealed-request": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "targetId": "target",
       "revision": "r1",
@@ -17314,7 +17914,16 @@
       }
     },
     "route-foreign-public": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
       "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
         "sessionId": "other",
         "targetId": "target",
         "revision": "r1",
@@ -17353,7 +17962,16 @@
       "screencastParams": {}
     },
     "route-foreign-scaledCast": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
       "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
         "sessionId": "other",
         "targetId": "target",
         "revision": "r1",
@@ -17392,7 +18010,16 @@
       "screencastParams": { "maxWidth": 400, "maxHeight": 150 }
     },
     "route-foreign-retainedSeal": {
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
       "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
         "sessionId": "other",
         "targetId": "target",
         "revision": "r1",
@@ -17420,7 +18047,21 @@
       "visibility": "public",
       "level": "page",
       "boundFrames": ["top"],
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" }
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      }
     },
     "event-browser-route": {
       "sessionId": "S",
@@ -17429,7 +18070,15 @@
       "visibility": "public",
       "level": "browser",
       "boundFrames": [],
-      "eventRoute": { "sessionId": "S", "targetId": "browser", "revision": "r1" }
+      "eventArrival": { "targetId": "browser", "published": true, "generation": "a1" },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "browserRoot",
+        "sessionId": "S",
+        "targetId": "browser",
+        "revision": "r1"
+      }
     },
     "zone-opt-out": {
       "level": "page",
@@ -17465,7 +18114,21 @@
       }
     },
     "redirect-owners": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "realm": {
         "sessionId": "S",
@@ -17828,7 +18491,21 @@
     },
     "private-pause-held": { "privatePause": true },
     "binding-installed-not-released": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "bindingNameCheck": {
         "sessionId": "S",
@@ -17872,7 +18549,21 @@
       }
     },
     "binding-installed-stale": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "bindingNameCheck": {
         "sessionId": "S",
@@ -17982,7 +18673,21 @@
       }
     },
     "resource-owners": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "realm": {
         "sessionId": "S",
@@ -18401,7 +19106,21 @@
       }
     },
     "binding-record": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "bindingNameCheck": {
         "sessionId": "S",
@@ -18445,7 +19164,21 @@
       }
     },
     "binding-removed": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
       "realm": {
@@ -18470,7 +19203,21 @@
       "installedBindings": {}
     },
     "startup-private-ids": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -18496,7 +19243,21 @@
       }
     },
     "client-tools": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "bindingNameCheck": {
         "sessionId": "S",
@@ -18725,7 +19486,21 @@
       }
     },
     "binding-unreleased": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "targetId": "target",
       "revision": "r1",
@@ -18735,7 +19510,21 @@
       "startupReleased": false
     },
     "private-tool": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "targetId": "target",
       "revision": "r1",
@@ -18745,7 +19534,21 @@
       "guardPrivate": true
     },
     "document-lock": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "targetId": "target",
       "revision": "r1",
@@ -18764,7 +19567,21 @@
       "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
     },
     "queued-document-lock": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -18796,7 +19613,21 @@
       }
     },
     "queued-ordinary": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -18828,7 +19659,21 @@
       }
     },
     "released-lock": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -18849,7 +19694,21 @@
       "documentLocked": false
     },
     "ev-queued-stale": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "visibility": "public",
       "level": "page",
@@ -18865,7 +19724,21 @@
       }
     },
     "ev-queued-current": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "visibility": "public",
       "level": "page",
@@ -18882,7 +19755,21 @@
     },
     "sealed-error-receipt": { "request": { "requestId": "sealed-hop", "sealed": true } },
     "retainedSeal": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "targetId": "target",
       "revision": "r1",
@@ -18907,7 +19794,21 @@
       "frame": { "sessionId": "S", "revision": "v1", "frameId": "top", "loaderId": "L1" }
     },
     "plain-route": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "targetId": "target",
       "revision": "r1",
@@ -18917,7 +19818,21 @@
       "child": {}
     },
     "plain-worker": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -18943,7 +19858,21 @@
       }
     },
     "plain-shared": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -18969,7 +19898,21 @@
       }
     },
     "plain-service": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -18995,7 +19938,21 @@
       }
     },
     "plain-detached": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19018,7 +19975,21 @@
       }
     },
     "plain-foreign-owner": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19033,7 +20004,21 @@
       }
     },
     "public": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "revision": "r1",
       "level": "page",
@@ -19152,7 +20137,21 @@
       "screencastParams": {}
     },
     "fetch-request": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19186,7 +20185,21 @@
       }
     },
     "fetch-response": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19220,7 +20233,21 @@
       }
     },
     "fetch-auth": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19254,7 +20281,21 @@
       }
     },
     "child-attached": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19284,7 +20325,21 @@
       }
     },
     "child-detached": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19314,7 +20369,21 @@
       }
     },
     "failed-frame": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19396,7 +20465,21 @@
       }
     },
     "nondefault-with-receipt": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19606,7 +20689,21 @@
       ]
     },
     "event-queued-unpublished": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19638,7 +20735,21 @@
       }
     },
     "event-owned-opaque": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19678,7 +20789,21 @@
       }
     },
     "event-realm": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19710,7 +20835,21 @@
       }
     },
     "event-child": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19730,7 +20869,21 @@
       }
     },
     "event-no-frame-id": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19749,7 +20902,21 @@
       }
     },
     "event-unpublished": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19781,7 +20948,21 @@
       }
     },
     "event-postcommit": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r2", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r2",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r2",
@@ -19801,7 +20982,21 @@
       }
     },
     "event-queued-reused": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19831,7 +21026,21 @@
       }
     },
     "event-cross-script": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19863,7 +21072,21 @@
       }
     },
     "unbound-child": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -19959,7 +21182,21 @@
       }
     },
     "wrong-session": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20008,7 +21245,21 @@
       }
     },
     "unpublished": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20067,7 +21318,21 @@
       }
     },
     "unverified": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "old", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "old",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "old",
@@ -20087,7 +21352,21 @@
       }
     },
     "later": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20107,7 +21386,21 @@
       }
     },
     "reused": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20141,7 +21434,21 @@
       }
     },
     "other-session": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20175,7 +21482,21 @@
       }
     },
     "route-private": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20205,7 +21526,21 @@
       }
     },
     "route-quarantined": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20235,7 +21570,21 @@
       }
     },
     "route-tombstone": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20368,7 +21717,21 @@
       }
     },
     "private-session": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20389,7 +21752,21 @@
       }
     },
     "scaledCast": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "revision": "r1",
       "level": "page",
@@ -20508,7 +21885,21 @@
       "screencastParams": { "maxWidth": 400, "maxHeight": 150 }
     },
     "noCastSettings": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "revision": "r1",
       "level": "page",
@@ -20626,7 +22017,21 @@
       }
     },
     "lifecycleChild": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "revision": "r1",
       "level": "page",
@@ -20745,7 +22150,21 @@
       "screencastParams": {}
     },
     "queue-changed": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "visibility": "public",
       "level": "page",
@@ -20756,7 +22175,21 @@
       "observed": { "sessionId": "S", "revision": "r0", "mixed": false }
     },
     "queue-current": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "visibility": "public",
       "level": "page",
@@ -20767,7 +22200,21 @@
       "observed": { "sessionId": "S", "revision": "r1", "mixed": false }
     },
     "queue-missing": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "visibility": "public",
       "level": "page",
@@ -20777,7 +22224,21 @@
       "revision": "r1"
     },
     "protectedHop": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "targetId": "target",
       "sessionId": "S",
       "revision": "r1",
@@ -20810,7 +22271,21 @@
       "requestGeneration": "hop"
     },
     "ev-new-positive": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "revision": "r1",
       "level": "page",
@@ -20930,7 +22405,21 @@
       "screencastParams": {}
     },
     "ev-current-positive": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "revision": "r1",
       "level": "page",
@@ -21050,7 +22539,21 @@
       "screencastParams": {}
     },
     "ev-no-stamp": {
-      "eventRoute": { "sessionId": "S", "targetId": "target", "revision": "r1", "frameId": "top" },
+      "eventArrival": {
+        "sessionId": "S",
+        "targetId": "target",
+        "published": true,
+        "generation": "a1"
+      },
+      "eventRoute": {
+        "published": true,
+        "generation": "a1",
+        "kind": "attached",
+        "sessionId": "S",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top"
+      },
       "sessionId": "S",
       "revision": "r1",
       "level": "page",

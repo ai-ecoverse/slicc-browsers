@@ -514,16 +514,28 @@
         },
         "sessionId": { "type": "string", "minLength": 1 },
         "revision": { "type": "string", "minLength": 1 },
+        "eventArrival": {
+          "type": "object",
+          "properties": {
+            "published": { "type": "boolean" },
+            "generation": { "type": "string", "minLength": 1 },
+            "targetId": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string", "minLength": 1 }
+          },
+          "description": "Immutable arrival stamp for every event, even immediate delivery. Snapshot the already published route's generation and targetId, published:true and the actual wire envelope sessionId (omit for a sessionless event). Never stamp at delivery, copy a replacement's receipt or use params.sessionId. An event arriving before publication cannot acquire a receipt later."
+        },
         "eventRoute": {
           "type": "object",
-          "required": ["sessionId", "targetId", "revision"],
           "properties": {
+            "kind": { "enum": ["attached", "pageRoot", "browserRoot"] },
+            "published": { "type": "boolean" },
+            "generation": { "type": "string", "minLength": 1 },
             "sessionId": { "type": "string", "minLength": 1 },
             "targetId": { "type": "string", "minLength": 1 },
             "revision": { "type": "string", "minLength": 1 },
             "frameId": { "type": "string", "minLength": 1 }
           },
-          "description": "Required for every delivered event, including executionContextsCleared and events without a realm. context.sessionId identifies the incoming wire route, not params.sessionId; context.targetId is the intended client target. Independently look up their live attachment in the guard's accepted public routing table. Record explicit attachments from the acknowledged attach and notified auto-attachments only after verifying their parent, target and client visibility. A route seen only by the harness or private observer, an unrecorded third session, a retired route or a mere event on a new session is not an attachment. A directly owned root connection uses a guard-issued connection identity. Bind the receipt to the current page revision and the attached frame in the accepted tree (omit frameId only for a frameless view). Invalidate the revision and outstanding deliveries on detach, replacement or reconnect, even if a session identifier is reused. Never infer a route from the event payload, or substitute the page or harness route on lookup failure."
+          "description": "Required for every delivered event, including executionContextsCleared and events without a realm. context.sessionId identifies the incoming wire route, not params.sessionId; context.targetId is the intended client target. Independently look up their live attachment in the guard's accepted public routing table. Record explicit attachments from the acknowledged attach and notified auto-attachments only after verifying their parent, target and client visibility. A route seen only by the harness or private observer, an unrecorded third session, a retired route or a mere event on a new session is not an attachment. Publication means the attach reply or verified auto-attach notification was actually delivered to this client, not merely accepted internally. Allocate a fresh generation per published live route and retire it at detach, transport loss or replacement. A directly owned root connection uses a guard-issued connection identity, published only when handed to the client. Sessionless Runtime or Page events need the page's own direct pageRoot connection, never a flattened session or browserRoot. Bind the receipt to the current page revision and the attached frame in the accepted tree (omit frameId only for a frameless view). Invalidate the revision and outstanding deliveries on detach, replacement or reconnect, even if a session identifier is reused. Never infer a route from the event payload or same-origin status, or substitute a page, sibling or harness route on lookup failure. The attached target's accepted frame tree is authoritative; a replacement loader seen only on a private connection never advances this client's committed document or realm receipts."
         },
         "boundFrames": {
           "type": "array",

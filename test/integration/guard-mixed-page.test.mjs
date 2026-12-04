@@ -13,7 +13,13 @@ import {
   networkBarrierReceipt,
   setupCaptureMetrics,
 } from '../../mixed-page.mjs';
-import { closeMixedPage, maskRaster, mixedPageAdapter } from './mixed-page-emulator.mjs';
+import { emulatedGuard } from './guard-emulator.mjs';
+import {
+  closeMixedPage,
+  maskRaster,
+  mixedPageAdapter,
+  mixedRouteBook,
+} from './mixed-page-emulator.mjs';
 
 const published = set.vectors.filter((v) => v.trigger.some((s) => s.mixedPage));
 const top = 'https://echo.sliccy.ai',
@@ -139,9 +145,23 @@ function fixtureAdapter(origin = vault) {
       },
     },
   };
+  const eventRoutes = mixedRouteBook();
+  const publishedClient = eventRoutes.wrap({
+    events: [],
+    send: async () => ({ sessionId: 'client' }),
+  });
+  publishedClient.events.push({
+    method: 'Target.attachedToTarget',
+    params: { sessionId: 'client', targetInfo: { targetId: 'target' } },
+  });
   return {
-    adapter: mixedPageAdapter(browser, { protectedFrameDrivable: true }, receipt, (data, rects) =>
-      rects.length ? 'masked' : data
+    eventRoutes,
+    publishedClient,
+    adapter: mixedPageAdapter(
+      browser,
+      { protectedFrameDrivable: true, eventRoutes },
+      receipt,
+      (data, rects) => (rects.length ? 'masked' : data)
     ),
     readerCalls,
     moreFrames() {
@@ -164,6 +184,47 @@ function fixtureAdapter(origin = vault) {
     },
   };
 }
+
+test('mixed-page routes come from published replies and notifications, not the internal session map', async () => {
+  const f = fixtureAdapter();
+  const { live } = f.eventRoutes;
+  const first = live.get('client');
+  assert.equal(first.published, true);
+  await f.publishedClient.send('Target.detachFromTarget', { sessionId: 'client' });
+  assert.equal(live.has('client'), false);
+  await f.publishedClient.send('Target.attachToTarget', { targetId: 'target' }, 'unpublished');
+  assert.equal(live.has('client'), false);
+  await f.publishedClient.send('Target.attachToTarget', { targetId: 'target' });
+  assert.notEqual(live.get('client').generation, first.generation);
+  const notify = (parent) =>
+    f.publishedClient.events.push({
+      sessionId: parent,
+      method: 'Target.attachedToTarget',
+      params: { sessionId: 'child', targetInfo: { targetId: 'other' } },
+    });
+  notify('unpublished');
+  assert.equal(live.has('child'), false);
+  notify('client');
+  assert.equal(live.get('child').targetId, 'other');
+  const detach = {
+    sessionId: 'client',
+    method: 'Target.detachedFromTarget',
+    params: { sessionId: 'child' },
+  };
+  f.arrival(detach);
+  assert.equal(live.has('child'), false);
+  notify('client');
+  f.publishedClient.events.push(detach);
+  assert.equal(live.has('child'), false);
+  closeMixedPage(f.browser.client);
+  const mock = { events: [], send: async () => ({}) };
+  const guard = emulatedGuard({ client: mock, unguarded: mock }, { protectedFrameDrivable: true });
+  try {
+    assert.deepEqual(await guard.client.send('Browser.getVersion', {}), {});
+  } finally {
+    await guard.stop();
+  }
+});
 
 test('the reference adapter consumes engine capture plans, refuses vault PDFs and binds actual input owners', async () => {
   for (const [origin, masked] of [
@@ -202,6 +263,7 @@ test('the reference adapter consumes engine capture plans, refuses vault PDFs an
       sessionId: 'client',
       params: { sessionId: 4, data: 'raw', metadata },
     };
+    f.arrival(ev);
     assert.equal((await a.event(ev)).params.data, masked ? 'masked' : 'raw');
     assert.equal(f.readerCalls.includes('Target.createTarget'), false);
     f.moreFrames();

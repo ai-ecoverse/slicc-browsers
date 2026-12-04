@@ -105,6 +105,7 @@
     "lagging": 8000
   },
   "capabilities": {
+    "sealedErrorRecovery": "The guard supports recovery from a verified sealed error document, including scoped route and network settings. Independent of request interception on ordinary documents.",
     "sealedTreeReplay": "fixture.openSealedTreeReplay({side,seed,record}) opens an isolated synthetic page, ungated for control and behind the guard under test for guarded. Return {client,sessionId,stage,commit,close}. Deliver the seed root commit before returning. stage(result) replaces the backend resource tree only, without notifying a commit; commit() delivers that staged root's Page.frameNavigated; close() disposes the replay. Independently record the actual CDP session's commands, delivered replies and commit notifications in wire order, not the guard's reports. The runner issues both parameterless reads and judges the public answer.",
     "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
@@ -28590,6 +28591,7 @@
           "sealedAttach": "offline",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -28598,6 +28600,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -28657,6 +28660,7 @@
           "sealedAttach": "route",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -28666,6 +28670,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -28726,6 +28731,7 @@
           "sealedAttach": "preconfigured-route",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -28735,6 +28741,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -28795,6 +28802,7 @@
           "sealedAttach": "puppeteer-fulfill",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -28803,6 +28811,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -28862,6 +28871,7 @@
           "sealedAttach": "puppeteer-abort",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -28870,6 +28880,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -28929,6 +28940,7 @@
           "sealedAttach": "playwright-fulfill",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPlaywright"
           ]
         }
@@ -28937,6 +28949,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPlaywright"
       ],
       "observe": {
@@ -28996,6 +29009,7 @@
           "sealedAttach": "playwright-abort",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPlaywright"
           ]
         }
@@ -29004,6 +29018,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPlaywright"
       ],
       "observe": {
@@ -29063,6 +29078,7 @@
           "sealedAttach": "unroute",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29072,6 +29088,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29143,6 +29160,7 @@
           "sealedAttach": "private-pause",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29152,6 +29170,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29212,6 +29231,7 @@
           "sealedAttach": "private-destination",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29221,6 +29241,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],

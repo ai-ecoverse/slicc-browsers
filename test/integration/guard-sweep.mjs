@@ -32,6 +32,7 @@ export const partitions = {
 
 export const capabilities = {
   sealedTreeReplay: true,
+  sealedErrorRecovery: true,
   autoAttach: true,
   browserSession: true,
   browserStorage: true,

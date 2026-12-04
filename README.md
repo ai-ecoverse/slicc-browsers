@@ -245,6 +245,7 @@ You supply:
 | `closeProtected` | close a protected tab, except live vault/seven-UI disguises |
 | `signInHold` | hold seven's sign-in popups and hide callback-only authorize tabs (incl. callback-origin) without over-blocking ordinary ones |
 | `jsonList` | expose `/json/list` (`client.jsonList` / `devtoolsHttp`); missing → not-supported, or incomplete if declared |
+| `sealedErrorRecovery` | recover a verified sealed error page |
 | `requestInterception`, `fetchInterception`, `legacyInterception` | response interception; `legacyInterception` skips where the browser lacks it |
 
 `signInHold` may implement `client.signInHold.ask({ marker, hostLabel }) → "held"|"unheld"|"none"` when BroadcastChannel cannot reach seven; otherwise the page channel runs. With `ask`, an optional `prepare({ marker, hostLabel })` runs on the guarded leg before the popup opens, and `ask`, after the open, gets its result as `baseline`; if `prepare` throws or stalls, the row is incomplete. The raw observer waits for a committed document, then reads the fixture mark.

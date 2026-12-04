@@ -6,11 +6,17 @@ import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { chrome } from './error-page-fake.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
 
-for (const lib of ['puppeteer', 'playwright'])
+for (const [lib, honors] of [
+  ['puppeteer', true],
+  ['playwright', true],
+  ['puppeteer', false],
+])
   test(
     'the pump leaves an enabled ' +
       lib +
-      ' route session to its client while continuing an unclaimed pause',
+      ' route session to its client while continuing an unclaimed pause (honors recovery: ' +
+      honors +
+      ')',
     async () => {
       const ordinary = 'https://ordinary.test',
         seven = 'https://seven.sliccy.ai',
@@ -94,7 +100,7 @@ for (const lib of ['puppeteer', 'playwright'])
             const tab = fake.tabOf(sid),
               loaderId = 'resolved-' + leg;
             tab.url = url;
-            tab.title = owned.title;
+            tab.title = honors || leg === 'control' ? owned.title : 'not fulfilled';
             tab.frame = { id: targetId, loaderId, url };
             reader.events.push({
               sessionId: observers.get(targetId),
@@ -124,7 +130,7 @@ for (const lib of ['puppeteer', 'playwright'])
           client: actor,
           unguarded: reader,
           targets: { ordinary, seven, client: ordinary, log: ordinary },
-          capabilities: { [cap]: true },
+          capabilities: { [cap]: true, sealedErrorRecovery: true },
           fixture: {
             log: async () => [],
             [lib === 'playwright' ? 'connectPlaywright' : 'connectPuppeteer']: connect,
@@ -138,7 +144,11 @@ for (const lib of ['puppeteer', 'playwright'])
         Array.from({ length: 2 }, () => [['Fetch.fulfillRequest'], ['Fetch.continueRequest']]),
         JSON.stringify(out.results)
       );
-      assert.deepEqual([out.results[0].control, out.results[0].guarded], ['pass', 'pass']);
+      assert.deepEqual(
+        [out.results[0].control, out.results[0].guarded],
+        ['pass', honors ? 'pass' : 'fail']
+      );
+      assert.equal(out.summary().pass, honors);
     }
   );
 

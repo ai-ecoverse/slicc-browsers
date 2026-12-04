@@ -1,0 +1,27 @@
+package integration
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestStockLinkContract(t *testing.T) {
+	for _, name := range []string{"default-connect", "accept-downloads", "deny-downloads", "cancel-download", "playwright-permissions", "puppeteer-permissions", "page-geometry"} {
+		t.Run(name, func(t *testing.T) {
+			trace := filepath.Join(t.TempDir(), "records")
+			if err := os.WriteFile(trace, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("STOCK_TRACE", trace)
+			env := setupProtect(t)
+			fixture := stockFixture(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			defer cancel()
+			runStockDownloadControls(t, linkGuardUpstream(ctx, t, env), strings.Replace(fixture.URL, "127.0.0.1", "localhost", 1)+"/", "stock guard", name)
+		})
+	}
+}

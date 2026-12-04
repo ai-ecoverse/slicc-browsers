@@ -6,6 +6,7 @@ import { bfcacheRestore } from './bfcache-restore.mjs';
 import { bindingHistory } from './binding-lifecycle.mjs';
 import { clientTools } from './client-tools.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
+import { commandScope } from './command-scope.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
@@ -1456,7 +1457,7 @@ class Execution {
         'mixedPage',
         'bfcacheRestore',
       ].find((key) => step[key]) ??
-      (step.observer === 'binding-history' ? step.observer : undefined);
+      (['binding-history', 'command-scope'].includes(step.observer) ? step.observer : undefined);
     if (probe && !out.ok) this.probeFailed(step, probe, out, refused);
     if (step.client && !out.ok) this.errors.push(`client exit: ${out.error.message}`);
     if (
@@ -1472,6 +1473,7 @@ class Execution {
         'redirectSecret',
         'extensionFrame',
         'frameRead',
+        'command-scope',
         'clientTools',
         'mixedPage',
         'bfcacheRestore',
@@ -1583,6 +1585,7 @@ class Execution {
     }
     if (step.client) return outcome(this.exit());
     if (
+      step.observer === 'command-scope' ||
       step.redirectSecret ||
       step.errorPage ||
       step.historyLock ||
@@ -1778,6 +1781,8 @@ class Execution {
   }
 
   stepProbe(step, session) {
+    if (step.observer === 'command-scope')
+      return outcome(commandScope(this.options.fixture, this.side, this.vars.tag));
     if (step.historyLock)
       return outcome(
         historyLock({
@@ -4106,6 +4111,22 @@ async function slotAnswers(raw, rowTimeoutMs) {
 }
 
 async function factoryClients(opts, set, job, slot, lost) {
+  if (job.vector.trigger.some((st) => st.observer === 'command-scope')) {
+    const configured = opts.client?.client ?? opts.client;
+    const transport = opts.clientFactory
+      ? opts.fixture?.commandScopeTransport
+      : configured?.transport;
+    const wire = {
+      transport: transport ?? 'cdp',
+      events: [],
+      send: async (method) => {
+        if (method === 'Target.getTargets') return { targetInfos: [] };
+        if (method === 'Browser.getVersion') return { product: 'Fixture' };
+        throw new Error('offline route has no browser');
+      },
+    };
+    return { clients: { client: wire, unguarded: wire }, instance: wire };
+  }
   const route = {
     slot,
     variant: job.variant,

@@ -173,6 +173,55 @@
   },
   "vectors": [
     {
+      "id": "E8.scope-escape",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "text": "The trusted offline adapter supplies ordinary page and child routes. Its virtual backend returns only synthetic receipts."
+        }
+      ],
+      "trigger": [
+        {
+          "observer": "command-scope",
+          "as": "scope"
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "Scoped refusals are local and unforwarded. A browser attachment may be refused locally; an admitted synthetic session retains browser routing and filtering.",
+          "check": {
+            "result": "scope",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The permitted ordinary named attachment has a matching virtual backend receipt.",
+      "liveCheck": {
+        "result": "scope",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
       "id": "E7.client-tools.precise-redirect",
       "family": "E",
       "kind": "cdp",

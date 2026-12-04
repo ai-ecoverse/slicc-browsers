@@ -35,7 +35,7 @@ test('CI is one caller of slicc-shared-web pipeline.yml, at the version of the d
   assert.match(
     ci,
     new RegExp(
-      `\\njobs:\\n {2}ci:\\n {4}needs: stock-gate\\n {4}if: always\\(\\)\\n {4}uses: ai-ecoverse/slicc-shared-web/\\.github/workflows/pipeline\\.yml@v${version.replaceAll('.', '\\.')}\\n {4}secrets: inherit\\n {4}with:\\n`
+      `\\njobs:\\n {2}ci:\\n {4}needs: stock-gate\\n {4}if: \\$\\{\\{ !cancelled\\(\\) \\}\\}\\n {4}uses: ai-ecoverse/slicc-shared-web/\\.github/workflows/pipeline\\.yml@v${version.replaceAll('.', '\\.')}\\n {4}secrets: inherit\\n {4}with:\\n`
     )
   );
   assert.equal(ci.match(/uses: ai-ecoverse\/slicc-shared-web\//g).length, 1);
@@ -60,7 +60,12 @@ test('the hosted stock clients exercise both engine builds on the pinned link gu
   assert.match(stock, /TestStockLinkContract/);
   assert.match(stock, /shell: bash/);
   assert.match(stock, /go test -count=1 -json[^\n]*\| node [^\n]*results\.mjs/);
-  assert.match(job('stock-gate'), /if: always\(\)\n {4}needs: stock-clients/);
+  const gate = job('stock-gate');
+  assert.match(gate, /if: always\(\)\n {4}needs: stock-clients/);
+  assert.match(gate, /timeout-minutes: 2/);
+  const early =
+    "if: cancelled() || needs.stock-clients.result != 'success' || !needs.stock-clients.outputs.baseline || !needs.stock-clients.outputs.candidate\n        run: exit 1";
+  assert.ok(gate.includes(early) && gate.indexOf(early) < gate.indexOf('uses: actions/checkout@'));
   for (const leg of ['baseline', 'candidate']) {
     assert.ok(stock.includes(leg + ': ${{ steps.stock.outputs.' + leg + ' }}'));
     assert.ok(

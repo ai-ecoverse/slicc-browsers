@@ -44,9 +44,10 @@ async function onReader(reader, targetId, run) {
 const errorPage = 'chrome-error://chromewebdata/';
 const netError = (text) => typeof text === 'string' && /^net::ERR_[A-Z0-9_]+$/.test(text);
 const refusedNavigation = Object.freeze({ errorText: 'Page.navigate refused' });
-async function navigate(navigateTo, url) {
+async function navigate(options, raw, url) {
+  if (options.navigation === 'reader') return raw('Page.navigate', { url });
   try {
-    return await navigateTo(url);
+    return await options.navigate(url);
   } catch (error) {
     const cdp = error?.cdp ?? error;
     if (!Number.isInteger(cdp?.code) || !catalogRefusals.includes(cdp.message)) throw error;
@@ -230,7 +231,7 @@ export async function bindingHistory(options) {
         );
       const start = reader.events.length,
         events = () => reader.events.slice(start).filter((e) => e.sessionId === sessionId);
-      const nav = await navigate(options.navigate, url);
+      const nav = await navigate(options, raw, url);
       if (nav.errorText) {
         const { measured, reason } = await blockedPresence(options, raw, events, nav, url, before);
         if (phase === 'back') result.forward = measured;

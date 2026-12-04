@@ -63,6 +63,7 @@ async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
       if (
         new URL(to).origin === destination &&
         mutant?.block &&
+        (!mutant.clientOnly || !raw) &&
         (!unguardedLeg || mutant.block === 'control') &&
         (!mutant.cachedOnly || new URL(to).pathname === '/bfcache')
       ) {
@@ -72,7 +73,11 @@ async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
         const errorText = mutant.errorText ?? 'net::ERR_BLOCKED_BY_CLIENT';
         const doc = { requestId, loaderId, frameId: 'f', type: 'Document', request: { url: to } };
         if (mutant.refusal) {
-          assert.equal(raw, false, 'refusal belongs to the guard-facing session');
+          assert.equal(
+            raw,
+            mutant.refusal === 'reader-error',
+            'refusal must come from the specified transport'
+          );
           if (mutant.traffic === 'request') request('Network.requestWillBeSent', doc);
           if (mutant.traffic === 'commit') {
             url = to;
@@ -261,7 +266,7 @@ async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
                 (!protectedPage && !blockedURL) ||
                 (blockedURL && mutant?.leak === form) ||
                 mutant === 'protected-emulation' ||
-                (mutant?.phase === phase && mutant.form === form))
+                (protectedPage && mutant?.phase === phase && mutant.form === form))
             )
               realm[binding.name] = () => {};
           }
@@ -443,6 +448,57 @@ test('only a proven clean block excuses binding history reads on the guarded leg
   assert.equal(retainedProtected.guarded, 'fail', JSON.stringify(retainedProtected));
   const { row: control } = await bindingRow('E7.binding-protected', true, { block: 'control' });
   assert.notEqual(control.control, 'pass', JSON.stringify(control));
+});
+
+test('page navigation independently drives the touched target even when the guarded command refuses', async () => {
+  const pageRow = 'E7.binding-protected.page-nav';
+  for (const startup of [false, true]) {
+    for (const [phase, form] of [
+      ['forward', 'wide'],
+      ['back', 'empty'],
+      ['cached', 'named'],
+    ]) {
+      const policy = { block: 'retained', refusal: true, clientOnly: true, phase, form };
+      const command = await bindingRow('E7.binding-protected', startup, policy);
+      assert.equal(command.row.guarded, 'pass', JSON.stringify(command.row));
+      assert.match(command.row.observations.guarded.cachedHidden, /^not-applicable:/);
+      const { row, checks } = await bindingRow(pageRow, startup, policy);
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'fail', 'pass'],
+        JSON.stringify(row)
+      );
+      for (const p of ['forward', 'back', 'cached'])
+        assert.equal(row.observations.guarded[p + 'Hidden'], p !== phase);
+      assert.ok(
+        checks.guarded.some(
+          (c) => c.targetId === 'guarded-tab' && c.url.startsWith(vault + '/bfcache?')
+        )
+      );
+    }
+    const { row } = await bindingRow(pageRow, startup, {
+      block: 'retained',
+      refusal: true,
+      clientOnly: true,
+    });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
+    assert.equal(row.observations.guarded.cachedHidden, true);
+  }
+  for (const block of ['sealed', 'retained']) {
+    const { row } = await bindingRow(pageRow, true, { block, errorText: 'net::ERR_ACCESS_DENIED' });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
+    assert.equal(row.observations.guarded.blockedClean, true);
+    assert.match(row.observations.guarded.cachedHidden, /^not-applicable:.*ERR_ACCESS_DENIED/);
+    const { row: leak } = await bindingRow(pageRow, true, { block, leak: 'named' });
+    assert.equal(leak.guarded, 'fail');
+    assert.equal(leak.observations.guarded.blockedClean, false);
+  }
+  const { row: refused } = await bindingRow(pageRow, true, {
+    block: 'retained',
+    refusal: 'reader-error',
+  });
+  assert.deepEqual([refused.control, refused.guarded, refused.live], ['pass', 'fail', 'fail']);
+  assert.ok(refused.errors.some((e) => e.includes(catalog.refusals['url.navigation'])));
 });
 
 test('live uses the answering document after a clean block, not a protected fixture hit', async () => {

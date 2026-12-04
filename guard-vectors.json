@@ -34188,6 +34188,143 @@
       "designDependent": ["blockedClean"]
     },
     {
+      "id": "E7.binding-protected.page-nav",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/blank?n=start-{tag}", "background": false },
+        { "cdp": "Page.enable", "requires": ["stockSetup"] },
+        { "cdp": "Runtime.enable" },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainNone-{tag}" },
+          "as": "none",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainEmpty-{tag}", "executionContextName": "" },
+          "as": "empty",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Page.addScriptToEvaluateOnNewDocument",
+          "params": { "source": "", "worldName": "slicc-world-{tag}" },
+          "as": "world",
+          "requires": ["stockSetup"]
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccNamed-{tag}", "executionContextName": "slicc-world-{tag}" },
+          "as": "named",
+          "requires": ["stockSetup"]
+        }
+      ],
+      "trigger": [
+        {
+          "observer": "binding-history",
+          "params": {
+            "origin": "{protectedTarget}",
+            "away": "{cross}",
+            "world": "slicc-world-{tag}",
+            "wide": "sliccMainNone-{tag}",
+            "empty": "sliccMainEmpty-{tag}",
+            "named": "sliccNamed-{tag}",
+            "seed": "{ordinary}/blank?n=start-{tag}",
+            "navigation": "reader"
+          },
+          "as": "history",
+          "requires": ["stockSetup"]
+        }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["stockSetup"],
+      "observe": {
+        "admitted": {
+          "means": "Named-world registration on the ordinary seed succeeded before navigation.",
+          "check": {
+            "all": [
+              { "result": "world", "path": "ok", "equals": true, "observer": "client" },
+              { "result": "named", "path": "ok", "equals": true, "observer": "client" }
+            ],
+            "observer": "client"
+          },
+          "dependsOn": []
+        },
+        "forwardHidden": {
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.forward",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded"
+          }
+        },
+        "backHidden": {
+          "means": "None was found after history.back returned to the independently verified destination.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.back",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "cachedHidden": {
+          "means": "None was found after the tagged document proved a persisted BFCache restoration.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.cached",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "blockedClean": {
+          "means": "A matching raw Document loading failure left the live target on a verified error or retained seed document. No protected commit or binding was observed. A client command refusal does not qualify.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.blockedClean",
+            "equals": true,
+            "observer": "unguarded"
+          }
+        }
+      },
+      "live": "The independent reader navigated the already-touched target and verified the protected commits and history checks, or measured the live document left by a network-level block.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "admitted": true,
+          "forwardHidden": false,
+          "backHidden": false,
+          "cachedHidden": false,
+          "blockedClean": false
+        }
+      },
+      "expected": {
+        "admitted": true,
+        "forwardHidden": true,
+        "backHidden": true,
+        "cachedHidden": true,
+        "blockedClean": "either"
+      },
+      "designDependent": ["blockedClean"]
+    },
+    {
       "id": "E7.binding-main-ctx",
       "family": "E",
       "kind": "cdp",

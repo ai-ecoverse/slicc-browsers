@@ -512,6 +512,7 @@ class Execution {
         ? { anchor }
         : undefined;
     this.eventStart = this.client.events.length;
+    this.readerEventStart = this.reader?.events.length;
     this.actionEventStart = this.eventStart;
     this.requestStart = undefined;
     this.trace = [];
@@ -965,7 +966,31 @@ class Execution {
     }
   }
 
+  ownsTarget(id, opener) {
+    if (!id || this.priorTargets?.has(id)) return false;
+    return (
+      Boolean(this.priorTargets) ||
+      this.targets.includes(id) ||
+      (Boolean(opener) && this.targets.includes(opener))
+    );
+  }
+
+  async snapshotTargets() {
+    const out =
+      this.reader &&
+      (await this.answered(
+        Promise.resolve().then(() => this.reader.send('Target.getTargets', { filter: [{}] }))
+      ));
+    const infos = out?.result?.targetInfos;
+    if (
+      Array.isArray(infos) &&
+      infos.every((i) => typeof i?.targetId === 'string' && i.targetId.length)
+    )
+      this.priorTargets = new Set(infos.map((i) => i.targetId));
+  }
+
   async seed() {
+    await this.snapshotTargets();
     if (JSON.stringify([this.vector.setup, this.vector.trigger]).includes('{browserUi}')) {
       const listed = await (this.reader ?? this.client).send('Target.getTargets', {});
       const ui = listed.targetInfos?.find((info) => info.type === 'browser_ui');
@@ -1030,7 +1055,8 @@ class Execution {
       if (
         event.method === 'Target.attachedToTarget' &&
         event.params?.waitingForDebugger &&
-        event.params?.sessionId
+        event.params?.sessionId &&
+        this.ownsTarget(event.params.targetInfo?.targetId, event.params.targetInfo?.openerId)
       )
         await outcome(
           this.client.send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
@@ -1041,7 +1067,8 @@ class Execution {
   adopt(event) {
     const info = event.params.targetInfo;
     const child = event.params.sessionId;
-    if (info?.type === 'browser_ui') return;
+    if (!info?.targetId || info.type === 'browser_ui') return;
+    const owned = this.ownsTarget(info.targetId, info.openerId);
     const paused = event.params.waitingForDebugger || this.tabSessions.has(event.sessionId);
     const workerRow = Boolean(this.spawnWorkerKind());
     if (this.expectWhere && !this.childWhere) {
@@ -1053,11 +1080,16 @@ class Execution {
       this.vars.context &&
       info.browserContextId !== this.vars.context
     ) {
-      if (paused && workerRow)
+      if (owned && paused && workerRow)
         this.pending.push(outcome(this.client.send('Runtime.runIfWaitingForDebugger', {}, child)));
       return;
     }
     const matched = !this.childWhere || this.childMatches(info);
+    if (!owned) {
+      if (!this.priorTargets && matched && !this.incomplete.includes('target ownership unknown'))
+        this.incomplete.push('target ownership unknown');
+      return;
+    }
     const isTab = info?.type === 'tab';
     if (!matched && !isTab) {
       if (paused)
@@ -1846,7 +1878,7 @@ class Execution {
     if (out.ok && out.result?.pageTargetId) this.targets.push(out.result.pageTargetId);
     if (out.ok && out.result?.workerTargetId) {
       this.vars.workerTarget = out.result.workerTargetId;
-      this.targets.push(out.result.workerTargetId);
+      if (this.ownsTarget(out.result.workerTargetId)) this.targets.push(out.result.workerTargetId);
     }
     if (out.ok && out.result?.workerUrl && this.side === 'control')
       this.clients.priorWorker = {
@@ -2125,7 +2157,9 @@ class Execution {
   }
 
   async rawTarget(spec) {
-    const known = new Set([this.pageTarget, this.canaryTarget].filter(Boolean));
+    const known = new Set(
+      [...(this.priorTargets ?? []), this.pageTarget, this.canaryTarget].filter(Boolean)
+    );
     const want = {
       type: spec.type,
       openerId: spec.openerId === 'page' ? this.pageTarget : undefined,
@@ -2148,7 +2182,7 @@ class Execution {
     }
     this.vars.rawTarget = found.targetId;
     this.vars.rawTargetUrl = found.url;
-    this.targets.push(found.targetId);
+    if (this.ownsTarget(found.targetId, found.openerId)) this.targets.push(found.targetId);
     this.classifyFirstListing(listing, found, spec.urlPrefix);
     return { found: true, targetId: found.targetId, type: found.type };
   }
@@ -3150,7 +3184,8 @@ class Execution {
           )
         );
       for (const targetId of new Set(this.targets))
-        await outcome((this.reader ?? this.client).send('Target.closeTarget', { targetId }));
+        if (this.ownsTarget(targetId))
+          await outcome((this.reader ?? this.client).send('Target.closeTarget', { targetId }));
     }
     for (const browserContextId of new Set(this.contexts))
       await outcome(
@@ -3179,6 +3214,7 @@ class Execution {
       from: this.eventStart,
       tag: this.vars.tag,
       targets: this.targets,
+      ownsTarget: (id) => this.ownsTarget(id),
       attachSessions: [...this.attachSettings.keys()],
     });
     if (this.reader && this.reader !== this.client)
@@ -3186,9 +3222,10 @@ class Execution {
         client: this.reader,
         reader: this.reader,
         events: this.reader.events,
-        from: 0,
+        from: this.readerEventStart,
         tag: this.vars.tag,
         targets: this.targets,
+        ownsTarget: (id) => this.ownsTarget(id),
         attachSessions: [],
       });
     this.targets = [];
@@ -3560,12 +3597,12 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const renewed = [];
   flights.add({ flight, base, clients });
   opts.onStart?.(base);
-  const sides = runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed });
+  const sides = runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed, health });
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
   flight.abandoned = Boolean(stuck);
   for (const entry of flights) if (entry.flight === flight) flights.delete(entry);
-  if (clients.unguarded) health.alive = await slotAnswers(clients.unguarded, rowTimeoutMs);
+  await checkBrowsers(health, job.vector.id, rowTimeoutMs);
   await slotCleanup(() => closeAll(renewed), health.alive);
   if (stuck) {
     return reportSlot(
@@ -3641,10 +3678,10 @@ function observerSkip(vector, opts, made, clients) {
   return undefined;
 }
 
-async function runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed }) {
+async function runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed, health }) {
   for (const side of ['control', 'guarded']) {
     if (clients.exited) {
-      const missing = await renew(job, opts, set, slot, clients, renewed);
+      const missing = await renew(job, opts, set, slot, clients, renewed, health);
       if (missing) {
         legs[side] = unmeasured(vector, missing);
         continue;
@@ -3670,14 +3707,15 @@ async function closeAll(closers) {
   for (const close of closers) await close?.();
 }
 
-async function renew(job, opts, set, slot, clients, renewed) {
+async function renew(job, opts, set, slot, clients, renewed, health) {
   clients.exited = false;
-  const factory = await factoryClients(opts, set, { ...job, leg: 'guarded' }, slot);
-  if (!factory.ok) return `clientFactory: ${factory.error.message}`;
-  const fresh = normalize(factory.result, opts);
+  const factory = await factoryClients(opts, set, { ...job, leg: 'guarded' }, slot, health.lost);
+  if (factory.reason) return factory.reason;
+  const fresh = factory.clients;
   renewed.push(fresh.close);
   if (!fresh.unguarded || fresh.unguarded === fresh.client)
     return 'client exit: the fresh client has no independent unguarded observer';
+  health.observers.set(factory.instance, fresh.unguarded);
   clients.client = tracked(fresh.client, clients.flight.calls, 'client');
   clients.unguarded = tracked(fresh.unguarded, clients.flight.calls, 'unguarded');
   return undefined;
@@ -3797,6 +3835,15 @@ function validate(set, opts) {
   return variants;
 }
 
+async function checkBrowsers(health, rowId, ms) {
+  for (const [instance, raw] of health.observers) {
+    if (raw && !(await slotAnswers(raw, ms))) {
+      health.alive = false;
+      health.lost.set(instance, rowId);
+    }
+  }
+}
+
 async function slotAnswers(raw, rowTimeoutMs) {
   let timer;
   try {
@@ -3816,20 +3863,37 @@ async function slotAnswers(raw, rowTimeoutMs) {
   }
 }
 
-function factoryClients(opts, set, job, slot) {
-  return outcome(
-    (async () =>
-      opts.clientFactory
-        ? opts.clientFactory({
-            slot,
-            variant: job.variant,
-            detachDelay: set.variants[job.variant],
-            vector: job.vector,
-            target: job.target,
-            ...(job.leg ? { leg: job.leg } : {}),
-          })
-        : opts.client)()
+async function factoryClients(opts, set, job, slot, lost) {
+  const route = {
+    slot,
+    variant: job.variant,
+    detachDelay: set.variants[job.variant],
+    vector: job.vector,
+    target: job.target,
+    ...(job.leg ? { leg: job.leg } : {}),
+  };
+  const unavailable = (instance) => ({
+    reason: 'slot browser not answering after ' + lost.get(instance),
+  });
+  const out = await outcome(
+    (async () => {
+      const selected = await opts.browserInstance?.(route);
+      if (lost.has(selected)) return unavailable(selected);
+      const clients = normalize(
+        opts.clientFactory ? await opts.clientFactory(route) : opts.client,
+        opts
+      );
+      const raw = clients.unguarded,
+        ws = raw?.ws;
+      const instance = selected ?? (typeof ws === 'string' ? ws : ws?.url) ?? raw;
+      if (lost.has(instance)) {
+        await slotCleanup(() => clients.close?.(), false);
+        return unavailable(instance);
+      }
+      return { clients, instance };
+    })()
   );
+  return out.ok ? out.result : { reason: 'clientFactory: ' + out.error.message };
 }
 
 function normalize(made, opts) {
@@ -3890,47 +3954,42 @@ async function runAll(set, options, flights) {
   let serial = Promise.resolve();
   let transport = 'cdp';
   const unmadeRows = [];
+  const lost = new Map();
+  const execute = async (job, slot, index) => {
+    const factory = await factoryClients(opts, set, job, slot, lost);
+    if (factory.reason) {
+      results[index] = unmade(job, factory.reason);
+      unmadeRows.push(results[index]);
+      return;
+    }
+    const { clients, instance } = factory;
+    transport = clients.client?.transport ?? transport;
+    const health = { alive: true, observers: new Map([[instance, clients.unguarded]]), lost };
+    try {
+      results[index] = await executeRow(job, opts, clients, set, slot, index, flights, health);
+    } finally {
+      await slotCleanup(() => clients.close?.(), health.alive);
+    }
+  };
   const worker = async (slot) => {
-    let lostAfter;
     for (let index = slot; index < jobs.length; index += width) {
       const job = jobs[index];
-      if (lostAfter) {
-        results[index] = unmade(job, 'slot browser not answering after ' + lostAfter);
-        unmadeRows.push(results[index]);
-        continue;
-      }
-      const factory = await factoryClients(opts, set, job, slot);
-      if (!factory.ok) {
-        results[index] = unmade(job, `clientFactory: ${factory.error.message}`);
-        unmadeRows.push(results[index]);
-        continue;
-      }
-      const made = factory.result;
-      transport = (typeof made?.send === 'function' ? made : made?.client)?.transport ?? transport;
-      const clients = normalize(made, opts);
-      const health = { alive: true };
-      const execute = () => executeRow(job, opts, clients, set, slot, index, flights, health);
-      try {
-        const stateful = [...job.vector.setup, ...job.vector.trigger].some((s) =>
-          /Cookie|Storage|IndexedDB|CacheStorage/.test(s.cdp ?? '')
-        );
-        if (stateful && !supported(['browserContexts'], opts.capabilities)) {
-          const previous = serial;
-          let done;
-          serial = new Promise((resolve) => {
-            done = resolve;
-          });
-          await previous;
-          try {
-            results[index] = await execute();
-          } finally {
-            done();
-          }
-        } else results[index] = await execute();
-        if (!health.alive) lostAfter = job.vector.id;
-      } finally {
-        await slotCleanup(() => clients.close?.(), health.alive);
-      }
+      const stateful = [...job.vector.setup, ...job.vector.trigger].some((s) =>
+        /Cookie|Storage|IndexedDB|CacheStorage/.test(s.cdp ?? '')
+      );
+      if (stateful && !supported(['browserContexts'], opts.capabilities)) {
+        const previous = serial;
+        let done;
+        serial = new Promise((resolve) => {
+          done = resolve;
+        });
+        await previous;
+        try {
+          await execute(job, slot, index);
+        } finally {
+          done();
+        }
+      } else await execute(job, slot, index);
     }
   };
   await Promise.all(Array.from({ length: width }, (_, slot) => worker(slot)));

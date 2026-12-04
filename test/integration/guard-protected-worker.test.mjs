@@ -1230,7 +1230,7 @@ test('adopt resumes a paused worker even when its browser context does not match
   assert.ok(source.includes('ensurePriorWorkersGone'));
   assert.ok(source.includes('cleanupSpawnedWorkerLeg'));
   assert.ok(source.includes('browserContextId'));
-  assert.ok(source.includes('if (paused && workerRow)'));
+  assert.ok(source.includes('if (owned && paused && workerRow)'));
   const workerSource = await readFile(
     new URL('../../protected-worker.mjs', import.meta.url),
     'utf8'

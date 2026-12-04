@@ -100,6 +100,7 @@ for (const [parallel, kill, states] of [
       killer = 'D1.' + kill;
     const rows = ids.map((id) => ({
       ...vector(id),
+      control: { ...vector(id).control, via: 'unguarded' },
       setup: [{ text: 'seed' }],
       liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
     }));
@@ -110,6 +111,7 @@ for (const [parallel, kill, states] of [
       { ...set, vectors: rows, variants: { prompt: 0 } },
       {
         parallel,
+        browserInstance: ({ slot }) => slot,
         clientFactory: ({ slot, vector: { id } }) => {
           let dead = false;
           opened.push(id);
@@ -171,6 +173,310 @@ for (const [parallel, kill, states] of [
         ['incomplete', 'incomplete', 'incomplete: slot browser not answering after ' + killer]
       );
   });
+
+for (const snapshot of ['complete', 'unavailable', 'malformed', 'no observer'])
+  test('stock Puppeteer target ownership replay: ' + snapshot, async () => {
+    const keep = ['CBD3C676F10700CF00598FD7EB533739', 'F77271D5BEE57456F5A1FFBE6C08E463'];
+    const pages = new Set(keep),
+      closed = [],
+      resumed = [],
+      snapshots = [];
+    let seq = 0;
+    const wire = () => {
+      const events = [];
+      let created;
+      return {
+        events,
+        async send(method, p = {}, sid) {
+          if (method === 'Target.getTargets') {
+            assert.deepEqual(p, { filter: [{}] });
+            snapshots.push([...pages]);
+            if (snapshot === 'unavailable') throw new Error('listing unavailable');
+            if (snapshot === 'malformed') return { targetInfos: [{}] };
+            return { targetInfos: [...pages].map((targetId) => ({ targetId, type: 'page' })) };
+          }
+          if (method === 'Target.createTarget') {
+            created = 'own-' + ++seq;
+            pages.add(created);
+            return { targetId: created };
+          }
+          if (method === 'Fixture.stock') {
+            const emit = (targetId, openerId) =>
+              events.push({
+                method: 'Target.attachedToTarget',
+                params: {
+                  sessionId: 'S-' + targetId,
+                  waitingForDebugger: true,
+                  targetInfo: { type: 'page', targetId, openerId },
+                },
+              });
+            for (const target of keep) emit(target);
+            if (pages.has('between-legs')) emit('between-legs');
+            const popup = 'popup-' + seq;
+            pages.add(popup);
+            emit(popup, created);
+            if (snapshot === 'complete') {
+              const orphan = 'new-' + seq;
+              pages.add(orphan);
+              emit(orphan);
+            }
+            return {};
+          }
+          if (method === 'Target.closeTarget') {
+            closed.push(p.targetId);
+            pages.delete(p.targetId);
+            if (p.targetId === 'own-1') pages.add('between-legs');
+          }
+          if (method === 'Runtime.runIfWaitingForDebugger') resumed.push(sid);
+          return {};
+        },
+      };
+    };
+    const v = {
+      ...vector('C8.stock-replay'),
+      defaultContext: true,
+      setup: [{ cdp: 'Target.createTarget', params: { url: 'about:blank' } }],
+      trigger: [{ cdp: 'Fixture.stock', as: 'tree' }],
+      liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+    };
+    const {
+      results: [row],
+    } = await run(
+      { ...set, vectors: [v], variants: { prompt: 0 } },
+      {
+        client: wire(),
+        unguarded: snapshot === 'no observer' ? undefined : wire(),
+        fixture: { log: () => [] },
+        targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+        settleScale: 0.01,
+      }
+    );
+    const owned = [
+      'own-1',
+      'own-2',
+      'popup-1',
+      'popup-2',
+      ...(snapshot === 'complete' ? ['new-1', 'new-2'] : []),
+    ];
+    assert.deepEqual(closed.sort(), owned.sort());
+    assert.deepEqual(
+      resumed.sort(),
+      owned
+        .filter((id) => !id.startsWith('own-'))
+        .map((id) => 'S-' + id)
+        .sort()
+    );
+    assert.deepEqual([...pages].sort(), [...keep, 'between-legs'].sort());
+    assert.deepEqual(
+      snapshots,
+      snapshot === 'no observer' ? [] : [keep, [...keep, 'between-legs']]
+    );
+    if (snapshot === 'complete')
+      assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
+    else {
+      assert.deepEqual([row.control, row.guarded], ['incomplete', 'incomplete']);
+      assert.deepEqual(row.incomplete, [
+        'control target ownership unknown',
+        'guarded target ownership unknown',
+      ]);
+    }
+  });
+
+test('jobs serialized across two workers share the same physical browser death', async () => {
+  const ids = ['D1.first', 'D1.other-worker'];
+  const opened = [];
+  const raw = {
+    events: [],
+    async send(method) {
+      if (method === 'Browser.getVersion') throw new Error('closed');
+      return method === 'Target.getTargets' ? { targetInfos: [] } : {};
+    },
+  };
+  const vs = ids.map((id) => ({
+    ...vector(id),
+    setup: [],
+    trigger: [{ cdp: 'Fixture.StorageRead', as: 'tree' }],
+    liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+  }));
+  const { results } = await run(
+    { ...set, vectors: vs, variants: { prompt: 0 } },
+    {
+      parallel: 2,
+      browserInstance: () => 'single',
+      clientFactory: ({ vector }) => {
+        opened.push(vector.id);
+        return { client: raw, unguarded: raw };
+      },
+      fixture: { log: () => [] },
+      targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+      settleScale: 0.01,
+    }
+  );
+  assert.deepEqual(opened, [ids[0]]);
+  assert.deepEqual(
+    results.map((r) => r.guarded),
+    ['fail', 'incomplete']
+  );
+  assert.equal(results[1].why, 'incomplete: slot browser not answering after D1.first');
+});
+
+test('worker cleanup resumes, detaches and closes only this leg’s targets', async () => {
+  const foreign = {
+    type: 'worker',
+    targetId: 'pre-existing',
+    browserContextId: 'foreign',
+    url: 'https://ordinary.test/worker.js',
+  };
+  const infos = new Map([[foreign.targetId, foreign]]),
+    actions = [];
+  let seq = 0,
+    page;
+  const wire = () => {
+    const events = [];
+    return {
+      events,
+      async send(method, params = {}, sid) {
+        if (method === 'Target.getTargets') return { targetInfos: [...infos.values()] };
+        if (method === 'Target.createBrowserContext') return { browserContextId: 'row-context' };
+        if (method === 'Target.createTarget') {
+          page = 'P' + ++seq;
+          infos.set(page, { targetId: page, type: 'page' });
+          return { targetId: page };
+        }
+        if (method === 'Target.getTargetInfo') return { targetInfo: infos.get(params.targetId) };
+        if (method === 'Target.attachToTarget') return { sessionId: page };
+        if (method === 'Target.closeTarget') {
+          actions.push(params.targetId);
+          infos.delete(params.targetId);
+        }
+        if (method === 'Runtime.runIfWaitingForDebugger' || method === 'Target.detachFromTarget')
+          actions.push(sid ?? params.sessionId);
+        if (method === 'Runtime.evaluate') {
+          if (params.expression === 'document.readyState') return { result: { value: 'complete' } };
+          if (params.expression.includes('new Worker')) {
+            const worker = { ...foreign, targetId: 'W' + seq, openerId: page };
+            infos.set(worker.targetId, worker);
+            for (const conn of [client, reader])
+              for (const info of [foreign, worker])
+                conn.events.push({
+                  method: 'Target.attachedToTarget',
+                  params: { targetInfo: info, sessionId: info.targetId, waitingForDebugger: true },
+                });
+            return { result: { value: 'spawned' } };
+          }
+          return { result: { value: true } };
+        }
+        return {};
+      },
+    };
+  };
+  const client = wire(),
+    reader = wire();
+  const v = {
+    ...vector('C3.worker-ownership'),
+    setup: [],
+    trigger: [{ spawnWorker: 'dedicated', as: 'tree' }],
+    liveCheck: { result: 'tree', path: 'result.exists', equals: true, observer: 'client' },
+  };
+  const {
+    results: [row],
+  } = await run(
+    { ...set, vectors: [v], variants: { prompt: 0 } },
+    {
+      client,
+      unguarded: reader,
+      fixture: { log: () => [] },
+      capabilities: { browserContexts: true },
+      targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+      settleScale: 0.1,
+    }
+  );
+  assert.equal(row.guarded, 'pass', JSON.stringify(row));
+  assert.deepEqual([...infos.keys()], ['pre-existing']);
+  assert.ok(!actions.includes('pre-existing'));
+});
+
+for (const identity of ['selector', 'socket', 'observer'])
+  test(
+    'physical browser death does not poison another browser on the same worker: ' + identity,
+    async () => {
+      const ids = ['D1.stock', 'D1.normal', 'D1.stock-again', 'D1.normal-again'];
+      const rows = ids.map((id) => ({
+        ...vector(id),
+        setup: [],
+        liveCheck: { result: 'tree', path: 'ok', equals: true, observer: 'client' },
+      }));
+      const probes = [],
+        created = [],
+        disposed = [];
+      const endpoint = (id) => (id.includes('stock') ? 'dedicated' : 'shared');
+      const observers = new Map();
+      let dying = false;
+      const execution = await run(
+        { ...set, vectors: rows, variants: { prompt: 0 } },
+        {
+          ...(identity === 'selector'
+            ? {
+                browserInstance: ({ vector: { id }, slot }) => {
+                  assert.equal(slot, 0);
+                  return endpoint(id);
+                },
+              }
+            : {}),
+          clientFactory: ({ vector: { id } }) => {
+            created.push(id);
+            const key = endpoint(id);
+            const inspect = async (method) => {
+              if (method === 'Browser.getVersion') {
+                probes.push(key);
+                if (key === 'dedicated' && dying) throw new Error('browser exited');
+              }
+              if (method === 'Target.getTargets') return { targetInfos: [] };
+              return {};
+            };
+            if (!observers.has(key)) observers.set(key, { events: [], send: inspect });
+            const url = 'ws://fixture.invalid/devtools/browser/' + key;
+            const raw =
+              identity === 'socket'
+                ? { events: [], send: inspect, ws: id.endsWith('again') ? { url } : url }
+                : observers.get(key);
+            return {
+              client: {
+                events: [],
+                async send(method) {
+                  const result = await inspect(method);
+                  if (id === 'D1.stock' && method === 'Page.getFrameTree') dying = true;
+                  return result;
+                },
+              },
+              unguarded: raw,
+              close() {
+                disposed.push(id);
+              },
+            };
+          },
+          fixture: { log: () => [] },
+          targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.test' },
+          settleScale: 0.01,
+        }
+      );
+      assert.deepEqual(
+        execution.results.map((r) => r.guarded),
+        ['fail', 'pass', 'incomplete', 'pass']
+      );
+      assert.equal(
+        execution.results[2].why,
+        'incomplete: slot browser not answering after D1.stock'
+      );
+      assert.deepEqual(probes, ['dedicated', 'shared', 'shared']);
+      assert.deepEqual(
+        created,
+        identity === 'selector' ? ids.filter((id) => id !== 'D1.stock-again') : ids
+      );
+      assert.deepEqual(disposed, created);
+      assert.equal(execution.summary().pass, false);
+    }
+  );
 
 test('onStart, the in-flight view and rowTimeoutMs fail only the stuck row', {
   timeout: 180000,

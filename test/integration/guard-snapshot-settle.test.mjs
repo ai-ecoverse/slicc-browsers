@@ -248,10 +248,16 @@ test('an abandoned row never replays a snapshot after closing its client', async
   const initial = Promise.withResolvers();
   const observed = Promise.withResolvers();
   let closed = false;
-  let calls = 0;
+  let calls = 0,
+    healthReads = 0;
   const client = {
     events: [],
-    send: () => {
+    send: (method) => {
+      if (method === 'Browser.getVersion') {
+        assert.equal(closed, false);
+        healthReads++;
+        return Promise.resolve({ product: 'Fake/1' });
+      }
       calls++;
       return closed ? Promise.reject(new Error('closed')) : initial.promise;
     },
@@ -297,6 +303,7 @@ test('an abandoned row never replays a snapshot after closing its client', async
     );
     assert.match(execution.results[0].errors[0], /^row timed out after 20ms/);
     assert.equal(await Promise.race([observed.promise, watchdog]), 1);
+    assert.equal(healthReads, 1);
   } finally {
     clearTimeout(timer);
   }

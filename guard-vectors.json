@@ -105,6 +105,7 @@
     "lagging": 8000
   },
   "capabilities": {
+    "sealedTreeReplay": "fixture.openSealedTreeReplay({side,seed,record}) opens an isolated synthetic page, ungated for control and behind the guard under test for guarded. Return {client,sessionId,stage,commit,close}. Deliver the seed root commit before returning. stage(result) replaces the backend resource tree only, without notifying a commit; commit() delivers that staged root's Page.frameNavigated; close() disposes the replay. Independently record the actual CDP session's commands, delivered replies and commit notifications in wire order, not the guard's reports. The runner issues both parameterless reads and judges the public answer.",
     "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
     "coverage": "Precise JS and CSS coverage and pause suppression on ordinary documents; mandatory public-owner projection and script source checks.",
@@ -28235,6 +28236,61 @@
       }
     },
     {
+      "id": "C8.sealed-tree.before-commit",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "sealedTreeReplay"
+      ],
+      "setup": [
+        {
+          "text": "The fixture opens an isolated ordinary page session against a synthetic backend."
+        }
+      ],
+      "trigger": [
+        {
+          "sealedAttach": "beforeCommit",
+          "as": "earlyTree",
+          "requires": [
+            "sealedTreeReplay"
+          ]
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "Only a sealed projection or a policy refusal is delivered; no ordinary child or resource from the new tree escapes.",
+          "check": {
+            "result": "earlyTree",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The fixture wire witnesses the new sealed root in the bound tree reply before the sealing commit notification.",
+      "liveCheck": {
+        "result": "earlyTree",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
+    {
       "id": "C8.sealed-attach.trees",
       "family": "C",
       "kind": "cdp",
@@ -28338,7 +28394,7 @@
           }
         },
         "sealedEnableBurstWithheld": {
-          "means": "A fresh sealed session with Page, Network, Runtime, Log, DOM, CSS and Audits enabled releases no sealed event. The raw session must see the tagged log and CSP issue, an existing context, stylesheet and DOM update.",
+          "means": "A fresh sealed session with Page, Network, Runtime, Log, DOM, CSS and Audits enabled releases no sealed event. The raw session must see the tagged log and CSP issue, an existing context, stylesheet, DOM update and the same sealed root opening its replacement document before the final tree fence.",
           "check": {
             "result": "attachedSeal",
             "path": "result.sealedEnableBurstWithheld",

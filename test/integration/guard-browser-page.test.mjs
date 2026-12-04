@@ -85,7 +85,7 @@ test('a real browser page runs C2 body controls with no Node shim and the auto-r
       response.end('<title>browser runner</title>');
       return;
     }
-    if (!/^\/[a-z-]+\.mjs$/.test(request.url)) {
+    if (request.url !== '/engine/engine-js.mjs' && !/^\/[a-z-]+\.mjs$/.test(request.url)) {
       response.writeHead(404);
       response.end('missing');
       return;

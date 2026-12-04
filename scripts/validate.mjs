@@ -792,6 +792,7 @@ for (const v of guard.vectors ?? []) {
       if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
         needs.add('startupDocumentHold');
     }
+    if (st.failedChild) needs.add('originReadFault');
     if (st.mixedPage) {
       needs.add('protectedFrameDrivable');
       needs.add('secureOrigin');

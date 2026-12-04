@@ -58,6 +58,7 @@ impl Engine {
             } else if loader != fact.loader_id {
                 continue;
             }
+            let was_failed = std::mem::take(&mut p.failed_child);
             let known = UrlClass {
                 protected: true,
                 role: Role::Unparseable,
@@ -69,7 +70,7 @@ impl Engine {
                 .map(|o| self.url_class(o))
                 .filter(|c| c.protected)
                 .unwrap_or(known);
-            if rank(&c) > rank(&p.class) {
+            if was_failed || rank(&c) > rank(&p.class) {
                 p.class.class = c;
                 p.foreign_extension = !p.class.sealed
                     && p.class

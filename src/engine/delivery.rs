@@ -90,7 +90,7 @@ impl Proof<'_, '_> {
                 }
                 json!({"result":{"type": if data.is_string(){"string"} else {"number"},"value":data}})
             }
-            "remote" => {
+            "rootRemote" | "remote" => {
                 let r = v.get("result")?;
                 r.get("type")?.as_str()?;
                 fields(v, "result exceptionDetails?")?

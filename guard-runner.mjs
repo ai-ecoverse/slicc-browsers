@@ -9,6 +9,7 @@ import { closeProtectedShape } from './close-protected-shape.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
+import { failedChild } from './failed-child.mjs';
 import { failedReadDocument } from './failed-read-document.mjs';
 import { frameRead } from './frame-read.mjs';
 import {
@@ -1254,6 +1255,7 @@ class Execution {
         'errorPage',
         'historyLock',
         'failedReadDocument',
+        'failedChild',
         'sealedAttach',
         'closeProtectedShape',
         'protectedParentIframes',
@@ -1274,6 +1276,7 @@ class Execution {
         'errorPage',
         'historyLock',
         'failedReadDocument',
+        'failedChild',
         'sealedAttach',
         'closeProtectedShape',
         'protectedParentIframes',
@@ -1397,6 +1400,7 @@ class Execution {
       step.errorPage ||
       step.historyLock ||
       step.failedReadDocument ||
+      step.failedChild ||
       step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
@@ -1620,6 +1624,23 @@ class Execution {
           side: this.side,
           budget: this.bound(5000),
           fixture: this.options.fixture,
+        })
+      );
+    if (step.failedChild)
+      return outcome(
+        failedChild({
+          client: this.client,
+          reader: this.reader,
+          session,
+          targetId: this.pageTarget,
+          tag: this.vars.tag,
+          ordinary: this.vars.ordinary,
+          seven: this.vars.seven,
+          mode: step.failedChild,
+          fixture: this.options.fixture,
+          side: this.side,
+          blanking: declared('captureBlanking', this.options.capabilities),
+          budget: this.bound(5000),
         })
       );
     if (step.failedReadDocument)
@@ -3218,6 +3239,7 @@ const needsObserver = (vector) =>
     (step) =>
       step.isolatedWorld ||
       step.observer ||
+      step.failedChild ||
       step.mixedPage ||
       step.spawnWorker ||
       step.closeProtectedShape ||

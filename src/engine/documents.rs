@@ -113,7 +113,9 @@ impl Dom<'_, '_> {
             }
             self.docs.push(frame.to_owned());
         }
-        let hidden = p.class.protected || parent.is_some_and(|id| self.withheld.contains(&id));
+        let hidden = p.class.protected
+            || self.page.below_failed_child(p)
+            || parent.is_some_and(|id| self.withheld.contains(&id));
         if hidden {
             self.withheld.insert(id);
         }
@@ -290,7 +292,8 @@ impl Proof<'_, '_> {
                 }
                 path.push(at);
                 if let Some(f) = text(&nodes[at], "frameId") {
-                    break self.page.frames.get(f)?.class.protected;
+                    let placed = self.page.frames.get(f)?;
+                    break placed.class.protected || self.page.below_failed_child(placed);
                 }
                 at = find(text(&nodes[at], "parentId")?)?;
             };
@@ -336,7 +339,7 @@ impl Proof<'_, '_> {
                     .and_then(Value::as_str);
                 scrub_owner = child
                     .and_then(|f| self.page.frames.get(f))
-                    .is_none_or(|p| p.class.protected);
+                    .is_none_or(|p| p.class.protected || self.page.below_failed_child(p));
             }
             if owner && scrub_owner {
                 for k in [

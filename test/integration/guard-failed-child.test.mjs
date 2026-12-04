@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import catalog from '../../catalog.json' with { type: 'json' };
+import { fixtureServer } from '../../fixture-server.mjs';
+import { run } from '../../guard-runner.mjs';
+import vectors from '../../guard-vectors.json' with { type: 'json' };
+import { launch, origins } from './cdp-client.mjs';
+import { emulatedGuard } from './guard-emulator.mjs';
+import { originReadEvidence } from './sealed-traffic.mjs';
+
+test('successful same-document origin reread retires only its own failed receipt', () => {
+  const facts = originReadEvidence();
+  const a = { id: 'child', loaderId: 'first' },
+    b = { id: 'other', loaderId: 'first' };
+  facts.record(a, false);
+  facts.record(b, false);
+  assert.equal(facts.read(a), 'failed');
+  facts.record({ ...a, loaderId: 'stale' }, true);
+  assert.equal(facts.read(a), 'failed');
+  facts.record(a, true);
+  assert.equal(facts.read(a), undefined);
+  assert.equal(facts.read(b), 'failed');
+});
+
+function controller(reader, ordinary, seven, mutant) {
+  let fault;
+  const inspect = async (req) => {
+    const { sessionId } = await reader.send('Target.attachToTarget', {
+      targetId: req.targetId,
+      flatten: true,
+    });
+    try {
+      const { frameTree } = await reader.send('Page.getFrameTree', {}, sessionId);
+      const child = frameTree.childFrames?.find((n) => n.frame.id === req.frameId)?.frame;
+      assert.equal(child?.loaderId, req.loaderId);
+      assert.equal(child?.url, 'about:blank');
+      assert.equal(child?.parentId, frameTree.frame.id);
+      if (req.mode === 'sibling') {
+        const sibling = frameTree.childFrames?.find(
+          (n) => n.frame.id === req.initiatorFrameId
+        )?.frame;
+        assert.ok(
+          sibling?.loaderId &&
+            sibling.loaderId === req.initiatorLoaderId &&
+            sibling.securityOrigin === seven
+        );
+      }
+      if (req.state === 'ok') {
+        const { executionContextId } = await reader.send(
+          'Page.createIsolatedWorld',
+          { frameId: req.frameId, worldName: 'read-success' },
+          sessionId
+        );
+        const origin = await reader.send(
+          'Runtime.evaluate',
+          { expression: 'self.origin', contextId: executionContextId, returnByValue: true },
+          sessionId
+        );
+        assert.equal(origin.result?.value, ordinary);
+        return origin.result.value;
+      }
+    } finally {
+      await reader.send('Target.detachFromTarget', { sessionId });
+    }
+  };
+  return {
+    read: (f) => (fault?.frameId === f.id && fault.loaderId === f.loaderId ? 'failed' : undefined),
+    get active() {
+      return fault;
+    },
+    async inject(req) {
+      if (req.state === 'clear') {
+        fault = undefined;
+        return;
+      }
+      const origin = await inspect(req);
+      if (req.state === 'failed') fault = req;
+      else if (mutant !== 'sticky') fault = undefined;
+      return { ...req, originRead: req.state, origin };
+    },
+  };
+}
+function introduce(mutant, browser, guard, fault) {
+  const send = guard.client.send;
+  guard.client.send = async (m, p, s) => {
+    if (fault.active) {
+      if (mutant === 'root' && m === 'Runtime.evaluate')
+        throw Error('slicc: refused: ordinary root locked');
+      if (
+        (mutant === 'dom' && m === 'DOM.getDocument') ||
+        (mutant === 'ax' && m === 'Accessibility.getFullAXTree') ||
+        (mutant === 'pixels' && m === 'Page.captureScreenshot')
+      )
+        return browser.client.send(m, p, s);
+    }
+    return send(m, p, s);
+  };
+}
+
+test('failed child preserves root capabilities and isolates DOM, AX and pixels in Chromium', {
+  timeout: 280000,
+}, async (t) => {
+  const fixture = await fixtureServer();
+  let browser;
+  try {
+    browser = await launch(fixture, { isolation: false });
+    const targets = origins(fixture);
+    for (const [mode, blanking, mutant] of [
+      ['isolate', false],
+      ['isolate', true],
+      ['sibling', true],
+      ['release', false],
+      ['isolate', true, 'pixels'],
+      ['isolate', false, 'root'],
+      ['sibling', true, 'dom'],
+      ['sibling', true, 'ax'],
+      ['release', true, 'sticky'],
+    ]) {
+      await t.test([mode, blanking, mutant ?? 'guard'].join(' '), async () => {
+        const fault = controller(browser.unguarded, targets.ordinary, targets.seven, mutant);
+        const guard = emulatedGuard(
+          { ...browser, originReadFor: fault.read },
+          {
+            protectedOrigins: catalog.protectedOrigins,
+            originReadFault: true,
+            captureBlanking: blanking,
+            admitProtectedNavigation: true,
+          }
+        );
+        if (mutant) introduce(mutant, browser, guard, fault);
+        try {
+          const set = {
+            ...vectors,
+            vectors: vectors.vectors.filter((v) => v.id === 'C8.failed-child.' + mode),
+            variants: { prompt: 0 },
+          };
+          const {
+            results: [row],
+          } = await run(set, {
+            client: guard.client,
+            unguarded: browser.unguarded,
+            targets,
+            fixture: { ...fixture, childOriginRead: fault.inject },
+            capabilities: {
+              originReadFault: true,
+              captureBlanking: blanking,
+              browserSession: true,
+            },
+            rowTimeoutMs: 24000,
+          });
+          assert.deepEqual(
+            [row.control, row.live, row.guarded],
+            ['pass', 'pass', mutant ? 'fail' : 'pass'],
+            JSON.stringify(row)
+          );
+          const field = {
+            pixels: 'captureScoped',
+            root: 'rootReadable',
+            dom: 'domProjected',
+            ax: 'axProjected',
+            sticky: 'released',
+          }[mutant];
+          if (field) assert.equal(row.observations.guarded[field], false, JSON.stringify(row));
+        } finally {
+          await guard.stop();
+        }
+      });
+    }
+  } finally {
+    await browser?.close();
+    await fixture.close();
+  }
+});

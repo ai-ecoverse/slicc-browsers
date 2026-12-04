@@ -52,6 +52,7 @@ const (
 	GuardCapSiteIsolationOff        = "siteIsolationOff"
 	GuardCapInboundDelay            = "inboundDelay"
 	GuardCapOriginReadFault         = "originReadFault"
+	GuardCapCaptureBlanking         = "captureBlanking"
 	GuardCapPersistentSubscriptions = "persistentSubscriptions"
 	GuardCapStockPuppeteer          = "stockPuppeteer"
 	GuardCapSecureOrigin            = "secureOrigin"
@@ -267,6 +268,7 @@ type GuardStep struct {
 	As                     string          `json:"as,omitempty"`
 	On                     string          `json:"on,omitempty"`
 	Requires               []string        `json:"requires,omitempty"`
+	FailedChild            string          `json:"failedChild,omitempty"`
 	FailedReadDocument     string          `json:"failedReadDocument,omitempty"`
 	HistoryLock            string          `json:"historyLock,omitempty"`
 	SealedAttach           string          `json:"sealedAttach,omitempty"`

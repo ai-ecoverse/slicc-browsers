@@ -175,6 +175,9 @@ impl Tree<'_, '_> {
                 children.extend(self.project(child, Some(id), depth + 1)?);
             }
         }
+        if self.page.below_failed_child(placed) {
+            children.clear();
+        }
         if placed.foreign_extension {
             for child in &mut children {
                 child["frame"]["parentId"] = json!(parent?);
@@ -417,12 +420,31 @@ impl Engine {
             }
             Some(())
         };
+        let considered = |info: &Value| {
+            !info
+                .get("targetId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| {
+                    page.hidden_child_id(id)
+                        || (page.failed_child_present()
+                            && page
+                                .frames
+                                .get(id)
+                                .is_some_and(|p| p.facts.parent_id.is_some() && p.class.protected))
+                })
+        };
         if list {
-            for info in result.get_mut("targetInfos")?.as_array_mut()? {
+            let infos = result.get_mut("targetInfos")?.as_array_mut()?;
+            infos.retain(considered);
+            for info in infos {
                 project(info)?;
             }
         } else {
-            project(result.get_mut("targetInfo")?)?;
+            let info = result.get_mut("targetInfo")?;
+            if !considered(info) {
+                return None;
+            }
+            project(info)?;
         }
         Some(result)
     }
@@ -471,11 +493,12 @@ impl Engine {
         if page.protected_root()
             || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
             || self.client_tool(&facts.method, &facts.params)
+            || page.hidden_session(&facts.addressed)
             || super::client_tools::private_reference(&facts.params, &facts.addressed)
             || super::client_tools::private_reference(&error, &facts.addressed)
             || page.root_sealed()
             || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
-            || page.mixed()
+            || page.needs_projection()
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
             || facts.observed.as_ref().is_none_or(|o| {
@@ -529,6 +552,15 @@ impl Engine {
         if page.protected_root()
             || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
             || super::client_tools::private_reference(&facts.params, &facts.addressed)
+            || page.hidden_session(&facts.addressed)
+            || (matches!(
+                facts.method.as_str(),
+                "Target.attachToTarget" | "Target.getTargetInfo"
+            ) && facts
+                .params
+                .get("targetId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| page.hidden_child_id(id)))
             || (!self.client_tool(&facts.method, &facts.params)
                 && super::client_tools::private_reference(&facts.result, &facts.addressed))
             || facts
@@ -550,7 +582,7 @@ impl Engine {
             return Ok(refuse("reply.unprojectable"));
         }
         if let Some(o) = &facts.observed {
-            if (tree || o.mixed || mixed)
+            if (tree || o.mixed || page.needs_projection())
                 && (o.mixed != mixed
                     || o.revision.is_empty()
                     || Some(&o.revision) != facts.page.revision.as_ref())
@@ -626,8 +658,7 @@ impl Engine {
                 },
             );
         }
-        if !mixed
-            && root_sealed
+        if ((!mixed && root_sealed) || page.failed_child_present())
             && matches!(
                 facts.method.as_str(),
                 "Target.getTargetInfo" | "Target.getTargets"
@@ -651,7 +682,7 @@ impl Engine {
                 |result| Reply::Result { result },
             ));
         }
-        if !mixed
+        if !page.needs_projection()
             && !(tree
                 && (page
                     .frames
@@ -694,6 +725,11 @@ impl Engine {
             | "Page.printToPDF"
             | "Page.startScreencast"
             | "Page.screencastFrame" => {
+                if page.failed_child_present()
+                    && !super::dispatch::bool_at(&facts.addressed, "captureBlanking")
+                {
+                    return Ok(refuse("resource.protected"));
+                }
                 let rects =
                     match page.mask(&facts.method, &facts.params, facts.result.get("metadata")) {
                         Ok(r) => r,

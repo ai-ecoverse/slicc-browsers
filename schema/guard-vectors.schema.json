@@ -149,6 +149,11 @@
         "stockPuppeteer": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
         "sealedTreeReplay": { "type": "string", "minLength": 1 },
+        "captureBlanking": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A raster capture with a failed-origin-read child must blank that child’s parent-measured frame-owner box. Without this capability a refusal applies only to the capture, and only while that child is withheld."
+        },
         "inboundDelay": {
           "type": "string",
           "minLength": 1
@@ -253,6 +258,7 @@
         "inboundDelay",
         "originReadFault",
         "sealedTreeReplay",
+        "captureBlanking",
         "stockPuppeteer",
         "persistentSubscriptions",
         "secureOrigin",
@@ -658,6 +664,16 @@
             "sealedAttach": { "enum": ["burst", "puppeteer", "child", "trees", "beforeCommit"] },
             "as": { "$ref": "#/$defs/name" },
             "requires": { "enum": [["stockPuppeteer"], ["iframeAutoAttach"], ["sealedTreeReplay"]] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["failedChild", "as", "requires"],
+          "properties": {
+            "failedChild": { "enum": ["isolate", "sibling", "release"] },
+            "requires": { "const": ["originReadFault"] },
+            "as": { "$ref": "#/$defs/name" }
           }
         },
         {

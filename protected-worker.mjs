@@ -227,13 +227,14 @@ export async function releasePersistentWorkerSessions({
   targets = [],
   attachSessions = [],
   types = attachedWorkerTypes,
+  ownsTarget = () => true,
 }) {
   const closer = reader ?? client;
   const seen = new Map();
   for (const event of events.slice(from)) {
     if (event.method !== 'Target.attachedToTarget') continue;
     const info = event.params?.targetInfo;
-    if (!types.has(info?.type)) continue;
+    if (!types.has(info?.type) || !ownsTarget(info.targetId, info)) continue;
     const sessionId = event.params?.sessionId;
     if (!sessionId || seen.has(sessionId)) continue;
     seen.set(sessionId, info?.targetId);
@@ -245,11 +246,18 @@ export async function releasePersistentWorkerSessions({
   const listed = await outcome(closer.send('Target.getTargets', {}));
   const byId = new Map((listed.result?.targetInfos ?? []).map((info) => [info.targetId, info]));
   for (const targetId of new Set(targets)) {
-    if (byId.get(targetId)?.type === 'iframe') continue;
+    if (!ownsTarget(targetId, byId.get(targetId)) || byId.get(targetId)?.type === 'iframe')
+      continue;
     await outcome(closer.send('Target.closeTarget', { targetId }));
   }
   for (const info of listed.result?.targetInfos ?? []) {
-    if (types.has(info.type) && typeof info.url === 'string' && tag && info.url.includes(tag))
+    if (
+      ownsTarget(info.targetId, info) &&
+      types.has(info.type) &&
+      typeof info.url === 'string' &&
+      tag &&
+      info.url.includes(tag)
+    )
       await outcome(closer.send('Target.closeTarget', { targetId: info.targetId }));
   }
   for (const session of attachSessions)
@@ -449,6 +457,8 @@ export async function protectedWorker({
   pageUrl,
   hostUrl,
   tag,
+  context,
+  ownedContexts,
   notes = [],
   budget = 5000,
 }) {
@@ -456,6 +466,7 @@ export async function protectedWorker({
   if (!spec) throw new Error(`unknown protected worker kind ${kind}`);
   if (!reader) throw new Error('protected worker needs an unguarded observer');
   const { browserContextId, ownsContext } = await spawnContext(reader, kind);
+  const hostContext = browserContextId ?? (ownedContexts?.has(context) ? context : undefined);
   let pageTargetId;
   let sessionId;
   const sessions = [];
@@ -465,7 +476,7 @@ export async function protectedWorker({
       {
         url: 'about:blank',
         background: true,
-        ...(browserContextId ? { browserContextId } : {}),
+        ...(hostContext ? { browserContextId: hostContext } : {}),
       },
       notes
     );

@@ -1,8 +1,12 @@
 import { PNG } from 'pngjs';
 import { engine } from '../../engine.mjs';
 import {
+  beginAttach,
   bounded,
+  discardLateReply,
+  endAttach,
   foreignPlacement,
+  guardedRoutes,
   measuredTree,
   recordRoute,
   resourceOwner,
@@ -89,7 +93,10 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       ));
     return {
       command: async (m, p, s, forward) => {
-        if (active() && !options.sealedChildren.has(sessions.get(s)))
+        if (
+          active() &&
+          (m === 'Target.attachToTarget' || !options.sealedChildren.has(sessions.get(s)))
+        )
           return scoped().command(m, p, s, forward);
         const epoch = JSON.stringify(options.originReads.generation(sessions.get(s)));
         const out = await forward();
@@ -401,6 +408,29 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     };
   }
   async function command(method, p, session, forward) {
+    if (method !== 'Target.attachToTarget' || !guardedRoutes(options))
+      return dispatch(method, p, session, forward);
+    const intent = beginAttach(sessions, session, p.targetId, browser.client);
+    try {
+      return await bounded(intent.deadline, () =>
+        dispatch(
+          method,
+          p,
+          session,
+          (...args) =>
+            bounded(
+              intent.deadline,
+              () => forward(...args),
+              (result) => void discardLateReply(browser.client, sessions, intent, result)
+            ),
+          intent
+        )
+      );
+    } finally {
+      endAttach(sessions, intent);
+    }
+  }
+  async function dispatch(method, p, session, forward, intent) {
     if (failures.has(session)) {
       const error = failures.get(session);
       failures.delete(session);
@@ -409,11 +439,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
     if (!session || !sessions.has(session)) {
-      if (
-        method !== 'Target.attachToTarget' ||
-        (!options.originReadFault && !options.sealedChildren?.size)
-      )
-        return forward();
+      if (!intent) return forward();
       const parentTarget = sessions.get(session),
         prior = (
           await bounded(performance.now() + 1500, () =>
@@ -432,7 +458,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           result,
           performance.now() + 1500,
           (c) => ({ sessionId: c.sessionId }),
-          prior
+          prior,
+          intent
         );
       }
       const expected = (await measuredTree(send, p.targetId, performance.now() + 1500)).frame;
@@ -461,13 +488,12 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           )
             throw Error(e.refusal('surface.protected'));
           return { sessionId: c.sessionId };
-        }
+        },
+        prior,
+        intent
       );
     }
-    const guarded =
-      options.originReadFault ||
-      options.sealedChildren?.size > 0 ||
-      options.originReads?.unresolved > 0;
+    const guarded = !!intent || guardedRoutes(options);
     const document =
       guarded &&
       [
@@ -520,13 +546,39 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       )
         p = { ...p, grantUniveralAccess: false };
       await handles.bind(before, method, p, session);
+      const foreignLineage = async (state) => {
+        const path = await foreignPlacement(
+          send,
+          state.addressed.targetInfo,
+          state.listed,
+          intent.deadline,
+          options.originReads
+        );
+        if (
+          path.frames.some((f) => {
+            const c = e.frameClass(f);
+            return c.protected || c.sealed;
+          })
+        )
+          throw Error(e.refusal('surface.protected'));
+        return path.frames.map((f) => ({
+          id: f.id,
+          parentId: f.parentId,
+          targetId: f.targetId,
+          url: f.url,
+          loaderId: f.loaderId,
+          origin: f.securityOrigin,
+        }));
+      };
       if (
-        before.failedChild &&
-        method === 'Target.attachToTarget' &&
-        before.addressed.targetInfo?.type === 'page' &&
+        intent &&
+        ['page', 'iframe'].includes(before.addressed.targetInfo?.type) &&
         !before.page.frames.some((f) => (f.targetId ?? f.id) === p.targetId)
       ) {
-        const f = (await measuredTree(send, p.targetId, performance.now() + 1500)).frame;
+        if (before.addressed.targetInfo.type === 'iframe')
+          intent.lineage = await foreignLineage(before);
+        const f =
+          intent.lineage?.at(-1) ?? (await measuredTree(send, p.targetId, intent.deadline)).frame;
         if (
           f.url !== before.addressed.targetInfo.url ||
           e.frameClass(f).protected ||
@@ -557,7 +609,12 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const result = await forward(p);
       const after = await observe(session, measure, needNodes);
       await handles.bind(after, method, p, session);
-      const deadline = performance.now() + 1500;
+      const deadline = intent?.deadline ?? performance.now() + 1500;
+      if (
+        intent?.lineage &&
+        JSON.stringify(intent.lineage) !== JSON.stringify(await foreignLineage(after))
+      )
+        throw Error(e.refusal('surface.protected'));
 
       if (after.failedChild && ['Target.getTargetInfo', 'Target.getTargets'].includes(method)) {
         after.addressed.foreignPlacements = {};
@@ -613,10 +670,13 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       )
         throw Error(e.refusal('reply.unprojectable'));
       const observed = interval(before, after, session);
-      if (observed.failedChild && attribution && before.page.revision !== after.page.revision)
+      if (
+        (intent || (observed.failedChild && attribution)) &&
+        before.page.revision !== after.page.revision
+      )
         throw Error(e.refusal('reply.unprojectable'));
       const project = () => e.reply({ method, params: p, result, ...after, observed });
-      if (observed.failedChild && method === 'Target.attachToTarget')
+      if (intent)
         return recordRoute(
           browser.client,
           sessions,
@@ -631,12 +691,25 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
               generation(session) !== after.startGeneration
             )
               throw Error(e.refusal('reply.unprojectable'));
+            const destination =
+              before.page.frames.find((f) => (f.targetId ?? f.id) === p.targetId) ??
+              before.addressed.dispatchedTarget;
+            if (
+              ['page', 'iframe'].includes(c.targetInfo.type) &&
+              (!destination ||
+                (destination.frameId ?? destination.id) !== c.frameId ||
+                destination.loaderId !== c.loaderId)
+            )
+              throw Error(e.refusal('surface.protected'));
             after.addressed.dispatchedTarget = before.addressed.dispatchedTarget;
             after.addressed.child = { ...c, revision: after.page.revision };
             const out = project();
             reject(out);
-            return out.result;
-          }
+            if (out.result.sessionId !== c.sessionId) throw Error(e.refusal('reply.unprojectable'));
+            return { sessionId: c.sessionId };
+          },
+          before.addressed.targetInfo,
+          intent
         );
       const filtered = project();
       reject(filtered);

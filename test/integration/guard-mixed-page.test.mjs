@@ -456,6 +456,11 @@ test('ordinary local and external attach replies are published only on a recorde
     stale = true;
     await assert.rejects(attach(), /slicc: refused/);
     assert.equal(f.sessions.has('issued2'), false);
+    if (id === 'elsewhere') {
+      info.url = 'https://changed.test/doc';
+      await assert.rejects(attach(), /slicc: refused/);
+      assert.equal(seq, 2);
+    }
     closeMixedPage(f.browser.client);
   }
 });
@@ -470,10 +475,13 @@ test('the reference adapter rechecks a foreign target path before returning targ
       type: 'iframe',
       targetId: 'oopif2',
       parentId: 'tab2',
-      parentFrameId: 'frame-tab2',
+      parentFrameId: 'in-process-frame',
       url: 'https://frame.test/',
     };
-  let seen = true;
+  let seen = true,
+    complete = true,
+    middleLoader = 'in-process-loader',
+    middleURL = tab.url + 'inside';
   reader.send = async (m, p, s) => {
     if (m === 'Target.getTargets') return { targetInfos: seen ? [tab, child] : [child] };
     if (m === 'Target.getTargetInfo')
@@ -486,8 +494,21 @@ test('the reference adapter rechecks a foreign target path before returning targ
             id: 'frame-' + s,
             loaderId: 'loader-' + s,
             url: s === 'tab2' ? tab.url : child.url,
-            parentId: s === 'tab2' ? undefined : 'frame-tab2',
+            parentId: s === 'tab2' ? undefined : 'in-process-frame',
           },
+          childFrames:
+            s === 'tab2' && complete
+              ? [
+                  {
+                    frame: {
+                      id: 'in-process-frame',
+                      loaderId: middleLoader,
+                      parentId: 'frame-tab2',
+                      url: middleURL,
+                    },
+                  },
+                ]
+              : [],
         },
       };
     return send(m, p, s);
@@ -497,8 +518,56 @@ test('the reference adapter rechecks a foreign target path before returning targ
       targetInfo: child,
     }));
   assert.deepEqual(await read(), { targetInfo: child });
+  complete = false;
+  await assert.rejects(read(), /slicc: refused/);
+  complete = true;
   seen = false;
   await assert.rejects(read(), /slicc: refused/);
+  seen = true;
+  f.setFault(false);
+  f.browser.client.send = async (m) =>
+    m === 'Target.getTargetInfo'
+      ? { targetInfo: child }
+      : m === 'Page.getFrameTree'
+        ? {
+            frameTree: {
+              frame: {
+                id: 'frame-oopif2',
+                loaderId: 'loader-oopif2',
+                parentId: child.parentFrameId,
+                url: child.url,
+              },
+            },
+          }
+        : {};
+  const attach = (forward) =>
+    f.adapter.command(
+      'Target.attachToTarget',
+      { targetId: child.targetId, flatten: true },
+      'client',
+      forward
+    );
+  assert.deepEqual(await attach(async () => ({ sessionId: 'external', extra: 1 })), {
+    sessionId: 'external',
+  });
+  await assert.rejects(
+    attach(async () => {
+      middleLoader = 'new-ordinary-loader';
+      return { sessionId: 'stale' };
+    }),
+    /slicc: refused/
+  );
+  assert.equal(f.sessions.has('stale'), false);
+  middleURL = vault + '/ordinary-fixture';
+  let forwarded = false;
+  await assert.rejects(
+    attach(async () => {
+      forwarded = true;
+      return { sessionId: 'not-issued' };
+    }),
+    /slicc: refused/
+  );
+  assert.equal(forwarded, false);
   closeMixedPage(f.browser.client);
 });
 

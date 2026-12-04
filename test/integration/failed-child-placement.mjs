@@ -40,10 +40,185 @@ export async function measuredTree(send, targetId, deadline) {
   }
 }
 
-const routed = new WeakMap();
+const books = new WeakMap(),
+  replyPins = new WeakMap(),
+  noticePins = new WeakMap();
+function book(sessions) {
+  if (!books.has(sessions))
+    books.set(sessions, {
+      routes: new Map(),
+      intents: new Set(),
+      held: new Map(),
+      ready: [],
+      serial: 0,
+      retired: new Map(),
+    });
+  return books.get(sessions);
+}
 export function retireRoute(sessions, id) {
-  routed.get(sessions)?.delete(id);
+  const b = book(sessions);
+  b.retired.set(id, ++b.serial);
+  b.routes.delete(id);
+  b.held.delete(id);
   sessions.delete(id);
+}
+export const guardedRoutes = (o) =>
+  Boolean(o.originReadFault || o.sealedChildren?.size || o.originReads?.unresolved);
+export const recordedReply = (r) => replyPins.has(r);
+export function bindReply(sessions, options, targetId, result) {
+  const sid = result.sessionId;
+  if (!recordedReply(result) && !guardedRoutes(options)) {
+    sessions.set(sid, targetId);
+    return;
+  }
+  const route = books.get(sessions)?.routes.get(sid);
+  if (
+    !route ||
+    replyPins.get(result) !== route ||
+    sessions.get(sid) !== targetId ||
+    route.targetId !== targetId
+  )
+    throw refused();
+}
+export function firstAttachNotice(sessions, event) {
+  const route = books.get(sessions)?.routes.get(event.params.sessionId);
+  if (!route || route.noticed) return false;
+  route.noticed = true;
+  noticePins.set(event, route);
+  return true;
+}
+export function noteSession(sessions, event) {
+  const sid = event.params.sessionId,
+    id = event.params.targetInfo.targetId,
+    b = books.get(sessions),
+    r = noticePins.get(event);
+  if (r) return b?.routes.get(sid) === r && sessions.get(sid) === id;
+  if (b?.retired.has(sid) && !b.routes.has(sid)) return false;
+  sessions.set(sid, id);
+  return true;
+}
+export function preserveReply(r, next) {
+  if (recordedReply(r)) replyPins.set(next, replyPins.get(r));
+  return next;
+}
+export function beginAttach(sessions, parent, targetId, client) {
+  const b = book(sessions);
+  const intent = {
+    parent,
+    parentTarget: sessions.get(parent),
+    parentRoute: b.routes.get(parent),
+    parentEpoch: b.retired.get(parent),
+    targetId,
+    serial: b.serial,
+    cursor: client?.events?.length,
+    deadline: performance.now() + 1500,
+  };
+  b.intents.add(intent);
+  return intent;
+}
+export async function discardLateReply(client, sessions, intent, result) {
+  const sid = result?.sessionId,
+    owns = () =>
+      sid && sid !== intent.parent && !sessions.has(sid) && !book(sessions).routes.has(sid);
+  if (!owns()) return;
+  const info = await bounded(performance.now() + 1500, () =>
+    client.send('Target.getTargetInfo', {}, sid)
+  ).catch(() => null);
+  if (owns() && info?.targetInfo?.targetId === intent.targetId) {
+    retireRoute(sessions, sid);
+    await detach((m, p) => client.send(m, p, intent.parent), sid);
+  }
+}
+export function endAttach(sessions, intent) {
+  const b = book(sessions);
+  b.intents.delete(intent);
+  for (const [sid, h] of b.held) {
+    h.intents.delete(intent);
+    if (!h.intents.size) {
+      b.held.delete(sid);
+      if (!b.routes.has(sid)) b.retired.set(sid, ++b.serial);
+    }
+  }
+}
+export function deferAttachNotice(sessions, event) {
+  const b = books.get(sessions),
+    sid = event.params?.sessionId;
+  if (!b) return false;
+  if (event.method === 'Target.detachedFromTarget') {
+    if (sid) retireRoute(sessions, sid);
+    return false;
+  }
+  if (event.method !== 'Target.attachedToTarget' || !sid) return false;
+  const intents = new Set(
+    [...b.intents].filter(
+      (t) =>
+        t.parent === event.sessionId &&
+        t.targetId === event.params.targetInfo?.targetId &&
+        t.serial >= (b.retired.get(sid) ?? 0)
+    )
+  );
+  if (!b.routes.has(sid) && intents.size) {
+    const h = b.held.get(sid);
+    if (!h) b.held.set(sid, { event, intents });
+    else if (
+      h.event.sessionId !== event.sessionId ||
+      !sameInfo(h.event.params.targetInfo, event.params.targetInfo)
+    )
+      h.conflict = true;
+    return true;
+  }
+  return !b.routes.has(sid) && b.retired.has(sid);
+}
+export function readyAttachNotices(sessions) {
+  const b = books.get(sessions);
+  if (!b) return [];
+  return b.ready
+    .splice(0)
+    .filter((h) => b.routes.get(h.event.params.sessionId) === h.route)
+    .map((h) => h.event);
+}
+function sameInfo(a, b) {
+  return (
+    a &&
+    b &&
+    ['targetId', 'type', 'url', 'parentId', 'parentFrameId', 'browserContextId'].every(
+      (k) => a[k] === b[k]
+    )
+  );
+}
+async function readRoute(client, sid, targetId, deadline, current, expected) {
+  const get = async (method) => {
+    if (!current()) throw refused();
+    const out = await bounded(deadline, () => client.send(method, {}, sid));
+    if (!current()) throw refused();
+    return out;
+  };
+  const info = (await get('Target.getTargetInfo')).targetInfo;
+  if (info?.targetId !== targetId || (expected && !sameInfo(expected, info))) throw refused();
+  const document = ['page', 'iframe'].includes(info.type);
+  if (!document && !expected) throw refused();
+  const frame = document ? (await get('Page.getFrameTree')).frameTree?.frame : null;
+  if (document && (!frame?.id || !frame.loaderId)) throw refused();
+  if (!sameInfo(info, (await get('Target.getTargetInfo')).targetInfo)) throw refused();
+  const last = document ? (await get('Page.getFrameTree')).frameTree?.frame : null;
+  if (last?.id !== frame?.id || last?.loaderId !== frame?.loaderId || last?.url !== frame?.url)
+    throw refused();
+  return { info: { ...info }, frame };
+}
+function matchesRoute(route, measured) {
+  return (
+    sameInfo(route.info, measured.info) &&
+    route.frameId === measured.frame?.id &&
+    route.loaderId === measured.frame?.loaderId
+  );
+}
+function currentParent(sessions, b, parent, parentTarget, parentRoute, parentEpoch) {
+  return (
+    (!parent || sessions.has(parent)) &&
+    sessions.get(parent) === parentTarget &&
+    b.routes.get(parent) === parentRoute &&
+    b.retired.get(parent) === parentEpoch
+  );
 }
 export async function recordRoute(
   client,
@@ -54,191 +229,273 @@ export async function recordRoute(
   result,
   deadline,
   publish,
-  expectedTarget
+  expected,
+  intent
 ) {
-  const sid = result.sessionId;
-  if (!routed.has(sessions)) routed.set(sessions, new Map());
-  const routes = routed.get(sessions),
-    matches = () => {
-      const r = routes.get(sid);
-      return (
-        !r || (r.parent === parent && r.parentTarget === parentTarget && r.targetId === targetId)
-      );
-    };
+  const sid = result.sessionId,
+    b = book(sessions),
+    previous = b.routes.get(sid),
+    serial = intent?.serial ?? b.serial,
+    parentRoute = intent ? intent.parentRoute : b.routes.get(parent),
+    parentEpoch = intent ? intent.parentEpoch : b.retired.get(parent);
   if (
     !sid ||
     sid === parent ||
-    (parent && !sessions.has(parent)) ||
-    (sessions.has(sid) && sessions.get(sid) !== targetId)
+    (intent &&
+      (!b.intents.has(intent) ||
+        intent.targetId !== targetId ||
+        intent.parent !== parent ||
+        intent.parentTarget !== parentTarget))
   )
     throw refused();
+  const currentEvidence = detachFence(client, intent?.cursor ?? previous?.cursor, sid, parent);
   const current = () =>
-    matches() &&
-    sessions.get(parent) === parentTarget &&
+    currentEvidence() &&
+    currentParent(sessions, b, parent, parentTarget, parentRoute, parentEpoch) &&
+    (!intent || (b.intents.has(intent) && performance.now() < intent.deadline)) &&
+    (b.retired.get(sid) ?? 0) <= serial &&
+    (!previous || b.routes.get(sid) === previous) &&
     (!sessions.has(sid) || sessions.get(sid) === targetId);
-  if (!current()) throw refused();
-  const info = (await bounded(deadline, () => client.send('Target.getTargetInfo', {}, sid)))
-    .targetInfo;
-  if (info?.targetId !== targetId || !current()) throw refused();
-  const document = ['page', 'iframe'].includes(info.type);
+  const m = await readRoute(client, sid, targetId, deadline, current, expected);
+  const prior = b.routes.get(sid),
+    notice = b.held.get(sid);
   if (
-    !document &&
-    (!expectedTarget ||
-      expectedTarget.targetId !== targetId ||
-      expectedTarget.type !== info.type ||
-      expectedTarget.url !== info.url)
+    notice &&
+    (notice.conflict ||
+      notice.event.sessionId !== parent ||
+      !sameInfo(notice.event.params.targetInfo, m.info))
   )
     throw refused();
-  const f = document
-    ? (await bounded(deadline, () => client.send('Page.getFrameTree', {}, sid))).frameTree?.frame
-    : null;
-  if ((document && (!f?.id || !f.loaderId)) || !current()) throw refused();
-  const again = (await bounded(deadline, () => client.send('Target.getTargetInfo', {}, sid)))
-    .targetInfo;
   if (
     !current() ||
-    again?.targetId !== targetId ||
-    again.type !== info.type ||
-    again.parentId !== info.parentId ||
-    again.parentFrameId !== info.parentFrameId ||
-    again.browserContextId !== info.browserContextId ||
-    again.url !== info.url
+    (prior &&
+      ((intent && prior.intent !== intent) ||
+        prior.parent !== parent ||
+        prior.parentTarget !== parentTarget ||
+        prior.targetId !== targetId ||
+        !matchesRoute(prior, m)))
   )
     throw refused();
-  const last = document
-    ? (await bounded(deadline, () => client.send('Page.getFrameTree', {}, sid))).frameTree?.frame
-    : null;
-  if (!current() || last?.id !== f?.id || last?.loaderId !== f?.loaderId || last?.url !== f?.url)
-    throw refused();
-  const previous = routes.get(sid),
-    already = !!previous;
-  if (
-    previous &&
-    (previous.frameId !== f?.id ||
-      previous.loaderId !== f?.loaderId ||
-      previous.info.url !== again.url ||
-      previous.info.type !== again.type)
-  )
-    throw refused();
-  routes.set(sid, {
+  const route = prior ?? {
+    intent,
     parent,
+    parentRoute,
+    parentEpoch,
     parentTarget,
     targetId,
-    frameId: f?.id,
-    loaderId: f?.loaderId,
-    info: again,
-  });
-  sessions.set(sid, targetId);
+    info: m.info,
+    cursor: client.events?.length,
+    frameId: m.frame?.id,
+    loaderId: m.frame?.loaderId,
+  };
+  if (!prior) {
+    b.routes.set(sid, route);
+    sessions.set(sid, targetId);
+  }
   try {
-    return publish(
+    const out = publish(
       {
         sessionId: sid,
         targetId,
         parentSessionId: parent,
         state: 'attached',
         visibility: 'public',
-        targetInfo: again,
-        frameId: f?.id,
-        loaderId: f?.loaderId,
+        targetInfo: m.info,
+        frameId: route.frameId,
+        loaderId: route.loaderId,
       },
-      f
+      m.frame
     );
+    if (intent) {
+      replyPins.set(out, route);
+      const h = b.held.get(sid);
+      if (h?.intents.has(intent)) {
+        b.held.delete(sid);
+        b.ready.push({ event: h.event, route });
+      }
+    }
+    return out;
   } catch (error) {
-    if (!already && sessions.get(sid) === targetId) {
+    if (!prior && b.routes.get(sid) === route) {
       retireRoute(sessions, sid);
       void detach((...args) => client.send(...args), sid);
     }
     throw error;
   }
 }
-
-export async function releaseRoute(client, sessions, targetId, parent, result) {
-  const sid = result.sessionId;
-  if (!sid || sessions.get(sid) !== targetId) throw refused();
-  const route = routed.get(sessions)?.get(sid),
-    deadline = performance.now() + 1500;
-  if (!route || route.targetId !== targetId || route.parent !== parent) throw refused();
-  return recordRoute(
-    client,
-    sessions,
-    targetId,
-    parent,
-    route.parentTarget,
-    result,
-    deadline,
-    () => ({ sessionId: sid }),
-    route.info
-  );
+function detachFence(client, start, sid, parent) {
+  let cursor = start ?? client.events?.length ?? 0,
+    valid = true;
+  return () => {
+    const evs = client.events ?? [];
+    while (valid && cursor < evs.length) {
+      const e = evs[cursor++];
+      if (
+        e.method === 'Target.detachedFromTarget' &&
+        (e.params.sessionId === sid || (parent && e.params.sessionId === parent))
+      )
+        valid = false;
+    }
+    return valid;
+  };
+}
+export async function releaseRoute(client, sessions, targetId, parent, result, requirePin = false) {
+  const sid = result.sessionId,
+    b = books.get(sessions),
+    route = b?.routes.get(sid);
+  if (
+    !route ||
+    route.targetId !== targetId ||
+    route.parent !== parent ||
+    ((requirePin || replyPins.has(result)) && replyPins.get(result) !== route)
+  )
+    throw refused();
+  const currentEvidence = detachFence(client, route.cursor, sid, parent);
+  const current = () =>
+    currentEvidence() &&
+    b.routes.get(sid) === route &&
+    sessions.get(sid) === targetId &&
+    currentParent(sessions, b, parent, route.parentTarget, route.parentRoute, route.parentEpoch);
+  const m = await readRoute(client, sid, targetId, performance.now() + 1500, current, route.info);
+  if (!current() || !matchesRoute(route, m)) throw refused();
+  return { sessionId: sid };
 }
 
+function indexFrames(tree) {
+  const index = new Map(),
+    queue = [[tree, null]];
+  while (queue.length) {
+    const [node, parent] = queue.pop(),
+      f = node.frame;
+    if (
+      !f?.id ||
+      index.has(f.id) ||
+      index.size >= 256 ||
+      (parent && f.parentId && f.parentId !== parent)
+    )
+      throw refused();
+    index.set(f.id, { f, parent });
+    for (const n of node.childFrames ?? []) queue.push([n, f.id]);
+  }
+  return index;
+}
+function bridge(index, t, child) {
+  const local = index.get(child.id);
+  if (local && (local.f.loaderId !== child.loaderId || local.f.url !== child.url)) throw refused();
+  const parents = [t.parentFrameId, child.parentId, local?.parent].filter(Boolean);
+  if (!parents.length || new Set(parents).size !== 1) throw refused();
+  let n = index.get(parents[0]);
+  if (!n) throw refused();
+  const middle = [];
+  while (n.parent) {
+    middle.unshift(n.f);
+    n = index.get(n.parent);
+  }
+  return { middle, parentId: parents[0] };
+}
+async function foreignTargetPath(send, info, listed, deadline, originReads) {
+  const byId = new Map(listed.map((t) => [t.targetId, t])),
+    path = [],
+    seen = new Set();
+  if (byId.size !== listed.length || !sameInfo(info, byId.get(info.targetId))) throw refused();
+  let t = info;
+  while (t?.type === 'iframe') {
+    if (
+      !t.targetId ||
+      seen.has(t.targetId) ||
+      seen.size >= 32 ||
+      originReads?.isUnplaced?.(t.targetId)
+    )
+      throw refused();
+    seen.add(t.targetId);
+    path.unshift(t);
+    if (t.parentId) {
+      t = byId.get(t.parentId);
+      continue;
+    }
+    if (!t.parentFrameId || listed.length > 256) throw refused();
+    const candidates = [];
+    for (const parent of listed) {
+      if (seen.has(parent.targetId) || !['page', 'iframe'].includes(parent.type)) continue;
+      const tree = await measuredTree(send, parent.targetId, deadline);
+      if (indexFrames(tree).has(t.parentFrameId)) candidates.push(parent);
+    }
+    if (candidates.length !== 1) throw refused();
+    t = candidates[0];
+  }
+  if (t?.type !== 'page' || seen.has(t.targetId)) throw refused();
+  return [t, ...path];
+}
+async function readForeignFrames(send, path, listedTargets, deadline, originReads) {
+  const frames = [],
+    ids = new Set();
+  let previous;
+  const add = (f, parentId, targetId) => {
+    if (
+      !f.loaderId ||
+      ids.has(f.id) ||
+      frames.length >= 256 ||
+      (targetId && originReads?.isUnplaced?.(targetId))
+    )
+      throw refused();
+    ids.add(f.id);
+    const measured = { ...f, parentId, targetId };
+    measured.originRead = originReads?.read(measured);
+    frames.push(measured);
+  };
+  for (const listed of path) {
+    const t = (
+      await bounded(deadline, () => send('Target.getTargetInfo', { targetId: listed.targetId }))
+    ).targetInfo;
+    if (!sameInfo(t, listed) || t.browserContextId !== path[0].browserContextId) throw refused();
+    const tree = await measuredTree(send, t.targetId, deadline),
+      f = tree.frame;
+    if (t.url !== f.url) throw refused();
+    if (previous) {
+      if (t.parentId && t.parentId !== previous.targetId) throw refused();
+      const link = bridge(previous.index, t, f);
+      for (const n of link.middle) {
+        const parent = previous.index.get(n.id).parent;
+        if (originReads?.isUnplaced?.(n.id)) throw refused();
+        for (const candidate of listedTargets) {
+          if (candidate.type !== 'iframe' || candidate.targetId === t.targetId) continue;
+          if (
+            candidate.targetId === n.id ||
+            (candidate.url === n.url &&
+              (candidate.parentId === previous.targetId || candidate.parentFrameId === parent))
+          ) {
+            const own = await measuredTree(send, candidate.targetId, deadline);
+            if (own.frame.id === n.id) throw refused();
+          }
+        }
+        add(n, parent);
+      }
+      add(f, link.parentId, t.targetId);
+    } else {
+      if (f.parentId) throw refused();
+      add(f, undefined, t.targetId);
+    }
+    previous = { targetId: t.targetId, index: indexFrames(tree) };
+  }
+  return frames;
+}
 export async function foreignPlacement(send, info, listed, deadline, originReads) {
   if (info?.type !== 'iframe') throw refused();
-  const path = [],
-    seen = new Set(),
-    byId = new Map(listed.map((t) => [t.targetId, t]));
-  let cursor = info;
-  while (cursor?.type === 'iframe') {
-    if (
-      !cursor.targetId ||
-      seen.has(cursor.targetId) ||
-      seen.size >= 32 ||
-      originReads?.isUnplaced?.(cursor.targetId)
-    )
-      throw refused();
-    seen.add(cursor.targetId);
-    path.unshift(cursor);
-    cursor = byId.get(cursor.parentId) ?? byId.get(cursor.parentFrameId);
-  }
-  if (cursor?.type !== 'page' || seen.has(cursor.targetId)) throw refused();
-  const top = cursor,
-    frames = [];
-  for (const t of [top, ...path]) {
-    const tree = await measuredTree(send, t.targetId, deadline),
-      f = tree.frame,
-      previous = frames.at(-1);
-    if (
-      t.url !== f.url ||
-      frames.some((p) => p.id === f.id) ||
-      (previous &&
-        ((t.parentFrameId && t.parentFrameId !== previous.id) ||
-          (t.parentId && t.parentId !== previous.targetId) ||
-          (f.parentId && f.parentId !== previous.id))) ||
-      (!previous && f.parentId)
-    )
-      throw refused();
-    frames.push({
-      ...f,
-      targetId: t.targetId,
-      parentId: previous?.id,
-      originRead: originReads?.read({ ...f, targetId: t.targetId }),
-    });
-  }
-  for (const f of frames) {
-    const t = (
-      await bounded(deadline, () => send('Target.getTargetInfo', { targetId: f.targetId }))
-    ).targetInfo;
-    const listed = byId.get(f.targetId);
-    if (
-      !t ||
-      t.targetId !== f.targetId ||
-      t.url !== f.url ||
-      t.type !== listed?.type ||
-      t.browserContextId !== top.browserContextId ||
-      t.browserContextId !== listed?.browserContextId ||
-      t.parentId !== listed?.parentId ||
-      t.parentFrameId !== listed?.parentFrameId
-    )
-      throw refused();
-    const now = (await measuredTree(send, t.targetId, deadline)).frame;
-    if (
-      now.id !== f.id ||
-      now.loaderId !== f.loaderId ||
-      now.url !== f.url ||
-      originReads?.isUnplaced?.(f.targetId)
-    )
-      throw refused();
-  }
-  return { top, frames };
+  const path = await foreignTargetPath(send, info, listed, deadline, originReads);
+  const first = await readForeignFrames(send, path, listed, deadline, originReads),
+    frames = await readForeignFrames(send, path, listed, deadline, originReads);
+  const identity = (f) => [
+    f.id,
+    f.parentId,
+    f.targetId,
+    f.loaderId,
+    f.url,
+    f.securityOrigin,
+    f.unreachableUrl,
+    f.originRead,
+  ];
+  if (JSON.stringify(first.map(identity)) !== JSON.stringify(frames.map(identity))) throw refused();
+  return { top: path[0], frames };
 }
 
 export function resourceOwner(events, session, p, state) {

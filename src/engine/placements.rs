@@ -40,11 +40,23 @@ impl Partition<'_> {
         else {
             return false;
         };
+        let mut owner = parent;
+        while owner.target_id.is_none() && Some(owner.facts.id.as_str()) != self.root {
+            let Some(next) = owner
+                .facts
+                .parent_id
+                .as_deref()
+                .and_then(|id| self.frames.get(id))
+            else {
+                return false;
+            };
+            owner = next;
+        }
         info.get("parentFrameId")
             .is_none_or(|id| id == &parent.facts.id)
             && info
                 .get("parentId")
-                .is_none_or(|id| id == parent.target_id.unwrap_or(&parent.facts.id))
+                .is_none_or(|id| id == owner.target_id.unwrap_or(&owner.facts.id))
             && self.ordinary_path(parent)
     }
 }

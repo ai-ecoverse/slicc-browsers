@@ -5,11 +5,18 @@ import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
 import {
+  bindReply,
   bounded,
+  deferAttachNotice,
+  firstAttachNotice,
   foreignPlacement,
+  guardedRoutes,
+  noteSession,
+  preserveReply,
+  readyAttachNotices,
+  recordedReply,
   recordRoute,
   releaseRoute,
-  retireRoute,
 } from './failed-child-placement.mjs';
 import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
@@ -631,16 +638,12 @@ async function childCommand(method, params, sid, run, catalog, options, sessions
   }
   const out = catalog.reply({ ...input, result: measured });
   if (out.action === 'refuse') denied();
-  return out.result;
+  return preserveReply(result, out.result);
 }
 
 async function guardedNotice(event, client, sessions, options, catalog) {
   if (!options.originReadFault && !options.sealedChildren.size && !options.originReads.unresolved)
     return true;
-  if (event.method === 'Target.detachedFromTarget') {
-    retireRoute(sessions, event.params.sessionId);
-    return true;
-  }
   const info = event.params.targetInfo,
     parent = event.sessionId;
   if (event.method !== 'Target.attachedToTarget' || !['page', 'iframe'].includes(info?.type))
@@ -664,7 +667,7 @@ async function guardedNotice(event, client, sessions, options, catalog) {
           : catalog?.frame({ ...f, originRead: options.originReads.read(f) })
       )
         throw Error('slicc: refused: unavailable attachment');
-      return true;
+      return firstAttachNotice(sessions, event);
     }
   ).catch(() => false);
 }
@@ -1183,8 +1186,10 @@ function emulatedGuardPlain(browser, options = {}) {
   const mixed = mixedPageAdapter(browser, options, sessions);
   const watch = (async () => {
     while (!stopped) {
-      for (const raw of client.events.slice(cursor)) {
-        cursor++;
+      const batch = client.events.slice(cursor);
+      cursor += batch.length;
+      for (const raw of [...readyAttachNotices(sessions), ...batch]) {
+        if (deferAttachNotice(sessions, raw)) continue;
         const event = await childEvent(
           mixed ? await mixed.event(raw) : raw,
           catalog,
@@ -1346,7 +1351,7 @@ function emulatedGuardPlain(browser, options = {}) {
           tabSessions.delete(event.params.sessionId);
         if (event.method !== 'Target.attachedToTarget') continue;
         const info = event.params.targetInfo;
-        sessions.set(event.params.sessionId, info.targetId);
+        if (!noteSession(sessions, event)) continue;
         if (info.type === 'tab') tabSessions.add(event.params.sessionId);
         if (event.params.waitingForDebugger) children.add(event.params.sessionId);
         if (!pages.has(info.targetId) && !pages.has(info.openerId))
@@ -1938,7 +1943,7 @@ function emulatedGuardPlain(browser, options = {}) {
     if (method === 'Target.createBrowserContext' && result?.browserContextId)
       contexts.add(result.browserContextId);
     if (method === 'Target.attachToTarget' && result?.sessionId) {
-      sessions.set(result.sessionId, params.targetId);
+      bindReply(sessions, options, params.targetId, result);
       if (!shielded.has(params.targetId)) {
         const { targetInfo } = await unguarded.send('Target.getTargetInfo', {
           targetId: params.targetId,
@@ -2097,11 +2102,8 @@ function emulatedGuardPlain(browser, options = {}) {
       !(options.forwardFrameReads ?? []).includes(method)
     )
       return scrubExtensionSecrets(result);
-    if (
-      method === 'Target.attachToTarget' &&
-      (options.originReadFault || options.sealedChildren.size || options.originReads.unresolved)
-    )
-      return releaseRoute(client, sessions, params.targetId, sessionId, result);
+    if (method === 'Target.attachToTarget' && (recordedReply(result) || guardedRoutes(options)))
+      return releaseRoute(client, sessions, params.targetId, sessionId, result, true);
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }
@@ -2439,8 +2441,10 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const mixed = mixedPageAdapter(browser, options, sessions);
   const watch = (async () => {
     while (!stopped) {
-      for (const raw of client.events.slice(cursor)) {
-        cursor++;
+      const batch = client.events.slice(cursor);
+      cursor += batch.length;
+      for (const raw of [...readyAttachNotices(sessions), ...batch]) {
+        if (deferAttachNotice(sessions, raw)) continue;
         let event = await childEvent(
           mixed ? await mixed.event(raw) : raw,
           catalog,
@@ -2640,7 +2644,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         }
         if (event.method !== 'Target.attachedToTarget') continue;
         const info = event.params.targetInfo;
-        sessions.set(event.params.sessionId, info.targetId);
+        if (!noteSession(sessions, event)) continue;
         if (event.params.waitingForDebugger) children.add(event.params.sessionId);
         const owned = pages.has(info.targetId) || pages.has(info.openerId);
         if (!owned) {
@@ -3202,7 +3206,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     if (method === 'Target.createBrowserContext' && result?.browserContextId)
       contexts.add(result.browserContextId);
     if (method === 'Target.attachToTarget' && result?.sessionId) {
-      sessions.set(result.sessionId, params.targetId);
+      bindReply(sessions, options, params.targetId, result);
       if (!shielded.has(params.targetId)) {
         const { targetInfo } = await unguarded.send('Target.getTargetInfo', {
           targetId: params.targetId,
@@ -3313,11 +3317,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       !(options.forwardFrameReads ?? []).includes(method)
     )
       return scrubExtensionSecrets(result);
-    if (
-      method === 'Target.attachToTarget' &&
-      (options.originReadFault || options.sealedChildren.size || options.originReads.unresolved)
-    )
-      return releaseRoute(client, sessions, params.targetId, sessionId, result);
+    if (method === 'Target.attachToTarget' && (recordedReply(result) || guardedRoutes(options)))
+      return releaseRoute(client, sessions, params.targetId, sessionId, result, true);
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }

@@ -2126,6 +2126,165 @@
   ],
   "rows": [
     {
+      "id": "failed-child.foreign-intermediate.measured.reply",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "method": "Target.getTargets",
+      "params": {},
+      "addressed": "foreignWithMiddle",
+      "result": {
+        "targetInfos": [
+          {
+            "targetId": "other-iframe",
+            "type": "iframe",
+            "parentFrameId": "middle",
+            "url": "https://other.test/frame",
+            "title": "public",
+            "parentId": "other-tab"
+          }
+        ]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "expect": {
+        "result": {
+          "targetInfos": [
+            {
+              "targetId": "other-iframe",
+              "type": "iframe",
+              "parentFrameId": "middle",
+              "url": "https://other.test/frame",
+              "title": "public",
+              "parentId": "other-tab"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "failed-child.foreign-intermediate.measured.event",
+      "op": "event",
+      "page": "failedChildOrdinarySibling",
+      "method": "Target.targetCreated",
+      "params": {
+        "targetInfo": {
+          "targetId": "other-iframe",
+          "type": "iframe",
+          "parentFrameId": "middle",
+          "url": "https://other.test/frame",
+          "title": "public",
+          "parentId": "other-tab"
+        }
+      },
+      "context": "foreignWithMiddle",
+      "expect": {
+        "action": "pass"
+      }
+    },
+    {
+      "id": "failed-child.foreign-intermediate.missing.reply",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "method": "Target.getTargets",
+      "params": {},
+      "addressed": "foreignWithoutMiddle",
+      "result": {
+        "targetInfos": [
+          {
+            "targetId": "other-iframe",
+            "type": "iframe",
+            "parentFrameId": "middle",
+            "url": "https://other.test/frame",
+            "title": "public",
+            "parentId": "other-tab"
+          }
+        ]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "expect": {
+        "result": {
+          "targetInfos": []
+        }
+      }
+    },
+    {
+      "id": "failed-child.foreign-intermediate.missing.event",
+      "op": "event",
+      "page": "failedChildOrdinarySibling",
+      "method": "Target.targetCreated",
+      "params": {
+        "targetInfo": {
+          "targetId": "other-iframe",
+          "type": "iframe",
+          "parentFrameId": "middle",
+          "url": "https://other.test/frame",
+          "title": "public",
+          "parentId": "other-tab"
+        }
+      },
+      "context": "foreignWithoutMiddle",
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
+      "id": "failed-child.foreign-intermediate.wrong-owner.reply",
+      "op": "reply",
+      "page": "failedChildOrdinarySibling",
+      "method": "Target.getTargets",
+      "params": {},
+      "addressed": "foreignWithMiddle",
+      "result": {
+        "targetInfos": [
+          {
+            "targetId": "other-iframe",
+            "type": "iframe",
+            "parentFrameId": "middle",
+            "url": "https://other.test/frame",
+            "title": "public",
+            "parentId": "middle"
+          }
+        ]
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false,
+        "failedChild": true
+      },
+      "expect": {
+        "result": {
+          "targetInfos": []
+        }
+      }
+    },
+    {
+      "id": "failed-child.foreign-intermediate.wrong-owner.event",
+      "op": "event",
+      "page": "failedChildOrdinarySibling",
+      "method": "Target.targetCreated",
+      "params": {
+        "targetInfo": {
+          "targetId": "other-iframe",
+          "type": "iframe",
+          "parentFrameId": "middle",
+          "url": "https://other.test/frame",
+          "title": "public",
+          "parentId": "middle"
+        }
+      },
+      "context": "foreignWithMiddle",
+      "expect": {
+        "action": "drop"
+      }
+    },
+    {
       "id": "failed-child.delivery.other-reloaded",
       "op": "reply",
       "page": "failedChildOrdinarySibling",
@@ -24780,6 +24939,100 @@
           "type": "iframe",
           "url": "about:blank",
           "parentFrameId": "top"
+        }
+      }
+    },
+    "foreignWithMiddle": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "browser",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "S",
+        "revision": "r1"
+      },
+      "captureBlanking": true,
+      "foreignPlacements": {
+        "other-iframe": {
+          "targetId": "other-iframe",
+          "revision": "r1",
+          "sessionId": "S",
+          "top": {
+            "type": "page",
+            "targetId": "other-tab",
+            "url": "https://another.test/"
+          },
+          "page": {
+            "revision": "r1",
+            "frames": [
+              {
+                "id": "other-tab",
+                "loaderId": "other-root",
+                "url": "https://another.test/",
+                "targetId": "other-tab"
+              },
+              {
+                "id": "middle",
+                "loaderId": "mid-loader",
+                "parentId": "other-tab",
+                "url": "https://another.test/embedded"
+              },
+              {
+                "id": "other-iframe",
+                "parentId": "middle",
+                "loaderId": "other-frame",
+                "url": "https://other.test/frame",
+                "targetId": "other-iframe"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "foreignWithoutMiddle": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "browser",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "frameId": "top",
+        "loaderId": "L1",
+        "sessionId": "S",
+        "revision": "r1"
+      },
+      "captureBlanking": true,
+      "foreignPlacements": {
+        "other-iframe": {
+          "targetId": "other-iframe",
+          "revision": "r1",
+          "sessionId": "S",
+          "top": {
+            "type": "page",
+            "targetId": "other-tab",
+            "url": "https://another.test/"
+          },
+          "page": {
+            "revision": "r1",
+            "frames": [
+              {
+                "id": "other-tab",
+                "loaderId": "other-root",
+                "url": "https://another.test/",
+                "targetId": "other-tab"
+              },
+              {
+                "id": "other-iframe",
+                "parentId": "middle",
+                "loaderId": "other-frame",
+                "url": "https://other.test/frame",
+                "targetId": "other-iframe"
+              }
+            ]
+          }
         }
       }
     },

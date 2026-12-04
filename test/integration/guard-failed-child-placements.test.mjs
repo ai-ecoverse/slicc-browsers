@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  beginAttach,
+  bindReply,
   bounded,
+  deferAttachNotice,
+  discardLateReply,
+  endAttach,
   foreignPlacement,
   measuredTree,
+  noteSession,
+  readyAttachNotices,
   recordRoute,
   releaseRoute,
   retireRoute,
@@ -13,6 +20,22 @@ import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
 const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
 const until = () => performance.now() + 1000;
+test('ordinary bookkeeping remains available but cannot reinstall a retired guarded reply', () => {
+  const sessions = new Map(),
+    params = { sessionId: 's', targetInfo: info },
+    e = { method: 'Target.attachedToTarget', params };
+  assert.equal(noteSession(sessions, e), true);
+  assert.equal(sessions.get('s'), 'T');
+  bindReply(sessions, {}, 'T', params);
+  retireRoute(sessions, 's');
+  assert.throws(
+    () => bindReply(sessions, { originReadFault: true }, 'T', params),
+    /slicc: refused/
+  );
+  assert.equal(noteSession(sessions, e), false);
+  assert.equal(sessions.has('s'), false);
+});
+
 test('an attachment receipt cannot transfer to another requester, document or target', async () => {
   const sessions = new Map([
     ['A', 'alpha'],
@@ -130,6 +153,326 @@ test('an attachment receipt cannot transfer to another requester, document or ta
     })
   );
   assert.equal(called, false);
+});
+
+test('a late raw reply cleans up only its own unclaimed attach', async () => {
+  const sessions = new Map([['P', 'parent']]),
+    t = beginAttach(sessions, 'P', 'T'),
+    done = [];
+  endAttach(sessions, t);
+  const client = {
+    send: async (m, p, s) => {
+      if (m === 'Target.getTargetInfo')
+        return { targetInfo: { targetId: s === 'mine' ? 'T' : 'different' } };
+      done.push([p.sessionId, s]);
+    },
+  };
+  await discardLateReply(client, sessions, t, {});
+  await discardLateReply(client, sessions, t, { sessionId: 'not-mine' });
+  await discardLateReply(client, sessions, t, { sessionId: 'mine' });
+  assert.deepEqual(done, [['mine', 'P']]);
+});
+
+test('final validation observes a backend detach even before the event pump drains it', async () => {
+  const routes = new Map([['P', 'parent']]),
+    events = [],
+    client = {
+      events,
+      send: async (m) =>
+        m === 'Target.getTargetInfo' ? { targetInfo: info } : { frameTree: { frame: root } },
+    },
+    issued = { sessionId: 'S' };
+  await recordRoute(client, routes, 'T', 'P', 'parent', issued, until(), () => issued);
+  const entered = Promise.withResolvers(),
+    resume = Promise.withResolvers();
+  const checking = releaseRoute(
+    {
+      events,
+      send: async (m) => {
+        const r = await client.send(m);
+        entered.resolve();
+        await resume.promise;
+        return r;
+      },
+    },
+    routes,
+    'T',
+    'P',
+    issued
+  );
+  await entered.promise;
+  events.push({ method: 'Target.detachedFromTarget', params: { sessionId: 'S' } });
+  resume.resolve();
+  await assert.rejects(checking, /slicc: refused/);
+  deferAttachNotice(routes, events[0]);
+  assert.equal(routes.has('S'), false);
+});
+
+test('a later matching notice cannot invalidate a pinned explicit reply or publish another reply', async () => {
+  const sessions = new Map([['P', 'parent']]),
+    sid = 'issued',
+    parent = 'P',
+    notice = {
+      method: 'Target.attachedToTarget',
+      sessionId: parent,
+      params: { sessionId: sid, targetInfo: info },
+    };
+  let replies = 0;
+  const client = {
+    send: async (m) =>
+      m === 'Target.getTargetInfo' ? { targetInfo: info } : { frameTree: { frame: root } },
+  };
+  const intent = beginAttach(sessions, parent, 'T');
+  assert.equal(deferAttachNotice(sessions, notice), true);
+  assert.equal(deferAttachNotice(sessions, notice), true);
+  const out = await recordRoute(
+    client,
+    sessions,
+    'T',
+    parent,
+    'parent',
+    { sessionId: sid },
+    until(),
+    () => {
+      replies++;
+      return { sessionId: sid };
+    },
+    info,
+    intent
+  );
+  endAttach(sessions, intent);
+  assert.deepEqual(readyAttachNotices(sessions), [notice]);
+  assert.deepEqual(readyAttachNotices(sessions), []);
+  const gate = Promise.withResolvers(),
+    entered = Promise.withResolvers();
+  const release = releaseRoute(
+    {
+      send: async (m) => {
+        const v = await client.send(m);
+        entered.resolve();
+        await gate.promise;
+        return v;
+      },
+    },
+    sessions,
+    'T',
+    parent,
+    out,
+    true
+  );
+  await entered.promise;
+  await recordRoute(client, sessions, 'T', parent, 'parent', notice.params, until(), () => true);
+  gate.resolve();
+  assert.deepEqual(await release, { sessionId: sid });
+  assert.equal(replies, 1);
+  retireRoute(sessions, sid);
+  assert.equal(deferAttachNotice(sessions, notice), true);
+  const newer = beginAttach(sessions, parent, 'T');
+  await recordRoute(
+    client,
+    sessions,
+    'T',
+    parent,
+    'parent',
+    { sessionId: sid },
+    until(),
+    () => ({ sessionId: sid }),
+    info,
+    newer
+  );
+  endAttach(sessions, newer);
+  await assert.rejects(releaseRoute(client, sessions, 'T', parent, out, true));
+});
+
+test('contradictory notice evidence never authorizes an explicit attach', async () => {
+  const sessions = new Map([['P', 'parent']]),
+    intent = beginAttach(sessions, 'P', 'T'),
+    params = { sessionId: 'issued', targetInfo: info },
+    e = { method: 'Target.attachedToTarget', sessionId: 'P', params };
+  deferAttachNotice(sessions, e);
+  deferAttachNotice(sessions, {
+    ...e,
+    params: { ...params, targetInfo: { ...info, url: 'https://different.test/' } },
+  });
+  const client = {
+    send: async (m) =>
+      m === 'Target.getTargetInfo' ? { targetInfo: info } : { frameTree: { frame: root } },
+  };
+  await assert.rejects(
+    recordRoute(
+      client,
+      sessions,
+      'T',
+      'P',
+      'parent',
+      params,
+      until(),
+      () => {
+        throw Error('unexpected publication');
+      },
+      info,
+      intent
+    ),
+    /slicc: refused/
+  );
+  endAttach(sessions, intent);
+  assert.deepEqual(readyAttachNotices(sessions), []);
+  assert.equal(sessions.has('issued'), false);
+});
+
+for (const replace of [false, true])
+  test(
+    'final validation does not reinstall a route ' +
+      (replace ? 'replaced' : 'retired') +
+      ' during its read',
+    async () => {
+      const routes = new Map([['P', 'parent']]),
+        sid = 'issued',
+        res = { sessionId: sid },
+        gate = Promise.withResolvers(),
+        entered = Promise.withResolvers();
+      const read = async (m) =>
+          m === 'Target.getTargetInfo' ? { targetInfo: info } : { frameTree: { frame: root } },
+        client = { send: read };
+      const install = () =>
+        recordRoute(client, routes, 'T', 'P', 'parent', res, until(), () => ({ sessionId: sid }));
+      const issued = await install();
+      const checking = releaseRoute(
+        {
+          send: async (m) => {
+            const r = await read(m);
+            entered.resolve();
+            await gate.promise;
+            return r;
+          },
+        },
+        routes,
+        'T',
+        'P',
+        issued
+      );
+      await entered.promise;
+      retireRoute(routes, sid);
+      if (replace) await install();
+      gate.resolve();
+      await assert.rejects(checking, /slicc: refused/);
+      assert.equal(routes.has(sid), replace);
+      if (replace) assert.deepEqual(await releaseRoute(client, routes, 'T', 'P', res), res);
+    }
+  );
+
+test('the verified parent frame may be an in-process descendant of the parent target', async () => {
+  const leaf = {
+      targetId: 'leaf-target',
+      type: 'iframe',
+      parentId: 'T',
+      parentFrameId: 'middle-frame',
+      url: 'https://leaf.test/',
+    },
+    mid = { id: 'middle-frame', parentId: 'r', loaderId: 'M', url: 'https://page.test/mid' },
+    f = { id: 'leaf-frame', parentId: mid.id, loaderId: 'C', url: leaf.url };
+  let mode = 'ordinary',
+    reads = 0;
+  const send = async (m, p, s) => {
+    if (m === 'Target.attachToTarget') return { sessionId: p.targetId };
+    if (m === 'Target.getTargetInfo') return { targetInfo: p.targetId === 'T' ? info : leaf };
+    if (m === 'Page.getFrameTree') {
+      if (s !== 'T') return { frameTree: { frame: s === 'unexpected-owner' ? mid : f } };
+      reads++;
+      const middle = {
+        frame: {
+          ...mid,
+          loaderId:
+            mode === 'no-middle-loader' ? '' : mode === 'stale' && reads > 1 ? 'moved' : 'M',
+        },
+      };
+      return {
+        frameTree: {
+          frame: root,
+          childFrames: mode === 'missing' ? [] : mode === 'ambiguous' ? [middle, middle] : [middle],
+        },
+      };
+    }
+    return {};
+  };
+  const get = () => foreignPlacement(send, leaf, [info, leaf], until());
+  const { frames } = await get();
+  assert.deepEqual(
+    frames.map((n) => [n.id, n.parentId, n.targetId]),
+    [
+      ['r', undefined, 'T'],
+      ['middle-frame', 'r', undefined],
+      ['leaf-frame', 'middle-frame', 'leaf-target'],
+    ]
+  );
+  await assert.rejects(
+    foreignPlacement(
+      send,
+      leaf,
+      [info, leaf, { targetId: 'unexpected-owner', type: 'iframe', url: mid.url, parentId: 'T' }],
+      until()
+    ),
+    /slicc: refused/
+  );
+  await assert.rejects(
+    foreignPlacement(send, leaf, [info, leaf], until(), {
+      read: () => undefined,
+      isUnplaced: (id) => id === mid.id,
+    }),
+    /slicc: refused/
+  );
+  for (mode of ['missing', 'ambiguous', 'stale', 'no-middle-loader']) {
+    reads = 0;
+    await assert.rejects(get(), /slicc: refused/);
+  }
+});
+
+test('a frame-only parent link requires one independently measured target owner', async () => {
+  const a = { ...info, targetId: 'A' },
+    b = { ...info, targetId: 'B' },
+    c = { targetId: 'C', type: 'iframe', url: 'https://child.test/', parentFrameId: 'mid' };
+  let ambiguous = false;
+  const list = [a, b, c],
+    send = async (m, p, s) => {
+      if (m === 'Target.attachToTarget') return { sessionId: p.targetId };
+      if (m === 'Target.getTargetInfo')
+        return { targetInfo: list.find((t) => t.targetId === p.targetId) };
+      if (m === 'Page.getFrameTree') {
+        const parent = s === 'C' ? 'mid' : undefined,
+          f = {
+            id: 'frame-' + s,
+            loaderId: 'doc-' + s,
+            url: s === 'C' ? c.url : info.url,
+            parentId: parent,
+          };
+        return {
+          frameTree: {
+            frame: f,
+            childFrames:
+              s === 'A' || (s === 'B' && ambiguous)
+                ? [
+                    {
+                      frame: {
+                        id: 'mid',
+                        loaderId: 'mid-doc',
+                        parentId: f.id,
+                        url: info.url + 'inside',
+                      },
+                    },
+                  ]
+                : [],
+          },
+        };
+      }
+      return {};
+    };
+  const get = () => foreignPlacement(send, c, list, until());
+  assert.deepEqual(
+    (await get()).frames.map((f) => f.id),
+    ['frame-A', 'mid', 'frame-C']
+  );
+  ambiguous = true;
+  await assert.rejects(get(), /slicc: refused/);
 });
 
 test('a foreign path rejects a changed target, absent loader, conflicting parent or uncertain intermediate frame', async () => {

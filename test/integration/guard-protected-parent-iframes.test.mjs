@@ -18,7 +18,7 @@ const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
-function nestedFake({ srcdocTarget = true, rootLoader } = {}) {
+function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling } = {}) {
   const tabs = new Map();
   const sessions = new Map();
   const connections = [];
@@ -82,6 +82,23 @@ function nestedFake({ srcdocTarget = true, rootLoader } = {}) {
     };
     tabs.set(child.targetId, child);
     parent.children = [child];
+    if (ordinarySibling) {
+      parent.frameTreeChild.loaderId = 'srcdoc-loader';
+      const s = {
+        targetId: 'sibling-' + parent.targetId,
+        parentId: parent.targetId,
+        type: 'iframe',
+        url: ordinarySibling,
+        frame: {
+          id: 'sibling-frame-' + parent.targetId,
+          parentId: parent.frame.id,
+          loaderId: 'sibling-loader',
+          url: ordinarySibling,
+        },
+      };
+      tabs.set(s.targetId, s);
+      parent.children.push(s);
+    }
     discover('Target.targetCreated', child);
     discover('Target.targetInfoChanged', child);
   };
@@ -124,11 +141,16 @@ function nestedFake({ srcdocTarget = true, rootLoader } = {}) {
       if (!tab) throw new Error('No target with given id');
       const id = `S${++next}`;
       sessions.set(id, tab.targetId);
-      emit(conn, 'Target.attachedToTarget', {
-        sessionId: id,
-        targetInfo: infoOf(tab),
-        waitingForDebugger: false,
-      });
+      emit(
+        conn,
+        'Target.attachedToTarget',
+        {
+          sessionId: id,
+          targetInfo: infoOf(tab),
+          waitingForDebugger: false,
+        },
+        sessionId
+      );
       return { sessionId: id };
     }
     if (method === 'Target.detachFromTarget') {
@@ -192,6 +214,130 @@ function nestedFake({ srcdocTarget = true, rootLoader } = {}) {
     unguarded: connect(),
   };
 }
+
+for (const workerRules of [false, true])
+  for (const order of ['reply-first', 'notice-first'])
+    test('ordinary explicit attach is independent of notice order: ' +
+      order +
+      ', worker rules=' +
+      workerRules, {
+      timeout: 7000,
+    }, async () => {
+      const browser = nestedFake({
+          rootLoader: 'top-loader',
+          ordinarySibling: 'https://sibling.test/doc',
+        }),
+        reader = browser.unguarded;
+      const create = async (url) => (await reader.send('Target.createTarget', { url })).targetId;
+      const affected = await create('https://ordinary.test/oopif-srcdoc?n=ordering'),
+        page = await create('https://requester.test/start'),
+        dest = await create('https://destination.test/index');
+      const list = (await reader.send('Target.getTargets')).targetInfos,
+        failed = list.find((t) => t.parentId === affected && t.url === 'about:srcdoc').targetId,
+        sibling = list.find((t) => t.parentId === affected && t.targetId !== failed).targetId;
+      const read = reader.send.bind(reader);
+      reader.send = async (m, p, s) => {
+        if (
+          m === 'Runtime.evaluate' &&
+          p.expression === 'self.origin' &&
+          (await read('Target.getTargetInfo', {}, s)).targetInfo.targetId === failed
+        )
+          throw Error('fixture unavailable');
+        return read(m, p, s);
+      };
+      const guard = emulatedGuard(browser, {
+        protectedOrigins: catalog.protectedOrigins,
+        workerRules,
+      });
+      try {
+        const visible = await guard.client.send('Target.getTargets', {});
+        assert.ok(
+          visible.targetInfos.some(
+            (t) => t.targetId === failed && t.url === 'https://ordinary.test'
+          )
+        );
+        for (const parentTarget of [page, sibling]) {
+          const { sessionId: parent } = await guard.client.send('Target.attachToTarget', {
+            targetId: parentTarget,
+            flatten: true,
+          });
+          const entered = Promise.withResolvers(),
+            resume = Promise.withResolvers(),
+            backend = browser.client,
+            send = backend.send,
+            push = backend.events.push;
+          let notice;
+          backend.events.push = function (ev) {
+            if (
+              ev.method === 'Target.attachedToTarget' &&
+              ev.sessionId === parent &&
+              ev.params.targetInfo.targetId === dest
+            ) {
+              notice = ev;
+              if (order === 'reply-first') return this.length;
+            }
+            return push.call(this, ev);
+          };
+          backend.send = async (m, p, s) => {
+            const answer = await send(m, p, s);
+            if (m === 'Target.attachToTarget' && s === parent && p.targetId === dest) {
+              entered.resolve();
+              if (order === 'notice-first') await resume.promise;
+            }
+            return answer;
+          };
+          try {
+            const result = guard.client.send(
+              'Target.attachToTarget',
+              { targetId: dest, flatten: true },
+              parent
+            );
+            await entered.promise;
+            if (order === 'notice-first') {
+              const stamp = order + parent;
+              push.call(backend.events, {
+                method: 'Page.loadEventFired',
+                sessionId: parent,
+                params: { timestamp: stamp },
+              });
+              await guard.client.waitEvent((ev) => ev.params?.timestamp === stamp, 1500);
+              assert.ok(
+                !guard.client.events.some(
+                  (e) =>
+                    e.method === 'Target.attachedToTarget' &&
+                    e.params.sessionId === notice.params.sessionId
+                )
+              );
+              resume.resolve();
+            }
+            assert.deepEqual(await result, { sessionId: notice.params.sessionId });
+            if (order === 'reply-first') push.call(backend.events, notice);
+            const ev = await guard.client.waitEvent(
+              (e) =>
+                e.method === 'Target.attachedToTarget' &&
+                e.params.sessionId === notice.params.sessionId,
+              1500
+            );
+            assert.equal(ev.sessionId, parent);
+            assert.equal(ev.params.targetInfo.targetId, dest);
+            assert.equal(
+              guard.client.events.filter(
+                (e) =>
+                  e.method === 'Target.attachedToTarget' &&
+                  e.params.sessionId === notice.params.sessionId
+              ).length,
+              1
+            );
+          } finally {
+            resume.resolve();
+            backend.send = send;
+            backend.events.push = push;
+          }
+        }
+      } finally {
+        await guard.stop();
+      }
+    });
 
 test('each own-origin observation rejects its opposite', () => {
   for (const vector of vectors) {

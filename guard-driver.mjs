@@ -481,6 +481,7 @@ function declaredCapabilities(value) {
 const autoAttachCaps = ['autoAttach', 'stockSetup', 'syntheticAutoAttach'];
 
 const scopedCapabilities = [
+  'sealedErrorRecovery',
   'stockSetup',
   'clientStartupScripts',
   'browserSession',

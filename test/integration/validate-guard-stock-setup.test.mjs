@@ -47,6 +47,24 @@ const broken = {
     },
     /backHidden requires an independent not-applicable witness/,
   ],
+  'a sealed recovery row without its recovery capability': [
+    (find) => {
+      row(find, 'C8.sealed-recovery.route').requires.shift();
+    },
+    /both the row and its recovery trigger must require sealedErrorRecovery/,
+  ],
+  'a sealed recovery trigger without its recovery capability': [
+    (find) => {
+      row(find, 'C8.sealed-recovery.offline').trigger[0].requires.shift();
+    },
+    /both the row and its recovery trigger must require sealedErrorRecovery/,
+  ],
+  'cookie planting gated on sealed recovery': [
+    (find) => {
+      row(find, 'C10.cookie-plant').requires.push('sealedErrorRecovery');
+    },
+    /sealedErrorRecovery only applies to sealed recovery rows/,
+  ],
   'a reference to a step no earlier step names': [
     (find) => {
       step(row(find, 'E7.init-script'), 'removeWorld').params.identifier.$result = 'later';

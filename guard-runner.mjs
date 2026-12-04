@@ -6,6 +6,7 @@ import { bfcacheRestore } from './bfcache-restore.mjs';
 import { bindingHistory } from './binding-lifecycle.mjs';
 import { clientTools } from './client-tools.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
+import { commandScope } from './command-scope.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
@@ -1452,6 +1453,7 @@ class Execution {
         'extensionWorld',
         'extensionFrame',
         'frameRead',
+        'commandScope',
         'clientTools',
         'mixedPage',
         'bfcacheRestore',
@@ -1472,6 +1474,7 @@ class Execution {
         'redirectSecret',
         'extensionFrame',
         'frameRead',
+        'commandScope',
         'clientTools',
         'mixedPage',
         'bfcacheRestore',
@@ -1583,6 +1586,7 @@ class Execution {
     }
     if (step.client) return outcome(this.exit());
     if (
+      step.commandScope ||
       step.redirectSecret ||
       step.errorPage ||
       step.historyLock ||
@@ -1777,6 +1781,8 @@ class Execution {
   }
 
   stepProbe(step, session) {
+    if (step.commandScope)
+      return outcome(commandScope(this.options.fixture, this.side, this.vars.tag));
     if (step.historyLock)
       return outcome(
         historyLock({
@@ -4099,6 +4105,18 @@ async function slotAnswers(raw, rowTimeoutMs) {
 }
 
 async function factoryClients(opts, set, job, slot, lost) {
+  if (job.vector.trigger.some((st) => st.commandScope)) {
+    const wire = {
+      transport: 'fixture',
+      events: [],
+      send: async (method) => {
+        if (method === 'Target.getTargets') return { targetInfos: [] };
+        if (method === 'Browser.getVersion') return { product: 'Fixture' };
+        throw new Error('offline route has no browser');
+      },
+    };
+    return { clients: { client: wire, unguarded: wire }, instance: wire };
+  }
   const route = {
     slot,
     variant: job.variant,

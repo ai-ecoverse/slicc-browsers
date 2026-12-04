@@ -55,7 +55,42 @@ fn is_seven_label() {
 fn the_typed_catalog_round_trips_every_field() {
     let typed = catalog();
     let raw: Value = serde_json::from_str(CATALOG).unwrap();
-    let back = strip_nulls(serde_json::to_value(&typed).unwrap());
+    let scoped: slicc_browsers::CatalogWithCommandScope =
+        serde_json::from_value(raw.clone()).unwrap();
+    let slicc_browsers::Catalog {
+        schema,
+        min_chromium_major,
+        browsers,
+        electron,
+        rank,
+        discovery,
+        seven,
+        protected_origins,
+        credential_origins,
+        refusals,
+        profiles,
+        launch,
+        platforms,
+    } = typed.clone();
+    assert_eq!(
+        scoped.catalog,
+        slicc_browsers::Catalog {
+            schema,
+            min_chromium_major,
+            browsers,
+            electron,
+            rank,
+            discovery,
+            seven,
+            protected_origins,
+            credential_origins,
+            refusals,
+            profiles,
+            launch,
+            platforms
+        }
+    );
+    let back = strip_nulls(serde_json::to_value(&scoped).unwrap());
     assert_eq!(back, raw);
     assert_eq!(typed.schema, slicc_browsers::SCHEMA);
     assert_eq!(typed.browsers[0].id, typed.rank.chrome_id);

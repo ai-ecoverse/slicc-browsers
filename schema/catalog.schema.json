@@ -22,7 +22,7 @@
     "schema": { "const": 1 },
     "minChromiumMajor": { "type": "integer", "minimum": 1 },
     "commandScope": {
-      "description": "Admission policy on every route. Exact methods and Domain.* in neverForward cannot be dispatched. Older catalogs inherit the shipped policy; custom catalogs may add refusals but cannot remove the shipped minimum. Unknown domains do not get the ordinary-page allow default.",
+      "description": "Admission policy on every route. Exact methods and Domain.* in neverForward cannot be dispatched. Older catalogs inherit the shipped policy; custom catalogs can only add refusals and narrow known domains. Unknown domains do not get the ordinary-page allow default.",
       "type": "object",
       "additionalProperties": false,
       "required": ["knownDomains", "neverForward"],

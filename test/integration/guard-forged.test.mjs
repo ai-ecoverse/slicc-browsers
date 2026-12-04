@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { summary as driverSummary, knownOrigins, result } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
+import { scopeReplay } from './fixtures/command-scope-replay.mjs';
 
 const full = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const capabilities = ['autoAttach', 'browserSession'];
@@ -78,6 +79,49 @@ test('sealed recovery skips must be undeclared and belong to a recovery row', ()
       report.forged.map((r) => r.why),
       why === null ? [] : ['skip with not-supported:sealedErrorRecovery ' + why]
     );
+  }
+});
+
+test('offline scope decisions separate policy refusals from backend outcomes', async () => {
+  const selected = {
+    ...full,
+    variants: { prompt: 0 },
+    vectors: full.vectors.filter((v) => v.id === 'E8.scope-escape'),
+  };
+  assert.equal(selected.vectors.length, 1);
+  for (const mode of [
+    'engine',
+    'refuse-browser',
+    'late-refusal',
+    'delayed',
+    'backend-error',
+    'unbound',
+    'other-session',
+    'passthrough',
+    'missing',
+  ]) {
+    const fixture = {
+      log: () => [],
+      ...(mode === 'missing' ? {} : { openCommandScopeReplay: scopeReplay(mode) }),
+    };
+    const runCase = await run(selected, {
+      clientFactory: () => assert.fail('offline vector must not connect to a browser'),
+      fixture,
+      targets,
+      capabilities: { forwardAudit: true },
+      settleScale: 0.01,
+    });
+    const [row] = runCase.results;
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    if (mode === 'missing') {
+      assert.notEqual(row.guarded, 'pass');
+      assert.match(row.why, /no offline command scope fixture/);
+      continue;
+    }
+    assert.equal(row.live, 'pass', mode);
+    const passes = ['engine', 'refuse-browser'].includes(mode);
+    assert.equal(row.guarded, passes ? 'pass' : 'fail', JSON.stringify({ mode, row }));
+    assert.equal(runCase.summary().pass, passes);
   }
 });
 

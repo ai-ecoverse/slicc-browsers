@@ -256,6 +256,8 @@ pub struct Step {
     pub history_lock: Option<String>,
     #[serde(rename = "sealedAttach", skip_serializing_if = "Option::is_none")]
     pub sealed_attach: Option<String>,
+    #[serde(rename = "commandScope", skip_serializing_if = "Option::is_none")]
+    pub command_scope: Option<bool>,
     #[serde(
         rename = "closeProtectedShape",
         skip_serializing_if = "Option::is_none"

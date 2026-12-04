@@ -28,12 +28,16 @@ type Catalog struct {
 	Discovery         Discovery         `json:"discovery"`
 	Seven             Seven             `json:"seven"`
 	ProtectedOrigins  ProtectedOrigins  `json:"protectedOrigins"`
-	CommandScope      *CommandScope     `json:"commandScope,omitempty"`
 	CredentialOrigins CredentialOrigins `json:"credentialOrigins"`
 	Refusals          map[string]string `json:"refusals,omitempty"`
 	Profiles          Profiles          `json:"profiles"`
 	Launch            Launch            `json:"launch"`
 	Platforms         Platforms         `json:"platforms"`
+}
+
+type CatalogWithCommandScope struct {
+	Catalog
+	CommandScope *CommandScope `json:"commandScope,omitempty"`
 }
 
 type CommandScope struct {

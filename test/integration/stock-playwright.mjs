@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { WebSocket, WebSocketServer } from 'ws';
+import { checkStockScope } from './stock-command-scope.mjs';
 
 export async function connectPlaywright({ client, targetId }) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
@@ -27,6 +28,7 @@ export async function connectPlaywright({ client, targetId }) {
       const { id, method, params, sessionId } = JSON.parse(bytes.toString());
       let packet;
       try {
+        checkStockScope(method);
         packet = { result: await client.send(method, params ?? {}, sessionId) };
       } catch (e) {
         refused.add(method);

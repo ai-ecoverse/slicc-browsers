@@ -138,6 +138,39 @@ fn startup_wrapper_matches_the_utf8_digest() {
 }
 
 #[test]
+fn custom_command_scope_only_tightens_the_embedded_policy() {
+    use slicc_browsers::engine::DispatchFacts;
+    let mut c: serde_json::Value = serde_json::from_str(slicc_browsers::CATALOG).unwrap();
+    for scope in [
+        None,
+        Some(json!({"neverForward":["Page.extraMethod"],"knownDomains":["Page","NotCDP"]})),
+    ] {
+        c.as_object_mut().unwrap().remove("commandScope");
+        if let Some(s) = scope.as_ref() {
+            c["commandScope"] = s.clone();
+        }
+        let e = Engine::from_catalog(&c.to_string()).unwrap();
+        for (m, want) in [
+            ("Tracing.end", false),
+            ("Target.exposeDevToolsProtocol", false),
+            ("NotCDP.extraMethod", false),
+            ("Page.enable", true),
+            ("Page.extraMethod", scope.is_none()),
+            ("Profiler.enable", scope.is_none()),
+        ] {
+            let f: DispatchFacts =
+                serde_json::from_value(json!({"method":m,"params":{},"page":{"frames":[]}}))
+                    .unwrap();
+            assert_eq!(
+                json!(e.command(&f).unwrap())["action"] == "allow",
+                want,
+                "{m}"
+            );
+        }
+    }
+}
+
+#[test]
 fn mixed_page_vectors_run_through_native_decisions() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();

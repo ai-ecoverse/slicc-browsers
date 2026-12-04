@@ -308,7 +308,15 @@ async function once(name, fixture, spki) {
       capabilities,
       parallel: width,
       variant: Object.keys(published.variants),
-      fixture: { ...fixture, openSealedTreeReplay: treeReplay(false) },
+      fixture: {
+        ...fixture,
+        openSealedTreeReplay: treeReplay(false),
+        openCommandScopeReplay: ({ forward }) => ({
+          dispatch: forward,
+          binding: (session) => ({ level: 'browser', backendSession: session }),
+          close() {},
+        }),
+      },
     });
     return { set, execution, timeouts };
   } finally {

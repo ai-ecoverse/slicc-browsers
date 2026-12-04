@@ -629,6 +629,11 @@ impl Engine {
                 reason: "storage.unscoped",
             });
         }
+        if !page.mixed() && !self.known_domain(&f.method) {
+            return Ok(Command::Refuse {
+                reason: "session.unsupported",
+            });
+        }
         if page.root_sealed() && f.method == "Fetch.disable" {
             return Ok(Command::Allow {
                 reply_filter: Some("ack"),
@@ -644,11 +649,6 @@ impl Engine {
             .client_command(&f.method, &f.params));
         }
         if !page.mixed() {
-            if !self.known_domain(&f.method) {
-                return Ok(Command::Refuse {
-                    reason: "session.unsupported",
-                });
-            }
             let reply_filter = if !page.root_sealed() {
                 None
             } else if let Some(filter) = super::sealed::metadata_filter(&f.method) {

@@ -65,7 +65,7 @@ func TestSevenWithoutPrefixesRoundTrips(t *testing.T) {
 func TestTheTypedCatalogCoversEveryField(t *testing.T) {
 	d := json.NewDecoder(bytes.NewReader(sliccbrowsers.CatalogJSON()))
 	d.DisallowUnknownFields()
-	var c sliccbrowsers.Catalog
+	var c sliccbrowsers.CatalogWithCommandScope
 	if err := d.Decode(&c); err != nil {
 		t.Fatal(err)
 	}

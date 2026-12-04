@@ -12,14 +12,21 @@ pub struct Catalog {
     pub discovery: Discovery,
     pub seven: Seven,
     pub protected_origins: ProtectedOrigins,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command_scope: Option<CommandScope>,
     pub credential_origins: CredentialOrigins,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub refusals: BTreeMap<String, String>,
     pub profiles: Profiles,
     pub launch: Launch,
     pub platforms: Platforms,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogWithCommandScope {
+    #[serde(flatten)]
+    pub catalog: Catalog,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_scope: Option<CommandScope>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

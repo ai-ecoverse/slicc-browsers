@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setImmediate as turn } from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
+import { checkStockScope } from './stock-command-scope.mjs';
 
 export async function connectPuppeteer({ client, targetId }) {
   let cursor = client.events.length;
@@ -19,7 +20,10 @@ export async function connectPuppeteer({ client, targetId }) {
         if (!closed) transport.onmessage?.(JSON.stringify({ id, sessionId, ...packet }));
       };
       Promise.resolve()
-        .then(() => client.send(method, params ?? {}, sessionId))
+        .then(() => {
+          checkStockScope(method);
+          return client.send(method, params ?? {}, sessionId);
+        })
         .then(
           (result) => reply({ result }),
           (error) => reply({ error: { code: error.cdp?.code ?? -32000, message: error.message } })

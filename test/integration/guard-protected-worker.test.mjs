@@ -1277,6 +1277,26 @@ test('paused workers resume without an origin probe, even when the observer cann
   }
 });
 
+test('a worker CI failure reports the guarded nested reply separately from its detach evidence', async () => {
+  const { assertAllPass } = await import('./protected-worker-chrome.mjs');
+  const id = 'C3.protected-worker-dedicated';
+  const subscriptions = [{ replies: [{ reply: 'error', code: -32000 }], detachObserved: false }];
+  const row = {
+    id,
+    control: 'pass',
+    guarded: 'incomplete',
+    live: 'incomplete',
+    evidence: { guarded: { workerHostSubscriptions: subscriptions } },
+  };
+  assert.throws(
+    () => assertAllPass({ results: [row] }, [id]),
+    (error) =>
+      error instanceof assert.AssertionError &&
+      error.message.includes('"workerHostSubscriptions"') &&
+      error.message.includes('"detachObserved": false')
+  );
+});
+
 test('rewrite attack helpers split browser-level vs page-session worker rows', async () => {
   const source = await readFile(new URL('./protected-worker-chrome.mjs', import.meta.url), 'utf8');
   assert.ok(source.includes('assertRewriteAttackOutcomes'));

@@ -2043,8 +2043,19 @@ class Execution {
 
   async command(step, session, phase) {
     if (!this.workerSetup) return this.cdp(step, session, phase);
-    if (step.cdp === 'Target.setAutoAttach' && step.params?.autoAttach && !session)
-      this.subscriptionStart = this.client.events.length;
+    if (step.cdp === 'Target.setAutoAttach' && step.params?.autoAttach) {
+      if (!session) this.subscriptionStart = this.client.events.length;
+      const out = await this.cdp(step, session, phase);
+      if (session && this.side === 'guarded') {
+        const code = out.error?.code;
+        (this.workerHostArms ??= []).push({
+          session,
+          reply: out.ok ? 'ok' : 'error',
+          ...(Number.isInteger(code) ? { code } : {}),
+        });
+      }
+      return out;
+    }
     if (!step.reuseSession) return this.cdp(step, session, phase);
     if (!(await this.workerPresent())) return;
     if (this.side === 'control') {
@@ -2067,6 +2078,30 @@ class Execution {
     if (out.ok || (await this.workerPresent())) return out;
   }
 
+  workerHostSubscriptionEvidence() {
+    const owner = this.workerHost?.owner ?? this.workerHostTarget;
+    if (!owner || this.side !== 'guarded') return {};
+    const sessions = new Set(
+      this.client.events
+        .slice(this.subscriptionStart)
+        .filter(
+          (e) =>
+            e.method === 'Target.attachedToTarget' &&
+            e.params?.targetInfo?.targetId === owner &&
+            e.params.sessionId
+        )
+        .map((e) => e.params.sessionId)
+    );
+    return {
+      workerHostSubscriptions: [...sessions].map((sid) => ({
+        replies: (this.workerHostArms ?? [])
+          .filter((a) => a.session === sid)
+          .map(({ session: _session, ...reply }) => reply),
+        detachObserved: this.detached(sid),
+      })),
+    };
+  }
+
   async workerPresent() {
     if (!this.workerGap && !(await outcome(this.workerHost.present())).result)
       this.workerGap = 'worker no longer independently witnessed';
@@ -2079,7 +2114,10 @@ class Execution {
     const host = (this.workerHost = await prepareWorkerHost({
       ...this.workerOptions(step),
       pin: true,
-      onCreate: (id) => this.createdTarget(id),
+      onCreate: (id) => {
+        this.createdTarget(id);
+        if (!step.frame) this.workerHostTarget = id;
+      },
     }));
     const requests = (await this.options.fixture.log()).slice(this.requestStart);
     if (
@@ -3433,6 +3471,7 @@ class Execution {
         calls: this.namedCallSummaries(),
         evidence: {
           ...(this.answerEvidence.length ? { answers: this.answerEvidence } : {}),
+          ...this.workerHostSubscriptionEvidence(),
           ...Object.fromEntries(
             Object.entries(this.calls)
               .filter(

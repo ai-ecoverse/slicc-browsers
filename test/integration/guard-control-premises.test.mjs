@@ -132,9 +132,14 @@ function workerBrowser({
       const guardedDoc = protectedOrigins.includes(new URL(worker).origin);
       const owner = target.type === 'inline' ? target.parentId : target.targetId;
       if (type === 'worker') {
-        if (guardedDoc && witness === 'withheld-listener') {
+        if (guardedDoc && ['withheld-listener', 'detached-listener'].includes(witness)) {
           assert.equal(rootSubscription.name, 'client');
           assert.ok(probes.withheld.includes(owner));
+          const publicOwner = [...sessions.values()].filter(
+            (s) => s.connection === rootSubscription && s.targetId === owner
+          );
+          assert.equal(publicOwner.length === 0, witness === 'detached-listener');
+          assert.ok(publicOwner.every((s) => !s.listening));
         } else
           assert.ok(
             [...sessions.values()].some((s) => s.targetId === owner && s.measured && s.listening)
@@ -300,10 +305,17 @@ function workerBrowser({
           session.measured &&
           connection.name === 'client' &&
           target.type === 'page' &&
-          witness === 'withheld-listener'
+          ['withheld-listener', 'detached-listener'].includes(witness)
         ) {
           probes.withheld.push(target.targetId);
-          throw Error('fixture document subscription refused');
+          if (witness === 'detached-listener') {
+            sessions.delete(sessionId);
+            connection.emit('Target.detachedFromTarget', { sessionId });
+            return {};
+          }
+          throw Object.assign(Error('fixture document subscription refused'), {
+            cdp: { code: -32000, message: 'fixture document subscription refused' },
+          });
         }
         session.listening = params.autoAttach;
         if (session.measured && params.autoAttach) {
@@ -577,6 +589,10 @@ test.describe('control premises on the worker probe rows', {
       const { row, summary } = await execute(id);
       assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
       assert.equal(row.observations.guarded.attachRefused, true, shown(row));
+      if (attachIds.includes(id))
+        assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+          { replies: [{ reply: 'ok' }], detachObserved: false },
+        ]);
       assert.equal(summary.incomplete, 0);
     });
 
@@ -659,7 +675,18 @@ test.describe('control premises on the worker probe rows', {
       assert.equal(row.observations.guarded.workerAttached, guard === 'late-delivery');
       assert.equal(row.observations.guarded.workerListed, guard === 'late-list');
       assert.ok(probes.withheld.length);
+      assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+        { replies: [{ reply: 'error', code: -32000 }], detachObserved: false },
+      ]);
+      assert.equal(row.evidence.control.workerHostSubscriptions, undefined);
     });
+  test('a detach notification is distinct from a nested setup command error', async () => {
+    const { row } = await execute(attachIds[0], { witness: 'detached-listener' });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+    assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+      { replies: [{ reply: 'ok' }], detachObserved: true },
+    ]);
+  });
   test('the in-process frame retains its own loader under the page subscription', async () => {
     const { row } = await execute('C3.protected-worker-framed', { witness: 'inline' });
     assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
@@ -712,6 +739,9 @@ test.describe('control premises on the worker probe rows', {
               : /iframe frame did not appear/
           );
         if (witness === 'missing' || witness === 'foreign-listed') {
+          assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+            { replies: [{ reply: 'ok' }], detachObserved: false },
+          ]);
           assert.match(reason, /worker target did not appear/);
           assert.equal(row.observations.guarded.workerListed, 'incomplete');
         }

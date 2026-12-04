@@ -73,6 +73,7 @@ impl Proof<'_, '_> {
     pub(super) fn root_context(&self, frame: &Placed<'_>) -> Option<bool> {
         let f = frame.facts;
         if f.parent_id.is_some()
+            || frame.class.origin.is_some()
             || Some(f.id.as_str()) != self.page.root
             || self.anchor() != self.page.root
         {
@@ -124,11 +125,7 @@ impl Proof<'_, '_> {
                 }
                 && origin.is_some_and(|o| {
                     matches!(o, "" | "null" | "://" | "about://")
-                        || blank
-                            && !self.engine.url(o)
-                            && self.engine.url_class(o).origin.is_some()
-                            && (frame.class.origin.is_none()
-                                || self.engine.url_class(o).origin == frame.class.origin)
+                        || blank && !self.engine.url(o) && self.engine.url_class(o).origin.is_some()
                 }),
         )
     }
@@ -183,6 +180,15 @@ impl Proof<'_, '_> {
             "Target.targetCreated" | "Target.targetInfoChanged" | "Target.attachedToTarget"
         );
         if sealed && metadata && !self.ordinary_event_frame(&params["targetInfo"]["targetId"], true)
+        {
+            return false;
+        }
+        if method == "Page.frameAttached"
+            && text(params, "frameId")
+                .and_then(|id| self.page.frames.get(id))
+                .is_some_and(|child| {
+                    child.facts.parent_id.as_deref() != text(params, "parentFrameId")
+                })
         {
             return false;
         }

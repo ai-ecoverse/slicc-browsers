@@ -208,6 +208,10 @@ pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> b
     {
         return false;
     }
+    let request = &f.context["request"];
+    let receipt = super::dispatch::keys(request, "sealed requestId? interceptionId?")
+        && bool_at(request, "sealed");
+    let only_request = super::dispatch::keys(&f.context, "request");
     match &f.page.frames[..] {
         [m] => {
             let p = &m.frame;
@@ -217,8 +221,8 @@ pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> b
                 && p.security_origin.is_none();
             let cdp = sealed_root
                 && !p.id.is_empty()
-                && super::dispatch::keys(&f.context, "request")
-                && super::dispatch::keys(&f.context["request"], "");
+                && only_request
+                && (super::dispatch::keys(request, "") || receipt);
             (cli || cdp)
                 && m.origin_read == super::OriginRead::Failed
                 && !m.initial_document
@@ -231,11 +235,7 @@ pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> b
                 && p.shown.is_none()
                 && p.bounds.is_none()
         }
-        [] => {
-            super::dispatch::keys(&f.context, "request")
-                && super::dispatch::keys(&f.context["request"], "sealed requestId? interceptionId?")
-                && bool_at(&f.context["request"], "sealed")
-        }
+        [] => only_request && receipt,
         _ => false,
     }
 }
@@ -252,15 +252,28 @@ pub(super) fn frame_notice(method: &str) -> bool {
     )
 }
 
-pub(super) fn notice(method: &str, raw: &Value, origin: &str) -> Option<Value> {
+pub(super) fn loading_notice(method: &str) -> bool {
+    matches!(
+        method,
+        "Page.lifecycleEvent" | "Page.frameStartedLoading" | "Page.frameStoppedLoading"
+    )
+}
+
+pub(super) fn notice(method: &str, raw: &Value, origin: &str, child: bool) -> Option<Value> {
     let mut p = json!({"frameId":text(raw, "frameId")?});
+    if child {
+        if !loading_notice(method) {
+            return None;
+        }
+        if raw["timestamp"].is_number() {
+            p["timestamp"] = raw["timestamp"].clone();
+        }
+        return Some(p);
+    }
     if let Some(loader) = text(raw, "loaderId") {
         p["loaderId"] = json!(loader);
     }
-    if matches!(
-        method,
-        "Page.lifecycleEvent" | "Page.frameStartedLoading" | "Page.frameStoppedLoading"
-    ) {
+    if loading_notice(method) {
         if let Some(name) = text(raw, "name") {
             p["name"] = json!(name);
         }

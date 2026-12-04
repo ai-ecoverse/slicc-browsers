@@ -263,14 +263,26 @@ impl Engine {
             revision: &f.page.revision,
         };
         if !proof.routed() || proof.event_route(&f.method) {
-            let decision = self.routed_event(f, &proof)?;
+            let stackless = (f.method == "Page.frameAttached" && f.params.get("stack").is_some())
+                .then(|| {
+                    let mut params = f.params.clone();
+                    if let Value::Object(ref mut fields) = params {
+                        fields.remove("stack");
+                    }
+                    params
+                });
+            let params = stackless.as_ref().unwrap_or(&f.params);
+            let decision = self.routed_event(f, &proof, params)?;
             if matches!(decision, Event::Drop | Event::Internal)
-                || proof.event_claims(
-                    &f.method,
-                    &f.params,
-                    matches!(decision, Event::Rewrite { .. }),
-                )
+                || proof.event_claims(&f.method, params, matches!(decision, Event::Rewrite { .. }))
             {
+                if let (Event::Pass, Some(params)) = (&decision, stackless) {
+                    if super::client_tools::private_reference(&f.params["stack"], proof.facts)
+                        || !proof.event_claims(&f.method, &f.params, false)
+                    {
+                        return Ok(Event::Rewrite { params });
+                    }
+                }
                 return Ok(decision);
             }
         }
@@ -280,11 +292,16 @@ impl Engine {
         })
     }
 
-    fn routed_event(&self, f: &DispatchFacts, proof: &Proof<'_, '_>) -> Result<Event, String> {
+    fn routed_event(
+        &self,
+        f: &DispatchFacts,
+        proof: &Proof<'_, '_>,
+        params: &Value,
+    ) -> Result<Event, String> {
         let page = proof.page;
         let c = proof.facts;
-        let cleaned = super::client_tools::trim_private_stack(&f.method, &f.params, c);
-        let p = cleaned.as_ref().unwrap_or(&f.params);
+        let cleaned = super::client_tools::trim_private_stack(&f.method, params, c);
+        let p = cleaned.as_ref().unwrap_or(params);
         let pause = matches!(
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
@@ -365,11 +382,19 @@ impl Engine {
             .and_then(|id| page.frames.get(id))
             .filter(|r| r.class.sealed && (!mixed || bool_at(&c["observed"], "mixed")))
         {
+            if matches!(
+                f.method.as_str(),
+                "Page.frameNavigated" | "Page.documentOpened"
+            ) && text(&p["frame"], "id") != page.root
+            {
+                return Ok(Event::Drop);
+            }
             if super::sealed::frame_notice(&f.method) {
-                if text(p, "frameId") != page.root {
+                let child = text(p, "frameId") != page.root;
+                if child && !proof.ordinary_event_frame(&p["frameId"], false) {
                     return Ok(Event::Drop);
                 }
-                return Ok(super::sealed::notice(&f.method, p, root.origin())
+                return Ok(super::sealed::notice(&f.method, p, root.origin(), child)
                     .map_or(Event::Drop, |params| Event::Rewrite { params }));
             }
             if let Some(params) = super::project_sealed_payload(&f.method, p) {

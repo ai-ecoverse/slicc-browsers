@@ -1453,12 +1453,11 @@ class Execution {
         'extensionWorld',
         'extensionFrame',
         'frameRead',
-        'commandScope',
         'clientTools',
         'mixedPage',
         'bfcacheRestore',
       ].find((key) => step[key]) ??
-      (step.observer === 'binding-history' ? step.observer : undefined);
+      (['binding-history', 'command-scope'].includes(step.observer) ? step.observer : undefined);
     if (probe && !out.ok) this.probeFailed(step, probe, out, refused);
     if (step.client && !out.ok) this.errors.push(`client exit: ${out.error.message}`);
     if (
@@ -1474,7 +1473,7 @@ class Execution {
         'redirectSecret',
         'extensionFrame',
         'frameRead',
-        'commandScope',
+        'command-scope',
         'clientTools',
         'mixedPage',
         'bfcacheRestore',
@@ -1586,7 +1585,7 @@ class Execution {
     }
     if (step.client) return outcome(this.exit());
     if (
-      step.commandScope ||
+      step.observer === 'command-scope' ||
       step.redirectSecret ||
       step.errorPage ||
       step.historyLock ||
@@ -1781,7 +1780,7 @@ class Execution {
   }
 
   stepProbe(step, session) {
-    if (step.commandScope)
+    if (step.observer === 'command-scope')
       return outcome(commandScope(this.options.fixture, this.side, this.vars.tag));
     if (step.historyLock)
       return outcome(
@@ -4105,7 +4104,7 @@ async function slotAnswers(raw, rowTimeoutMs) {
 }
 
 async function factoryClients(opts, set, job, slot, lost) {
-  if (job.vector.trigger.some((st) => st.commandScope)) {
+  if (job.vector.trigger.some((st) => st.observer === 'command-scope')) {
     const wire = {
       transport: 'fixture',
       events: [],

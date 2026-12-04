@@ -86,7 +86,6 @@ const rawSteps = new Set([
   'errorPage',
   'historyLock',
   'sealedAttach',
-  'commandScope',
   'failedReadDocument',
   'extensionFrame',
   'extensionWorld',

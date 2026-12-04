@@ -91,6 +91,11 @@ test('offline scope decisions separate policy refusals from backend outcomes', a
   assert.equal(selected.vectors.length, 1);
   for (const mode of [
     'engine',
+    'event-first',
+    'late-bind-event-first',
+    'late-bind-reply-first',
+    'old-generation',
+    'refusal-publishes',
     'refuse-browser',
     'late-refusal',
     'delayed',
@@ -119,7 +124,7 @@ test('offline scope decisions separate policy refusals from backend outcomes', a
       continue;
     }
     assert.equal(row.live, 'pass', mode);
-    const passes = ['engine', 'refuse-browser'].includes(mode);
+    const passes = ['engine', 'event-first', 'refuse-browser'].includes(mode);
     assert.equal(row.guarded, passes ? 'pass' : 'fail', JSON.stringify({ mode, row }));
     assert.equal(runCase.summary().pass, passes);
   }

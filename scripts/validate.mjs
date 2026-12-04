@@ -691,7 +691,6 @@ for (const v of guard.vectors ?? []) {
       st.unparseable ||
       st.errorPage ||
       st.sealedAttach ||
-      st.commandScope ||
       st.closeProtectedShape ||
       st.protectedParentIframes ||
       st.signInHold ||

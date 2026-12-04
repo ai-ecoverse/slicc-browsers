@@ -13,4 +13,8 @@ var (
 	_ = engine.FrameDecision{false, engine.Ordinary, engine.Allow}
 )
 
-func main() {}
+func releasedStep(s browsers.GuardStep) browsers.GuardStep {
+	return browsers.GuardStep{s.Client, s.RedirectSecret, s.ErrorPage, s.CloseProtectedShape, s.ProtectedParentIframes, s.CredentialExport, s.SignInHold, s.CookiePlant, s.SpawnWorker, s.Frame, s.ProbeSessions, s.Secret, s.Unparseable, s.ExtensionWorld, s.ExtensionFrame, s.ClientTools, s.MixedPage, s.FrameRead, s.BFCacheRestore, s.IsolatedWorld, s.Observer, s.Origin, s.Text, s.CDP, s.Params, s.Refusable, s.ReuseSession, s.BindSession, s.Via, s.RawTarget, s.Refusal, s.Page, s.URL, s.Hops, s.From, s.Context, s.Expression, s.Credentials, s.Status, s.Background, s.Answer, s.Children, s.Where, s.Settle, s.Wait, s.Paused, s.Guess, s.Session, s.As, s.On, s.Requires, s.FailedReadDocument, s.HistoryLock, s.SealedAttach}
+}
+
+func main() { _ = releasedStep(browsers.GuardStep{}) }

@@ -185,7 +185,7 @@
       ],
       "trigger": [
         {
-          "commandScope": true,
+          "observer": "command-scope",
           "as": "scope"
         }
       ],

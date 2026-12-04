@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, X509Certificate } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { inertScopePeer } from '../../command-scope.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
@@ -311,11 +312,7 @@ async function once(name, fixture, spki) {
       fixture: {
         ...fixture,
         openSealedTreeReplay: treeReplay(false),
-        openCommandScopeReplay: ({ forward }) => ({
-          dispatch: forward,
-          binding: (session) => ({ level: 'browser', backendSession: session }),
-          close() {},
-        }),
+        openCommandScopeReplay: inertScopePeer,
       },
     });
     return { set, execution, timeouts };

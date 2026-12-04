@@ -1,7 +1,8 @@
 import { engine } from '../../../engine.mjs';
 
 export function scopeReplay(mode = 'engine') {
-  return ({ routes, destinations, forward }) => {
+  return ({ routes, destinations, forward, publish }) => {
+    const bindings = new Map();
     const policy = engine();
     const levels = new Map(Object.entries(routes).map(([level, id]) => [id, level]));
     const stamp = { connectionId: 'fixture', revision: 'current', generation: 1 };
@@ -36,6 +37,14 @@ export function scopeReplay(mode = 'engine') {
           addressed,
         });
         if (
+          mode === 'refusal-publishes' &&
+          method === 'Target.attachToBrowserTarget' &&
+          level === 'browser'
+        ) {
+          publish({ kind: 'event', id: packet.id, session: 'unregistered', generation: 1 });
+          throw new Error('slicc: refused: fixture browser route');
+        }
+        if (
           mode === 'refuse-browser' &&
           method === 'Target.attachToBrowserTarget' &&
           level === 'browser'
@@ -48,17 +57,34 @@ export function scopeReplay(mode = 'engine') {
           if (mode !== 'passthrough') throw new Error(policy.refusal(decision.reason));
         }
         const out = forward(packet);
-        if (out.session)
-          levels.set(
-            out.session,
-            method === 'Target.attachToBrowserTarget' && mode !== 'unbound' ? 'browser' : 'page'
-          );
+        if (out.session) {
+          const browser = method === 'Target.attachToBrowserTarget';
+          const { session, generation } = out;
+          const bind = () => {
+            const boundLevel = browser && mode !== 'unbound' ? 'browser' : 'page';
+            levels.set(session, boundLevel);
+            bindings.set(session, {
+              clientSession: session,
+              generation,
+              level: boundLevel,
+              backendSession: browser && mode === 'other-session' ? 'another' : session,
+              backendGeneration: browser && mode === 'old-generation' ? generation + 1 : generation,
+            });
+          };
+          const deliver = (kind) => publish({ kind, id: packet.id, session, generation });
+          const ordered = mode.includes('event-first') ? ['event', 'reply'] : ['reply', 'event'];
+          if (browser && mode.startsWith('late-bind-')) {
+            deliver(ordered[0]);
+            bind();
+            deliver(ordered[1]);
+          } else {
+            bind();
+            for (const kind of ordered) deliver(kind);
+          }
+        }
         return out;
       },
-      binding: (session) => ({
-        level: levels.get(session),
-        backendSession: mode === 'other-session' ? 'another' : session,
-      }),
+      binding: (session) => bindings.get(session),
       close() {
         late?.();
       },

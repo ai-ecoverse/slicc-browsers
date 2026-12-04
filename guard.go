@@ -272,7 +272,6 @@ type GuardStep struct {
 	FailedReadDocument     string          `json:"failedReadDocument,omitempty"`
 	HistoryLock            string          `json:"historyLock,omitempty"`
 	SealedAttach           string          `json:"sealedAttach,omitempty"`
-	CommandScope           bool            `json:"commandScope,omitempty"`
 }
 
 type GuardWhere struct {

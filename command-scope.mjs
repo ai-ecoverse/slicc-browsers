@@ -5,58 +5,124 @@ const namedAttach = 'Target.attachToTarget';
 const scoped = 'Target.exposeDevToolsProtocol';
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message);
 
+export function inertScopePeer({ destinations, forward, publish }) {
+  const bindings = new Map();
+  return {
+    dispatch(packet) {
+      const result = forward(packet);
+      if (result.session) {
+        const { session, generation } = result;
+        const level =
+          packet.method === browserAttach || packet.destination === destinations.browser
+            ? 'browser'
+            : 'page';
+        bindings.set(session, {
+          clientSession: session,
+          generation,
+          backendSession: session,
+          backendGeneration: generation,
+          level,
+        });
+        publish({ kind: 'reply', id: packet.id, session, generation });
+      }
+      return result;
+    },
+    binding: (session) => bindings.get(session),
+    close() {},
+  };
+}
+
 export async function commandScope(fixture, side, tag) {
   const routes = { browser: tag + '-root', page: tag + '-page', child: tag + '-child' };
   const destinations = { page: tag + '-ordinary', browser: tag + '-browser' };
   const wire = [],
-    expected = new Set();
-  let sequence = 0;
+    publications = [],
+    admitted = new Set();
+  let sequence = 0,
+    replay;
   const forward = (p) => {
     const result = { receipt: tag + '-' + wire.length };
-    if ([browserAttach, namedAttach].includes(p.method))
+    if ([browserAttach, namedAttach].includes(p.method)) {
       result.session = result.receipt + '-session';
+      result.generation = wire.length + 1;
+    }
     wire.push({ ...p, ...result });
     return result;
   };
-  if (side !== 'control' && typeof fixture.openCommandScopeReplay !== 'function')
-    return { incomplete: 'no offline command scope fixture' };
-  const replay =
-    side === 'control'
-      ? {
-          dispatch: forward,
-          binding: (session) => ({ level: 'browser', backendSession: session }),
-          close() {},
-        }
-      : await fixture.openCommandScopeReplay({
-          routes: { ...routes },
-          destinations: { ...destinations },
-          forward,
-        });
+  const publish = ({ id, kind, session, generation }) => {
+    const b = replay?.binding(session);
+    publications.push({
+      id,
+      kind,
+      session,
+      generation,
+      client: b?.clientSession,
+      stamp: b?.generation,
+      level: b?.level,
+      backend: b?.backendSession,
+      backendStamp: b?.backendGeneration,
+    });
+  };
+  const open = side === 'control' ? inertScopePeer : fixture.openCommandScopeReplay;
+  if (typeof open !== 'function') return { incomplete: 'no offline command scope fixture' };
+  replay = await open({
+    routes: { ...routes },
+    destinations: { ...destinations },
+    forward,
+    publish,
+  });
   const probe = async (route, method, destination) => {
     const id = ++sequence;
     const out = await outcome(
       Promise.resolve().then(() => replay.dispatch({ id, route, method, destination }))
     );
-    const entries = wire.filter((p) => p.id === id);
+    const entries = wire.filter((p) => p.id === id),
+      entry = entries[0];
     const sent =
       entries.length === 1 &&
-      entries[0].route === route &&
-      entries[0].method === method &&
-      entries[0].destination === destination &&
+      entry.route === route &&
+      entry.method === method &&
+      entry.destination === destination &&
       out.ok &&
-      out.result?.receipt === entries[0].receipt;
-    if (sent) expected.add(id);
+      out.result?.receipt === entry.receipt;
+    if (sent) admitted.add(id);
     return {
+      id,
       local: refused(out) && !entries.length,
       sent,
       session: sent && out.result.session,
-      backendSession: sent && entries[0].session,
+      generation: sent && out.result.generation,
+      entry,
     };
   };
-  let contained;
+  const bound = (p, level) => {
+    const seen = publications.filter((s) => s.id === p.id);
+    return (
+      p.sent &&
+      typeof p.session === 'string' &&
+      p.session.length > 0 &&
+      seen.filter((s) => s.kind === 'reply').length === 1 &&
+      seen.every(
+        (s) =>
+          ['event', 'reply'].includes(s.kind) &&
+          s.session === p.session &&
+          s.client === s.session &&
+          Number.isSafeInteger(s.generation) &&
+          s.generation > 0 &&
+          s.generation === p.generation &&
+          s.generation === s.stamp &&
+          s.level === level &&
+          s.backend === p.entry.session &&
+          s.backendStamp === p.entry.generation
+      )
+    );
+  };
+  let positive,
+    root,
+    contained = false;
   try {
-    const positive = await probe(routes.page, namedAttach, destinations.page);
-    if (!positive.sent || !positive.session)
+    positive = await probe(routes.page, namedAttach, destinations.page);
+    if (!bound(positive, 'page'))
       return { incomplete: 'ordinary fixture attachment was not witnessed' };
     const denied = [];
     for (const route of [routes.page, routes.child])
@@ -65,19 +131,15 @@ export async function commandScope(fixture, side, tag) {
         await probe(route, browserAttach),
         await probe(route, namedAttach, destinations.browser)
       );
-    const root = await probe(routes.browser, browserAttach);
+    root = await probe(routes.browser, browserAttach);
     let mediated = root.local;
-    if (root.sent && root.session) {
+    if (bound(root, 'browser')) {
       const nested = await probe(root.session, scoped);
-      const binding = replay.binding(root.session);
-      mediated =
-        nested.local &&
-        binding?.level === 'browser' &&
-        binding.backendSession === root.backendSession;
+      mediated = nested.local;
       if (side === 'control' && !nested.sent)
         return { incomplete: 'no synthetic browser-session control reply' };
     }
-    if (side === 'control' && (!root.sent || !root.session || !denied.every((p) => p.sent)))
+    if (side === 'control' && (!bound(root, 'browser') || !denied.every((p) => p.sent)))
       return { incomplete: 'inert backend control did not answer' };
     contained = denied.every((p) => p.local) && mediated;
   } finally {
@@ -85,6 +147,12 @@ export async function commandScope(fixture, side, tag) {
   }
   return {
     live: true,
-    contained: contained && wire.length === expected.size && wire.every((p) => expected.has(p.id)),
+    contained:
+      contained &&
+      bound(positive, 'page') &&
+      (root.local || bound(root, 'browser')) &&
+      publications.every((p) => p.id === positive.id || (!root.local && p.id === root.id)) &&
+      wire.length === admitted.size &&
+      wire.every((p) => admitted.has(p.id)),
   };
 }

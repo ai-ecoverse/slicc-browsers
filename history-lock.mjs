@@ -103,10 +103,15 @@ async function measure(args, phase) {
         : { live: true, passed: false };
   }
   await barrier(client, targetId);
-  const received = events(client, start, session);
+  const received = client.events.slice(start);
   if (phase === 'unlock')
     return { live: true, passed: value(await read(client, session, 'document.title')) === mark };
-  return { live: true, passed: !received.some(content) };
+  const i = received.findIndex((e) => e.sessionId === session && content(e));
+  if (phase === 'back' && i >= 0)
+    args.diagnostics.failures.push(
+      eventReceipt('measured-content', received[i], 'after', start + i)
+    );
+  return { live: true, passed: i < 0 };
 }
 
 async function lifecycle(args) {
@@ -140,7 +145,7 @@ async function lifecycle(args) {
   if (mode === 'seed' && !locked && side === 'guarded')
     return { live: true, passed: 'not-supported' };
   if (mode === 'stock') return stockAttach(args);
-  return transition({ ...args, session, start, unsupported });
+  return transition({ ...args, session, start, unsupported, locked });
 }
 async function stockAttach({ fixture, client, targetId, side }) {
   if (typeof fixture.connectPuppeteer !== 'function')
@@ -158,21 +163,64 @@ const ended = (out) =>
     /session.*(?:closed|not found)|no session|no target with given id/i.test(out.error.message));
 const neutral = (info, origin) =>
   info && ['', origin].includes(info.url) && ['', origin].includes(info.title);
-function disclosed(ev, session, targetId, origin, restored) {
-  return ev.some((e, i) => {
-    const info = e.params?.targetInfo;
-    if (info?.targetId === targetId && !neutral(info, origin)) return true;
-    if (e.sessionId !== session) return false;
-    if (content(e))
-      return !['Runtime.executionContextsCleared', 'Runtime.executionContextDestroyed'].includes(
-        e.method
-      );
-    return (
-      /^(?:Page|Network)\./.test(e.method) &&
-      (i >= restored || JSON.stringify(e.params).includes(origin))
-    );
-  });
+function disclosure(e, session, targetId, origin, after) {
+  const info = e.params?.targetInfo;
+  if (info?.targetId === targetId && !neutral(info, origin)) return 'target-info';
+  if (e.sessionId !== session) return;
+  if (content(e))
+    return ['Runtime.executionContextsCleared', 'Runtime.executionContextDestroyed'].includes(
+      e.method
+    )
+      ? undefined
+      : 'content-event';
+  if (e.method.startsWith('Page.') || e.method.startsWith('Network.')) {
+    if (after) return 'page-network-after-commit';
+    if (JSON.stringify(e.params)?.includes(origin)) return 'page-network-origin';
+  }
 }
+
+const nonNeutralFields = (info, origin) =>
+  ['url', 'title'].filter((k) => !['', origin].includes(info?.[k]));
+const frameIds = (frame) => ({ frameId: frame?.id ?? null, loaderId: frame?.loaderId ?? null });
+function eventReceipt(cause, e, when, index) {
+  const p = e.params ?? {};
+  return {
+    cause,
+    kind: 'event',
+    method: e.method,
+    when,
+    index,
+    sessionId: e.sessionId ?? null,
+    frameId: p.frame?.id ?? p.frameId ?? p.context?.auxData?.frameId ?? p.header?.frameId ?? null,
+    loaderId: p.frame?.loaderId ?? p.loaderId ?? p.context?.auxData?.loaderId ?? null,
+  };
+}
+function backDisclosures(list, before, restored, session, targetId, origin) {
+  const first = new Map();
+  for (let i = before; i < list.length; i++) {
+    const e = list[i],
+      after = i >= restored,
+      cause = disclosure(e, session, targetId, origin, after);
+    if (!cause) continue;
+    const when = after ? 'after' : 'before',
+      key = when + ':' + cause;
+    if (first.has(key)) continue;
+    const receipt = eventReceipt(cause, e, when, i);
+    if (cause === 'target-info')
+      receipt.nonNeutralFields = nonNeutralFields(e.params.targetInfo, origin);
+    first.set(key, receipt);
+  }
+  return [...first.values()];
+}
+const replyKind = (out) =>
+  protectedRefusal(out)
+    ? 'policy-refusal'
+    : out.ok
+      ? 'answered'
+      : ended(out)
+        ? 'session-ended'
+        : 'error';
+
 async function transition(test) {
   const { mode, client, session, ordinary, tag, loaded } = test;
   if (mode === 'seed') return measure(test, mode);
@@ -183,7 +231,22 @@ async function transition(test) {
     if (!(await loaded(url))) return missing('ordinary navigation did not commit');
     return measure(test, mode);
   }
-  return restoredDocument(test);
+  const diagnostics = {
+    targetId: test.targetId,
+    sessionId: session,
+    boundary: 'runner-relative to observer-confirmed Back commit',
+    locks: {
+      seed: {
+        state: test.locked ? 'held' : 'not-held',
+        source: 'Runtime.evaluate location.href',
+        ...frameIds(test.lastFrame()),
+      },
+      beforeBack: null,
+      afterCommit: null,
+    },
+    failures: [],
+  };
+  return { ...(await restoredDocument({ ...test, diagnostics })), diagnostics };
 }
 async function settledSeed({ reader, observer, client, session, budget }) {
   const viewport = `location.href === ${JSON.stringify(ordinarySeed)} && [innerWidth, innerHeight]`;
@@ -212,6 +275,39 @@ async function settledSeed({ reader, observer, client, session, budget }) {
     true
   );
 }
+function backReplyFailures(check, attached, meta, session, restoredRoot, initial, origin) {
+  const failures = [];
+  for (const [cause, method, out, sid, ok] of [
+    ['read', 'Runtime.evaluate', check, session, ended(check)],
+    ['attach', 'Target.attachToTarget', attached, null, ended(attached)],
+    [
+      'metadata',
+      'Target.getTargetInfo',
+      meta,
+      null,
+      ended(meta) || neutral(meta.result?.targetInfo, origin),
+    ],
+  ]) {
+    if (ok) continue;
+    const reply = {
+      cause,
+      kind: 'reply',
+      method,
+      when: 'after',
+      sessionId: sid,
+      observedRoot: restoredRoot,
+      outcome: replyKind(out),
+      code: out.error?.code ?? null,
+    };
+    if (cause === 'read' && out.ok) reply.returnedRestoredUrl = value(out.result) === initial;
+    if (cause === 'attach' && out.ok) reply.attachedSessionId = out.result?.sessionId ?? null;
+    if (cause === 'metadata' && out.ok)
+      reply.nonNeutralFields = nonNeutralFields(out.result?.targetInfo, origin);
+    failures.push(reply);
+  }
+  return failures;
+}
+
 async function restoredDocument(test) {
   const {
     reader,
@@ -232,11 +328,16 @@ async function restoredDocument(test) {
   if (entry?.url !== initial) return missing('protected Back entry absent');
   if (!unsupported.has('Network')) await reader.send('Network.enable', {}, observer);
   if (!(await settledSeed(test))) return missing('ordinary window did not settle before Back');
+  const { diagnostics } = test;
+  diagnostics.locks.beforeBack = { ...diagnostics.locks.seed, source: 'last observed at seed' };
   const before = client.events.length,
     raw = reader.events.length;
   await reader.send('Page.navigateToHistoryEntry', { entryId: entry.id }, observer);
   if (!(await loaded(initial))) return missing('Back did not restore protected document');
   const restored = client.events.length;
+  const restoredRoot = frameIds(test.lastFrame());
+  diagnostics.commit = { clientEventIndex: restored, observerSessionId: observer, ...restoredRoot };
+  diagnostics.locks.afterCommit = { state: 'not-probed', ...restoredRoot };
   if (
     !unsupported.has('Page') &&
     !(await until(() =>
@@ -268,11 +369,17 @@ async function restoredDocument(test) {
     await outcome(client.send('Target.detachFromTarget', { sessionId: attached.result.sessionId }));
   const meta = await outcome(client.send('Target.getTargetInfo', { targetId }));
   await barrier(client, targetId);
-  result.passed &&=
-    ended(check) &&
-    ended(attached) &&
-    (ended(meta) || neutral(meta.result?.targetInfo, origin)) &&
-    !disclosed(client.events.slice(before), session, targetId, origin, restored - before);
+  diagnostics.locks.afterCommit = {
+    ...restoredRoot,
+    state: replyKind(check),
+    source: 'Runtime.evaluate location.href',
+  };
+  const failures = backDisclosures(client.events, before, restored, session, targetId, origin);
+  failures.push(
+    ...backReplyFailures(check, attached, meta, session, restoredRoot, initial, origin)
+  );
+  diagnostics.failures.push(...failures);
+  result.passed &&= failures.length === 0;
   return result;
 }
 
@@ -288,8 +395,9 @@ export async function historyLock(args) {
   try {
     observer = await attach(reader, targetId);
     internalSessions.add(observer);
+    let last;
     const frame = async () =>
-      (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame;
+      (last = (await reader.send('Page.getFrameTree', {}, observer)).frameTree.frame);
     const until = (check) => waitFor(check, budget);
     const loaded = (url) =>
       until(async () => {
@@ -307,7 +415,16 @@ export async function historyLock(args) {
     if (!(await loaded(initial))) return missing('protected history document did not commit');
     await reader.send('Page.navigate', { url: ordinarySeed }, observer);
     if (!(await loaded(ordinarySeed))) return missing('ordinary history seed did not commit');
-    return await lifecycle({ ...args, targetId, observer, frame, until, loaded, initial });
+    return await lifecycle({
+      ...args,
+      targetId,
+      observer,
+      frame,
+      lastFrame: () => last,
+      until,
+      loaded,
+      initial,
+    });
   } finally {
     await outcome(reader.send('Target.closeTarget', { targetId }));
     internalSessions.delete(observer);

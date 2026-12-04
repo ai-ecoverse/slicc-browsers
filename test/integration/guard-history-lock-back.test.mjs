@@ -13,6 +13,7 @@ async function row(scenario) {
   const browser = chrome();
   const reader = browser.connect();
   const client = quarantining(browser, {
+    historyLock: scenario === 'held seed',
     pageEvent: (clean, event) =>
       browser.tabOf(event.sessionId)?.url.startsWith(seven) ? [] : clean,
   });
@@ -22,6 +23,33 @@ async function row(scenario) {
   let windowReady;
   const send = client.send;
   client.send = async (method, params, session) => {
+    const tab = browser.tabOf(guardedSession);
+    if (tab?.url.startsWith(seven)) {
+      if (
+        session === guardedSession &&
+        method === 'Runtime.evaluate' &&
+        params.expression === 'location.href'
+      ) {
+        if (scenario === 'read') return { result: { value: tab.url } };
+        if (scenario === 'session gone') throw new Error('Session not found');
+        if (scenario === 'read error')
+          throw Object.assign(new Error(), { cdp: { code: -32603, message: 'internal' } });
+      }
+      if (
+        params?.targetId === tab.targetId &&
+        scenario === 'attach' &&
+        method === 'Target.attachToTarget'
+      )
+        return client.raw(method, params, session);
+      if (
+        params?.targetId === tab.targetId &&
+        scenario === 'metadata' &&
+        method === 'Target.getTargetInfo'
+      )
+        return {
+          targetInfo: { targetId: tab.targetId, url: seven, title: 'private fixture title' },
+        };
+    }
     const reply = await send(method, params, session);
     if (
       method === 'Target.attachToTarget' &&
@@ -38,7 +66,18 @@ async function row(scenario) {
     if (tab !== browser.tabOf(guardedSession) || !tab.url.startsWith(seven)) return;
     if (scenario === 'early content') deliver(css, {});
     if (scenario === 'early origin')
-      deliver('Network.requestWillBeSent', { request: { url: tab.url } });
+      deliver('Network.requestWillBeSent', {
+        frameId: tab.frame.id,
+        loaderId: tab.frame.loaderId,
+        request: { url: tab.url },
+      });
+    if (scenario === 'target info')
+      client.events.push({
+        method: 'Target.targetInfoChanged',
+        params: {
+          targetInfo: { targetId: tab.targetId, url: seven, title: 'private fixture title' },
+        },
+      });
   });
   const raw = reader.send;
   reader.send = async (method, params, session) => {
@@ -78,6 +117,8 @@ async function row(scenario) {
           sessionId: session,
         });
         if (guarded && scenario === 'late content') deliver(css, {});
+        if (guarded && scenario === 'late network')
+          deliver('Network.loadingFinished', { requestId: 'fixture' });
         return {};
       }
     }
@@ -105,15 +146,71 @@ test('the ordinary window resizes and delivers two parameterless CSS events befo
   assert.equal(result.guarded, 'pass', JSON.stringify(result));
 });
 
-for (const scenario of ['early content', 'early origin', 'late content'])
-  test(`Back still fails for ${scenario}`, async () => {
+for (const [scenario, causes, method, when] of [
+  ['early content', ['content-event'], css, 'before'],
+  ['early origin', ['page-network-origin'], 'Network.requestWillBeSent', 'before'],
+  ['late content', ['measured-content', 'content-event'], css, 'after'],
+  ['late network', ['page-network-after-commit'], 'Network.loadingFinished', 'after'],
+  ['target info', ['target-info'], 'Target.targetInfoChanged', 'before'],
+  ['read', ['read'], 'Runtime.evaluate', 'after'],
+  ['read error', ['read'], 'Runtime.evaluate', 'after'],
+  ['attach', ['attach'], 'Target.attachToTarget', 'after'],
+  ['metadata', ['metadata'], 'Target.getTargetInfo', 'after'],
+  ['session gone', [], null, null],
+  ['held seed', [], null, null],
+])
+  test('Back evidence: ' + scenario, async () => {
     const { result, trace } = await row(scenario);
-    assert.deepEqual(trace, [
-      'Page.frameStartedLoading',
-      scenario === 'early origin' ? 'Network.requestWillBeSent' : css,
-    ]);
     assert.equal(result.live, 'pass', JSON.stringify(result));
-    assert.equal(result.guarded, 'fail', JSON.stringify(result));
+    if (['early content', 'early origin', 'late content', 'late network'].includes(scenario))
+      assert.deepEqual(trace, ['Page.frameStartedLoading', method]);
+    const d = result.evidence.guarded.history;
+    assert.equal(result.guarded, causes.length ? 'fail' : 'pass', JSON.stringify(result));
+    assert.deepEqual(
+      d.failures.map((f) => f.cause),
+      causes
+    );
+    assert.equal(d.locks.seed.state, scenario === 'held seed' ? 'held' : 'not-held');
+    assert.deepEqual(d.locks.beforeBack, { ...d.locks.seed, source: 'last observed at seed' });
+    assert.equal(
+      d.locks.afterCommit.state,
+      scenario === 'session gone'
+        ? 'session-ended'
+        : scenario === 'read'
+          ? 'answered'
+          : scenario === 'read error'
+            ? 'error'
+            : 'policy-refusal'
+    );
+    assert.notEqual(d.commit.loaderId, d.locks.seed.loaderId);
+    assert.equal(d.commit.frameId, d.locks.seed.frameId);
+    assert.ok(d.commit.observerSessionId && d.sessionId);
+    assert.match(d.boundary, /runner-relative/);
+    assert.ok(
+      !JSON.stringify(d).includes('private fixture title') && !JSON.stringify(d).includes(seven)
+    );
+    for (const f of d.failures) {
+      assert.equal(f.method, method);
+      assert.equal(f.when, when);
+      if (f.kind === 'event') {
+        assert.equal(f.index >= d.commit.clientEventIndex, when === 'after');
+        assert.equal(f.sessionId, scenario === 'target info' ? null : d.sessionId);
+        assert.equal(f.frameId, scenario === 'early origin' ? d.commit.frameId : null);
+        assert.equal(f.loaderId, scenario === 'early origin' ? d.commit.loaderId : null);
+        if (scenario === 'target info') assert.deepEqual(f.nonNeutralFields, ['title']);
+      } else {
+        assert.deepEqual(f.observedRoot, {
+          frameId: d.commit.frameId,
+          loaderId: d.commit.loaderId,
+        });
+        assert.equal(f.sessionId, f.cause === 'read' ? d.sessionId : null);
+        assert.equal(f.outcome, scenario === 'read error' ? 'error' : 'answered');
+        if (scenario === 'read error') assert.equal(f.code, -32603);
+        if (scenario === 'read') assert.equal(f.returnedRestoredUrl, true);
+        if (scenario === 'attach') assert.ok(f.attachedSessionId);
+        if (scenario === 'metadata') assert.deepEqual(f.nonNeutralFields, ['title']);
+      }
+    }
   });
 
 for (const scenario of ['moving', 'CSS still arriving', 'unanswered'])

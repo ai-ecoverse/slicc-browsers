@@ -26,6 +26,7 @@ export function recoveryFetch(
   const subscriptions = new Map(),
     pendingEnables = new Map(),
     commits = new Map(),
+    sealing = new Map(),
     registrations = new Map(),
     privateIds = new Map();
   const bySession = (map, sid) => {
@@ -118,11 +119,28 @@ export function recoveryFetch(
       const event = events[commitCursor++],
         observer = event.sessionId,
         targetId = shields.get(observer)?.targetId;
-      if (event.method === 'Target.targetDestroyed') commits.delete(event.params.targetId);
-      if (!targetId || event.method !== 'Page.frameNavigated') continue;
-      const frame = event.params.frame;
-      if (frame?.id && frame.loaderId && !frame.parentId)
+      if (event.method === 'Target.targetDestroyed') {
+        commits.delete(event.params.targetId);
+        sealing.delete(event.params.targetId);
+      }
+      if (!targetId) continue;
+      const p = event.params;
+      if (
+        event.method === 'Fetch.requestPaused' &&
+        p.resourceType === 'Document' &&
+        p.frameId === frames.get(targetId)?.id &&
+        !('responseStatusCode' in p || 'responseErrorReason' in p)
+      ) {
+        if (typeof p.request?.url === 'string' && catalog.url(p.request.url))
+          sealing.set(targetId, { observer, frameId: p.frameId, url: p.request.url });
+        else sealing.delete(targetId);
+      }
+      if (event.method !== 'Page.frameNavigated') continue;
+      const frame = p.frame;
+      if (frame?.id && frame.loaderId && !frame.parentId) {
+        sealing.delete(targetId);
         commits.set(targetId, { observer, targetId, frame: { ...frame } });
+      }
     }
   };
   const currentRoot = (sid, sub, root) =>
@@ -163,6 +181,15 @@ export function recoveryFetch(
     if (!current()) return false;
     const facts = await receipt(sid, commit);
     if (!facts || !current()) return false;
+    audit?.({
+      phase: 'acquire',
+      sessionId: sid,
+      observer: commit.observer,
+      targetId: commit.targetId,
+      loaderId: commit.frame.loaderId,
+      failedURLMatches:
+        failedBase(facts.proof.targetInfo.url) === failedBase(commit.frame.unreachableUrl),
+    });
     const input = {
       method: 'Fetch.enable',
       params: sub.params,
@@ -228,6 +255,35 @@ export function recoveryFetch(
     sub.attempt = undefined;
     sub.acquiring = undefined;
   };
+  const failedBase = (url) => typeof url === 'string' && url.split('#')[0];
+  const beforeNavigation = async (sid, sub) => {
+    learn();
+    scanCommits();
+    const { targetId } = sub,
+      root = frames.get(targetId);
+    if (sub.ordinary && ordinaryOwner(sid, sub, root)) {
+      const pending = sealing.get(targetId);
+      if (pending && pending.observer === sub.observer && pending.frameId === root.id) {
+        const fromShield = (e) =>
+          e.method === 'Page.frameNavigated' &&
+          e.sessionId === sub.observer &&
+          e.params.frame?.id === root.id &&
+          !e.params.frame.parentId &&
+          e.params.frame.loaderId &&
+          e.params.frame.loaderId !== root.loaderId &&
+          failedBase(e.params.frame.unreachableUrl) === failedBase(pending.url);
+        audit?.({
+          phase: 'await-commit',
+          sessionId: sid,
+          observer: sub.observer,
+          targetId,
+          loaderId: root.loaderId,
+        });
+        await reader.waitEvent?.(fromShield, 1500).catch(() => undefined);
+      }
+    }
+    if (subscriptions.get(sid) === sub) await updateSubscription(sid, 'Page.navigate');
+  };
   const destinationPrivate = (url) => typeof url !== 'string' || !url || catalog.url(url);
   const privateResponse = (url) => {
     const u = typeof url === 'string' && URL.parse(url);
@@ -250,8 +306,8 @@ export function recoveryFetch(
       )
         reject();
       if (!method.startsWith('Fetch.')) {
-        if (method === 'Page.navigate' && subscriptions.has(sid))
-          await updateSubscription(sid, method);
+        const sub = subscriptions.get(sid);
+        if (method === 'Page.navigate' && sub) await beforeNavigation(sid, sub);
         return undefined;
       }
       if (method !== 'Fetch.disable' && (await updateSubscription(sid, method)) === false) reject();
@@ -573,6 +629,11 @@ export function recoveryFetch(
       learn();
       const root = frames.get(sessions.get(sid));
       audit?.({
+        phase: 'pause',
+        sessionId: sid,
+        requestId: id,
+        networkId: p.networkId,
+        loaderId: root?.loaderId,
         registered: Boolean(reg),
         rootKnown: Boolean(root),
         rootMatches: !!reg && sameRoot(reg.frame, root),

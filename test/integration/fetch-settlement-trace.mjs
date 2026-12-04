@@ -17,6 +17,79 @@ export function plantSettlementWitness({ client, chromium }) {
   );
 }
 
+export function traceRecoveryHandoff() {
+  const entries = [];
+  const add = (source, method, params, sessionId, phase) => {
+    if (entries.length >= 128) return;
+    const frame = params.frame,
+      pattern = params.patterns?.find((p) => p.urlPattern?.includes('/doc?n=route-'));
+    entries.push(
+      Object.fromEntries(
+        Object.entries({
+          source,
+          method,
+          sessionId,
+          phase,
+          requestId: params.requestId,
+          networkId: params.networkId,
+          frameId: frame?.id ?? params.frameId,
+          loaderId: frame?.loaderId ?? params.loaderId,
+          status: params.response?.status ?? params.responseCode,
+          route: (params.request?.url ?? params.url)?.includes('/doc?n=route-') || undefined,
+          unreachable: frame ? Boolean(frame.unreachableUrl) : undefined,
+          pattern: pattern
+            ? pattern.resourceType === 'Document'
+              ? 'narrow'
+              : 'client'
+            : undefined,
+        }).filter(([, v]) => v !== undefined)
+      )
+    );
+  };
+  const wrap = (source, client) => {
+    const send = client.send.bind(client);
+    client.send = async (method, p = {}, sid) => {
+      if (
+        ![
+          'Fetch.enable',
+          'Fetch.disable',
+          'Fetch.continueRequest',
+          'Fetch.fulfillRequest',
+          'Fetch.failRequest',
+          'Page.navigate',
+        ].includes(method)
+      )
+        return send(method, p, sid);
+      add(source, method, p, sid, 'send');
+      try {
+        const result = await send(method, p, sid);
+        add(source, method, p, sid, 'reply');
+        return result;
+      } catch (e) {
+        add(source, method, p, sid, 'error');
+        throw e;
+      }
+    };
+  };
+  const observe = (source, conn) =>
+    conn.listen((e) => {
+      if (
+        (e.method === 'Page.frameNavigated' && !e.params.frame?.parentId) ||
+        (e.method === 'Network.responseReceived' && e.params.type === 'Document') ||
+        e.method === 'Fetch.requestPaused'
+      )
+        add(source, e.method, e.params, e.sessionId, 'event');
+    });
+  return {
+    entries,
+    wrap,
+    observe,
+    audit: (entry) => {
+      if (entries.length < 128) entries.push({ source: 'guard', ...entry });
+    },
+  };
+}
+
 export function traceSettlements(client) {
   const send = client.send.bind(client),
     sessions = new Map();

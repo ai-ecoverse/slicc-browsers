@@ -155,9 +155,14 @@ function ordinarySeed() {
     reads = [];
   let info = failed,
     held = false,
-    barrier;
+    barrier,
+    waitForCommit;
   const reader = {
     events: [],
+    waitEvent: (predicate, ms) => {
+      assert.ok(waitForCommit, 'unexpected wait for a shield commit');
+      return waitForCommit(predicate, ms);
+    },
     send: async (method) => {
       reads.push(method);
       assert.equal(method, 'Target.getTargetInfo', 'do not ask the paused renderer for a tree');
@@ -230,6 +235,20 @@ function ordinarySeed() {
     setInfo: (v) => {
       info = v;
     },
+    shieldPause: () =>
+      reader.events.push({
+        method: 'Fetch.requestPaused',
+        sessionId: observer,
+        params: {
+          requestId: 'shield-nav',
+          resourceType: 'Document',
+          frameId: open.id,
+          request: { url: failed },
+        },
+      }),
+    onCommitWait: (fn) => {
+      waitForCommit = fn;
+    },
     setHold: (v) => {
       held = v;
     },
@@ -297,6 +316,75 @@ test('client navigation consumes an already observed shield commit before the ta
   const projected = await h.policy.event(h.pause('after-commit'));
   assert.equal(projected.params.request.url, h.ordinary + '/next');
   assert.deepEqual(projected.params.request.headers, {});
+});
+
+test('the shield commit may arrive after the next client navigation command but before it is sent to Chromium', async () => {
+  const h = ordinarySeed(),
+    url = h.ordinary + '/next',
+    root = h.seal('late-commit');
+  (await h.scope())({});
+  const entered = Promise.withResolvers(),
+    release = Promise.withResolvers();
+  h.shieldPause();
+  h.setInfo(h.open.url);
+  h.onCommitWait(async (predicate, ms) => {
+    assert.ok(ms > 0 && Number.isFinite(ms));
+    const commit = {
+      method: 'Page.frameNavigated',
+      params: { frame: root },
+      sessionId: h.observer,
+    };
+    assert.equal(predicate({ ...commit, sessionId: 'client' }), false);
+    assert.equal(
+      predicate({ ...commit, params: { frame: { ...root, parentId: 'parent' } } }),
+      false
+    );
+    assert.equal(
+      predicate({ ...commit, params: { frame: { ...root, unreachableUrl: h.ordinary } } }),
+      false
+    );
+    assert.equal(predicate(commit), true);
+    entered.resolve();
+    await release.promise;
+    h.setInfo(h.failed);
+    return h.observeCommit(root);
+  });
+  const trace = [];
+  const sending = h.scope('Page.navigate', { url }).then(() => {
+    trace.push(...h.wire.map(([m]) => m), 'Page.navigate');
+    h.setInfo(url);
+  });
+  const waiting = await Promise.race([entered.promise.then(() => true), sending.then(() => false)]);
+  release.resolve();
+  await sending;
+  const projected = await h.policy.event(h.pause('first-recovery'));
+  assert.deepEqual(
+    [waiting, trace, projected?.params.request.url],
+    [true, ['Fetch.enable', 'Page.navigate'], url]
+  );
+  h.policy.published(projected);
+  assert.deepEqual(
+    (await h.scope('Fetch.fulfillRequest', { requestId: 'first-recovery', responseCode: 200 }))({}),
+    {}
+  );
+});
+
+test('missing shield evidence or teardown during the navigation barrier never arms interception', async () => {
+  for (const disable of [false, true]) {
+    const h = ordinarySeed();
+    (await h.scope())({});
+    h.shieldPause();
+    h.onCommitWait(async () => {
+      if (!disable) throw Error('no shield event');
+      await h.scope('Fetch.disable', {});
+      return h.observeCommit(h.seal('revoked'));
+    });
+    await h.scope('Page.navigate', { url: h.ordinary + '/next' });
+    assert.equal(h.wire.length, 0);
+    h.setInfo(h.ordinary + '/next');
+    h.observeCommit(h.seal('now'));
+    assert.equal(await h.policy.event(h.pause('unproved')), null);
+  }
 });
 
 test('a lagging live target can qualify before client navigation, but a pending destination cannot establish a lease', async () => {

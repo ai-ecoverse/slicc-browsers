@@ -7,7 +7,7 @@ import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { sealedRecovery } from '../../sealed-recovery.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
-import { traceSettlements } from './fetch-settlement-trace.mjs';
+import { traceRecoveryHandoff, traceSettlements } from './fetch-settlement-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
 import { connectPlaywright } from './stock-playwright.mjs';
@@ -64,18 +64,28 @@ for (const [mode, field] of [
         const stockRoute = mode.endsWith('-fulfill') || mode.endsWith('-abort');
         const wire = stockRoute && traceSettlements(browser.client);
         const decisions = [];
+        const handoff = mode === 'preconfigured-route' ? traceRecoveryHandoff() : undefined;
+        handoff?.wrap('backend', browser.client);
+        const unlisten = handoff
+          ? [
+              handoff.observe('backend', browser.client),
+              handoff.observe('reader', browser.unguarded),
+            ]
+          : [];
         let teardownObserved = false,
           stockSettlement = false,
           preconfigured = 0;
         const guard = emulatedGuard(browser, {
           protectedOrigins: catalog.protectedOrigins,
           recoveryAudit:
-            mode === 'route'
+            handoff?.audit ??
+            (mode === 'route'
               ? (entry) => {
                   if (decisions.length < 8) decisions.push(entry);
                 }
-              : undefined,
+              : undefined),
         });
+        handoff?.wrap('client', guard.client);
         const stockSettings =
           mode === 'offline' ? observeStockSettings(guard.client, mutant) : undefined;
         const route = { rawPauses: 0, clientPauses: 0, fulfill: 'not called', decisions };
@@ -195,6 +205,10 @@ for (const [mode, field] of [
               rowTimeoutMs: 80000,
             }
           );
+          if (handoff)
+            console.info(
+              'preconfigured handoff ' + JSON.stringify({ mutant, entries: handoff.entries })
+            );
           assert.equal(execution.results.length, 1);
           if (mode === 'preconfigured-route')
             assert.equal(preconfigured, 1, 'exactly one client route setup, before the seal');
@@ -256,6 +270,79 @@ for (const [mode, field] of [
               'observer must confirm the fixture error-document reload before the canary'
             );
           const [row] = execution.results;
+          if (handoff && !mutant) {
+            const trace = handoff.entries;
+            const setup = trace.findIndex(
+              (e) =>
+                e.source === 'client' &&
+                e.method === 'Fetch.enable' &&
+                e.pattern === 'client' &&
+                e.phase === 'reply'
+            );
+            const sid = trace[setup]?.sessionId;
+            const narrow = trace.findIndex(
+              (e) =>
+                e.source === 'backend' &&
+                e.method === 'Fetch.enable' &&
+                e.pattern === 'narrow' &&
+                e.phase === 'reply' &&
+                e.sessionId === sid
+            );
+            const navigate = trace.findIndex(
+              (e, i) =>
+                i > setup &&
+                e.source === 'backend' &&
+                e.method === 'Page.navigate' &&
+                e.phase === 'send' &&
+                e.sessionId === sid
+            );
+            const pause = trace.findIndex(
+              (e, i) =>
+                i > navigate &&
+                e.source === 'backend' &&
+                e.method === 'Fetch.requestPaused' &&
+                e.route &&
+                e.phase === 'event' &&
+                e.sessionId === sid
+            );
+            const fulfil = trace.findIndex(
+              (e) =>
+                e.source === 'backend' &&
+                e.method === 'Fetch.fulfillRequest' &&
+                e.phase === 'reply' &&
+                e.sessionId === sid &&
+                e.requestId === trace[pause]?.requestId
+            );
+            const proof = trace.findIndex(
+              (e, i) =>
+                i > setup &&
+                i < narrow &&
+                e.source === 'guard' &&
+                e.phase === 'acquire' &&
+                e.sessionId === sid &&
+                e.failedURLMatches
+            );
+            const seal = trace.findIndex(
+              (e, i) =>
+                i > setup &&
+                i < proof &&
+                e.source === 'reader' &&
+                e.method === 'Page.frameNavigated' &&
+                e.unreachable &&
+                e.sessionId === trace[proof]?.observer &&
+                e.loaderId === trace[proof]?.loaderId
+            );
+            assert.ok(
+              setup >= 0 &&
+                seal > setup &&
+                proof > seal &&
+                narrow > proof &&
+                navigate > narrow &&
+                pause > navigate &&
+                fulfil > pause,
+              JSON.stringify({ row, trace })
+            );
+          }
           if (mode === 'route') {
             route.clientPauses = guard.client.events.filter(
               (e) => e.method === 'Fetch.requestPaused'
@@ -282,6 +369,7 @@ for (const [mode, field] of [
           );
           assert.equal(row.observations.guarded[field], !mutant);
         } finally {
+          for (const stop of unlisten) stop();
           await guard.stop();
           await browser.close();
         }

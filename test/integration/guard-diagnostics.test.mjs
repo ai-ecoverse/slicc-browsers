@@ -489,7 +489,8 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
         if (method === 'Runtime.evaluate') {
           if (params.expression === 'document.readyState') return { result: { value: 'complete' } };
           if (params.expression.includes('new Worker')) {
-            const worker = { ...foreign, targetId: 'W' + seq, openerId: page };
+            const url = JSON.parse(params.expression.match(/new Worker\(("[^"]+")\)/)[1]);
+            const worker = { ...foreign, targetId: 'W' + seq, openerId: page, url };
             infos.set(worker.targetId, worker);
             for (const conn of [client, reader])
               for (const info of [foreign, worker])
@@ -597,7 +598,7 @@ for (const producer of ['guarded create', 'dedicated worker'])
                 targetId: 'W' + seq,
                 type: 'worker',
                 parentId: sid,
-                url: 'https://ordinary.test/worker.js',
+                url: JSON.parse(p.expression.match(/new Worker\(("[^"]+")\)/)[1]),
               });
               return { result: { value: 'spawned' } };
             }

@@ -70,6 +70,69 @@ impl Proof<'_, '_> {
         self.under_frame(frame, self.anchor()) && self.owns(&frame.facts.id)
     }
 
+    pub(super) fn root_context(&self, frame: &Placed<'_>) -> Option<bool> {
+        let f = frame.facts;
+        if f.parent_id.is_some()
+            || Some(f.id.as_str()) != self.page.root
+            || self.anchor() != self.page.root
+        {
+            return None;
+        }
+        let blank = f.url == "about:blank";
+        if !blank
+            && !f
+                .url
+                .split_once(':')
+                .is_some_and(|(s, _)| s.eq_ignore_ascii_case("data"))
+        {
+            return None;
+        }
+        let c = self.facts;
+        let r = &c["realm"];
+        let doc = &c["rootDocument"];
+        let initial = frame.initial_document && blank;
+        let opener = text(doc, "opener");
+        let source = text(doc, "source");
+        let origin = r["origin"].as_str();
+        Some(
+            !frame.class.protected
+                && !frame.class.sealed
+                && !frame.failed_read
+                && r["isDefault"] == true
+                && matches!(opener, Some("none" | "ordinary"))
+                && if blank {
+                    initial && source == Some("initial") || source == Some("client")
+                } else {
+                    opener == Some("none") || matches!(source, Some("client" | "browser"))
+                }
+                && same(c, r, "sessionId")
+                && same(c, r, "revision")
+                && same(c, doc, "targetId")
+                && ["sessionId", "revision", "uniqueId", "frameId"]
+                    .iter()
+                    .all(|k| same(r, doc, k))
+                && text(r, "frameId") == Some(&f.id)
+                && r["id"].as_u64().is_some_and(|id| id > 0)
+                && if initial {
+                    r["initialDocument"] == true
+                        && doc["initialDocument"] == true
+                        && r.get("loaderId").is_none()
+                        && doc.get("loaderId").is_none()
+                } else {
+                    text(r, "loaderId").is_some_and(|id| Some(id) == f.loader_id.as_deref())
+                        && same(r, doc, "loaderId")
+                }
+                && origin.is_some_and(|o| {
+                    matches!(o, "" | "null" | "://" | "about://")
+                        || blank
+                            && !self.engine.url(o)
+                            && self.engine.url_class(o).origin.is_some()
+                            && (frame.class.origin.is_none()
+                                || self.engine.url_class(o).origin == frame.class.origin)
+                }),
+        )
+    }
+
     pub(super) fn ordinary_event_frame(&self, id: &Value, sealed_envelope: bool) -> bool {
         let Some(frame) = id.as_str().and_then(|id| self.page.frames.get(id)) else {
             return false;
@@ -83,6 +146,9 @@ impl Proof<'_, '_> {
         }
         if frame.class.sealed || frame.class.protected || frame.failed_read {
             return sealed_envelope && frame.class.sealed && self.anchor() == id.as_str();
+        }
+        if let Some(ordinary) = self.root_context(frame) {
+            return ordinary;
         }
         frame
             .facts

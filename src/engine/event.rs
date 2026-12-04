@@ -19,9 +19,14 @@ impl Proof<'_, '_> {
         let worker = self.worker_realm(r);
         if !self.current()
             || !(worker
-                || self
-                    .owner(r)
-                    .is_some_and(|owner| self.realm_in(owner, true))
+                || text(r, "frameId")
+                    .and_then(|id| self.page.frames.get(id))
+                    .is_some_and(|frame| {
+                        self.root_context(frame).unwrap_or_else(|| {
+                            self.owner(r)
+                                .is_some_and(|owner| self.realm_in(owner, true))
+                        })
+                    })
                     && self.ordinary_event_frame(&r["frameId"], false)
                     && self
                         .anchor()

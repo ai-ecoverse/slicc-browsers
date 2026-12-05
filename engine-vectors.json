@@ -6,7 +6,7 @@
       {
         "id": "zones-omitted",
         "catalog": "{\"schema\":1,\"seven\":{\"originScheme\":\"https\",\"originHostPattern\":\"^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\\\.sliccy\\\\.ai$\",\"excludedLabels\":[\"vault\",\"vault-preview\",\"get\",\"mcpcat\",\"echo\",\"lease-pilot\"],\"excludedLabelPrefixes\":[\"vault-\"]},\"protectedOrigins\":{\"domains\":[],\"hosts\":[\"vault.sliccy.ai\"],\"schemes\":[\"https\",\"http\",\"ws\",\"wss\"],\"innerSchemes\":[\"blob\",\"filesystem\",\"view-source\"],\"anySchemes\":[\"devtools\"],\"protectedSchemes\":[\"chrome\",\"chrome-untrusted\",\"chrome-search\",\"chrome-native\",\"chrome-distiller\",\"chrome-experimental-site-token-provider\",\"isolated-app\",\"externalfile\",\"content\",\"chrome-extension\",\"devtools\",\"edge\",\"brave\",\"opera\",\"vivaldi\",\"arc\",\"file\"],\"schemeExceptions\":[\"chrome://newtab\",\"chrome://new-tab-page\",\"chrome-untrusted://new-tab-page\",\"edge://newtab\",\"brave://newtab\",\"opera://startpage\"],\"aboutScheme\":\"chrome\",\"targetTypes\":[\"browser_ui\"],\"inheriting\":[\"about:blank\",\"about:srcdoc\"],\"unparseable\":\"protected\",\"unparseableRefusal\":\"slicc: refused: slicc can't parse this URL, so it could be a protected page\",\"extensionFrames\":{\"schemes\":[\"chrome-extension\"],\"whenShown\":[\"Page.captureScreenshot\",\"Input.dispatchKeyEvent\",\"Input.dispatchMouseEvent\",\"Input.dispatchTouchEvent\",\"Input.dispatchDragEvent\",\"Input.emulateTouchFromMouseEvent\",\"Input.insertText\",\"Input.imeSetComposition\",\"Input.synthesizePinchGesture\",\"Input.synthesizeScrollGesture\",\"Input.synthesizeTapGesture\"],\"whilePresent\":[\"Page.captureSnapshot\",\"Page.printToPDF\",\"Page.startScreencast\",\"HeadlessExperimental.beginFrame\"],\"shownRefusal\":\"slicc: refused: a browser extension's frame (chrome-extension://) is showing or focused in this tab, such as a password manager's autofill list; close it or reload the tab\",\"presentRefusal\":\"slicc: refused: this tab holds a browser extension's frame (chrome-extension://), such as a password manager's autofill list, so it can't be captured whole or streamed; reload the tab to remove it; an active screencast is stopped or its frames are dropped until the frame is gone\"},\"refusal\":\"slicc: refused: target is on seven's origin\"}}",
-        "fnv1a64": "fb209d99a604643f",
+        "fnv1a64": "3f5121a37d78981e",
         "documents": [
           { "origin": "https://ordinary.example", "released": true },
           { "origin": "https://vault.sliccy.ai", "released": false },
@@ -21,9 +21,82 @@
       "catalog": ""
     },
     "source": "globalThis.fixture=\"é🍎\";",
-    "fnv1a64": "02296a9874e005d0"
+    "fnv1a64": "cf6c166606b0a9c5"
   },
   "pages": {
+    "settlement-same-document": {
+      "revision": "r2",
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "previous-child",
+          "url": "https://vault.sliccy.ai/"
+        }
+      ]
+    },
+    "settlement-journal-original": {
+      "revision": "r2",
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "loaderId": "L2", "url": "https://vault.sliccy.ai/" }
+      ],
+      "protectedGeneration": 1,
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "previous-child",
+          "source": "runtimeContext",
+          "protected": true,
+          "generation": 1
+        }
+      ]
+    },
+    "settlement-journal-replacement": {
+      "revision": "r2",
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "loaderId": "L2", "url": "https://vault.sliccy.ai/" }
+      ],
+      "protectedGeneration": 1,
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "generation": 1
+        }
+      ]
+    },
+    "settledChild": {
+      "revision": "r2",
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://example.test/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://vault.sliccy.ai/"
+        }
+      ]
+    },
+    "settledRoot": {
+      "revision": "r3",
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L3",
+          "url": "chrome-error://chromewebdata/",
+          "unreachableUrl": "https://vault.sliccy.ai/"
+        }
+      ]
+    },
     "resource-history-push-state": {
       "frames": [
         { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
@@ -2281,6 +2354,331 @@
     }
   ],
   "rows": [
+    {
+      "id": "settlement.source.same-document",
+      "op": "command",
+      "page": "settlement-same-document",
+      "addressed": "settlement-child",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.same-document.reply",
+      "op": "reply",
+      "page": "settlement-same-document",
+      "addressed": "settlement-child-sent",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "result": {},
+      "observed": { "revision": "r2", "mixed": true },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.journal-original",
+      "op": "command",
+      "page": "settlement-journal-original",
+      "addressed": "settlement-child",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.journal-original.reply",
+      "op": "reply",
+      "page": "settlement-journal-original",
+      "addressed": "settlement-child-sent",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "result": {},
+      "observed": { "revision": "r2", "mixed": true },
+      "observedGeneration": 1,
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.journal-replacement",
+      "op": "command",
+      "page": "settlement-journal-replacement",
+      "addressed": "settlement-child",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "settlement.source.journal-replacement.reply",
+      "op": "reply",
+      "page": "settlement-journal-replacement",
+      "addressed": "settlement-child-sent",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "result": {},
+      "observed": { "revision": "r2", "mixed": true },
+      "observedGeneration": 1,
+      "expect": { "result": {} }
+    },
+    {
+      "id": "settlement.pending",
+      "op": "command",
+      "page": "plain",
+      "addressed": "settlement-pending",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "pause"
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "settlement.pending.reply",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "settlement-pending-sent",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "pause"
+      },
+      "result": {},
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "settlement.pending.backend-error",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "settlement-pending-sent",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "pause"
+      },
+      "backendError": {
+        "code": -1,
+        "message": "fixture"
+      },
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "backendError": {
+          "code": -1,
+          "message": "fixture"
+        }
+      }
+    },
+    {
+      "id": "settlement.protected-root",
+      "op": "command",
+      "page": "protectedTop",
+      "addressed": "settlement-pending",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "pause"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "settlement.protected-root.reply",
+      "op": "reply",
+      "page": "protectedTop",
+      "addressed": "settlement-pending-sent",
+      "method": "Fetch.continueRequest",
+      "params": {
+        "requestId": "pause"
+      },
+      "result": {},
+      "observed": {
+        "revision": "r1",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "settlement.child",
+      "op": "command",
+      "page": "settledChild",
+      "addressed": "settlement-child",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "pause",
+        "responseCode": 204
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "settlement.child.reply",
+      "op": "reply",
+      "page": "settledChild",
+      "addressed": "settlement-child-sent",
+      "method": "Fetch.fulfillRequest",
+      "params": {
+        "requestId": "pause",
+        "responseCode": 204
+      },
+      "result": {},
+      "observed": {
+        "revision": "r2",
+        "mixed": true
+      },
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "settlement.seal",
+      "op": "command",
+      "page": "settledRoot",
+      "addressed": "settlement-seal",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "pause",
+        "errorReason": "Aborted"
+      },
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "settlement.seal.reply",
+      "op": "reply",
+      "page": "settledRoot",
+      "addressed": "settlement-seal-sent",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "pause",
+        "errorReason": "Aborted"
+      },
+      "result": {},
+      "observed": {
+        "revision": "r3",
+        "mixed": false
+      },
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "settlement.seal.unpublished",
+      "op": "command",
+      "page": "settledRoot",
+      "addressed": "settlement-seal-unpublished",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "pause",
+        "errorReason": "Aborted"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "settlement.seal.unpublished.reply",
+      "op": "reply",
+      "page": "settledRoot",
+      "addressed": "settlement-seal-unpublished-sent",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "pause",
+        "errorReason": "Aborted"
+      },
+      "result": {},
+      "observed": {
+        "revision": "r3",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "settlement.seal.nonempty",
+      "op": "reply",
+      "page": "settledRoot",
+      "addressed": "settlement-seal-sent",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "pause",
+        "errorReason": "Aborted"
+      },
+      "result": {
+        "extra": 1
+      },
+      "observed": {
+        "revision": "r3",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "settlement.seal.backend-error",
+      "op": "reply",
+      "page": "settledRoot",
+      "addressed": "settlement-seal-sent",
+      "method": "Fetch.failRequest",
+      "params": {
+        "requestId": "pause",
+        "errorReason": "Aborted"
+      },
+      "backendError": {
+        "code": -1,
+        "message": "fixture"
+      },
+      "observed": {
+        "revision": "r3",
+        "mixed": false
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "settlement.seal.read",
+      "op": "command",
+      "page": "settledRoot",
+      "addressed": "settlement-seal",
+      "method": "Fetch.getResponseBody",
+      "params": {
+        "requestId": "pause"
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "settlement.seal.enable",
+      "op": "command",
+      "page": "settledRoot",
+      "addressed": "settlement-seal",
+      "method": "Fetch.enable",
+      "params": {},
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
     {
       "id": "scope.retained",
       "op": "command",
@@ -29397,6 +29795,537 @@
     }
   ],
   "proofs": {
+    "settlement-pending": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r1",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": [
+        "top"
+      ],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r1",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "published": true,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "state": "pending"
+      },
+      "targetInfo": {
+        "type": "page",
+        "targetId": "target",
+        "attached": true,
+        "url": "https://vault.sliccy.ai/"
+      }
+    },
+    "settlement-pending-sent": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r1",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": [
+        "top"
+      ],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r1",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "published": true,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "state": "sent",
+        "command": {
+          "method": "Fetch.continueRequest",
+          "params": {
+            "requestId": "pause"
+          }
+        }
+      },
+      "targetInfo": {
+        "type": "page",
+        "targetId": "target",
+        "attached": true,
+        "url": "https://vault.sliccy.ai/"
+      }
+    },
+    "settlement-child": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r2",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r2",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r2",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "previous-child",
+        "url": "https://example.test/beacon",
+        "published": true,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "previous-child",
+        "url": "https://example.test/beacon",
+        "state": "pending"
+      }
+    },
+    "settlement-child-sent": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r2",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r2",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r2",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "previous-child",
+        "url": "https://example.test/beacon",
+        "published": true,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "child",
+        "loaderId": "previous-child",
+        "url": "https://example.test/beacon",
+        "state": "sent",
+        "command": {
+          "method": "Fetch.fulfillRequest",
+          "params": {
+            "requestId": "pause",
+            "responseCode": 204
+          }
+        }
+      }
+    },
+    "settlement-seal": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r3",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": [
+        "top"
+      ],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "frameId": "top",
+        "loaderId": "L3"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "published": true,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "state": "pending"
+      }
+    },
+    "settlement-seal-sent": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r3",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": [
+        "top"
+      ],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "frameId": "top",
+        "loaderId": "L3"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "published": true,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "state": "sent",
+        "command": {
+          "method": "Fetch.failRequest",
+          "params": {
+            "requestId": "pause",
+            "errorReason": "Aborted"
+          }
+        }
+      }
+    },
+    "settlement-seal-unpublished": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r3",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": [
+        "top"
+      ],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "frameId": "top",
+        "loaderId": "L3"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "published": false,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "state": "pending"
+      }
+    },
+    "settlement-seal-unpublished-sent": {
+      "sessionId": "client",
+      "targetId": "target",
+      "revision": "r3",
+      "connectionId": "conn",
+      "fetchSettlement": true,
+      "level": "page",
+      "visibility": "public",
+      "signInHold": false,
+      "boundFrames": [
+        "top"
+      ],
+      "frame": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "frameId": "top",
+        "loaderId": "L3"
+      },
+      "eventRoute": {
+        "sessionId": "client",
+        "targetId": "target",
+        "revision": "r3",
+        "kind": "attached",
+        "frameId": "top",
+        "published": true,
+        "generation": "route-1"
+      },
+      "deliveredRequest": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "published": false,
+        "rootFrameId": "top",
+        "rootLoaderId": "L1"
+      },
+      "requestGeneration": "hop-1",
+      "request": {
+        "connectionId": "conn",
+        "targetId": "target",
+        "sessionId": "client",
+        "routeGeneration": "route-1",
+        "requestId": "pause",
+        "generation": "hop-1",
+        "kind": "fetch",
+        "stage": "request",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "url": "https://example.test/beacon",
+        "state": "sent",
+        "command": {
+          "method": "Fetch.failRequest",
+          "params": {
+            "requestId": "pause",
+            "errorReason": "Aborted"
+          }
+        }
+      }
+    },
     "scopePage": {
       "connectionId": "C",
       "revision": "r1",

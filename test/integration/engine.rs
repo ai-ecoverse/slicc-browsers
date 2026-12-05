@@ -253,6 +253,355 @@ fn mixed_page_vectors_run_through_native_decisions() {
 }
 
 #[test]
+fn settlement_rechecks_the_route_and_the_outstanding_incarnation() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let decision = |f: serde_json::Value, sent| {
+        if sent {
+            json!(e.project_reply(serde_json::from_value(f).unwrap()).unwrap())
+        } else {
+            json!(e.command(&serde_json::from_value(f).unwrap()).unwrap())
+        }
+    };
+    for sent in [false, true] {
+        let proof = if sent {
+            "settlement-pending-sent"
+        } else {
+            "settlement-pending"
+        };
+        let mut f = json!({"page":v["pages"]["plain"],"addressed":v["proofs"][proof],"method":"Fetch.continueRequest","params":{"requestId":"pause"},"result":{},"observed":{"revision":"r1","mixed":false}});
+        f["addressed"]["request"]["published"] = json!(true);
+        for (field, value) in [
+            ("/connectionId", json!("renewed")),
+            ("/targetId", json!("other")),
+            ("/sessionId", json!("foreign")),
+            ("/visibility", json!("tombstone")),
+            ("/revision", json!("stale")),
+            ("/level", json!("browser")),
+            ("/signInHold", json!(true)),
+            ("/eventRoute/published", json!(false)),
+            ("/eventRoute/generation", json!("renewed")),
+            ("/eventRoute/frameId", json!("unbound")),
+            ("/eventRoute/kind", json!("browserRoot")),
+            ("/boundFrames", json!([])),
+            ("/frame/loaderId", json!("stale")),
+            ("/deliveredRequest/rootLoaderId", json!("other")),
+            ("/deliveredRequest/rootFrameId", json!("other")),
+            ("/requestGeneration", json!("next")),
+            ("/request/state", json!("consumed")),
+            ("/deliveredRequest/published", json!(false)),
+            ("/deliveredRequest/stage", json!("response")),
+            ("/deliveredRequest/url", json!("https://vault.sliccy.ai/")),
+            ("/fetchSettlement", json!(false)),
+        ] {
+            let mut changed = f.clone();
+            *changed["addressed"].pointer_mut(field).unwrap() = value;
+            assert_eq!(decision(changed, sent)["action"], "refuse", "{field}");
+        }
+        for (field, value) in [
+            ("/eventRoute/sessionId", json!("other")),
+            ("/eventRoute/targetId", json!("other")),
+            ("/eventRoute/revision", json!("stale")),
+            ("/request/published", json!(false)),
+        ] {
+            let mut changed = f.clone();
+            *changed["addressed"].pointer_mut(field).unwrap() = value;
+            assert_eq!(decision(changed, sent)["action"], "refuse", "{field}");
+        }
+        for (key, value) in [
+            ("stage", json!("response")),
+            ("stage", json!("auth")),
+            ("url", json!("https://vault.sliccy.ai/")),
+            ("url", json!("data:,fixture")),
+            ("url", json!("https://u:p@example.test/")),
+            ("url", json!("relative")),
+            ("connectionId", json!("other")),
+            ("sessionId", json!("other")),
+            ("targetId", json!("other")),
+            ("routeGeneration", json!("other")),
+            ("requestId", json!("other")),
+            ("frameId", json!("")),
+            ("loaderId", json!("")),
+        ] {
+            let mut changed = f.clone();
+            for slot in ["request", "deliveredRequest"] {
+                changed["addressed"][slot][key] = value.clone();
+            }
+            assert_eq!(
+                decision(changed, sent)["action"],
+                "refuse",
+                "matched {key}: {value}"
+            );
+        }
+        let mut old_revision = f.clone();
+        for key in ["frame", "eventRoute"] {
+            old_revision["addressed"][key]["revision"] = json!("other");
+        }
+        old_revision["addressed"]["revision"] = json!("other");
+        assert_eq!(decision(old_revision, sent)["action"], "refuse");
+        let mut private = f.clone();
+        private["addressed"]["guardPrivate"] = json!(true);
+        assert_eq!(decision(private, sent)["action"], "refuse");
+        for slot in ["request", "deliveredRequest"] {
+            for (key, value) in [
+                ("privateResponse", json!(true)),
+                ("sealed", json!(true)),
+                ("visibility", json!("private")),
+            ] {
+                let mut changed = f.clone();
+                changed["addressed"][slot][key] = value;
+                assert_eq!(decision(changed, sent)["action"], "refuse", "{slot}.{key}");
+            }
+        }
+        if sent {
+            let mut unobserved = f.clone();
+            assert_eq!(decision(unobserved.clone(), true), json!({"result":{}}));
+            unobserved.as_object_mut().unwrap().remove("observed");
+            assert_eq!(decision(unobserved.clone(), true)["action"], "refuse");
+            unobserved["observed"] = json!({"revision":"","mixed":false});
+            assert_eq!(decision(unobserved, true)["action"], "refuse");
+        }
+        let mut wrong_phase = f.clone();
+        wrong_phase["addressed"]["request"]["state"] = json!(if sent { "pending" } else { "sent" });
+        assert_eq!(decision(wrong_phase, sent)["action"], "refuse");
+        if !sent {
+            let mut reserved = f.clone();
+            reserved["addressed"]["request"]["command"] =
+                json!({"method":f["method"],"params":f["params"]});
+            assert_eq!(decision(reserved, false)["action"], "refuse");
+        }
+        for absent in [
+            "requestGeneration",
+            "eventRoute",
+            "frame",
+            "request",
+            "deliveredRequest",
+            "fetchSettlement",
+        ] {
+            let mut changed = f.clone();
+            changed["addressed"].as_object_mut().unwrap().remove(absent);
+            assert_eq!(decision(changed, sent)["action"], "refuse", "{absent}");
+        }
+        for k in [
+            "kind",
+            "stage",
+            "url",
+            "frameId",
+            "loaderId",
+            "revision",
+            "connectionId",
+            "targetId",
+            "sessionId",
+            "routeGeneration",
+            "requestId",
+            "generation",
+        ] {
+            let mut changed = f.clone();
+            changed["addressed"]["request"][k] = json!("other");
+            assert_eq!(decision(changed, sent)["action"], "refuse", "{k}");
+        }
+        for (url, locked) in [("about:srcdoc", false), ("https://example.test", true)] {
+            let mut changed = f.clone();
+            changed["page"]["frames"][0]["url"] = json!(url);
+            if locked {
+                changed["addressed"]["documentLocked"] = json!(true);
+            } else {
+                changed["page"]["frames"][0]["originRead"] = json!("failed");
+            }
+            assert_eq!(decision(changed, sent)["action"], "refuse");
+        }
+        let mut network = f.clone();
+        for key in ["request", "deliveredRequest"] {
+            network["addressed"][key]["kind"] = json!("network");
+        }
+        assert_eq!(decision(network, sent)["action"], "refuse");
+        let mut changed = f.clone();
+        changed["page"]["frames"][0]["loaderId"] = json!("replacement");
+        changed["addressed"]["frame"]["loaderId"] = json!("replacement");
+        assert_eq!(decision(changed, sent), decision(f.clone(), sent));
+        let mut unsupported = f.clone();
+        unsupported["method"] = json!("Fetch.getResponseBody");
+        assert_eq!(decision(unsupported, sent)["action"], "refuse");
+        if sent {
+            for (key, value) in [
+                ("method", json!("Fetch.failRequest")),
+                ("params", json!({"requestId":"different"})),
+            ] {
+                let mut changed = f.clone();
+                changed["addressed"]["request"]["command"][key] = value;
+                assert_eq!(decision(changed, true)["action"], "refuse");
+            }
+        }
+        let mut missing = f;
+        missing["addressed"]["deliveredRequest"]
+            .as_object_mut()
+            .unwrap()
+            .remove("rootLoaderId");
+        assert_eq!(decision(missing, sent)["action"], "refuse");
+    }
+}
+
+#[test]
+fn a_delivered_pause_rechecks_placement_journal_and_override_boundaries() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    for sent in [false, true] {
+        let proof = if sent {
+            "settlement-child-sent"
+        } else {
+            "settlement-child"
+        };
+        let f = json!({"page":v["pages"]["settledChild"],"addressed":v["proofs"][proof],"method":"Fetch.fulfillRequest","params":{"requestId":"pause","responseCode":204},"result":{}});
+        let allows = |mut f: serde_json::Value| {
+            if !sent {
+                return json!(e.command(&serde_json::from_value(f).unwrap()).unwrap())["action"]
+                    == "allow";
+            }
+            let page = serde_json::from_value(f["page"].clone()).unwrap();
+            f["observed"] = json!({"revision":f["page"]["revision"],"mixed":e.measured_page(&page).unwrap().mixed});
+            f["addressed"]["request"]["command"] =
+                json!({"method":f["method"],"params":f["params"]});
+            json!(e.project_reply(serde_json::from_value(f).unwrap()).unwrap())
+                .get("result")
+                .is_some()
+        };
+        assert!(allows(f.clone()));
+        let mut failed_root = f.clone();
+        failed_root["page"]["frames"][0]["originRead"] = json!("failed");
+        let page = serde_json::from_value(failed_root["page"].clone()).unwrap();
+        let root = &e.measured_page(&page).unwrap().frames["top"];
+        assert!(!root.frame.protected && !root.sealed);
+        assert!(!allows(failed_root));
+        let mut original = f.clone();
+        let child = &mut original["page"]["frames"][1];
+        child["loaderId"] = json!("previous-child");
+        child["url"] = json!("https://example.test/child");
+        for (method, params) in [
+            ("Fetch.continueRequest", json!({"requestId":"pause"})),
+            (
+                "Fetch.fulfillRequest",
+                json!({"requestId":"pause","responseCode":204}),
+            ),
+            (
+                "Fetch.failRequest",
+                json!({"requestId":"pause","errorReason":"Aborted"}),
+            ),
+        ] {
+            let mut call = original.clone();
+            call["method"] = json!(method);
+            call["params"] = params;
+            assert!(allows(call), "{method}");
+        }
+        for (key, value) in [
+            ("originRead", json!("failed")),
+            ("parentId", json!("unknown")),
+            ("loaderId", json!("")),
+            ("loaderId", json!(null)),
+        ] {
+            let mut changed = original.clone();
+            changed["page"]["frames"][1][key] = value;
+            assert!(!allows(changed), "{key}");
+        }
+        let mut child_error = original.clone();
+        let child = &mut child_error["page"]["frames"][1];
+        child["url"] = json!("chrome-error://chromewebdata/");
+        child["unreachableUrl"] = json!("https://vault.sliccy.ai/");
+        assert!(!allows(child_error.clone()));
+        child_error["page"]["frames"][1]["loaderId"] = json!("new");
+        assert!(allows(child_error));
+        if sent {
+            let mut error = original.clone();
+            error["backendError"] = json!({"code":-1,"message":"fixture"});
+            error["result"] = json!(null);
+            error["observed"] = json!({"revision":"r2","mixed":false});
+            let project = |f| json!(e.project_reply(serde_json::from_value(f).unwrap()).unwrap());
+            assert_eq!(
+                project(error.clone()),
+                json!({"backendError":error["backendError"]})
+            );
+            error["page"]["frames"][1]["originRead"] = json!("failed");
+            assert_eq!(project(error)["action"], "refuse");
+        }
+        original["addressed"]["boundFrames"] = json!(["top"]);
+        assert!(!allows(original));
+        let mut removed = v["pages"]["settlement-journal-replacement"].clone();
+        removed["frames"].as_array_mut().unwrap().pop();
+        let mut changed = f.clone();
+        changed["page"] = removed;
+        changed["observedGeneration"] = json!(1);
+        assert!(allows(changed.clone()));
+        if sent {
+            for stamp in [json!(0), json!(2), json!(null)] {
+                let mut stale = changed.clone();
+                stale["observedGeneration"] = stamp;
+                assert!(!allows(stale));
+            }
+        }
+        changed["page"]["evidence"][0]["loaderId"] = json!("previous-child");
+        assert!(!allows(changed));
+        let mut unplaced = f.clone();
+        unplaced["page"] = v["pages"]["settlement-journal-replacement"].clone();
+        unplaced["page"]["evidence"][0]["frameId"] = json!("other");
+        unplaced["observedGeneration"] = json!(1);
+        unplaced["page"]["frames"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"other","parentId":"top","url":"https://example.test/"}));
+        assert!(!allows(unplaced));
+        let mut sealed = f.clone();
+        sealed["page"] = v["pages"]["settledRoot"].clone();
+        for k in ["revision", "frame", "eventRoute"] {
+            sealed["addressed"][k] = v["proofs"]["settlement-seal"][k].clone();
+        }
+        assert!(allows(sealed.clone()));
+        let mut non_error = sealed.clone();
+        non_error["addressed"]["documentLocked"] = json!(true);
+        non_error["page"]["frames"][0]["url"] = json!("https://example.test/non-error");
+        let page = serde_json::from_value(non_error["page"].clone()).unwrap();
+        assert!(
+            e.measured_page(&page).unwrap().frames["top"]
+                .frame
+                .protected
+        );
+        assert!(!allows(non_error));
+        for (field, value) in [
+            ("url", json!("https://example.test")),
+            ("unreachableUrl", json!("https://example.test")),
+            ("unreachableUrl", json!(null)),
+        ] {
+            let mut locked = sealed.clone();
+            locked["addressed"]["documentLocked"] = json!(true);
+            locked["page"]["frames"][0][field] = value;
+            if field == "url" {
+                locked["page"]["frames"][0]["unreachableUrl"] = json!(null);
+            }
+            assert!(!allows(locked), "sealed {field}");
+        }
+        sealed["page"]["frames"][0]["loaderId"] = json!("L1");
+        sealed["addressed"]["frame"]["loaderId"] = json!("L1");
+        assert!(!allows(sealed));
+        let mut cont = f;
+        cont["method"] = json!("Fetch.continueRequest");
+        cont["params"] = json!({"requestId":"pause","url":"https://example.test/next"});
+        for slot in ["request", "deliveredRequest"] {
+            cont["addressed"][slot]["networkId"] = json!("network");
+        }
+        assert!(allows(cont.clone()));
+        for (key, value) in [
+            ("url", json!("https://vault.sliccy.ai/")),
+            ("headers", json!([{"name":"Bad Key","value":"fixture"}])),
+            ("interceptResponse", json!(true)),
+        ] {
+            let mut invalid = cont.clone();
+            invalid["params"][key] = value;
+            assert!(!allows(invalid), "{key}");
+        }
+        cont["addressed"]["request"]["networkId"] = json!("other");
+        assert!(!allows(cont));
+    }
+}
+
+#[test]
 fn an_ordinary_root_does_not_replace_any_context_event_receipt() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();

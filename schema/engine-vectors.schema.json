@@ -734,9 +734,42 @@
           "type": "boolean",
           "description": "A separate sign-in hold forbids acquiring or using a recovery receipt; revoking the client’s own Fetch interception does not require this receipt."
         },
+        "fetchSettlement": {
+          "type": "boolean",
+          "description": "Per-call opt-in to request-lifetime settlement. Set true on every continueRequest, fulfillRequest or failRequest using this ledger, including misses, retries and release. Either this field or deliveredRequest selects the strict path; no other method can use it. Never retry through the legacy decision by omitting facts. Document-scoped recovery, auth and response-stage handling keep their independent proofs. The current address is the client's live public page attachment (connectionId and published attached eventRoute); supply the freshly verified root frame and page revision. Pending navigation does not replace the committed root. Revoke at a protected root commit, before any detach acknowledgement: detach the client and let the backend release its outstanding pauses. Invalidate on loss, replacement or ambiguous lifetime; never infer a route from a request."
+        },
+        "deliveredRequest": {
+          "type": "object",
+          "properties": {
+            "connectionId": { "type": "string", "minLength": 1 },
+            "targetId": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string", "minLength": 1 },
+            "routeGeneration": { "type": "string", "minLength": 1 },
+            "networkId": { "type": "string", "minLength": 1 },
+            "generation": { "type": "string", "minLength": 1 },
+            "requestId": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "frameId": { "type": "string", "minLength": 1 },
+            "loaderId": { "type": "string", "minLength": 1 },
+            "rootFrameId": { "type": "string", "minLength": 1 },
+            "rootLoaderId": { "type": "string", "minLength": 1 },
+            "url": { "type": "string", "minLength": 1 },
+            "kind": { "type": "string", "minLength": 1 },
+            "stage": { "type": "string", "minLength": 1 },
+            "published": { "type": "boolean" }
+          },
+          "description": "Immutable snapshot at actual public delivery of an ordinary request-stage Fetch pause, after all event-route, placement and redaction checks. Never issue from raw ingress, an engine pass, a private observer or a queued notice. Bind connectionId, targetId, sessionId, routeGeneration, requestId, unique hop generation, kind, stage, url, original revision, frameId, loaderId, rootFrameId and rootLoaderId. Only actual delivery sets published:true. Independent addressed.request is the matching current outstanding pause with the original attribution; requestGeneration comes from a live lookup on this route, not from the client. A proven new hop or stage receives a fresh generation. A repeated notice is not such proof. Quarantine an ambiguous incarnation; never transfer its client handle. A document change alone does not consume an outstanding request. Preserve the obligation across pending navigation, a child or ordinary document replacement, or a verified sealed error-root commit, not a route retirement. Network notifications may corroborate identity but never mint a settlement receipt. Never substitute the new document as the request owner. Recheck the original frame/loader at dispatch and reply, including positive journal entries even after that document leaves the tree. Withhold on ambiguous placement; revoke on contrary classification of the original document and never resurrect its receipt after journal compaction. A confirmed different loader does not inherit its predecessor’s classification. A URL override also needs the matching original networkId on both receipts for independent follow-up correlation; apply the existing override, redirect and actual-response filters."
+        },
         "request": {
           "type": "object",
-          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. For every continued URL override, retain overrideUrl on its correlated Network receipt, including on mixed and ordinary pages. Only record responseUrl from the actual response; a redirect starts a new hop and clears it. Record privateResponse when any response or redirect is protected or unparseable. Withhold unmatched extra-info headers and keep that private classification through the remaining hop. An override does not authorize response reads before independent classification. Supply the receipt on dispatch, reply and event delivery; never use client-supplied provenance. Rebind retained sealed event envelopes to the verified receiving sessionId, targetId and frameId before delivery on a recovered route."
+          "properties": {
+            "state": { "type": "string" },
+            "command": {
+              "type": "object",
+              "properties": { "method": { "type": "string" }, "params": { "type": "object" } }
+            }
+          },
+          "description": "For opted-in settlements state is pending only until an atomic reservation of this exact pause after validation and before forwarding. Do not await a navigation or acquisition that needs the pause serviced. Bind a unique adapter-owned command instance to the reservation and to its backend call and original client return path. Store the sent method and params as command for shape checking, not as command identity. Only the correlated real response to that instance may be projected; never route it to an identical unsent call. Recheck the live route, page and incarnation at public release with state sent, then retire it. No success on a missing, ambiguous or nonempty response. A raw protocol error is not success. Reply projection can still withhold a real response, including on stale positive evidence or a changed mixed composition; a withheld reply leaves a sent command spent. Never release or retry a consumed or ambiguously sent reservation. The engine does not deliver, reserve, settle or detach. A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. For every continued URL override, retain overrideUrl on its correlated Network receipt, including on mixed and ordinary pages. Only record responseUrl from the actual response; a redirect starts a new hop and clears it. Record privateResponse when any response or redirect is protected or unparseable. Withhold unmatched extra-info headers and keep that private classification through the remaining hop. An override does not authorize response reads before independent classification. Supply the receipt on dispatch, reply and event delivery; never use client-supplied provenance. Rebind retained sealed event envelopes to the verified receiving sessionId, targetId and frameId before delivery on a recovered route."
         },
         "queued": {
           "type": "boolean",

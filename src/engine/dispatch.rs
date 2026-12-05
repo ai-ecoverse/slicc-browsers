@@ -216,7 +216,7 @@ impl Proof<'_, '_> {
                 .all(|(pt, h)| self.hit(h, pt) && pt.get("id") == h.get("id"))
     }
 
-    fn ordinary_origin(&self, value: &Value) -> bool {
+    pub(super) fn ordinary_origin(&self, value: &Value) -> bool {
         value.as_str().is_some_and(|s| {
             self.engine.url_class(s).origin.as_deref() == Some(s) && !self.engine.url(s)
         })
@@ -606,6 +606,9 @@ impl Engine {
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }
+        if let Some(reason) = self.scope_refusal(f) {
+            return Ok(Command::Refuse { reason });
+        }
         if let Some((scoped, addressed)) =
             page.ordinary_sibling_page(&f.page, &f.addressed, &f.method)
         {
@@ -684,6 +687,11 @@ impl Engine {
         if self.protected_storage_carrier(&f.method, &f.params) {
             return Ok(Command::Refuse {
                 reason: "storage.unscoped",
+            });
+        }
+        if !page.mixed() && !self.known_domain(&f.method) {
+            return Ok(Command::Refuse {
+                reason: "session.unsupported",
             });
         }
         if page.root_sealed() && f.method == "Fetch.disable" {

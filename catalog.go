@@ -35,6 +35,16 @@ type Catalog struct {
 	Platforms         Platforms         `json:"platforms"`
 }
 
+type CatalogWithCommandScope struct {
+	Catalog
+	CommandScope *CommandScope `json:"commandScope,omitempty"`
+}
+
+type CommandScope struct {
+	KnownDomains []string `json:"knownDomains"`
+	NeverForward []string `json:"neverForward"`
+}
+
 type CredentialOrigins struct {
 	Origins []string `json:"origins"`
 	Refusal string   `json:"refusal"`

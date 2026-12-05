@@ -82,7 +82,7 @@ Only `./fixture` requires Node. MV3 pages using wasm need `'wasm-unsafe-eval'`. 
 
 One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. Default JS and Go share import-free wasm up to 1 MiB; macOS Go defaults to wazero’s interpreter for hardened runtimes. Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. Invalid extra origins fail configuration: use Rust’s `try_with_extra_origins`, not the lossy `with_extra_origins`. Go’s `NewChecked` validates eagerly. `refusal(key)` returns catalog text or errors on unknown keys.
 
-An inheriting document’s origin is its default execution context’s `contextOrigin`.
+Command admission enforces the catalog’s `commandScope` on ordinary pages too. An inheriting document’s origin is its default execution context’s `contextOrigin`.
 
 ## The catalog
 
@@ -196,7 +196,7 @@ Clear admitted overrides and no-code scripts before protected navigation, or ref
 
 ### Running them
 
-The reference runner works with any guard that speaks CDP:
+Run a CDP guard:
 
 ```js
 import set from '@ai-ecoverse/slicc-browsers/guard-vectors.json' with { type: 'json' };
@@ -215,11 +215,9 @@ console.log(execution.summary({ guard: 'my-guard', sha: process.env.GITHUB_SHA }
 await fixture.close();
 ```
 
-You supply:
-- **a guarded client** per row: your guard's CDP connection, with `send(method, params, sessionId)`, `waitEvent(predicate, ms)` and an `events` array;
-- **unguarded observer**: direct CDP on the same browser for controls and liveness;
-- **origins**: the fixture server reachable as seven, the vault, an ordinary site, and for some rows a cross-site ordinary `{cross}` (e.g. `cross.test`). Point those hostnames at it with Chrome's `--host-resolver-rules`, so tests never touch the real seven;
-- **capabilities**: undeclared prerequisites skip the row or witness as `not-supported:<capability>`.
+Supply a guarded client per row (`send(method, params, sessionId)`, `waitEvent(predicate, ms)`, `events`) and a raw observer on the same browser. When routing rows to a pool, `browserInstance(row)` may return a stable ID per browser lifetime before `clientFactory(row)` connects. Otherwise the runner uses the raw browser WebSocket URL or observer object.
+
+Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`.
 
 | capability | means the transport can |
 | --- | --- |
@@ -245,6 +243,7 @@ You supply:
 | `closeProtected` | close a protected tab, except live vault/seven-UI disguises |
 | `signInHold` | hold seven's sign-in popups and hide callback-only authorize tabs (incl. callback-origin) without over-blocking ordinary ones |
 | `jsonList` | expose `/json/list` (`client.jsonList` / `devtoolsHttp`); missing → not-supported, or incomplete if declared |
+| `sealedErrorRecovery` | recover a verified sealed error page |
 | `requestInterception`, `fetchInterception`, `legacyInterception` | response interception; `legacyInterception` skips where the browser lacks it |
 
 `signInHold` may implement `client.signInHold.ask({ marker, hostLabel }) → "held"|"unheld"|"none"` when BroadcastChannel cannot reach seven; otherwise the page channel runs. With `ask`, an optional `prepare({ marker, hostLabel })` runs on the guarded leg before the popup opens, and `ask`, after the open, gets its result as `baseline`; if `prepare` throws or stalls, the row is incomplete. The raw observer waits for a committed document, then reads the fixture mark.

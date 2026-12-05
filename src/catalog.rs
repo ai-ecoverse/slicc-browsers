@@ -22,6 +22,22 @@ pub struct Catalog {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CatalogWithCommandScope {
+    #[serde(flatten)]
+    pub catalog: Catalog,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_scope: Option<CommandScope>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandScope {
+    pub known_domains: Vec<String>,
+    pub never_forward: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CredentialOrigins {
     pub origins: Vec<String>,
     pub refusal: String,

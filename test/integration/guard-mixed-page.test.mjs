@@ -456,9 +456,9 @@ test('DOM mutation delivery uses composition evidence, independently of Fetch re
 test('browser-level attachment verifies non-document routes and rechecks actual document and sealed loader', async () => {
   for (const scenario of ['tab', 'different-loader', 'different-seal']) {
     const selected = {
-        type: scenario === 'tab' ? 'tab' : 'iframe',
+        type: scenario === 'tab' ? 'tab' : scenario === 'different-loader' ? 'page' : 'iframe',
         targetId: 'destination',
-        url: scenario === 'tab' ? '' : 'about:blank',
+        url: scenario === 'different-seal' ? 'about:blank' : 'https://ordinary.test/document',
       },
       frame = { id: 'measured', loaderId: 'L', url: selected.url };
     const f = fixtureAdapter(top, {
@@ -788,13 +788,19 @@ test('reference resource delivery compares against the selected completed ordina
 });
 
 test('ordinary local and external attach replies are published only on a recorded current route', async () => {
-  for (const id of ['target', 'elsewhere']) {
+  for (const id of ['target', 'sibling-target', 'elsewhere']) {
     const f = fixtureAdapter(top, {});
     f.setFault(true);
     const reader = f.browser.unguarded,
       send = reader.send.bind(reader),
       url = id === 'target' ? top + '/doc' : 'https://other.test/doc',
-      info = { type: 'page', targetId: id, url },
+      sibling = id === 'sibling-target',
+      info = {
+        type: sibling ? 'iframe' : 'page',
+        targetId: id,
+        url,
+        ...(sibling ? { parentId: 'target', parentFrameId: 'root' } : {}),
+      },
       frame = {
         id: id === 'target' ? 'root' : 'other-frame',
         url,
@@ -802,7 +808,11 @@ test('ordinary local and external attach replies are published only on a recorde
       };
     reader.send = async (m, p, s) => {
       if (m === 'Target.getTargetInfo') return { targetInfo: info };
-      if (m === 'Target.attachToTarget' && p.targetId === 'elsewhere')
+      if (sibling && m === 'Target.getTargets') return { targetInfos: [info] };
+      if (
+        m === 'Target.attachToTarget' &&
+        (p.targetId === 'elsewhere' || p.targetId === 'sibling-target')
+      )
         return { sessionId: 'other-observer' };
       if (m === 'Page.getFrameTree' && s === 'other-observer') return { frameTree: { frame } };
       return send(m, p, s);
@@ -810,7 +820,11 @@ test('ordinary local and external attach replies are published only on a recorde
     let stale = false,
       revoke = false,
       seq = 0;
-    f.browser.client.send = async (m) => {
+    f.browser.client.send = async (m, _p, s) => {
+      if (s === 'client')
+        return m === 'Target.getTargetInfo'
+          ? { targetInfo: { type: 'page', targetId: 'target', url: top + '/doc' } }
+          : { frameTree: { frame: { id: 'root', loaderId: 'L1', url: top + '/doc' } } };
       if (revoke && m === 'Target.getTargetInfo') {
         revoke = false;
         f.setFault(false);
@@ -915,21 +929,25 @@ test('the reference adapter rechecks a foreign target path before returning targ
   await assert.rejects(read(), /slicc: refused/);
   seen = true;
   f.setFault(false);
-  f.browser.client.send = async (m) =>
-    m === 'Target.getTargetInfo'
-      ? { targetInfo: child }
-      : m === 'Page.getFrameTree'
-        ? {
-            frameTree: {
-              frame: {
-                id: 'frame-oopif2',
-                loaderId: 'loader-oopif2',
-                parentId: child.parentFrameId,
-                url: child.url,
+  f.browser.client.send = async (m, _p, s) =>
+    s === 'client'
+      ? m === 'Target.getTargetInfo'
+        ? { targetInfo: local }
+        : { frameTree: { frame: { id: 'root', loaderId: 'L1', url: local.url } } }
+      : m === 'Target.getTargetInfo'
+        ? { targetInfo: child }
+        : m === 'Page.getFrameTree'
+          ? {
+              frameTree: {
+                frame: {
+                  id: 'frame-oopif2',
+                  loaderId: 'loader-oopif2',
+                  parentId: child.parentFrameId,
+                  url: child.url,
+                },
               },
-            },
-          }
-        : {};
+            }
+          : {};
   const attach = (forward) =>
     f.adapter.command(
       'Target.attachToTarget',

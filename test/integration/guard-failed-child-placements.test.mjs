@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
 import { childFamily } from '../../failed-child-checks.mjs';
+import { lacksRawCdp } from '../../guard-driver.mjs';
+import vectors from '../../guard-vectors.json' with { type: 'json' };
+import schema from '../../schema/guard-vectors.schema.json' with { type: 'json' };
 import {
   beginAttach,
   bindReply,
@@ -32,6 +37,42 @@ import { matchStockPage } from './stock-playwright.mjs';
 const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
 const until = () => performance.now() + 1000;
+
+test('every failed-child row names one strict observer mode on both legs', () => {
+  const ajv = new Ajv2020({ strictRequired: false, allowUnionTypes: true });
+  addFormats(ajv);
+  ajv.addSchema(schema);
+  const valid = ajv.getSchema(schema.$id + '#/$defs/step');
+  const rows = vectors.vectors.filter((r) => r.id.startsWith('C8.failed-child.'));
+  assert.equal(rows.length, 22);
+  for (const row of rows) {
+    assert.equal(row.trigger.length, 1);
+    const [step] = row.trigger,
+      mode = row.id.slice('C8.failed-child.'.length);
+    assert.equal(step.observer, 'failed-child');
+    assert.deepEqual(step.params, { mode });
+    assert.deepEqual(step.requires, row.requires);
+    assert.ok(valid(step), row.id);
+    assert.equal(
+      lacksRawCdp(row, {
+        rawCdp: false,
+        ...Object.fromEntries(step.requires.map((cap) => [cap, true])),
+      }),
+      true
+    );
+    for (const bad of [
+      { ...step, params: undefined },
+      { ...step, params: {} },
+      { ...step, params: { mode, extra: true } },
+      { ...step, params: { mode: 'unknown' } },
+      { ...step, observer: 'command-scope' },
+      { ...step, failedChild: mode },
+      { failedChild: mode, as: step.as, requires: step.requires },
+    ])
+      assert.equal(valid(bad), false, row.id);
+  }
+});
+
 test('tab startup uses only a current published root-level tab, existing setup shapes and an empty acknowledgment', async () => {
   const tab = { type: 'tab', targetId: 'ordinary-tab', url: 'https://ordinary.test/doc' },
     sid = 'tab-session',

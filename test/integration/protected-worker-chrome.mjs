@@ -120,6 +120,7 @@ function describe(row, expectation) {
       errors: row.errors,
       notes: row.notes,
       observations: row.observations?.guarded,
+      workerHostSubscriptions: row.evidence?.guarded?.workerHostSubscriptions,
       calls: row.calls?.guarded,
     },
     null,

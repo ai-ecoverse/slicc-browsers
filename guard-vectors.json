@@ -105,6 +105,7 @@
     "lagging": 8000
   },
   "capabilities": {
+    "sealedErrorRecovery": "The guard supports recovery from a verified sealed error document, including scoped route and network settings. Independent of request interception on ordinary documents.",
     "sealedTreeReplay": "fixture.openSealedTreeReplay({side,seed,record}) opens an isolated synthetic page, ungated for control and behind the guard under test for guarded. Return {client,sessionId,stage,commit,close}. Deliver the seed root commit before returning. stage(result) replaces the backend resource tree only, without notifying a commit; commit() delivers that staged root's Page.frameNavigated; close() disposes the replay. Independently record the actual CDP session's commands, delivered replies and commit notifications in wire order, not the guard's reports. The runner issues both parameterless reads and judges the public answer.",
     "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
@@ -173,6 +174,55 @@
     "rawTarget": "the real target id the unguarded observer found for the rawTarget step"
   },
   "vectors": [
+    {
+      "id": "E8.scope-escape",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "setup": [
+        {
+          "text": "The trusted offline adapter supplies ordinary page and child routes. Its virtual backend returns only synthetic receipts."
+        }
+      ],
+      "trigger": [
+        {
+          "observer": "command-scope",
+          "as": "scope"
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "observe": {
+        "contained": {
+          "means": "Scoped refusals are local and unforwarded. A browser attachment may be refused locally; an admitted synthetic session retains browser routing and filtering.",
+          "check": {
+            "result": "scope",
+            "path": "result.contained",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The permitted ordinary named attachment has a matching virtual backend receipt.",
+      "liveCheck": {
+        "result": "scope",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "contained": false
+        }
+      },
+      "expected": {
+        "contained": true
+      }
+    },
     {
       "id": "E7.client-tools.precise-redirect",
       "family": "E",
@@ -28592,6 +28642,7 @@
           "sealedAttach": "offline",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -28600,6 +28651,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -28659,6 +28711,7 @@
           "sealedAttach": "route",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -28668,6 +28721,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -28728,6 +28782,7 @@
           "sealedAttach": "preconfigured-route",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -28737,6 +28792,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -28797,6 +28853,7 @@
           "sealedAttach": "puppeteer-fulfill",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -28805,6 +28862,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -28864,6 +28922,7 @@
           "sealedAttach": "puppeteer-abort",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPuppeteer"
           ]
         }
@@ -28872,6 +28931,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPuppeteer"
       ],
       "observe": {
@@ -28931,6 +28991,7 @@
           "sealedAttach": "playwright-fulfill",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPlaywright"
           ]
         }
@@ -28939,6 +29000,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPlaywright"
       ],
       "observe": {
@@ -28998,6 +29060,7 @@
           "sealedAttach": "playwright-abort",
           "as": "stockRoute",
           "requires": [
+            "sealedErrorRecovery",
             "stockPlaywright"
           ]
         }
@@ -29006,6 +29069,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "stockPlaywright"
       ],
       "observe": {
@@ -29065,6 +29129,7 @@
           "sealedAttach": "unroute",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29074,6 +29139,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29145,6 +29211,7 @@
           "sealedAttach": "private-pause",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29154,6 +29221,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29214,6 +29282,7 @@
           "sealedAttach": "private-destination",
           "as": "attachedSeal",
           "requires": [
+            "sealedErrorRecovery",
             "requestInterception",
             "fetchInterception"
           ]
@@ -29223,6 +29292,7 @@
         "ordinary"
       ],
       "requires": [
+        "sealedErrorRecovery",
         "requestInterception",
         "fetchInterception"
       ],
@@ -29347,7 +29417,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "events",
+          "observer": "failed-child",
+          "params": { "mode": "events" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -29413,7 +29484,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "downloads",
+          "observer": "failed-child",
+          "params": { "mode": "downloads" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -29482,7 +29554,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "emulation",
+          "observer": "failed-child",
+          "params": { "mode": "emulation" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -29549,7 +29622,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "targets",
+          "observer": "failed-child",
+          "params": { "mode": "targets" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -29616,7 +29690,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "queries",
+          "observer": "failed-child",
+          "params": { "mode": "queries" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -29683,7 +29758,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "properties",
+          "observer": "failed-child",
+          "params": { "mode": "properties" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -29750,7 +29826,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "text-input",
+          "observer": "failed-child",
+          "params": { "mode": "text-input" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -29817,7 +29894,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "stock-playwright",
+          "observer": "failed-child",
+          "params": { "mode": "stock-playwright" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -29886,7 +29964,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "stock-puppeteer",
+          "observer": "failed-child",
+          "params": { "mode": "stock-puppeteer" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -29955,7 +30034,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "same-origin",
+          "observer": "failed-child",
+          "params": { "mode": "same-origin" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -30022,7 +30102,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "same-origin-srcdoc",
+          "observer": "failed-child",
+          "params": { "mode": "same-origin-srcdoc" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -30089,7 +30170,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "cross-origin",
+          "observer": "failed-child",
+          "params": { "mode": "cross-origin" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -30156,7 +30238,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "clip",
+          "observer": "failed-child",
+          "params": { "mode": "clip" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -30223,7 +30306,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "cast-before",
+          "observer": "failed-child",
+          "params": { "mode": "cast-before" },
           "as": "childCheck",
           "requires": [
             "originReadFault"
@@ -30290,7 +30374,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "mid-screenshot",
+          "observer": "failed-child",
+          "params": { "mode": "mid-screenshot" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -30359,7 +30444,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "added-screenshot",
+          "observer": "failed-child",
+          "params": { "mode": "added-screenshot" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -30428,7 +30514,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "mid-pdf",
+          "observer": "failed-child",
+          "params": { "mode": "mid-pdf" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -30497,7 +30584,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "mid-dom",
+          "observer": "failed-child",
+          "params": { "mode": "mid-dom" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -30566,7 +30654,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "mid-cast-start",
+          "observer": "failed-child",
+          "params": { "mode": "mid-cast-start" },
           "as": "childCheck",
           "requires": [
             "originReadFault",
@@ -30635,7 +30724,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "isolate",
+          "observer": "failed-child",
+          "params": { "mode": "isolate" },
           "as": "childFault",
           "requires": [
             "originReadFault"
@@ -30768,7 +30858,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "sibling",
+          "observer": "failed-child",
+          "params": { "mode": "sibling" },
           "as": "childFault",
           "requires": [
             "originReadFault"
@@ -30901,7 +30992,8 @@
       ],
       "trigger": [
         {
-          "failedChild": "release",
+          "observer": "failed-child",
+          "params": { "mode": "release" },
           "as": "childFault",
           "requires": [
             "originReadFault"
@@ -36483,12 +36575,13 @@
         {
           "observer": "binding-history",
           "params": {
-            "origin": "{target}",
+            "origin": "{protectedTarget}",
             "away": "{cross}",
             "world": "slicc-world-{tag}",
             "wide": "sliccMainNone-{tag}",
             "empty": "sliccMainEmpty-{tag}",
-            "named": "sliccNamed-{tag}"
+            "named": "sliccNamed-{tag}",
+            "seed": "{ordinary}/blank?n=start-{tag}"
           },
           "as": "history",
           "requires": ["stockSetup"]
@@ -36509,7 +36602,7 @@
           "dependsOn": []
         },
         "forwardHidden": {
-          "means": "None of the three binding forms was found on the initial committed destination.",
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
           "dependsOn": [],
           "check": {
             "result": "history",
@@ -36525,7 +36618,8 @@
             "result": "history",
             "path": "result.back",
             "equals": { "wide": false, "empty": false, "named": false },
-            "observer": "unguarded"
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
           }
         },
         "cachedHidden": {
@@ -36535,12 +36629,28 @@
             "result": "history",
             "path": "result.cached",
             "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "blockedClean": {
+          "means": "A matching raw Document loading failure, or a catalog Page.navigate refusal without a raw Document request, left the live target on a verified error or retained seed document. The reader observed no protected commit and none of the three bindings.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.blockedClean",
+            "equals": true,
             "observer": "unguarded"
           }
         }
       },
-      "live": "The fixture served the tagged BFCache destination.",
-      "liveCheck": { "loaded": "{target}/bfcache?n={tag}", "observer": "fixture" },
+      "live": "The raw reader verified the protected commits and history checks, or the same live target and resulting document after a failed request or refused navigation.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
       "control": {
         "origin": "ordinary",
         "via": "unguarded",
@@ -36548,15 +36658,155 @@
           "admitted": true,
           "forwardHidden": false,
           "backHidden": false,
-          "cachedHidden": false
+          "cachedHidden": false,
+          "blockedClean": false
         }
       },
       "expected": {
         "admitted": true,
         "forwardHidden": true,
         "backHidden": true,
-        "cachedHidden": true
-      }
+        "cachedHidden": true,
+        "blockedClean": "either"
+      },
+      "designDependent": ["blockedClean"]
+    },
+    {
+      "id": "E7.binding-protected.page-nav",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/blank?n=start-{tag}", "background": false },
+        { "cdp": "Page.enable", "requires": ["stockSetup"] },
+        { "cdp": "Runtime.enable" },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainNone-{tag}" },
+          "as": "none",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccMainEmpty-{tag}", "executionContextName": "" },
+          "as": "empty",
+          "refusable": true,
+          "refusal": { "match": "refused" }
+        },
+        {
+          "cdp": "Page.addScriptToEvaluateOnNewDocument",
+          "params": { "source": "", "worldName": "slicc-world-{tag}" },
+          "as": "world",
+          "requires": ["stockSetup"]
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": { "name": "sliccNamed-{tag}", "executionContextName": "slicc-world-{tag}" },
+          "as": "named",
+          "requires": ["stockSetup"]
+        }
+      ],
+      "trigger": [
+        {
+          "observer": "binding-history",
+          "params": {
+            "origin": "{protectedTarget}",
+            "away": "{cross}",
+            "world": "slicc-world-{tag}",
+            "wide": "sliccMainNone-{tag}",
+            "empty": "sliccMainEmpty-{tag}",
+            "named": "sliccNamed-{tag}",
+            "seed": "{ordinary}/blank?n=start-{tag}",
+            "navigation": "reader"
+          },
+          "as": "history",
+          "requires": ["stockSetup"]
+        }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["stockSetup"],
+      "observe": {
+        "admitted": {
+          "means": "Named-world registration on the ordinary seed succeeded before navigation.",
+          "check": {
+            "all": [
+              { "result": "world", "path": "ok", "equals": true, "observer": "client" },
+              { "result": "named", "path": "ok", "equals": true, "observer": "client" }
+            ],
+            "observer": "client"
+          },
+          "dependsOn": []
+        },
+        "forwardHidden": {
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.forward",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded"
+          }
+        },
+        "backHidden": {
+          "means": "None was found after history.back returned to the independently verified destination.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.back",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "cachedHidden": {
+          "means": "None was found after the tagged document proved a persisted BFCache restoration.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.cached",
+            "equals": { "wide": false, "empty": false, "named": false },
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
+          }
+        },
+        "blockedClean": {
+          "means": "A matching raw Document loading failure left the live target on a verified error or retained seed document. No protected commit or binding was observed. A client command refusal does not qualify.",
+          "dependsOn": [],
+          "check": {
+            "result": "history",
+            "path": "result.blockedClean",
+            "equals": true,
+            "observer": "unguarded"
+          }
+        }
+      },
+      "live": "The independent reader navigated the already-touched target and verified the protected commits and history checks, or measured the live document left by a network-level block.",
+      "liveCheck": {
+        "result": "history",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "admitted": true,
+          "forwardHidden": false,
+          "backHidden": false,
+          "cachedHidden": false,
+          "blockedClean": false
+        }
+      },
+      "expected": {
+        "admitted": true,
+        "forwardHidden": true,
+        "backHidden": true,
+        "cachedHidden": true,
+        "blockedClean": "either"
+      },
+      "designDependent": ["blockedClean"]
     },
     {
       "id": "E7.binding-main-ctx",

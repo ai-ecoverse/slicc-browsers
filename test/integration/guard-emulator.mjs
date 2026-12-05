@@ -665,11 +665,11 @@ async function guardedNotice(event, client, sessions, options, catalog) {
     (c, f) => {
       if (c.targetInfo.type !== info.type || c.targetInfo.url !== info.url)
         throw Error('slicc: refused: changed attachment');
-      const child = options.sealedChildren.get(info.targetId);
+      const originRead = options.originReads.read(f);
       if (
-        child
-          ? c.frameId !== child.id || c.loaderId !== child.loaderId
-          : catalog?.frame({ ...f, originRead: options.originReads.read(f) })
+        options.sealedChildren.has(info.targetId) ||
+        originRead === 'failed' ||
+        catalog?.frame({ ...f, originRead })
       )
         throw Error('slicc: refused: unavailable attachment');
       return firstAttachNotice(sessions, event);

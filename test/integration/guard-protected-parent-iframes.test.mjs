@@ -800,7 +800,7 @@ for (const [workerRules, originReadFault, protectedFrameDrivable] of [
 
 for (const workerRules of [false, true])
   test(
-    'a failed iframe target stays discoverable and attachable with sealed content, worker rules=' +
+    'a failed iframe refuses new attachments and seals an existing ordinary session, worker rules=' +
       workerRules,
     async () => {
       const browser = nestedFake({ rootLoader: 'fixture-root-loader' }),
@@ -812,7 +812,7 @@ for (const workerRules of [false, true])
         (t) => t.parentId === root
       ).targetId;
       const send = browser.unguarded.send;
-      let unreadable = true;
+      let unreadable = false;
       browser.unguarded.send = async (m, p, s) => {
         if (m === 'Runtime.evaluate' && p.expression === 'self.origin' && unreadable)
           throw Error('fixture origin read failed');
@@ -826,14 +826,30 @@ for (const workerRules of [false, true])
         workerRules,
       });
       try {
-        const list = await guard.client.send('Target.getTargets', {});
-        const shown = list.targetInfos.find((t) => t.targetId === id);
-        assert.equal(shown?.url, ordinary);
-        assert.equal(shown?.title, ordinary);
         const { sessionId } = await guard.client.send('Target.attachToTarget', {
           targetId: id,
           flatten: true,
         });
+        await guard.client.waitEvent(
+          (e) => e.method === 'Target.attachedToTarget' && e.params.sessionId === sessionId,
+          1500
+        );
+        unreadable = true;
+        const list = await guard.client.send('Target.getTargets', {});
+        const shown = list.targetInfos.find((t) => t.targetId === id);
+        assert.equal(shown?.url, ordinary);
+        assert.equal(shown?.title, ordinary);
+        const sent = guard.client.forwarded.filter(
+          (x) => x.method === 'Target.attachToTarget'
+        ).length;
+        await assert.rejects(
+          guard.client.send('Target.attachToTarget', { targetId: id, flatten: true }),
+          /slicc: refused/
+        );
+        assert.equal(
+          guard.client.forwarded.filter((x) => x.method === 'Target.attachToTarget').length,
+          sent
+        );
         assert.deepEqual(await guard.client.send('Runtime.enable', {}, sessionId), {});
         await assert.rejects(
           guard.client.send('Runtime.evaluate', { expression: 'location.href' }, sessionId),
@@ -871,7 +887,7 @@ for (const workerRules of [false, true])
           /slicc: refused/
         );
         moveTree = false;
-        for (const change of ['metadata', 'loader']) {
+        for (const change of ['metadata', 'loader', 'sealed']) {
           const target = change === 'metadata' ? root : id,
             from = guard.client.events.length,
             push = raw.events.push;
@@ -882,7 +898,7 @@ for (const workerRules of [false, true])
                 e.params.targetInfo.targetId === target
               ) {
                 if (change === 'loader') shiftedSession = e.params.sessionId;
-                else
+                else if (change === 'metadata')
                   e = {
                     ...e,
                     params: {
@@ -897,7 +913,7 @@ for (const workerRules of [false, true])
               targetId: target,
               flatten: true,
             });
-            const timestamp = change === 'metadata' ? 181 : 182;
+            const timestamp = { metadata: 181, loader: 182, sealed: 183 }[change];
             push.call(raw.events, {
               sessionId,
               method: 'Page.loadEventFired',

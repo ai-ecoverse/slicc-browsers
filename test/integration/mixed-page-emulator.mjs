@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PNG } from 'pngjs';
 import { engine } from '../../engine.mjs';
 import {
@@ -133,6 +134,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   }
   const e = engine({ extraOrigins: options.extraOrigins ?? [] });
   const reader = browser.unguarded,
+    connectionId = randomUUID(),
     casts = new Map(),
     subscriptions = new Set(),
     views = new Map(),
@@ -478,8 +480,43 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             send('Target.getTargetInfo', { targetId: p.targetId })
           )
         ).targetInfo;
-      if (prior?.targetId !== p.targetId) throw Error(e.refusal('surface.protected'));
+      if (session || prior?.targetId !== p.targetId) throw Error(e.refusal('surface.protected'));
+      const current = () =>
+        !options.sealedChildren?.has(prior.targetId) &&
+        !options.originReads?.isUnplaced?.(prior.targetId);
+      const admit = (frame) => {
+        const classification =
+          frame && e.frameClass({ ...frame, originRead: options.originReads?.read(frame) });
+        const ordinary =
+          current() &&
+          ['http:', 'https:'].includes(URL.parse(prior.url)?.protocol) &&
+          !e.url(prior.url) &&
+          (frame
+            ? frame.url === prior.url && !classification.protected && !classification.sealed
+            : prior.type === 'tab');
+        const route = {
+          connectionId,
+          generation: 1,
+          revision: JSON.stringify([prior, frame?.id, frame?.loaderId]),
+        };
+        reject(
+          e.command({
+            method,
+            params: p,
+            page: { revision: route.revision, frames: [] },
+            addressed: {
+              ...route,
+              level: 'browser',
+              visibility: 'public',
+              browserRoute: { ...route, kind: 'root', live: true },
+              attachTarget: { ...route, targetId: prior.targetId, type: prior.type, ordinary },
+            },
+          })
+        );
+      };
+      if (!current()) throw Error(e.refusal('surface.protected'));
       if (!['page', 'iframe'].includes(prior.type)) {
+        admit();
         const result = await forward();
         return recordRoute(
           browser.client,
@@ -489,12 +526,37 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           parentTarget,
           result,
           performance.now() + 1500,
-          (c) => ({ sessionId: c.sessionId }),
+          (c) => {
+            admit();
+            return { sessionId: c.sessionId };
+          },
           prior,
           intent
         );
       }
-      const expected = (await measuredTree(send, p.targetId, performance.now() + 1500)).frame;
+      const expected = (await measuredTree(send, p.targetId, intent.deadline)).frame;
+      if (prior.type === 'iframe') {
+        const listed = (await bounded(intent.deadline, () => send('Target.getTargets', {})))
+          .targetInfos;
+        if (!Array.isArray(listed)) throw Error(e.refusal('surface.protected'));
+        const { frames } = await foreignPlacement(
+          send,
+          prior,
+          listed,
+          intent.deadline,
+          options.originReads
+        );
+        if (
+          frames.at(-1).id !== expected.id ||
+          frames.at(-1).loaderId !== expected.loaderId ||
+          frames.some((f) => {
+            const c = e.frameClass(f);
+            return c.sealed || c.protected || f.originRead === 'failed';
+          })
+        )
+          throw Error(e.refusal('surface.protected'));
+      }
+      admit(expected);
       const out = await forward();
       return recordRoute(
         browser.client,
@@ -512,13 +574,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             expected.loaderId !== c.loaderId
           )
             throw Error(e.refusal('surface.protected'));
-          const sealed = options.sealedChildren?.get(c.targetId);
-          if (
-            sealed
-              ? c.frameId !== sealed.id || c.loaderId !== sealed.loaderId
-              : e.frameClass({ ...f, originRead: options.originReads?.read(f) }).protected
-          )
-            throw Error(e.refusal('surface.protected'));
+          admit(f);
           return { sessionId: c.sessionId };
         },
         prior,
@@ -625,6 +681,80 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           targetId: p.targetId,
           url: f.url,
         };
+      }
+      if (intent && ['page', 'iframe'].includes(before.addressed.targetInfo?.type)) {
+        const a = before.addressed,
+          info = a.targetInfo,
+          root = before.page.frames[0],
+          requester = (
+            await bounded(intent.deadline, () =>
+              browser.client.send('Target.getTargetInfo', {}, session)
+            )
+          ).targetInfo,
+          document = (
+            await bounded(intent.deadline, () =>
+              browser.client.send('Page.getFrameTree', {}, session)
+            )
+          ).frameTree?.frame;
+        if (
+          !identity() ||
+          requester?.targetId !== before.targetId ||
+          !['page', 'iframe'].includes(requester.type) ||
+          requester.url !== root.url ||
+          !document ||
+          document.id !== root.id ||
+          document.loaderId !== root.loaderId ||
+          document.url !== root.url
+        )
+          throw Error(e.refusal('session.changed'));
+        const local = before.page.frames.find((f) => f.targetId === info.targetId),
+          destination = local ?? a.dispatchedTarget,
+          frameId = local?.id ?? destination?.frameId;
+        if (
+          info.targetId === p.targetId &&
+          frameId &&
+          destination.loaderId &&
+          destination.url === info.url &&
+          ['http:', 'https:'].includes(URL.parse(info.url)?.protocol) &&
+          !options.sealedChildren?.has(info.targetId) &&
+          !options.originReads?.isUnplaced?.(info.targetId)
+        ) {
+          let f = local;
+          const seen = new Set();
+          while (f) {
+            const c = e.frameClass(f);
+            if (
+              seen.has(f.id) ||
+              !f.loaderId ||
+              c.protected ||
+              c.sealed ||
+              f.originRead === 'failed'
+            )
+              throw Error(e.refusal('surface.protected'));
+            seen.add(f.id);
+            if (f === root) break;
+            f = required(before.page.frames.find((parent) => parent.id === f.parentId));
+          }
+          const generation = (intent.parentEpoch ?? 0) + 1;
+          Object.assign(a, { connectionId, generation });
+          a.attachTarget = {
+            connectionId,
+            generation,
+            revision: a.revision,
+            sessionId: session,
+            targetId: info.targetId,
+            type: info.type,
+            ordinary: true,
+            frameId,
+            loaderId: destination.loaderId,
+          };
+        }
+        if (
+          !identity() ||
+          before.epoch !== (epochs.get(session) ?? 0) ||
+          before.startGeneration !== generation(session)
+        )
+          throw Error(e.refusal('session.changed'));
       }
       if (
         before.failedChild &&

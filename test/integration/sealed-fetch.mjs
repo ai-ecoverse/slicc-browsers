@@ -55,9 +55,12 @@ export function recoveryFetch(
     const targetId = sessions.get(sid),
       frame = frames.get(targetId);
     if (!targetId || !frame?.loaderId || !frame.id || frame.parentId) return undefined;
-    const raw = [...shields].find(([, owner]) => owner.targetId === targetId)?.[0];
+    const raw = reg
+      ? reg.observer
+      : [...shields].find(([, owner]) => owner.targetId === targetId)?.[0];
     if (
       !raw ||
+      shields.get(raw)?.targetId !== targetId ||
       (reg && (reg.targetId !== targetId || reg.observer !== raw || !sameRoot(reg.frame, frame)))
     )
       return undefined;

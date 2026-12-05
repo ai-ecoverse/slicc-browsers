@@ -11,6 +11,7 @@ pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;
 mod placements;
+mod scope;
 mod sealed;
 pub use sealed::FailedNavigation;
 mod snapshot;
@@ -219,6 +220,7 @@ impl TargetFacts {
 #[derive(Clone)]
 pub struct Engine {
     catalog: CatalogRules,
+    command_scope: crate::CommandScope,
     kept_origins: Vec<String>,
     extra: Vec<String>,
     extra_sites: Vec<(String, String)>,
@@ -270,7 +272,8 @@ impl Engine {
 
     #[allow(deprecated)]
     pub fn from_catalog(text: &str) -> Result<Self, String> {
-        let catalog = CatalogRules::parse(text)?;
+        let mut catalog = CatalogRules::parse(text)?;
+        let command_scope = scope::policy(catalog.command_scope.take())?;
         let kept_origins = catalog.protected_origins.kept_origins.clone();
         let digest = text.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
@@ -282,6 +285,7 @@ impl Engine {
         };
         Ok(Self {
             catalog,
+            command_scope,
             kept_origins,
             extra: Vec::new(),
             extra_sites: Vec::new(),

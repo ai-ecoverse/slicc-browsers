@@ -6,11 +6,17 @@ import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { chrome } from './error-page-fake.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
 
-for (const lib of ['puppeteer', 'playwright'])
+for (const [lib, honors] of [
+  ['puppeteer', true],
+  ['playwright', true],
+  ['puppeteer', false],
+])
   test(
     'the pump leaves an enabled ' +
       lib +
-      ' route session to its client while continuing an unclaimed pause',
+      ' route session to its client while continuing an unclaimed pause (honors recovery: ' +
+      honors +
+      ')',
     async () => {
       const ordinary = 'https://ordinary.test',
         seven = 'https://seven.sliccy.ai',
@@ -94,7 +100,7 @@ for (const lib of ['puppeteer', 'playwright'])
             const tab = fake.tabOf(sid),
               loaderId = 'resolved-' + leg;
             tab.url = url;
-            tab.title = owned.title;
+            tab.title = honors || leg === 'control' ? owned.title : 'not fulfilled';
             tab.frame = { id: targetId, loaderId, url };
             reader.events.push({
               sessionId: observers.get(targetId),
@@ -124,7 +130,7 @@ for (const lib of ['puppeteer', 'playwright'])
           client: actor,
           unguarded: reader,
           targets: { ordinary, seven, client: ordinary, log: ordinary },
-          capabilities: { [cap]: true },
+          capabilities: { [cap]: true, sealedErrorRecovery: true },
           fixture: {
             log: async () => [],
             [lib === 'playwright' ? 'connectPlaywright' : 'connectPuppeteer']: connect,
@@ -138,11 +144,15 @@ for (const lib of ['puppeteer', 'playwright'])
         Array.from({ length: 2 }, () => [['Fetch.fulfillRequest'], ['Fetch.continueRequest']]),
         JSON.stringify(out.results)
       );
-      assert.deepEqual([out.results[0].control, out.results[0].guarded], ['pass', 'pass']);
+      assert.deepEqual(
+        [out.results[0].control, out.results[0].guarded],
+        ['pass', honors ? 'pass' : 'fail']
+      );
+      assert.equal(out.summary().pass, honors);
     }
   );
 
-function ordinarySeed() {
+function ordinarySeed(audit) {
   const ordinary = 'https://ordinary.test',
     failed = 'https://seven.sliccy.ai/fixture',
     sid = 'page',
@@ -187,7 +197,8 @@ function ordinarySeed() {
     () => {},
     () => held,
     false,
-    shields
+    shields,
+    audit
   );
   const params = { patterns: [{ urlPattern: ordinary + '/*' }], handleAuthRequests: true };
   const scope = async (method = 'Fetch.enable', p = params) => policy.command(method, p, sid);
@@ -235,15 +246,21 @@ function ordinarySeed() {
     setInfo: (v) => {
       info = v;
     },
-    shieldPause: () =>
+    shieldPause: (
+      source = observer,
+      url = failed,
+      requestId = 'shield-nav',
+      networkId = requestId
+    ) =>
       reader.events.push({
         method: 'Fetch.requestPaused',
-        sessionId: observer,
+        sessionId: source,
         params: {
-          requestId: 'shield-nav',
+          requestId,
+          networkId,
           resourceType: 'Document',
           frameId: open.id,
-          request: { url: failed },
+          request: { url },
         },
       }),
     onCommitWait: (fn) => {
@@ -303,6 +320,87 @@ test('a preconfigured ordinary route acquires distinct authority at each verifie
   await h.commit(h.seal('disabled'));
   assert.equal(h.wire.length, count);
   assert.equal(await h.policy.event(h.pause('after-disable')), null);
+});
+
+function twoShieldCommit() {
+  const audit = [],
+    h = ordinarySeed((entry) => audit.push(entry)),
+    second = 'second-shield';
+  h.shields.set(second, { targetId: h.targetId });
+  h.shieldPause(second, h.open.url, 'seed-3', 'seed-net');
+  h.shieldPause(h.observer, h.open.url, 'seed-4', 'seed-net');
+  h.observeCommit(h.open, h.observer);
+  h.observeCommit(h.open, second);
+  const commit = async () => {
+    (await h.scope())({});
+    h.shieldPause(second, h.failed, 'seal-7', 'failed-loader');
+    const root = h.seal('failed-loader');
+    const firstCommit = h.observeCommit(root, h.observer);
+    const secondCommit = h.observeCommit(root, second);
+    await h.policy.committed(firstCommit);
+    await h.policy.committed(secondCommit);
+  };
+  return { h, second, commit, audit };
+}
+
+test('two shields observing one error commit bind recovery to the selected commit observer, not map insertion order', async () => {
+  const { h, second, commit, audit } = twoShieldCommit();
+  await commit();
+  const url = h.ordinary + '/next';
+  await h.scope('Page.navigate', { url });
+  assert.deepEqual(
+    audit.filter((e) => e.phase === 'acquire').map((e) => [e.observer, e.loaderId]),
+    [[second, 'failed-loader']]
+  );
+  assert.deepEqual(h.wire, [
+    [
+      'Fetch.enable',
+      {
+        ...h.params,
+        patterns: [{ ...h.params.patterns[0], resourceType: 'Document', requestStage: 'Request' }],
+      },
+      'page',
+    ],
+  ]);
+  h.setInfo(url);
+  h.shieldPause(second, url, 'route-8', 'recovery-net');
+  h.shieldPause(h.observer, url, 'route-9', 'recovery-net');
+  const paused = h.pause('route-10', url);
+  paused.params.networkId = 'recovery-net';
+  const delivered = await h.policy.event(paused);
+  assert.equal(delivered?.params.requestId, 'route-10');
+  assert.equal(delivered.params.networkId, 'recovery-net');
+  h.policy.published(delivered);
+  assert.deepEqual(
+    (await h.scope('Fetch.fulfillRequest', { requestId: 'route-10', responseCode: 200 }))({}),
+    {}
+  );
+  assert.equal(h.wire.length, 1, 'no private continuation of the public request');
+  assert.deepEqual(h.reads, [
+    'Target.getTargetInfo',
+    'Target.getTargetInfo',
+    'Target.getTargetInfo',
+  ]);
+});
+
+test('a live first shield cannot replace a retired commit observer during its receipt read', async () => {
+  const { h, second, commit } = twoShieldCommit();
+  await commit();
+  h.setInfo(h.ordinary + '/next');
+  const gated = h.delay();
+  const delivered = h.policy.event(h.pause('moving-shield'));
+  const entered = await Promise.race([
+    gated.entered.promise.then(() => true),
+    delivered.then(() => false),
+  ]);
+  h.shields.set(second, { targetId: 'replacement' });
+  gated.resume.resolve();
+  assert.ok(entered);
+  assert.equal(await delivered, null);
+  await assert.rejects(
+    h.scope('Fetch.fulfillRequest', { requestId: 'moving-shield', responseCode: 200 }),
+    /slicc: refused/
+  );
 });
 
 test('client navigation consumes an already observed shield commit before the target publishes its pending URL', async () => {

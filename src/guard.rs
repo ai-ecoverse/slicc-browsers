@@ -44,6 +44,7 @@ pub const CAP_CHILD_REPLY_FENCE: &str = "childReplyFence";
 pub const CAP_PERSISTENT_SUBSCRIPTIONS: &str = "persistentSubscriptions";
 pub const CAP_STOCK_PUPPETEER: &str = "stockPuppeteer";
 pub const CAP_STOCK_PLAYWRIGHT: &str = "stockPlaywright";
+pub const CAP_SEALED_ERROR_RECOVERY: &str = "sealedErrorRecovery";
 pub const CAP_SECURE_ORIGIN: &str = "secureOrigin";
 pub const CAP_FORWARD_AUDIT: &str = "forwardAudit";
 pub const CAP_FRAME_OWNERSHIP_PROBE: &str = "frameOwnershipProbe";
@@ -251,8 +252,6 @@ pub struct Step {
     pub unparseable: bool,
     #[serde(rename = "errorPage", skip_serializing_if = "Option::is_none")]
     pub error_page: Option<String>,
-    #[serde(rename = "failedChild", skip_serializing_if = "Option::is_none")]
-    pub failed_child: Option<String>,
     #[serde(rename = "failedReadDocument", skip_serializing_if = "Option::is_none")]
     pub failed_read_document: Option<String>,
     #[serde(rename = "historyLock", skip_serializing_if = "Option::is_none")]

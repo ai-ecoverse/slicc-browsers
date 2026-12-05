@@ -728,6 +728,18 @@ for (const v of guard.vectors ?? []) {
   for (const [name, o] of Object.entries(v.observe ?? {})) {
     if (!o.check) gv(`${v.id}: ${name} lacks a check`);
     checkRefusals(o.check, v.id);
+    const when = o.check?.whenNotApplicable;
+    const witness = v.observe[when];
+    if (
+      when &&
+      (when === name ||
+        o.check.observer !== 'unguarded' ||
+        witness?.check?.observer !== 'unguarded' ||
+        witness.check.equals !== true ||
+        want[when] !== 'either' ||
+        witness.check.whenNotApplicable)
+    )
+      gv(v.id + ': ' + name + ' requires an independent not-applicable witness');
     const ref = want[name]?.guardedExpectedFrom;
     if (v.control?.expected?.[name]?.guardedExpectedFrom)
       gv(v.id + ': control expectation cannot depend on topology: ' + name);
@@ -796,12 +808,13 @@ for (const v of guard.vectors ?? []) {
       if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
         needs.add('startupDocumentHold');
     }
-    if (st.failedChild) {
+    if (st.observer === 'failed-child') {
+      const mode = st.params?.mode;
       needs.add('originReadFault');
-      if (st.failedChild === 'downloads') needs.add('browserContexts');
-      if (st.failedChild === 'stock-playwright') needs.add('stockPlaywright');
-      if (st.failedChild === 'stock-puppeteer') needs.add('stockPuppeteer');
-      if (st.failedChild.startsWith('mid-') || st.failedChild === 'added-screenshot')
+      if (mode === 'downloads') needs.add('browserContexts');
+      if (mode === 'stock-playwright') needs.add('stockPlaywright');
+      if (mode === 'stock-puppeteer') needs.add('stockPuppeteer');
+      if (typeof mode === 'string' && (mode.startsWith('mid-') || mode === 'added-screenshot'))
         needs.add('childReplyFence');
     }
     if (st.mixedPage) {
@@ -832,6 +845,21 @@ for (const v of guard.vectors ?? []) {
     for (const c of st.requires ?? []) needs.add(c);
   }
   const requires = new Set(v.requires ?? []);
+  const recovery = 'C8.sealed-recovery.';
+  if (
+    v.id.startsWith(recovery) &&
+    !(
+      requires.has('sealedErrorRecovery') &&
+      v.trigger.some(
+        (st) =>
+          st.sealedAttach === v.id.slice(recovery.length) &&
+          st.requires?.includes('sealedErrorRecovery')
+      )
+    )
+  )
+    gv(v.id + ': both the row and its recovery trigger must require sealedErrorRecovery');
+  if (!v.id.startsWith(recovery) && requires.has('sealedErrorRecovery'))
+    gv(v.id + ': sealedErrorRecovery only applies to sealed recovery rows');
   for (const list of [
     v.requires,
     ...flat(top).map((st) => st.requires),

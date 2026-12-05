@@ -16,6 +16,54 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
+func TestProjectSealedPayload(t *testing.T) {
+	e := engine.Default()
+	params := json.RawMessage(`{"frameId":"f","requestId":"q","request":{"url":"https://example.test/private","headers":{"Cookie":"fixture"}}}`)
+	projected, err := e.ProjectSealedPayload("Network.requestWillBeSent", params)
+	if err != nil || string(projected) != `{"frameId":"f","request":{"headers":{},"url":"https://example.test"},"requestId":"q"}` {
+		t.Fatal(string(projected), err)
+	}
+	if p, err := e.ProjectSealedPayload("Runtime.bindingCalled", params); err != nil || p != nil {
+		t.Fatal(string(p), err)
+	}
+}
+
+func TestStartupScript(t *testing.T) {
+	var v struct {
+		Startup struct {
+			Options         browsers.StartupOptions
+			Source, Fnv1a64 string
+			Catalogs        []struct{ ID, Catalog, Fnv1a64 string }
+		}
+	}
+	if err := json.Unmarshal(browsers.EngineVectorsJSON(), &v); err != nil {
+		t.Fatal(err)
+	}
+	check := func(t *testing.T, options browsers.StartupOptions, digest string) {
+		t.Helper()
+		text, err := browsers.StartupScript(v.Startup.Source, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := fnv.New64a()
+		h.Write([]byte(text))
+		if fmt.Sprintf("%016x", h.Sum64()) != digest {
+			t.Fatal("startup digest differs")
+		}
+	}
+	check(t, v.Startup.Options, v.Startup.Fnv1a64)
+	for _, row := range v.Startup.Catalogs {
+		t.Run(row.ID, func(t *testing.T) {
+			options := v.Startup.Options
+			options.Catalog = row.Catalog
+			check(t, options, row.Fnv1a64)
+		})
+	}
+	if _, err := browsers.StartupScript("", browsers.StartupOptions{}); err == nil {
+		t.Fatal("missing installation credentials accepted")
+	}
+}
+
 func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	t.Helper()
 	var v browsers.ProtectedVectors

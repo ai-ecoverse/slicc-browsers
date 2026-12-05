@@ -55,7 +55,42 @@ fn is_seven_label() {
 fn the_typed_catalog_round_trips_every_field() {
     let typed = catalog();
     let raw: Value = serde_json::from_str(CATALOG).unwrap();
-    let back = strip_nulls(serde_json::to_value(&typed).unwrap());
+    let scoped: slicc_browsers::CatalogWithCommandScope =
+        serde_json::from_value(raw.clone()).unwrap();
+    let slicc_browsers::Catalog {
+        schema,
+        min_chromium_major,
+        browsers,
+        electron,
+        rank,
+        discovery,
+        seven,
+        protected_origins,
+        credential_origins,
+        refusals,
+        profiles,
+        launch,
+        platforms,
+    } = typed.clone();
+    assert_eq!(
+        scoped.catalog,
+        slicc_browsers::Catalog {
+            schema,
+            min_chromium_major,
+            browsers,
+            electron,
+            rank,
+            discovery,
+            seven,
+            protected_origins,
+            credential_origins,
+            refusals,
+            profiles,
+            launch,
+            platforms
+        }
+    );
+    let back = strip_nulls(serde_json::to_value(&scoped).unwrap());
     assert_eq!(back, raw);
     assert_eq!(typed.schema, slicc_browsers::SCHEMA);
     assert_eq!(typed.browsers[0].id, typed.rank.chrome_id);
@@ -498,6 +533,127 @@ fn where_type_stays_string() {
 
 #[test]
 fn the_guard_vectors_parse_and_round_trip() {
+    let step = guard::vectors()
+        .vectors
+        .into_iter()
+        .find(|r| r.id == "E8.scope-escape")
+        .unwrap()
+        .trigger
+        .remove(0);
+    let guard::Step {
+        client,
+        redirect_secret,
+        unparseable,
+        error_page,
+        failed_read_document,
+        history_lock,
+        sealed_attach,
+        close_protected_shape,
+        protected_parent_iframes,
+        credential_export,
+        sign_in_hold,
+        cookie_plant,
+        spawn_worker,
+        frame,
+        probe_sessions,
+        secret,
+        extension_world,
+        extension_frame,
+        mixed_page,
+        client_tools,
+        frame_read,
+        bfcache_restore,
+        isolated_world,
+        observer,
+        origin,
+        text,
+        cdp,
+        params,
+        refusable,
+        reuse_session,
+        bind_session,
+        via,
+        raw_target,
+        refusal,
+        page,
+        url,
+        hops,
+        from,
+        context,
+        expression,
+        credentials,
+        status,
+        background,
+        answer,
+        children,
+        r#where,
+        settle,
+        wait,
+        paused,
+        guess,
+        session,
+        name,
+        on,
+        requires,
+    } = step.clone();
+    let rebuilt = guard::Step {
+        client,
+        redirect_secret,
+        unparseable,
+        error_page,
+        failed_read_document,
+        history_lock,
+        sealed_attach,
+        close_protected_shape,
+        protected_parent_iframes,
+        credential_export,
+        sign_in_hold,
+        cookie_plant,
+        spawn_worker,
+        frame,
+        probe_sessions,
+        secret,
+        extension_world,
+        extension_frame,
+        mixed_page,
+        client_tools,
+        frame_read,
+        bfcache_restore,
+        isolated_world,
+        observer,
+        origin,
+        text,
+        cdp,
+        params,
+        refusable,
+        reuse_session,
+        bind_session,
+        via,
+        raw_target,
+        refusal,
+        page,
+        url,
+        hops,
+        from,
+        context,
+        expression,
+        credentials,
+        status,
+        background,
+        answer,
+        children,
+        r#where,
+        settle,
+        wait,
+        paused,
+        guess,
+        session,
+        name,
+        on,
+        requires,
+    };
+    assert_eq!(rebuilt, step);
+    assert_eq!(rebuilt.observer.as_deref(), Some("command-scope"));
     let v = guard::vectors();
     assert_eq!(v.schema_version, slicc_browsers::SCHEMA);
     assert!(v.variants.contains_key("prompt") && v.variants.contains_key("lagging"));

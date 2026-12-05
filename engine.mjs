@@ -58,6 +58,7 @@ function valid(request, result) {
             Object.keys(result).length === 2 &&
             typeof result.reason === 'string'))
       );
+    case 'projectSealedPayload':
     case 'event':
       return (
         record(result) &&
@@ -166,6 +167,8 @@ export function engine(config = {}) {
     target: (facts) => call({ ...facts, op: 'target' }),
     command: (facts) => call({ ...facts, op: 'command' }),
     event: (facts) => call({ ...facts, op: 'event' }),
+    projectSealedPayload: (method, params) =>
+      call({ op: 'projectSealedPayload', method, params }).params ?? null,
     page: (facts) => call({ ...facts, op: 'page' }),
     capture: (facts) => call({ ...facts, op: 'capture' }),
     reply: (facts) => call({ ...facts, op: 'reply' }),
@@ -173,6 +176,8 @@ export function engine(config = {}) {
     targetClass: (facts) => call({ ...facts, op: 'targetClass' }),
     frameClass: (facts) => call({ ...facts, op: 'frameClass' }),
     sealed: (facts) => call({ ...facts, op: 'sealed' }),
+    verifyErrorRoot: (targetId, frame, expected) =>
+      call({ op: 'verifyErrorRoot', targetId, frame, expected }),
     kept: (url) => call({ op: 'kept', url }),
     keptTarget: (facts) => call({ ...facts, op: 'keptTarget' }),
     unparseable: (url) => call({ op: 'unparseable', url }),

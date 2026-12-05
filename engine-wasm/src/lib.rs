@@ -3,6 +3,10 @@ use serde_json::{json, value::RawValue, Value};
 use slicc_browsers::engine::{Engine, ReadFrameFacts, TargetFacts, ABI};
 use std::cell::RefCell;
 
+#[cfg(test)]
+#[path = "../../test/integration/engine-abi.rs"]
+mod projection_tests;
+
 thread_local! {
     static ENGINE: RefCell<Option<Engine>> = const { RefCell::new(None) };
     static BUFFERS: RefCell<Vec<Box<[u8]>>> = const { RefCell::new(Vec::new()) };
@@ -118,6 +122,10 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
             e.frame(&facts)
         }
         "sealed" => e.sealed(&facts::<ReadFrameFacts>(request)?),
+        "verifyErrorRoot" => field("targetId").is_ok_and(|target| {
+            facts(request["expected"].clone())
+                .is_ok_and(|expected| e.verify_error_root(target, &request["frame"], &expected))
+        }),
         "targetClass" | "frameClass" => {
             let facts: ReadFrameFacts =
                 serde_json::from_value(request).map_err(|e| e.to_string())?;
@@ -129,6 +137,15 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         }
         "command" => return Ok(json!(e.command(&facts(request)?)?)),
         "event" => return Ok(json!(e.event(&facts(request)?)?)),
+        "projectSealedPayload" => {
+            return Ok(json!(slicc_browsers::engine::project_sealed_payload(
+                field("method")?,
+                &request["params"]
+            )
+            .map_or(slicc_browsers::engine::Event::Drop, |params| {
+                slicc_browsers::engine::Event::Rewrite { params }
+            })))
+        }
         "page" => return Ok(json!(e.measured_page(&facts(request)?)?)),
         "capture" => return Ok(json!(e.capture_read(&facts(request)?))),
         "reply" => return Ok(json!(e.project_reply(facts(request)?)?)),

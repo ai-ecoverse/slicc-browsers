@@ -22,6 +22,22 @@ pub struct Catalog {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CatalogWithCommandScope {
+    #[serde(flatten)]
+    pub catalog: Catalog,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_scope: Option<CommandScope>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandScope {
+    pub known_domains: Vec<String>,
+    pub never_forward: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CredentialOrigins {
     pub origins: Vec<String>,
     pub refusal: String,
@@ -248,6 +264,10 @@ pub struct ProtectedOrigins {
     pub sealed_preload_sources: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document_lock: Option<DocumentLockRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_startup_scripts: Option<ClientStartupScripts>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage: Option<Coverage>,
     #[serde(default = "default_protected_refusal")]
     pub refusal: String,
 }
@@ -259,6 +279,28 @@ pub struct DocumentLockRule {
     pub withhold_events: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub projected_tree_reads: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientStartupScripts {
+    pub methods: Vec<String>,
+    pub ordinary: String,
+    pub install: std::collections::BTreeMap<String, String>,
+    pub binding: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reserved_binding_names: Vec<String>,
+    pub identifier: String,
+    pub private_scripts: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Coverage {
+    pub methods: Vec<String>,
+    pub pause_suppression: std::collections::BTreeMap<String, bool>,
+    pub projection: std::collections::BTreeMap<String, String>,
+    pub withhold: Vec<String>,
 }
 
 fn default_protected_refusal() -> String {

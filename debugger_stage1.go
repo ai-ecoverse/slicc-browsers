@@ -26,6 +26,7 @@ type DebuggerStage1Method struct {
 	Method                   string `json:"method"`
 	Lifetime                 string `json:"lifetime"`
 	Admitted                 bool   `json:"admitted"`
+	ConditionalAdmission     string `json:"conditionalAdmission,omitempty"`
 	OwnedInstrumentationOnly *bool  `json:"ownedInstrumentationOnly,omitempty"`
 }
 

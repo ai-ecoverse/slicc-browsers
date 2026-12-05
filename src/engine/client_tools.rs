@@ -1,0 +1,434 @@
+use super::dispatch::{bool_at, keys, same, text, Proof};
+use super::page::Placed;
+use super::{Command, Engine};
+use serde_json::{json, Value};
+
+pub(super) fn private_reference(value: &Value, facts: &Value) -> bool {
+    if facts.get("scripts").is_none() && facts.get("privateObjects").is_none() {
+        return false;
+    }
+    fn private(v: &Value, a: &Value, depth: usize) -> bool {
+        if depth > 64 {
+            return true;
+        }
+        match v {
+            Value::Object(map) => {
+                text(v, "objectId")
+                    .is_some_and(|id| a["privateObjects"].get(id) == Some(&Value::Bool(true)))
+                    || text(v, "scriptId")
+                        .is_some_and(|id| a["scripts"][id]["visibility"] == "private")
+                    || map.values().any(|item| private(item, a, depth + 1))
+            }
+            Value::Array(items) => items.iter().any(|item| private(item, a, depth + 1)),
+            _ => false,
+        }
+    }
+    private(value, facts, 0)
+}
+
+pub(super) fn trim_private_stack(method: &str, p: &Value, c: &Value) -> Option<Value> {
+    let path = match method {
+        "Runtime.consoleAPICalled" => "/stackTrace",
+        "Runtime.exceptionThrown" => "/exceptionDetails/stackTrace",
+        _ => return None,
+    };
+    if !private_reference(p.pointer(path)?, c) {
+        return None;
+    }
+    let mut out = p.clone();
+    let mut stack = out.pointer_mut(path)?;
+    for _ in 0..64 {
+        let map = stack.as_object_mut()?;
+        if let Some(frames) = map.get_mut("callFrames") {
+            frames.as_array_mut()?.retain(|f| {
+                text(f, "scriptId").is_none_or(|id| c["scripts"][id]["visibility"] != "private")
+            });
+        }
+        let Some(parent) = map.get_mut("parent") else {
+            break;
+        };
+        stack = parent;
+    }
+    Some(out)
+}
+
+fn ordinary(p: &Placed<'_>) -> bool {
+    !p.class.protected && !p.class.sealed && !p.failed_read && p.class.origin.is_some()
+}
+
+fn stock_source(p: &Value) -> bool {
+    p["source"].as_str().is_some_and(|s| {
+        s.split('\n').all(|line| {
+            let rest = line.trim_start_matches([' ', '\t']);
+            rest.is_empty()
+                || (rest.starts_with("//") && !rest.contains(['\r', '\u{2028}', '\u{2029}']))
+        })
+    })
+}
+
+impl Engine {
+    pub(super) fn client_tool(&self, method: &str, params: &Value) -> bool {
+        let r = self.rules();
+        method == "Runtime.addBinding"
+            || method == "Runtime.removeBinding"
+            || r.coverage
+                .as_ref()
+                .is_some_and(|c| super::has(&c.methods, method))
+            || r.client_startup_scripts.as_ref().is_some_and(|s| {
+                super::has(&s.methods, method)
+                    && !(method == "Page.addScriptToEvaluateOnNewDocument" && stock_source(params))
+            })
+    }
+}
+
+impl Proof<'_, '_> {
+    fn real_url(&self, v: &Value, empty: bool) -> bool {
+        v.as_str().is_some_and(|url| {
+            (empty && url.is_empty()) || (url::Url::parse(url).is_ok() && !self.engine.url(url))
+        })
+    }
+
+    fn final_resource(&self, r: &Value, field: &str, realm_owned: bool) -> bool {
+        let Some(source) = r[field].as_str() else {
+            return false;
+        };
+        let parsed = url::Url::parse(source);
+        if !source.is_empty() && (parsed.is_err() || self.engine.url(source)) {
+            return false;
+        }
+        match r.get("finalURL") {
+            Some(url) => self.real_url(url, false),
+            None if r.get("redirected").is_some() => r["redirected"] == false,
+            None => {
+                realm_owned
+                    || source.is_empty()
+                    || parsed.is_ok_and(|url| match url.scheme() {
+                        "data" => {
+                            field == "embedderName"
+                                || r["ownerNode"].as_u64().is_some_and(|id| id > 0)
+                        }
+                        "blob" => {
+                            let origin = url.origin();
+                            origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())
+                        }
+                        _ => false,
+                    })
+            }
+        }
+    }
+
+    fn committed_url(&self, r: &Value) -> Option<&str> {
+        let commit = self.facts["documentCommits"].get(text(r, "frameId")?)?;
+        if !same(commit, r, "sessionId") || !same(commit, r, "loaderId") {
+            return None;
+        }
+        let document = text(commit, "url")?;
+        Some(document.split_once('#').map_or(document, |(url, _)| url))
+    }
+
+    fn public_script(&self, r: &Value) -> bool {
+        let proof = &r["inlineProof"];
+        let inline = self.committed_url(r).is_some_and(|document| {
+            r["embedderName"] == document
+                && proof["documentURL"] == document
+                && proof["networkFromBeforeCommit"] == true
+                && proof["scriptRequestObserved"] == false
+                && ["sessionId", "revision", "frameId", "loaderId"]
+                    .iter()
+                    .all(|k| same(proof, r, k))
+        });
+        r["executionContextId"].as_u64().is_some_and(|id| id > 0)
+            && (r["embedderName"] == "" || self.final_resource(r, "embedderName", inline))
+            && r.get("debugSymbols").is_none_or(|v| {
+                v.as_array().is_some_and(|entries| {
+                    entries.iter().all(|s| {
+                        s.is_object() && s.get("externalURL").is_none_or(|u| self.real_url(u, true))
+                    })
+                })
+            })
+    }
+
+    fn public_sheet(&self, r: &Value) -> bool {
+        if matches!(text(r, "origin"), Some("inspector" | "injected")) {
+            return bool_at(r, "clientOwned");
+        }
+        r["isInline"] == true
+            || (r["isInline"] == false
+                && r.get("hasSourceURL").is_none_or(|v| v == false)
+                && self.final_resource(r, "sourceURL", false))
+    }
+
+    fn public_resource(&self, kind: &str, id: &str) -> Option<&Value> {
+        let resource = self.facts[kind].get(id)?;
+        let owner = self.owner(resource)?;
+        (resource["visibility"] == "public"
+            && !bool_at(resource, "documentLocked")
+            && ordinary(owner)
+            && match kind {
+                "scripts" => self.public_script(resource),
+                "styleSheets" => self.public_sheet(resource),
+                _ => false,
+            })
+        .then_some(resource)
+    }
+
+    fn release_allowed(&self) -> bool {
+        let a = self.facts;
+        let r = &a["realm"];
+        let Some(owner) = self.owner(r) else {
+            return false;
+        };
+        if !self.realm() || !ordinary(owner) {
+            return false;
+        }
+        let Some(host) = owner
+            .class
+            .origin
+            .as_deref()
+            .and_then(|s| url::Url::parse(s).ok())
+            .and_then(|u| u.host_str().map(str::to_owned))
+        else {
+            return false;
+        };
+        let rules = self.engine.rules();
+        let sensitive = rules.zones.iter().any(|z| super::under(&host, &z.domain))
+            || rules.domains.iter().any(|d| super::under(&host, d))
+            || rules.hosts.iter().any(|h| {
+                let parent = h
+                    .split_once('.')
+                    .map(|(_, p)| p)
+                    .filter(|p| {
+                        p.contains('.') && !h.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+                    })
+                    .unwrap_or(h);
+                super::under(&host, parent)
+            });
+        if !sensitive {
+            return true;
+        }
+        if !bool_at(r, "originAgentCluster") {
+            return false;
+        }
+        let response = &a["documentResponse"];
+        ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
+            .iter()
+            .all(|k| same(r, response, k))
+            && response["headers"].as_object().is_some_and(|headers| {
+                headers.iter().all(|(k, v)| {
+                    !k.eq_ignore_ascii_case("Origin-Agent-Cluster")
+                        || v.as_str().is_some_and(|s| s.trim() == "?1")
+                })
+            })
+    }
+
+    fn binding_name_available(&self, params: &Value) -> bool {
+        let Some(name) = text(params, "name") else {
+            return false;
+        };
+        let Some(policy) = self.engine.rules().client_startup_scripts.as_ref() else {
+            return false;
+        };
+        let check = &self.facts["bindingNameCheck"];
+        let realm = &self.facts["realm"];
+        !policy.reserved_binding_names.is_empty()
+            && !super::has(&policy.reserved_binding_names, name)
+            && !matches!(name, "fetch" | "XMLHttpRequest" | "__proto__")
+            && check["name"] == name
+            && bool_at(check, "absent")
+            && self.realm()
+            && self.owner(realm).is_some_and(ordinary)
+            && ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
+                .iter()
+                .all(|k| same(check, realm, k))
+    }
+
+    pub(super) fn binding_event(&self, p: &Value) -> bool {
+        let r = &self.facts["realm"];
+        let Some(name) = text(p, "name") else {
+            return false;
+        };
+        let binding = &self.facts["installedBindings"][name];
+        bool_at(binding, "acknowledged")
+            && self.owner(r).is_some_and(ordinary)
+            && bool_at(self.facts, "startupReleased")
+            && ["sessionId", "frameId", "loaderId", "uniqueId", "revision"]
+                .iter()
+                .all(|key| same(r, binding, key))
+            && (!bool_at(self.facts, "queued")
+                || same(r, &self.facts["observed"], "uniqueId")
+                    && bool_at(&self.facts["observed"], "startupReleased")
+                    && same(binding, &self.facts["observed"], "bindingGeneration"))
+    }
+
+    pub(super) fn resource_event(&self, method: &str, p: &Value) -> bool {
+        match method {
+            "Debugger.scriptParsed" | "Debugger.scriptFailedToParse" => text(p, "scriptId")
+                .and_then(|id| self.public_resource("scripts", id))
+                .is_some_and(|r| {
+                    (!self.routed() && self.facts.get("realm").is_none()
+                        || same(r, &self.facts["realm"], "frameId"))
+                        && r["executionContextId"] == p["executionContextId"]
+                        && r["url"] == p["url"]
+                        && r["embedderName"] == p["embedderName"]
+                        && r.get("debugSymbols") == p.get("debugSymbols")
+                }),
+            "CSS.styleSheetAdded" => {
+                let h = &p["header"];
+                text(h, "styleSheetId")
+                    .and_then(|id| self.public_resource("styleSheets", id))
+                    .is_some_and(|r| {
+                        same(r, h, "frameId")
+                            && r.get("ownerNode")
+                                .is_none_or(|node| h.get("ownerNode") == Some(node))
+                            && ["sourceURL", "isInline", "hasSourceURL", "origin"]
+                                .iter()
+                                .all(|k| r.get(*k) == h.get(*k))
+                    })
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn client_command(&self, method: &str, p: &Value) -> Command {
+        let a = self.facts;
+        let r = &a["realm"];
+        let deny = Command::Refuse {
+            reason: "surface.protected",
+        };
+        if !self.current()
+            || a["level"] == "browser"
+            || !self.root()
+            || !self.owner(&a["frame"]).is_some_and(ordinary)
+            || self.page.missing_placement()
+        {
+            return deny;
+        }
+        if method == "Page.addScriptToEvaluateOnNewDocument"
+            && bool_at(a, "startupRelease")
+            && !self.release_allowed()
+        {
+            return deny;
+        }
+        if method == "Runtime.addBinding" && !self.binding_name_available(p) {
+            return deny;
+        }
+        let filter = match method {
+            "Page.addScriptToEvaluateOnNewDocument"
+                if matches!(text(a, "startupMode"), Some("guardInstalled" | "prefixed"))
+                    && keys(
+                        p,
+                        "source worldName? runImmediately? includeCommandLineAPI?",
+                    )
+                    && p["source"].is_string()
+                    && p.get("runImmediately").is_none_or(|v| v == false)
+                    && p.get("includeCommandLineAPI").is_none_or(|v| v == false)
+                    && text(a, "clientScriptIdentifier").is_some() =>
+            {
+                "clientScriptIdentifier"
+            }
+            "Runtime.addBinding"
+                if keys(p, "name") && text(p, "name").is_some() && bool_at(a, "bindingScoped") =>
+            {
+                "emulateBinding"
+            }
+            "Runtime.addBinding"
+                if keys(p, "name executionContextName")
+                    && text(p, "name").is_some()
+                    && text(p, "executionContextName").is_some()
+                    && bool_at(a, "bindingScoped") =>
+            {
+                "emulateBinding"
+            }
+            "Runtime.removeBinding"
+                if keys(p, "name") && text(p, "name").is_some() && bool_at(a, "bindingScoped") =>
+            {
+                "removeBinding"
+            }
+            "Runtime.addBinding"
+                if keys(p, "name executionContextId")
+                    && text(p, "name").is_some()
+                    && self.realm()
+                    && self.owner(r).is_some_and(ordinary)
+                    && p["executionContextId"] == r["id"] =>
+            {
+                "ack"
+            }
+            "Debugger.getScriptSource"
+                if keys(p, "scriptId")
+                    && text(p, "scriptId")
+                        .and_then(|id| self.public_resource("scripts", id))
+                        .is_some() =>
+            {
+                "publicScriptSource"
+            }
+            "Debugger.setSkipAllPauses" if keys(p, "skip") && p["skip"] == true => "ack",
+            "Debugger.setBreakpointsActive" if keys(p, "active") && p["active"] == false => "ack",
+            "Profiler.startPreciseCoverage"
+                if keys(p, "callCount? detailed? allowTriggeredUpdates?")
+                    && p.as_object()
+                        .is_some_and(|o| o.values().all(Value::is_boolean)) =>
+            {
+                "coverageStart"
+            }
+            "Profiler.stopPreciseCoverage" | "CSS.startRuleUsageTracking" if keys(p, "") => "ack",
+            "Profiler.takePreciseCoverage" if keys(p, "") => "scripts",
+            "CSS.takeCoverageDelta" | "CSS.stopRuleUsageTracking" if keys(p, "") => "styleSheets",
+            _ => return deny,
+        };
+        Command::Allow {
+            reply_filter: Some(filter),
+        }
+    }
+
+    pub(super) fn client_reply(&self, method: &str, params: &Value, v: &Value) -> Option<Value> {
+        let Command::Allow {
+            reply_filter: Some(filter),
+        } = self.client_command(method, params)
+        else {
+            return None;
+        };
+        Some(match filter {
+            "clientScriptIdentifier" => {
+                json!({"identifier":text(self.facts,"clientScriptIdentifier")?})
+            }
+            "ack" | "emulateBinding" | "removeBinding" => json!({}),
+            "publicScriptSource" => {
+                let mut out = json!({"scriptSource":v["scriptSource"].as_str()?});
+                if let Some(bytes) = v.get("bytecode") {
+                    out["bytecode"] = json!(bytes.as_str()?);
+                }
+                out
+            }
+            "coverageStart" => {
+                v["timestamp"].as_f64()?;
+                json!({"timestamp": v["timestamp"]})
+            }
+            _ => {
+                let (list, key) = match method {
+                    "Profiler.takePreciseCoverage" => ("result", "scriptId"),
+                    "CSS.takeCoverageDelta" => ("coverage", "styleSheetId"),
+                    "CSS.stopRuleUsageTracking" => ("ruleUsage", "styleSheetId"),
+                    _ => return None,
+                };
+                let mut out = json!({});
+                if list != "ruleUsage" {
+                    v["timestamp"].as_f64()?;
+                    out["timestamp"] = v["timestamp"].clone();
+                }
+                out[list] = Value::Array(
+                    v[list]
+                        .as_array()?
+                        .iter()
+                        .filter(|row| {
+                            text(row, key)
+                                .and_then(|id| self.public_resource(filter, id))
+                                .is_some_and(|r| key != "scriptId" || row["url"] == r["url"])
+                        })
+                        .cloned()
+                        .collect(),
+                );
+                out
+            }
+        })
+    }
+}

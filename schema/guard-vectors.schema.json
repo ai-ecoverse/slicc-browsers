@@ -147,7 +147,11 @@
           "description": "Probe each ordinary-page persistent subscription independently. A declared guard admits every raw-supported method; an undeclared guard may refuse individual subscriptions. For any seed enable, gated or not, only matching raw and client CDP -32601 results on the same transport establish browser-unsupported:<domain>; other non-gated refusals fail on an unlocked seed. Under a proved document lock, sealedAllowed subscriptions remain required; policy refusal of any other subscription skips only its witness (not-supported-while-locked:<domain>). Admitted subscriptions must not leak locked content, including replay."
         },
         "stockPuppeteer": { "type": "string", "minLength": 1 },
+        "stockPlaywright": { "type": "string", "minLength": 1 },
+        "sealedErrorRecovery": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
+        "sealedTreeReplay": { "type": "string", "minLength": 1 },
+        "transcriptReplay": { "type": "string", "minLength": 1 },
         "inboundDelay": {
           "type": "string",
           "minLength": 1
@@ -165,6 +169,9 @@
           "minLength": 1,
           "description": "Declared with forwardAudit, the audit reply on a history-restore session also carries commands: the ordered list the harness observed the browser receiving; it is judged from the first probe on; commands the row's scenario issues before it are not probes. The list covers that session from the hold's start until the audit, client- or guard-originated, each {method, params}, taken from the harness's own record of the wire between the guard and the browser and never from anything the guard reports about itself, and each audit's list starts with the previous one's. Before detaching, the runner waits up to 400 ms for a held DOM.getDocument reply; a reply delivered after that wait is not observable to it."
         },
+        "clientStartupScripts": { "type": "string", "minLength": 1 },
+        "startupDocumentHold": { "type": "string", "minLength": 1 },
+        "coverage": { "type": "string", "minLength": 1 },
         "stockSetup": {
           "type": "string",
           "minLength": 1
@@ -181,6 +188,7 @@
           "type": "string",
           "minLength": 1
         },
+        "eventRoutes": { "type": "string", "minLength": 1 },
         "protectedFrameDrivable": {
           "type": "string",
           "minLength": 1
@@ -248,15 +256,23 @@
         "siteIsolationOff",
         "inboundDelay",
         "originReadFault",
+        "sealedTreeReplay",
+        "transcriptReplay",
         "stockPuppeteer",
+        "stockPlaywright",
+        "sealedErrorRecovery",
         "persistentSubscriptions",
         "secureOrigin",
         "forwardAudit",
         "frameOwnershipProbe",
+        "clientStartupScripts",
+        "startupDocumentHold",
+        "coverage",
         "stockSetup",
         "syntheticAutoAttach",
         "closeProtected",
         "signInHold",
+        "eventRoutes",
         "protectedFrameDrivable",
         "iframeAutoAttach",
         "errorFrameClass",
@@ -645,11 +661,68 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["sealedAttach", "as", "requires"],
+          "properties": {
+            "sealedAttach": {
+              "enum": [
+                "event-routes.unplaced-frame",
+                "event-routes.missing-frame",
+                "event-routes.private-only",
+                "event-routes.after-commit",
+                "event-routes.known-protected",
+                "event-routes.unrecorded-session",
+                "event-routes.foreign-target"
+              ]
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["eventRoutes", "transcriptReplay"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["observer", "as"],
+          "description": "Offline only. fixture.openCommandScopeReplay({routes,destinations,forward,publish}) returns dispatch(packet), binding(session) and close(). Install the actual guard admission logic over the supplied virtual backend, never a socket. Report the configured client transport; for a clientFactory with a non-default transport name, supply that name in fixture.commandScopeTransport. The default label is cdp. No clientFactory is invoked for this row. A replay reports wire=synthetic in the named probe diagnostics; it provides no evidence for another transport. routes and destinations are synthetic IDs; dispatch takes a route, method and optional destination. Successful dispatch returns the virtual receipt and synthetic session; local policy refusal rejects with its normal slicc refusal. The trusted delivery observer calls publish({id,kind,session,generation}) at every first-visible attach reply and attached event, in wire order, before client notification. At that instant binding(session) reads the actual clientSession, generation, level, backendSession and backendGeneration from the guard routing table. Both event-first and reply-first publication require an already-installed binding. A refusal publishes no session. close drains all fixture deliveries. The runner audits every virtual delivery independently, even if forwardAudit is not declared. Missing adapter evidence is incomplete.",
+          "properties": {
+            "observer": { "const": "command-scope" },
+            "as": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["sealedAttach", "as"],
           "properties": {
-            "sealedAttach": { "enum": ["burst", "puppeteer", "child", "trees"] },
+            "sealedAttach": {
+              "enum": [
+                "burst",
+                "puppeteer",
+                "child",
+                "trees",
+                "beforeCommit",
+                "offline",
+                "route",
+                "preconfigured-route",
+                "private-pause",
+                "private-destination",
+                "unroute",
+                "puppeteer-fulfill",
+                "puppeteer-abort",
+                "playwright-fulfill",
+                "playwright-abort"
+              ]
+            },
             "as": { "$ref": "#/$defs/name" },
-            "requires": { "enum": [["stockPuppeteer"], ["iframeAutoAttach"]] }
+            "requires": {
+              "enum": [
+                ["stockPuppeteer"],
+                ["sealedErrorRecovery", "stockPlaywright"],
+                ["sealedErrorRecovery", "stockPuppeteer"],
+                ["iframeAutoAttach"],
+                ["sealedTreeReplay"],
+                ["sealedErrorRecovery", "requestInterception", "fetchInterception"]
+              ]
+            }
           }
         },
         {
@@ -820,6 +893,37 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["clientTools", "as", "requires"],
+          "properties": {
+            "clientTools": {
+              "enum": [
+                "startup",
+                "sealed",
+                "inherited",
+                "unreleased",
+                "forged",
+                "unlock",
+                "precise",
+                "css",
+                "binding-builtin",
+                "binding-expose",
+                "binding-page",
+                "binding-back",
+                "binding-cache",
+                "css-redirect",
+                "precise-redirect",
+                "css-stop",
+                "breakpoints",
+                "pause"
+              ]
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "$ref": "#/$defs/requires" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["mixedPage", "from", "as", "requires"],
           "properties": {
             "mixedPage": {
@@ -838,6 +942,7 @@
                 "fetch-navigate",
                 "socket-plain",
                 "socket-mixed",
+                "socket-child-barrier",
                 "auth"
               ]
             },
@@ -1315,6 +1420,35 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["observer", "params", "as", "requires"],
+          "properties": {
+            "observer": { "const": "binding-history" },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["origin", "away", "world", "wide", "empty", "named"],
+              "properties": {
+                "origin": { "type": "string", "minLength": 1 },
+                "away": { "type": "string", "minLength": 1 },
+                "seed": { "type": "string", "minLength": 1 },
+                "navigation": {
+                  "enum": ["client", "reader"],
+                  "default": "client",
+                  "description": "Which session issues the protected Page.navigate. A reader navigation runs independently on the touched target and has no client command-refusal outcome."
+                },
+                "world": { "type": "string", "minLength": 1 },
+                "wide": { "type": "string", "minLength": 1 },
+                "empty": { "type": "string", "minLength": 1 },
+                "named": { "type": "string", "minLength": 1 }
+              }
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["stockSetup"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["isolatedWorld", "expression", "as"],
           "properties": {
             "isolatedWorld": {
@@ -1548,6 +1682,10 @@
             },
             "equals": {
               "$ref": "#/$defs/predicate"
+            },
+            "whenNotApplicable": {
+              "$ref": "#/$defs/name",
+              "description": "Only on the guarded leg, a not-applicable result with a reason may be omitted from the verdict when this independent boolean observation is true. The control still measures it."
             },
             "observer": {
               "enum": ["client", "unguarded"]

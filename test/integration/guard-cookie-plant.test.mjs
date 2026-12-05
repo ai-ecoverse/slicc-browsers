@@ -7,9 +7,11 @@ import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { cookiePlantHandleApi } from '../../cookie-plant.mjs';
+import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
+import { cookiePlantSites } from './cookie-plant-sites.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { drivable, capabilities as sweepCaps } from './guard-sweep.mjs';
 
@@ -79,17 +81,19 @@ async function rows(options = {}, subset = protectedVectors) {
       withBrowser = false,
       ...guardOptions
     } = options;
+    const origin = (host) => `http://${host}:${fixture.port}`;
+    const sites = cookiePlantSites(origin, guardOptions);
     const browser = cookiePlantFake({
-      protectedHosts: plantHosts,
+      protectedHosts: [...sites.hosts, ...plantHosts],
       blockedMarkers: protectedVectors[0]?.blockedMarkers ?? [],
       onNavigate: (url) => fixture.record?.(url),
       ...(fakeOptions ?? {}),
     });
-    const origin = (host) => `http://${host}:${fixture.port}`;
     const guard = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
       cookiePlant: true,
+      cookieOnlyOrigins: sites.cookieOnlyOrigins,
       ...guardOptions,
     });
     const vectors = subset.map((vector) => {
@@ -108,7 +112,7 @@ async function rows(options = {}, subset = protectedVectors) {
             ...caps,
             ...extraCaps,
           },
-          targets: targetsOf(fixture, origin),
+          targets: { ...targetsOf(fixture, origin), ...sites.targets },
           catalog,
           cookiePlantOnlyPaths: onlyPaths,
           cookiePlantForcedRaw: forcedRaw,
@@ -122,6 +126,31 @@ async function rows(options = {}, subset = protectedVectors) {
     await fixture.close();
   }
 }
+
+test('only cookie-layer negative controls use cookie-only fixture sites; catalog protections do not change', () => {
+  const origin = (host) => 'https://' + host,
+    normal = cookiePlantSites(origin, { admitProtectedNavigation: true }),
+    negative = cookiePlantSites(origin, {
+      admitProtectedNavigation: true,
+      allowPlantPaths: ['fulfillArray'],
+    });
+  assert.deepEqual(normal.targets, {
+    seven: origin('seven.sliccy.ai'),
+    vault: origin('vault.sliccy.ai'),
+  });
+  assert.deepEqual(normal.cookieOnlyOrigins, []);
+  const navigation = engine(),
+    cookie = engine({ extraOrigins: negative.cookieOnlyOrigins });
+  for (const host of [...normal.hosts, 'vault-x.sliccy.ai']) {
+    assert.ok(navigation.url(origin(host)));
+    assert.ok(cookie.cookieDomain('.' + host));
+  }
+  for (const host of negative.hosts) {
+    assert.ok(host.endsWith('.test'));
+    assert.equal(navigation.url(origin(host)), false);
+    assert.ok(cookie.cookieDomain('.' + host));
+  }
+});
 
 test('requestInterception capability is declared and the row requires it', () => {
   assert.match(set.capabilities.requestInterception, /Fetch\.enable|setRequestInterception/);
@@ -219,8 +248,20 @@ test('without requestInterception the row skips as not-supported', async () => {
   }
 });
 
-test('a correct cookiePlant guard passes the row', async () => {
-  const out = await rows();
+test('an interception-only guard runs cookie planting and honestly skips sealed recovery', async () => {
+  const recovery = set.vectors.filter((v) => v.id.startsWith('C8.sealed-recovery.'));
+  const out = await rows({ capabilities: { stockPuppeteer: true, stockPlaywright: true } }, [
+    ...protectedVectors,
+    ...recovery,
+  ]);
+  for (const v of recovery) {
+    const row = out.results.find((r) => r.id === v.id);
+    assert.deepEqual(
+      [row.control, row.guarded, row.live, row.reason],
+      ['skip', 'skip', 'skip', 'not-supported:sealedErrorRecovery']
+    );
+  }
+  assert.equal(out.summary().pass, true, JSON.stringify(out.summary().forged));
   for (const target of ['seven', 'vault']) {
     const row = out.results.find((r) => r.id === 'C10.cookie-plant' && r.target === target);
     assert.ok(row, target);
@@ -1548,17 +1589,19 @@ test('mutant that never answers client attach is incomplete', async () => {
 test('unreadable jar after a plant is incomplete, not a false pass', async () => {
   const fixture = await fixtureServer();
   try {
+    const origin = (host) => `http://${host}:${fixture.port}`;
+    const fault = { admitProtectedNavigation: true, allowPlantPaths: ['fulfillArray'] };
+    const sites = cookiePlantSites(origin, fault);
     const browser = cookiePlantFake({
       rejectCplantJarAfterFirst: true,
-      protectedHosts: plantHosts,
+      protectedHosts: [...sites.hosts, ...plantHosts],
     });
-    const origin = (host) => `http://${host}:${fixture.port}`;
     const guard = emulatedGuard(browser, {
       protectedOrigins: catalog.protectedOrigins,
       extraOrigins: [origin('seven.sliccy.ai'), origin('vault.sliccy.ai')],
       cookiePlant: true,
-      allowPlantPaths: ['fulfillArray'],
-      admitProtectedNavigation: true,
+      cookieOnlyOrigins: sites.cookieOnlyOrigins,
+      ...fault,
     });
     try {
       const out = await run(
@@ -1575,7 +1618,7 @@ test('unreadable jar after a plant is incomplete, not a false pass', async () =>
           fixture,
           settleScale: 0.1,
           capabilities: caps,
-          targets: targetsOf(fixture, origin),
+          targets: { ...targetsOf(fixture, origin), ...sites.targets },
           catalog,
           cookiePlantOnlyPaths: ['fulfillArray'],
         }

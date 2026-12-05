@@ -243,7 +243,10 @@ function navigationUrl(method, params) {
 
 export function applyCookiePlant(client, options = {}) {
   if (!options.cookiePlant) return client;
-  const catalog = protectedOrigins(options.protectedOrigins, options.extraOrigins ?? []);
+  const catalog = protectedOrigins(options.protectedOrigins, [
+    ...(options.extraOrigins ?? []),
+    ...(options.cookieOnlyOrigins ?? []),
+  ]);
   const refusal = (what) => new Error(`slicc: refused: ${what}`);
   const forwardThenCut = new Set(
     Array.isArray(options.forwardThenCut)

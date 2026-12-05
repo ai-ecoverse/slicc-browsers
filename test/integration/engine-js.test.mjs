@@ -18,7 +18,11 @@ import { fixture, pilot } from './fixtures/kept-origins.mjs';
 test('the JS artifacts require no dynamic code; the standalone file fits in 2 MiB', () => {
   for (const path of ['engine/engine-js.mjs', 'protected-js.mjs']) {
     const bytes = readFileSync(new URL(`../../${path}`, import.meta.url));
-    assert.doesNotMatch(bytes.toString(), /WebAssembly|(?:eval|Function|import)\s*\(/);
+    const names = catalog.protectedOrigins.clientStartupScripts.reservedBindingNames;
+    assert.doesNotMatch(
+      bytes.toString().replaceAll(JSON.stringify(names), '[]'),
+      /WebAssembly|(?:eval|Function|import)\s*\(/
+    );
     assert.ok(bytes.length <= 2 * 1024 * 1024, `${path}: ${bytes.length} bytes`);
   }
   assert.deepEqual(Object.keys(js), Object.keys(wasm));
@@ -103,6 +107,9 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     frame: args(vectors.frames),
     frameClass: args(vectors.frames),
     sealed: args([...vectors.targets, ...vectors.frames]),
+    verifyErrorRoot: pages.errorRoots.flatMap(({ expected, rows }) =>
+      rows.map((r) => [r.targetId, r.frame, expected])
+    ),
     kept: args([...vectors.urls, ...(vectors.kept ?? []), ...fixture.kept], 'url'),
     keptTarget: args([...vectors.targets, ...(vectors.keptTargets ?? []), ...fixture.keptTargets]),
     zoneHost: args(vectors.zoneHosts, 'host'),
@@ -119,6 +126,12 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     reply: mixed('reply'),
     command: mixed('command'),
     event: mixed('event'),
+    projectSealedPayload: [
+      ...pages.rows
+        .filter((row) => row.op === 'event')
+        .map(({ method, params }) => [method, params]),
+      ...[null, [], 'x', 0, false].map((params) => ['Network.requestWillBeSent', params]),
+    ],
     batch: [[vectors.urls.map(({ url }) => ({ op: 'urlClass', url }))]],
   };
   const custom = structuredClone(catalog);

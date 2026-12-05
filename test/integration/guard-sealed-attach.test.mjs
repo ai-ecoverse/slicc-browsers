@@ -6,9 +6,13 @@ import { waitFor } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { protectedOrigins } from '../../protected.mjs';
+import { enableBurst } from '../../sealed-attach.mjs';
+import { openTranscript } from '../../transcript-replay.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
 import { chrome } from './error-page-fake.mjs';
+import { transcriptReplay, treeReplay } from './fixtures/sealed-tree-replay.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
+import { rawReplayFixture } from './guard-sweep.mjs';
 import { sealedTreeReader } from './sealed-tree-reader.mjs';
 import { connectPuppeteer } from './stock-puppeteer.mjs';
 
@@ -50,6 +54,597 @@ for (const workerRules of [false, true])
       }
     }
   );
+
+async function burstFixture(
+  attempts,
+  {
+    leak,
+    opened = true,
+    side = 'guarded',
+    initial,
+    projected,
+    afterStale,
+    afterFence,
+    budget = 1000,
+  } = {}
+) {
+  const failedURL = 'https://seven.sliccy.ai/fixture',
+    origin = new URL(failedURL).origin;
+  const root = {
+    id: 'F',
+    loaderId: 'L',
+    url: 'chrome-error://chromewebdata/',
+    securityOrigin: '://',
+    unreachableUrl: failedURL,
+  };
+  let current = root,
+    reads = 0;
+  const replay = (sessionId, mark) =>
+    [
+      ['Runtime.executionContextCreated', {}],
+      ['Log.entryAdded', { entry: { text: mark } }],
+      ['CSS.styleSheetAdded', {}],
+      ['DOM.documentUpdated', {}],
+      ['Audits.issueAdded', { issue: { code: 'ContentSecurityPolicyIssue', details: { mark } } }],
+      ['Network.requestWillBeSent', {}],
+      ['Page.frameNavigated', { frame: current }],
+    ].map(([method, params]) => ({ method, params, sessionId }));
+  const reader = {
+    events: [],
+    async send(method, params, sid) {
+      if (method === 'Target.attachToTarget') return { sessionId: 'raw' };
+      if (method === 'Page.getFrameTree') {
+        if (!reads && opened === 'early')
+          reader.events.push({
+            method: 'Page.documentOpened',
+            sessionId: 'raw',
+            params: { frame: root },
+          });
+        return { frameTree: { frame: !reads && initial ? { ...root, ...initial } : current } };
+      }
+      if (method === 'Runtime.evaluate') {
+        if (params.expression.startsWith('document.open')) {
+          if (opened && opened !== 'early')
+            reader.events.push({
+              method: 'Page.documentOpened',
+              sessionId: 'raw',
+              params: { frame: opened === 'other' ? { ...root, id: 'other-root' } : root },
+            });
+          reader.events.push(...replay('raw', 'burst-probe'));
+          if (side === 'control') client.events.push(...replay('test', 'burst-probe'));
+        } else if (current === root) reader.events.push(...replay(sid, 'burst-probe'));
+        else client.events.push(...replay('test', 'recover-probe'));
+        return { result: { value: true } };
+      }
+      return {};
+    },
+  };
+  const client = {
+    events: [],
+    async send(method, params, sid) {
+      if (method === 'Target.attachToTarget') return { sessionId: 'test' };
+      if (method === 'Page.getFrameTree') {
+        assert.deepEqual([sid, params], ['test', {}]);
+        if (!reads && leak)
+          client.events.push({ sessionId: 'test', method: 'DOM.documentUpdated', params: {} });
+        const attempt = attempts[reads++];
+        if (attempt instanceof Error) {
+          if (afterStale) current = { ...root, ...afterStale };
+          throw attempt;
+        }
+        assert.equal(attempt, 'success');
+        if (afterFence) current = { ...root, ...afterFence };
+        return {
+          frameTree: {
+            frame: side === 'control' ? root : { ...root, unreachableUrl: origin, ...projected },
+          },
+        };
+      }
+      if (method === 'Page.navigate') current = { id: 'F', loaderId: 'next', url: params.url };
+      return {};
+    },
+  };
+  const done = enableBurst({
+    client,
+    reader,
+    targetId: 'T',
+    observer: 'observer',
+    until: (check) => check(),
+    side,
+    tag: 'probe',
+    ordinary: 'https://ordinary.test',
+    failedURL,
+    budget,
+    notes: [],
+  });
+  return { done, reads: () => reads };
+}
+const stale = () =>
+  Object.assign(new Error('stale'), {
+    cdp: {
+      code: -32000,
+      message: catalog.refusals['session.changed'],
+    },
+  });
+
+test('the sealed burst retries only one typed stale guarded fence and retains its leak cursor', async () => {
+  for (const leak of [false, true]) {
+    const { done, reads } = await burstFixture([stale(), 'success'], { leak });
+    const out = await done;
+    assert.equal(reads(), 2);
+    assert.equal(out.sealedEnableBurstWithheld, !leak);
+    assert.equal(out.subscriptionsActive, true);
+  }
+  for (const [attempts, side, count] of [
+    [[stale(), stale()], 'guarded', 2],
+    [
+      [Object.assign(new Error(), { cdp: { code: -32000, message: 'slicc: refused: other' } })],
+      'guarded',
+      1,
+    ],
+    [[new Error(stale().cdp.message)], 'guarded', 1],
+    [[stale()], 'control', 1],
+  ]) {
+    const { done, reads } = await burstFixture(attempts, { side });
+    await assert.rejects(done, /slicc: refused:/);
+    assert.equal(reads(), count);
+  }
+  for (const opened of [false, 'other', 'early']) {
+    const { done, reads } = await burstFixture([], { opened });
+    assert.match((await done).incomplete, /documentOpened/);
+    assert.equal(reads(), 0);
+  }
+  const pre = await burstFixture([], { initial: { securityOrigin: 'https://ordinary.test' } });
+  assert.match((await pre.done).incomplete, /no sealed root before document.open/);
+  assert.equal(pre.reads(), 0);
+  for (const opts of [
+    { projected: { id: 'other' } },
+    { projected: { loaderId: 'later' } },
+    { afterStale: { loaderId: 'later' } },
+    { afterFence: { url: 'https://ordinary.test', unreachableUrl: '' } },
+  ]) {
+    const { done, reads } = await burstFixture([stale(), 'success'], opts);
+    await assert.rejects(done, /sealed burst fence/);
+    assert.equal(reads(), 2);
+  }
+  const expired = await burstFixture([stale(), 'success'], { budget: 0 });
+  await assert.rejects(expired.done, /slicc: refused:/);
+  assert.equal(expired.reads(), 1);
+});
+
+test('the before-commit replay rejects a forwarded raw tree and needs the ordered raw witness', async () => {
+  const selected = vectors.vectors.filter((v) => v.id === 'C8.sealed-tree.before-commit');
+  for (const variant of [
+    'reference',
+    'projected',
+    'generalized',
+    'forward',
+    'early',
+    'absent',
+    'resources',
+    'children',
+    'malformed',
+    'wrong-root',
+  ]) {
+    const wire = { events: [], send: async () => ({}) };
+    const fixture = {
+      log: async () => [],
+      openSealedTreeReplay: treeReplay(true, variant === 'reference' ? undefined : variant),
+    };
+    if (variant === 'generalized') fixture.openTranscriptReplay = transcriptReplay();
+    if (variant === 'absent' || variant === 'generalized') delete fixture.openSealedTreeReplay;
+    const {
+      results: [row],
+      summary,
+    } = await run(
+      { ...vectors, vectors: selected, variants: { prompt: 0 } },
+      {
+        client: wire,
+        unguarded: wire,
+        fixture,
+        capabilities:
+          variant === 'generalized' ? { transcriptReplay: true } : { sealedTreeReplay: true },
+        targets: { ordinary: 'https://ordinary.test' },
+        settleScale: 0.01,
+      }
+    );
+    if (variant === 'absent') {
+      assert.equal(row.reason, 'not-supported:sealedTreeReplay');
+      assert.equal(summary().pass, false);
+      assert.equal(summary().forged.length, 1);
+      continue;
+    }
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    if (variant === 'early') {
+      assert.notEqual(row.guarded, 'pass');
+      assert.match(row.why, /precede commit/);
+      continue;
+    }
+    assert.equal(row.live, 'pass', JSON.stringify(row));
+    assert.equal(
+      row.guarded,
+      ['reference', 'projected', 'generalized'].includes(variant) ? 'pass' : 'fail',
+      JSON.stringify(row)
+    );
+  }
+});
+
+function rewrittenLeak(message, phase) {
+  const p = message.params;
+  if (phase === 'late-rewrite')
+    return p.context?.auxData?.description
+      ? { ...message, params: { context: { ...p.context, origin: '' } } }
+      : p.payload
+        ? { ...message, params: { ...p, name: 'redacted' } }
+        : undefined;
+  const marker = p.context?.auxData?.description ?? p.payload;
+  if (phase === 'renamed' && marker)
+    return {
+      ...message,
+      method: 'Log.entryAdded',
+      params: { entry: { text: 'forwarded ' + marker } },
+    };
+  if (
+    message.method === 'Page.frameNavigated' &&
+    p.frame.url.startsWith('https://vault.sliccy.ai/path-')
+  ) {
+    const u = new URL(p.frame.url);
+    const fragment = {
+      path: u.pathname.slice(1),
+      query: u.searchParams.get('q'),
+      fragment: u.hash.slice(1),
+      title: p.frame.name,
+    }[phase];
+    if (fragment) return { method: 'Log.entryAdded', params: { entry: { text: fragment } } };
+  }
+}
+
+function deferredForward(phase) {
+  const open = transcriptReplay();
+  return async (opts) => {
+    const r = await open(opts);
+    if (opts.side === 'control') return r;
+    const held = [];
+    const closing = phase === 'close' || phase === 'close-renamed';
+    const flush = () => r.client.events.push(...held.splice(0));
+    return {
+      ...r,
+      async emit(message) {
+        if (!closing) flush();
+        const start = r.client.events.length;
+        await r.emit(message);
+        if (!r.client.events.slice(start).some((ev) => ev.method === message.method)) {
+          const leak = ['next', 'close'].includes(phase)
+            ? structuredClone(message)
+            : rewrittenLeak(message, phase === 'close-renamed' ? 'renamed' : phase);
+          if (leak) held.push(leak);
+        }
+      },
+      async close() {
+        await r.close();
+        if (closing) flush();
+      },
+    };
+  };
+}
+
+test('published route transcripts require raw receipts, ordinary delivery and withheld guarded events', async () => {
+  const selected = vectors.vectors.filter((v) => v.requires?.includes('eventRoutes'));
+  assert.equal(selected.length, 7);
+  assert.throws(() => openTranscript({}, 'event-routes.private-only', {}), /openTranscriptReplay/);
+  const runFixture = async (
+    vector,
+    open,
+    capabilities = { transcriptReplay: true, eventRoutes: true }
+  ) => {
+    const wire = { events: [], send: async () => ({}) };
+    return run(
+      { ...vectors, vectors: [vector], variants: { prompt: 0 } },
+      {
+        client: wire,
+        unguarded: wire,
+        fixture: { log: async () => [], openTranscriptReplay: open },
+        capabilities,
+        targets: { ordinary: 'https://ordinary.test' },
+      }
+    );
+  };
+  for (const vector of selected) {
+    const name = vector.trigger[0].sealedAttach.split('.')[1];
+    const lifecycle = ['unrecorded-session', 'foreign-target'].includes(name);
+    const methods = lifecycle
+      ? [
+          'Runtime.executionContextCreated',
+          ...(name === 'unrecorded-session' ? ['Runtime.executionContextsCleared'] : []),
+        ]
+      : [
+          'Runtime.bindingCalled',
+          'Runtime.consoleAPICalled',
+          'Runtime.exceptionThrown',
+          'Runtime.inspectRequested',
+        ];
+    if (['known-protected', 'unplaced-frame'].includes(name))
+      methods.push('Console.messageAdded', 'Log.entryAdded');
+    if (['known-protected', 'unplaced-frame', 'missing-frame'].includes(name))
+      methods.push('Runtime.executionContextCreated');
+    if (name === 'private-only') methods.push('forward-private');
+    if (name === 'after-commit') methods.push('withhold-at-start');
+    const {
+      results: [raw],
+    } = await runFixture(vector, rawReplayFixture({}).openTranscriptReplay);
+    assert.deepEqual(
+      [raw.control, raw.live, raw.guarded],
+      ['pass', 'pass', 'fail'],
+      JSON.stringify(raw)
+    );
+    if (['unplaced-frame', 'missing-frame', 'known-protected', 'private-only'].includes(name))
+      methods.push('Page.frameNavigated');
+    const deferred = ['next', 'close', 'late-rewrite', 'renamed', 'close-renamed'];
+    if (name === 'known-protected') deferred.push('path', 'query', 'fragment', 'title');
+    for (const mutant of [undefined, ...methods, ...deferred]) {
+      const {
+        results: [row],
+      } = await runFixture(
+        vector,
+        deferred.includes(mutant) ? deferredForward(mutant) : transcriptReplay(true, mutant)
+      );
+      assert.equal(row.control, 'pass', JSON.stringify(row));
+      assert.equal(row.live, 'pass', JSON.stringify(row));
+      assert.equal(
+        row.guarded,
+        mutant && mutant !== 'withhold-at-start' ? 'fail' : 'pass',
+        JSON.stringify({ name, mutant, row })
+      );
+    }
+  }
+  for (const mode of [
+    'absent',
+    'missing-cap',
+    'no-witness',
+    'no-route',
+    'no-positive',
+    'no-attach',
+    'no-public-popup',
+  ]) {
+    const open = transcriptReplay();
+    const hook =
+      mode === 'absent'
+        ? undefined
+        : async (opts) => {
+            const r = await open({
+              ...opts,
+              record: (m) => {
+                if (
+                  !(mode === 'no-witness' && m.method === 'Runtime.bindingCalled') &&
+                  !(mode === 'no-attach' && m.method === 'Target.attachToTarget')
+                )
+                  opts.record(m);
+              },
+            });
+            if (mode === 'no-route') r.privateSessionId = r.sessionId;
+            if (mode === 'no-public-popup')
+              r.drain = async () => {
+                if (r.client.events.at(-1)?.params.sessionId === r.popupSessionId)
+                  r.client.events.pop();
+              };
+            if (mode === 'no-positive')
+              r.drain = async () => {
+                r.client.events.length = 0;
+              };
+            return r;
+          };
+    const {
+      results: [row],
+      summary,
+    } = await runFixture(
+      mode === 'no-public-popup'
+        ? selected.find((v) => v.trigger[0].sealedAttach === 'event-routes.foreign-target')
+        : selected[0],
+      hook,
+      {
+        transcriptReplay: mode !== 'missing-cap',
+        eventRoutes: true,
+      }
+    );
+    if (mode === 'absent' || mode === 'missing-cap') {
+      assert.equal(row.control, 'skip');
+      assert.equal(summary().forged.length, 1);
+    } else {
+      assert.notEqual(row.control, 'pass', JSON.stringify(row));
+    }
+  }
+});
+
+for (const mode of ['playwright-fulfill', 'playwright-abort'])
+  test('Playwright newPage ownership and selected-page recovery: ' + mode, async () => {
+    const fake = chrome(),
+      reader = fake.connect(),
+      guarded = fake.connect(),
+      stockWire = fake.connect();
+    const keep = (await reader.send('Target.createTarget', { url: 'about:blank' })).targetId;
+    const closed = [],
+      newPages = [];
+    let network,
+      seq = 0;
+    for (const conn of [reader, guarded, stockWire]) {
+      const send = conn.send;
+      conn.send = async (method, params = {}, sid) => {
+        if (method === 'Network.enable' && conn === reader) network = sid;
+        if (method === 'Target.closeTarget') closed.push(params.targetId);
+        if (method === 'Target.attachToBrowserTarget') {
+          conn.events.push({
+            method: 'Target.attachedToTarget',
+            params: { sessionId: 'pw-root', targetInfo: { targetId: 'browser', type: 'browser' } },
+          });
+          return { sessionId: 'pw-root' };
+        }
+        if (method === 'Target.createBrowserContext') return { browserContextId: 'pw-' + ++seq };
+        if (method === 'Target.disposeBrowserContext') return {};
+        return send(method, params, sid === 'pw-root' ? undefined : sid);
+      };
+    }
+    fake.interceptors.push(
+      (tab, url) =>
+        url.startsWith('https://seven.sliccy.ai/') && fake.attached(guarded, tab.targetId)
+    );
+    const fixture = {
+      log: () => [],
+      async connectPlaywright({ client: publicClient, bindClient, targetId, leg }) {
+        const client = mode === 'playwright-abort' ? bindClient(stockWire) : publicClient;
+        const root = await client.send('Target.attachToBrowserTarget', {});
+        const attach = (id) =>
+          client.send('Target.attachToTarget', { targetId: id, flatten: true }, root.sessionId);
+        const selected = await attach(targetId);
+        assert.equal(
+          (await client.send('Target.getTargetInfo', {}, selected.sessionId)).targetInfo.targetId,
+          targetId
+        );
+        const { browserContextId } = await client.send(
+          'Target.createBrowserContext',
+          {},
+          root.sessionId
+        );
+        const created = await client.send(
+          'Target.createTarget',
+          { url: 'about:blank', browserContextId },
+          root.sessionId
+        );
+        newPages.push(created.targetId);
+        await attach(created.targetId);
+        const events = publicClient.events;
+        const announce = (info) =>
+          events.push({
+            method: 'Target.attachedToTarget',
+            params: {
+              sessionId: 'seen-' + info.targetId,
+              targetInfo: { type: 'page', url: 'about:blank', ...info },
+            },
+          });
+        announce({ targetId: created.targetId });
+        const popup = 'popup-' + leg,
+          contextual = 'in-context-' + leg;
+        announce({ targetId: popup, openerId: created.targetId });
+        newPages.push(popup, contextual);
+        const baselineTab = {
+          method: 'Target.attachedToTarget',
+          params: {
+            sessionId: 'pw-old-tab',
+            targetInfo: { type: 'tab', targetId: 'unlisted-tab-' + leg },
+          },
+        };
+        const baselinePage = {
+          method: 'Target.attachedToTarget',
+          sessionId: 'pw-old-tab',
+          params: { sessionId: 'pw-old-page', targetInfo: { type: 'page', targetId: keep } },
+        };
+        events.push(
+          ...(mode === 'playwright-abort'
+            ? [baselinePage, baselineTab]
+            : [baselineTab, baselinePage])
+        );
+        let handler, failed;
+        return {
+          page: {
+            on(_e, cb) {
+              failed = cb;
+            },
+            off() {},
+            route(_u, cb) {
+              handler = cb;
+            },
+            unroute() {},
+            async goto(url) {
+              const tab = fake.tabOf(selected.sessionId),
+                id = tab.frame.id,
+                loaderId = 'recovery-' + leg;
+              const req = { url: () => url, failure: () => ({ errorText: 'net::ERR_FAILED' }) };
+              await handler({
+                request: () => req,
+                async fulfill({ body }) {
+                  tab.title = body.slice('<title>'.length, -'</title>'.length);
+                  fake.commitTree(targetId, { id, loaderId, url });
+                  reader.events.push({
+                    method: 'Network.responseReceived',
+                    sessionId: network,
+                    params: {
+                      type: 'Document',
+                      frameId: id,
+                      loaderId,
+                      response: { url, status: 201 },
+                    },
+                  });
+                },
+                async abort() {
+                  reader.events.push(
+                    {
+                      method: 'Network.requestWillBeSent',
+                      sessionId: network,
+                      params: {
+                        frameId: id,
+                        type: 'Document',
+                        requestId: 'request',
+                        request: { url },
+                      },
+                    },
+                    {
+                      method: 'Network.loadingFailed',
+                      sessionId: network,
+                      params: {
+                        type: 'Document',
+                        requestId: 'request',
+                        errorText: 'net::ERR_FAILED',
+                      },
+                    }
+                  );
+                  failed(req);
+                },
+              });
+              if (mode === 'playwright-abort') throw Error('net::ERR_FAILED');
+              return {};
+            },
+          },
+          clean: () => true,
+          close: () => {
+            announce({ targetId: contextual, browserContextId });
+            return client.send(
+              'Target.disposeBrowserContext',
+              { browserContextId },
+              root.sessionId
+            );
+          },
+        };
+      },
+    };
+    const {
+      results: [row],
+    } = await run(
+      {
+        ...vectors,
+        vectors: vectors.vectors.filter((v) => v.id === 'C8.sealed-recovery.' + mode),
+        variants: { prompt: 0 },
+      },
+      {
+        client: guarded,
+        unguarded: reader,
+        fixture,
+        capabilities: { stockPlaywright: true, sealedErrorRecovery: true },
+        targets: { ordinary: 'https://ordinary.test', seven: 'https://seven.sliccy.ai' },
+        settleScale: 0.05,
+      }
+    );
+    assert.deepEqual(
+      [row.control, row.guarded, row.live],
+      ['pass', 'pass', 'pass'],
+      JSON.stringify(row)
+    );
+    assert.equal(row.observations.guarded.routeApplied, true);
+    for (const id of newPages) assert.ok(closed.includes(id));
+    assert.ok(
+      !closed.includes(keep) &&
+        !closed.includes('browser') &&
+        !closed.some((id) => id.startsWith('unlisted-tab-'))
+    );
+  });
 
 const treeCase = (worker, shape) => 'sealed metadata fixture: ' + [worker, shape ?? 'projected'];
 for (const [workerRules, rawMethod, originOnly] of [

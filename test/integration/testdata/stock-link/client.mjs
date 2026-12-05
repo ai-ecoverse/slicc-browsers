@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from 'playwright-core';
+import puppeteer from 'puppeteer-core';
+
+const [endpoint, url, which, title] = process.argv.slice(2);
+assert.equal(new URL(endpoint).hostname, '127.0.0.1');
+assert.equal(new URL(url).hostname, 'localhost');
+const rows = () =>
+  readFileSync(process.env.STOCK_TRACE, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+const admits = (method, level) =>
+  rows()
+    .filter((r) => r.method === method && r.level === level && r.action === 'allow')
+    .map((r) => r.params);
+const browserCalls = (method) => admits('Browser.' + method, 'browser');
+const query = (page, name) =>
+  page.evaluate(async (name) => (await navigator.permissions.query({ name })).state, name);
+const origin = new URL(url).origin;
+
+async function permissions(context, page, pptr) {
+  const original = await query(page, 'geolocation');
+  assert.notEqual(original, 'granted');
+  const grant = pptr
+    ? () => context.overridePermissions(origin, ['geolocation'])
+    : () => context.grantPermissions(['geolocation'], { origin });
+  const reset = pptr ? () => context.clearPermissionOverrides() : () => context.clearPermissions();
+  await grant();
+  assert.equal(await query(page, 'geolocation'), 'granted');
+  assert.ok(
+    browserCalls('grantPermissions').some((p) => p.browserContextId && p.origin === origin)
+  );
+  if (pptr) {
+    await context.setPermission(origin, { permission: { name: 'geolocation' }, state: 'denied' });
+    assert.equal(await query(page, 'geolocation'), 'denied');
+    assert.ok(
+      browserCalls('setPermission').some((p) => p.browserContextId && p.setting === 'denied')
+    );
+  }
+  await reset();
+  assert.equal(await query(page, 'geolocation'), original);
+  assert.ok(browserCalls('resetPermissions').some((p) => p.browserContextId));
+}
+
+async function download(page) {
+  const slow = which === 'cancel-download',
+    deny = which === 'deny-downloads';
+  const settings = browserCalls('setDownloadBehavior');
+  const setting = settings.findLast(
+    (p) =>
+      p.behavior === (deny ? 'deny' : 'allowAndName') &&
+      p.eventsEnabled === true &&
+      (which === 'default-connect'
+        ? p.browserContextId === undefined
+        : typeof p.browserContextId === 'string')
+  );
+  assert.ok(setting, 'expected browser-route setup');
+  assert.ok(isAbsolute(setting.downloadPath));
+  const dir = relative(tmpdir(), setting.downloadPath);
+  assert.ok(dir && !dir.startsWith('..') && !isAbsolute(dir));
+  if (slow) await page.goto(new URL('/download', url).href);
+  else
+    await page.evaluate(() => {
+      const link = document.createElement('a');
+      link.id = 'dl';
+      link.download = 'contract.txt';
+      link.href = URL.createObjectURL(new Blob(['stock fixture bytes']));
+      link.textContent = 'fixture';
+      document.body.append(link);
+    });
+  const [item] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    page.click('#dl'),
+  ]);
+  if (slow) {
+    await item.cancel();
+    assert.equal(await item.failure(), 'canceled');
+  } else if (!deny) {
+    const stream = await item.createReadStream();
+    let body = '';
+    for await (const chunk of stream) body += chunk.toString();
+    assert.equal(body, 'stock fixture bytes');
+    assert.equal(await item.failure(), null);
+  }
+  const guid = rows().find((r) => r.event === 'Browser.downloadWillBegin')?.guid;
+  assert.match(guid ?? '', /^[a-f\d-]{36}$/i);
+  const terminal = slow || deny ? 'canceled' : 'completed';
+  const deadline = Date.now() + 10000;
+  while (
+    !rows().some(
+      (r) => r.guid === guid && r.event === 'Browser.downloadProgress' && r.state === terminal
+    )
+  ) {
+    assert.ok(Date.now() < deadline, 'missing ' + terminal + ' on the client event path');
+    await delay(25);
+  }
+  if (slow)
+    assert.ok(
+      browserCalls('cancelDownload').some(
+        (p) => p.guid === guid && p.browserContextId === setting.browserContextId
+      )
+    );
+  if (deny) assert.equal(existsSync(join(setting.downloadPath, guid)), false);
+}
+
+const pptr = which === 'puppeteer-permissions';
+const browser = pptr
+  ? await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null })
+  : await chromium.connectOverCDP(endpoint);
+try {
+  const context = pptr
+    ? await browser.createBrowserContext()
+    : which === 'default-connect'
+      ? browser.contexts()[0]
+      : await browser.newContext(
+          which === 'page-geometry' ? {} : { acceptDownloads: which !== 'deny-downloads' }
+        );
+  const page = await context.newPage();
+  await page.goto(url);
+  assert.equal(await page.title(), title);
+  if (which.endsWith('permissions')) await permissions(context, page, pptr);
+  else if (which === 'page-geometry') {
+    assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [1280, 720]);
+    await page.setViewportSize({ width: 901, height: 667 });
+    assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [901, 667]);
+    const trace = rows();
+    const resize = trace.findLast(
+      (r) => r.method === 'Browser.setWindowBounds' && r.level === 'page' && r.action === 'allow'
+    );
+    assert.ok(
+      resize?.session && resize.params.bounds.width >= 901 && resize.params.bounds.height >= 667
+    );
+    assert.deepEqual(Object.keys(resize.params.bounds).sort(), ['height', 'width']);
+    const lookup = trace.find(
+      (r) =>
+        r.reply === 'Browser.getWindowForTarget' &&
+        r.windowId === resize.params.windowId &&
+        r.session === resize.session
+    );
+    assert.ok(
+      lookup &&
+        trace.some(
+          (r) =>
+            r.method === lookup.reply &&
+            r.level === 'page' &&
+            r.session === lookup.session &&
+            r.id === lookup.id &&
+            r.action === 'allow'
+        )
+    );
+    await page.waitForFunction(
+      ({ width, height }) => outerWidth === width && outerHeight === height,
+      resize.params.bounds,
+      { timeout: 5000 }
+    );
+  } else await download(page);
+  await page.close();
+  if (which !== 'default-connect') await context.close();
+} finally {
+  if (pptr) await browser.disconnect();
+  else await browser.close();
+}
+console.log(which + ' ok');

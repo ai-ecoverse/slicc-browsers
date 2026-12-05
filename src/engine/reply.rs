@@ -181,7 +181,27 @@ impl Tree<'_, '_> {
             }
             return Some(children);
         }
-        let mut out = if placed.class.sealed {
+        let mut out = if placed.class.sealed
+            && parent.is_none()
+            && !f.url.is_empty()
+            && f.url == self.engine.rules().error_page.url
+        {
+            let failed = f.unreachable_url.as_deref()?;
+            if f.security_origin
+                .as_deref()
+                .is_some_and(|s| s != super::sealed::ERROR_ORIGIN)
+                || !self.engine.error_root_matches(frame, id, loader, failed)
+            {
+                return None;
+            }
+            json!({"frame": {
+                "id": id,
+                "loaderId": loader,
+                "url": f.url,
+                "securityOrigin": super::sealed::ERROR_ORIGIN,
+                "unreachableUrl": self.engine.failed_origin(failed)?
+            }})
+        } else if placed.class.sealed {
             let url = if parent.is_none() {
                 placed.origin()
             } else if f.url == self.engine.rules().error_page.url {
@@ -449,8 +469,12 @@ impl Engine {
         }
         let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
         if page.protected_root()
+            || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
+            || self.client_tool(&facts.method, &facts.params)
+            || super::client_tools::private_reference(&facts.params, &facts.addressed)
+            || super::client_tools::private_reference(&error, &facts.addressed)
             || page.root_sealed()
-            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
+            || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.mixed()
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
@@ -503,12 +527,22 @@ impl Engine {
                 .unwrap_or_default(),
         );
         if page.protected_root()
+            || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
+            || super::client_tools::private_reference(&facts.params, &facts.addressed)
+            || (!self.client_tool(&facts.method, &facts.params)
+                && super::client_tools::private_reference(&facts.result, &facts.addressed))
             || facts
                 .addressed
                 .get("visibility")
                 .is_some_and(|v| v != "public")
-            || super::sealed::retained_request(&facts.method, &facts.params, &facts.addressed)
-            || self.sealed_refusal(&page, &facts.method, &facts.params)
+            || self.retained_request(&facts.method, &facts.params, &facts.addressed)
+            || self.sealed_refusal(
+                &page,
+                &facts.method,
+                &facts.params,
+                &facts.addressed,
+                &facts.page.revision,
+            )
         {
             return Ok(refuse("surface.protected"));
         }
@@ -533,6 +567,29 @@ impl Engine {
         if let Some(key) = self.extension_refusal(&page, &facts.method) {
             return Ok(refuse(key));
         }
+        if self.client_tool(&facts.method, &facts.params) {
+            let projected = facts
+                .observed
+                .as_ref()
+                .filter(|o| {
+                    o.mixed == mixed
+                        && !o.revision.is_empty()
+                        && Some(&o.revision) == facts.page.revision.as_ref()
+                })
+                .and_then(|_| {
+                    super::dispatch::Proof {
+                        engine: self,
+                        page: &page,
+                        facts: &facts.addressed,
+                        revision: &facts.page.revision,
+                    }
+                    .client_reply(&facts.method, &facts.params, &facts.result)
+                });
+            return Ok(projected.map_or_else(
+                || refuse("reply.unprojectable"),
+                |result| Reply::Result { result },
+            ));
+        }
         if root_sealed && !mixed && preload {
             let valid = facts.result.as_object().is_some_and(|r| {
                 r.len() == 1 && nonempty(r.get("identifier").and_then(Value::as_str)).is_some()
@@ -545,8 +602,9 @@ impl Engine {
                 refuse("reply.unprojectable")
             });
         }
-        if root_sealed && super::sealed::ack(&facts.method) {
-            let proven = !mixed
+        if let Some(filter) = super::sealed::reply_filter(&facts.method).filter(|_| root_sealed) {
+            let proven = facts.method == "Fetch.disable"
+                || !mixed
                 || (facts.observed.is_some()
                     && matches!(
                         super::dispatch::Proof {
@@ -557,23 +615,23 @@ impl Engine {
                         }
                         .admit(&facts.method, &facts.params),
                         super::Command::Allow {
-                            reply_filter: Some("ack")
-                        }
+                            reply_filter: Some(proved_filter)
+                        } if proved_filter==filter
                     ));
-            return Ok(
-                if proven
-                    && facts
-                        .result
-                        .as_object()
-                        .is_some_and(|reply| reply.is_empty())
-                {
-                    Reply::Result {
-                        result: facts.result,
-                    }
-                } else {
-                    refuse("reply.unprojectable")
-                },
-            );
+            let shape = match filter {
+                "networkRuleIds" => super::sealed::rule_ids(&facts.params, &facts.result),
+                _ => facts
+                    .result
+                    .as_object()
+                    .is_some_and(|reply| reply.is_empty()),
+            };
+            return Ok(if proven && shape {
+                Reply::Result {
+                    result: facts.result,
+                }
+            } else {
+                refuse("reply.unprojectable")
+            });
         }
         if !mixed
             && root_sealed

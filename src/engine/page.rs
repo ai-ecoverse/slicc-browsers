@@ -230,6 +230,7 @@ pub(super) struct Placed<'a> {
     pub document_box: Option<&'a Rect>,
     pub class: DocumentClass,
     pub foreign_extension: bool,
+    pub failed_read: bool,
     pub unplaced_positive: bool,
     pub initial_document: bool,
 }
@@ -419,6 +420,7 @@ impl Engine {
             document_box,
             class,
             foreign_extension,
+            failed_read: origin_read == OriginRead::Failed,
             unplaced_positive: false,
             initial_document,
         }

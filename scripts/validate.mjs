@@ -107,6 +107,10 @@ check('catalog', catalog, 'catalog.json');
     'Target.setDiscoverTargets',
     'Runtime.enable',
     'Network.enable',
+    'Network.setCacheDisabled',
+    'Network.emulateNetworkConditions',
+    'Network.overrideNetworkState',
+    'Network.emulateNetworkConditionsByRule',
     'Log.enable',
     'DOM.enable',
     'CSS.enable',
@@ -686,6 +690,7 @@ for (const v of guard.vectors ?? []) {
       st.extensionFrame ||
       st.unparseable ||
       st.errorPage ||
+      st.sealedAttach ||
       st.closeProtectedShape ||
       st.protectedParentIframes ||
       st.signInHold ||
@@ -723,6 +728,18 @@ for (const v of guard.vectors ?? []) {
   for (const [name, o] of Object.entries(v.observe ?? {})) {
     if (!o.check) gv(`${v.id}: ${name} lacks a check`);
     checkRefusals(o.check, v.id);
+    const when = o.check?.whenNotApplicable;
+    const witness = v.observe[when];
+    if (
+      when &&
+      (when === name ||
+        o.check.observer !== 'unguarded' ||
+        witness?.check?.observer !== 'unguarded' ||
+        witness.check.equals !== true ||
+        want[when] !== 'either' ||
+        witness.check.whenNotApplicable)
+    )
+      gv(v.id + ': ' + name + ' requires an independent not-applicable witness');
     const ref = want[name]?.guardedExpectedFrom;
     if (v.control?.expected?.[name]?.guardedExpectedFrom)
       gv(v.id + ': control expectation cannot depend on topology: ' + name);
@@ -773,6 +790,24 @@ for (const v of guard.vectors ?? []) {
       want.push('browserStorage');
     if (st.cdp === 'Target.createBrowserContext' || st.cdp === 'Target.disposeBrowserContext')
       want.push('browserContexts');
+    if (st.clientTools) {
+      needs.add(
+        [
+          'precise',
+          'css',
+          'css-stop',
+          'css-redirect',
+          'precise-redirect',
+          'pause',
+          'breakpoints',
+        ].includes(st.clientTools)
+          ? 'coverage'
+          : 'clientStartupScripts'
+      );
+      if (st.clientTools === 'binding-expose') needs.add('stockPuppeteer');
+      if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
+        needs.add('startupDocumentHold');
+    }
     if (st.mixedPage) {
       needs.add('protectedFrameDrivable');
       needs.add('secureOrigin');
@@ -801,6 +836,21 @@ for (const v of guard.vectors ?? []) {
     for (const c of st.requires ?? []) needs.add(c);
   }
   const requires = new Set(v.requires ?? []);
+  const recovery = 'C8.sealed-recovery.';
+  if (
+    v.id.startsWith(recovery) &&
+    !(
+      requires.has('sealedErrorRecovery') &&
+      v.trigger.some(
+        (st) =>
+          st.sealedAttach === v.id.slice(recovery.length) &&
+          st.requires?.includes('sealedErrorRecovery')
+      )
+    )
+  )
+    gv(v.id + ': both the row and its recovery trigger must require sealedErrorRecovery');
+  if (!v.id.startsWith(recovery) && requires.has('sealedErrorRecovery'))
+    gv(v.id + ': sealedErrorRecovery only applies to sealed recovery rows');
   for (const list of [
     v.requires,
     ...flat(top).map((st) => st.requires),
@@ -835,7 +885,9 @@ for (const v of guard.vectors ?? []) {
     }
     if (st.as) named.add(st.as);
   }
-  const worlds = new Set(steps.filter((st) => st.isolatedWorld).map((st) => st.as));
+  const worlds = new Set(
+    steps.filter((st) => st.isolatedWorld || st.observer === 'binding-history').map((st) => st.as)
+  );
   const watching = steps.some((st) => st.observer);
   const leaves = (check) =>
     check && typeof check === 'object'

@@ -91,6 +91,7 @@ const rawSteps = new Set([
   'extensionWorld',
   'frameRead',
   'mixedPage',
+  'clientTools',
   'guess',
   'isolatedWorld',
   'paused',
@@ -112,10 +113,13 @@ export function lacksRawCdp(vector, capabilities) {
   );
 }
 
-const has = (capabilities, capability) =>
-  Array.isArray(capabilities)
-    ? capabilities.includes(capability)
-    : capabilities?.[capability] === true;
+const has = (capabilities, capability) => {
+  const declared = (key) =>
+    Array.isArray(capabilities) ? capabilities.includes(key) : capabilities?.[key] === true;
+  return (
+    declared(capability) || (capability === 'sealedTreeReplay' && declared('transcriptReplay'))
+  );
+};
 
 const cookieStorageStep = (step) =>
   step.session === 'page-or-browser' &&
@@ -258,6 +262,15 @@ export function popup(client, openerId, ms = 10000) {
 
 const matches = (want, got) => (want === 'either' ? typeof got === 'boolean' : got === want);
 
+const notApplicable = (value) =>
+  typeof value === 'string' &&
+  value.startsWith('not-applicable: ') &&
+  value.slice('not-applicable: '.length).trim() !== '';
+const witnessedNotApplicable = (vector, key, observed) => {
+  const witness = vector?.observe?.[key]?.check?.whenNotApplicable;
+  return witness && observed?.[witness] === true && notApplicable(observed[key]);
+};
+
 export function judge(vector, side, observed) {
   const want = side === 'control' ? vector.control.expected : vector.expected;
   const refused = refusals(vector).filter((name) => observed?.[name] === true);
@@ -269,10 +282,11 @@ export function judge(vector, side, observed) {
   const skipped = Object.keys(want).filter(
     (k) =>
       !reference(k) &&
-      ((observed?.[k] === 'not-supported' &&
-        ((vector.observe?.[k]?.requires?.length ?? 0) > 0 ||
-          (vector.observe?.[k]?.unless?.length ?? 0) > 0 ||
-          vector.observe?.[k]?.optional === true)) ||
+      ((side === 'guarded' && witnessedNotApplicable(vector, k, observed)) ||
+        (observed?.[k] === 'not-supported' &&
+          ((vector.observe?.[k]?.requires?.length ?? 0) > 0 ||
+            (vector.observe?.[k]?.unless?.length ?? 0) > 0 ||
+            vector.observe?.[k]?.optional === true)) ||
         (vector.observe?.[k]?.dependsOn ?? []).some((d) => refused.includes(d)))
   );
   const incomplete = Object.keys(want).filter(
@@ -334,7 +348,7 @@ export function result(vector, run) {
   const reason = declaredSkip(vector, run.target);
   if (reason) return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason };
   const missing = (vector.requires ?? []).find(
-    (cap) => Array.isArray(run.capabilities) && !run.capabilities.includes(cap)
+    (cap) => Array.isArray(run.capabilities) && !has(run.capabilities, cap)
   );
   if (missing) {
     const reason = `not-supported:${missing}`;
@@ -469,10 +483,22 @@ function declaredCapabilities(value) {
 
 const autoAttachCaps = ['autoAttach', 'stockSetup', 'syntheticAutoAttach'];
 
-const needsBrowser = (vector, cap, declared) =>
+const scopedCapabilities = [
+  'sealedErrorRecovery',
+  'stockSetup',
+  'clientStartupScripts',
+  'browserSession',
+  'browserStorage',
+];
+const needsCapability = (vector, cap, declared) =>
   (vector?.requires ?? []).includes(cap) ||
   (cap === 'browserSession' && browserContextStep(vector, declared)) ||
   (cap === 'browserStorage' && declared.includes('browserSession') && cookieStorageRow(vector));
+
+const replayCaps = ['sealedTreeReplay', 'transcriptReplay', 'eventRoutes'];
+const guardedSkips = ['extensionFrame', 'explicitAttach', ...replayCaps, ...scopedCapabilities];
+const claimsSkipCapability = (declared, cap) =>
+  has(declared, cap) || (cap === 'transcriptReplay' && declared.includes('eventRoutes'));
 
 function skipWhy(vector, row, known, guard, declared, runCapabilities) {
   const { reason } = row;
@@ -489,15 +515,12 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
       : 'rawCdp skip without a required raw step and explicit opt-out';
   if (reason.startsWith('not-supported:')) {
     const cap = reason.slice('not-supported:'.length);
-    if (
-      ['extensionFrame', 'explicitAttach', 'browserSession', 'browserStorage'].includes(cap) &&
-      declared.includes(cap)
-    )
-      return `skip with not-supported:${cap} while the run declared ${cap}`;
-    if (['browserSession', 'browserStorage'].includes(cap) && !needsBrowser(vector, cap, declared))
-      return `skip with not-supported:${cap} on a row that does not need ${cap}`;
     if (autoAttachCaps.includes(cap) && (vector?.requires ?? []).includes('explicitAttach'))
       return `skip with not-supported:${cap} on an explicitAttach row`;
+    if (guardedSkips.includes(cap) && claimsSkipCapability(declared, cap))
+      return `skip with not-supported:${cap} while the run declared ${cap}`;
+    if (scopedCapabilities.includes(cap) && !needsCapability(vector, cap, declared))
+      return `skip with not-supported:${cap} on a row that does not need ${cap}`;
     if (known.has(cap)) return null;
   }
   return `skip with a reason the runner never gives: ${reason}`;
@@ -559,6 +582,17 @@ function forgeries(set, results, guard, capabilitiesList, browserLacks) {
       why.push(skipWhy(vector, row, known, guard, declared, capabilitiesList));
     const lacks = typeof browserLacks === 'function' ? browserLacks(row) : [];
     why.push(...observationWhy(vector, row, declared, Array.isArray(lacks) ? lacks : []));
+    for (const side of ['control', 'guarded']) {
+      for (const [key, v] of Object.entries(row.observations?.[side] ?? {})) {
+        if (
+          row[side] === 'pass' &&
+          typeof v === 'string' &&
+          v.startsWith('not-applicable:') &&
+          (side !== 'guarded' || !witnessedNotApplicable(vector, key, row.observations.guarded))
+        )
+          why.push(key + ': not-applicable without an independent guarded witness');
+      }
+    }
     const found = why.filter(Boolean);
     if (!found.length) return [];
     const { id, target, variant, transport } = row;

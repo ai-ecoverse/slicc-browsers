@@ -385,6 +385,72 @@ test('protectedWorker records the worker target id from getTargets', async () =>
   assert.ok(calls.some((call) => call.method === 'Target.setAutoAttach'));
 });
 
+test('dedicated worker lookup ignores stale context hints and reuses only a leg-owned context', async () => {
+  for (const context of ['previous-context', 'created-for-leg']) {
+    let spawned = false;
+    const creates = [];
+    const reader = {
+      events: [],
+      async send(method, params = {}) {
+        if (method === 'Target.createTarget') {
+          creates.push(params);
+          return { targetId: 'page' };
+        }
+        if (method === 'Target.getTargetInfo')
+          return { targetInfo: { targetId: 'page', type: 'page' } };
+        if (method === 'Target.attachToTarget') return { sessionId: 'session' };
+        if (method === 'Target.getTargets')
+          return {
+            targetInfos: [
+              {
+                targetId: 'old-worker',
+                type: 'worker',
+                url: 'https://ordinary.test/worker.js?n=old',
+              },
+              ...(spawned
+                ? [
+                    {
+                      targetId: 'new-worker',
+                      type: 'worker',
+                      parentId: 'page',
+                      url: 'https://ordinary.test/worker.js?n=new',
+                    },
+                  ]
+                : []),
+            ],
+          };
+        if (method === 'Runtime.evaluate') {
+          if (params.expression === 'document.readyState') return { result: { value: 'complete' } };
+          if (params.expression.includes('new Worker')) {
+            spawned = true;
+            return { result: { value: 'spawned' } };
+          }
+          return { result: { value: true } };
+        }
+        assert.notEqual(method, 'Target.createBrowserContext');
+        assert.notEqual(method, 'Target.disposeBrowserContext');
+        return {};
+      },
+    };
+    const { protectedWorker } = await import('../../protected-worker.mjs');
+    const result = await protectedWorker({
+      reader,
+      kind: 'dedicated',
+      context,
+      ownedContexts: new Set(['created-for-leg']),
+      pageUrl: 'https://ordinary.test/doc',
+      tag: 'new',
+      budget: 100,
+    });
+    assert.equal(creates.length, 1);
+    assert.equal(Object.hasOwn(creates[0], 'browserContextId'), context === 'created-for-leg');
+    if (context === 'created-for-leg') assert.equal(creates[0].browserContextId, context);
+    assert.equal(result.workerTargetId, 'new-worker');
+    assert.equal(result.exists, true);
+    assert.equal(result.browserContextId, undefined);
+  }
+});
+
 test('protectedWorker confirms an empty-url dedicated worker on its attaching document session', async () => {
   let spawned = false;
   let ownerSession = 'other-session';
@@ -452,12 +518,78 @@ test('protectedWorker confirms an empty-url dedicated worker on its attaching do
   );
   const spawn = () =>
     protectedWorker({ reader, kind: 'dedicated', pageUrl: page, tag: 't', budget: 50 });
-  await assert.rejects(spawn(), /no observed owner attachment/);
+  await assert.rejects(spawn(), /worker target did not appear/);
   spawned = false;
   ownerSession = 'page-session';
   const out = await spawn();
   assert.equal(out.workerTargetId, 'worker-1');
   assert.equal(out.workerUrl, '');
+});
+
+test('a unique worker witness requires the exact script and no conflicting owner', async () => {
+  const { pickSpawnedWorker } = await import('../../protected-worker.mjs');
+  const url = 'https://fixture.test/worker.js?n=row';
+  const info = { type: 'worker', targetId: 'worker', url, parentId: 'host' };
+  const match = (infos, extra) =>
+    pickSpawnedWorker(infos, {
+      type: 'worker',
+      path: '/worker.js',
+      tag: 'row',
+      beforeIds: new Set(['old']),
+      owners: new Set(['host']),
+      ...extra,
+    });
+  assert.equal(match([info]), info);
+  for (const wrong of [
+    { url: 'not a URL' },
+    { url: url + '2' },
+    { url: url.replace('worker.js', 'other-worker.js') },
+    { parentFrameId: 'foreign' },
+    { targetId: 'old' },
+  ])
+    assert.equal(match([{ ...info, ...wrong }]), null);
+  assert.equal(match([info, { ...info, targetId: 'duplicate' }]), null);
+  assert.equal(
+    match([{ ...info, url: url.replace('fixture.test', 'foreign.test') }], { url }),
+    null
+  );
+  assert.equal(match([info], { url, requireAttachment: true, attached: () => false }), null);
+});
+
+test('a failed worker host detaches and cleans up only its created page or context', async () => {
+  const { protectedWorker } = await import('../../protected-worker.mjs');
+  for (const kind of ['dedicated', 'shared']) {
+    const cleanup = [];
+    const reader = {
+      events: [],
+      async send(method, params) {
+        if (method === 'Target.createBrowserContext') return { browserContextId: 'owned-context' };
+        if (method === 'Target.createTarget') return { targetId: 'owned-page' };
+        if (method === 'Target.getTargetInfo') return { targetInfo: { targetId: 'owned-page' } };
+        if (method === 'Target.attachToTarget') return { sessionId: 'observer' };
+        if (method === 'Page.navigate') return { errorText: 'fixture document unavailable' };
+        if (
+          [
+            'Target.detachFromTarget',
+            'Target.closeTarget',
+            'Target.disposeBrowserContext',
+          ].includes(method)
+        )
+          cleanup.push([method, params]);
+        return {};
+      },
+    };
+    await assert.rejects(
+      protectedWorker({ reader, kind, pageUrl: 'https://fixture.test/doc?n=host-row', tag: 'row' }),
+      /fixture document unavailable/
+    );
+    assert.deepEqual(cleanup, [
+      ['Target.detachFromTarget', { sessionId: 'observer' }],
+      kind === 'dedicated'
+        ? ['Target.closeTarget', { targetId: 'owned-page' }]
+        : ['Target.disposeBrowserContext', { browserContextId: 'owned-context' }],
+    ]);
+  }
 });
 
 test('protectedWorker notes before and after getTargets when the worker never appears', async () => {
@@ -1145,6 +1277,26 @@ test('paused workers resume without an origin probe, even when the observer cann
   }
 });
 
+test('a worker CI failure reports the guarded nested reply separately from its detach evidence', async () => {
+  const { assertAllPass } = await import('./protected-worker-chrome.mjs');
+  const id = 'C3.protected-worker-dedicated';
+  const subscriptions = [{ replies: [{ reply: 'error', code: -32000 }], detachObserved: false }];
+  const row = {
+    id,
+    control: 'pass',
+    guarded: 'incomplete',
+    live: 'incomplete',
+    evidence: { guarded: { workerHostSubscriptions: subscriptions } },
+  };
+  assert.throws(
+    () => assertAllPass({ results: [row] }, [id]),
+    (error) =>
+      error instanceof assert.AssertionError &&
+      error.message.includes('"workerHostSubscriptions"') &&
+      error.message.includes('"detachObserved": false')
+  );
+});
+
 test('rewrite attack helpers split browser-level vs page-session worker rows', async () => {
   const source = await readFile(new URL('./protected-worker-chrome.mjs', import.meta.url), 'utf8');
   assert.ok(source.includes('assertRewriteAttackOutcomes'));
@@ -1230,7 +1382,7 @@ test('adopt resumes a paused worker even when its browser context does not match
   assert.ok(source.includes('ensurePriorWorkersGone'));
   assert.ok(source.includes('cleanupSpawnedWorkerLeg'));
   assert.ok(source.includes('browserContextId'));
-  assert.ok(source.includes('if (paused && workerRow)'));
+  assert.ok(source.includes('if (owned && paused && workerRow)'));
   const workerSource = await readFile(
     new URL('../../protected-worker.mjs', import.meta.url),
     'utf8'
@@ -1497,7 +1649,7 @@ test('a worker attach refusal stays refused when an attachedToTarget event alrea
     'refusalError',
     'trustedClientOnly',
     'reusableAttachSession',
-    `return { ${source.slice(cdpStart, cdpEnd)}, ${source.slice(recordStart, recordEnd)} };`
+    `return class { ${source.slice(cdpStart, cdpEnd)} ${source.slice(recordStart, recordEnd)} }.prototype;`
   )(
     debuggerCleanup,
     debuggerPaused,
@@ -1556,6 +1708,7 @@ test('a worker attach refusal stays refused when an attachedToTarget event alrea
     const notes = [];
     const execution = {
       vector: { id: 'C3.protected-worker-dedicated' },
+      reusableSession: methods.reusableSession,
       client: {
         events: [
           {

@@ -119,9 +119,83 @@ fn released_page_and_reply_literals_remain_source_compatible() {
 }
 
 #[test]
+fn startup_wrapper_matches_the_utf8_digest() {
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let v = &v["startup"];
+    let mut options: slicc_browsers::StartupOptions =
+        serde_json::from_value(v["options"].clone()).unwrap();
+    for row in std::iter::once(v).chain(v["catalogs"].as_array().unwrap()) {
+        if let Some(catalog) = row["catalog"].as_str() {
+            options.catalog = catalog.to_owned();
+        }
+        let text = slicc_browsers::startup_script(v["source"].as_str().unwrap(), &options).unwrap();
+        let hash = text.bytes().fold(0xcbf29ce484222325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        });
+        assert_eq!(format!("{hash:016x}"), row["fnv1a64"].as_str().unwrap());
+    }
+    assert!(slicc_browsers::startup_script("", &Default::default()).is_err());
+}
+
+#[test]
+fn custom_command_scope_only_tightens_the_embedded_policy() {
+    use slicc_browsers::engine::DispatchFacts;
+    let mut c: serde_json::Value = serde_json::from_str(slicc_browsers::CATALOG).unwrap();
+    for scope in [
+        None,
+        Some(json!({"neverForward":["Page.extraMethod"],"knownDomains":["Page","NotCDP"]})),
+    ] {
+        c.as_object_mut().unwrap().remove("commandScope");
+        if let Some(s) = scope.as_ref() {
+            c["commandScope"] = s.clone();
+        }
+        let e = Engine::from_catalog(&c.to_string()).unwrap();
+        for (m, want) in [
+            ("Tracing.end", false),
+            ("Target.exposeDevToolsProtocol", false),
+            ("NotCDP.extraMethod", false),
+            ("Page.enable", true),
+            ("Page.extraMethod", scope.is_none()),
+            ("Profiler.enable", scope.is_none()),
+        ] {
+            let f: DispatchFacts =
+                serde_json::from_value(json!({"method":m,"params":{},"page":{"frames":[]}}))
+                    .unwrap();
+            assert_eq!(
+                json!(e.command(&f).unwrap())["action"] == "allow",
+                want,
+                "{m}"
+            );
+        }
+    }
+}
+
+#[test]
 fn mixed_page_vectors_run_through_native_decisions() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let matrix = &v["commandMatrix"];
+    for route in matrix["routes"].as_array().unwrap() {
+        for method in matrix["methods"].as_array().unwrap() {
+            let facts = json!({"method":method,"params":{},"page":v["pages"][route["page"].as_str().unwrap()],"addressed":v["proofs"][route["addressed"].as_str().unwrap()]});
+            assert_eq!(
+                json!(e.command(&serde_json::from_value(facts).unwrap()).unwrap()),
+                matrix["expect"],
+                "{method} {route}"
+            );
+        }
+    }
+    for group in v["errorRoots"].as_array().unwrap() {
+        let expected = serde_json::from_value(group["expected"].clone()).unwrap();
+        for row in group["rows"].as_array().unwrap() {
+            assert_eq!(
+                e.verify_error_root(row["targetId"].as_str().unwrap(), &row["frame"], &expected),
+                row["verified"].as_bool().unwrap(),
+                "{}",
+                row["id"]
+            );
+        }
+    }
     for row in v["invalidPages"].as_array().unwrap() {
         let page = serde_json::from_value(row["page"].clone()).unwrap();
         let msg = row["error"].as_str().unwrap();
@@ -175,6 +249,80 @@ fn mixed_page_vectors_run_through_native_decisions() {
             }
         }
         assert_eq!(got, want, "{}", row["id"]);
+    }
+}
+
+#[test]
+fn an_ordinary_root_does_not_replace_any_context_event_receipt() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let controls: Vec<_> = v["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| {
+            let id = r["id"].as_str().unwrap();
+            id.starts_with("placement.")
+                && (id.ends_with(".ordinary") || id.ends_with(".current-commit"))
+        })
+        .collect();
+    assert_eq!(controls.len(), 8);
+    for row in controls {
+        let mut facts = row.clone();
+        facts["page"] = v["pages"]["plain"].clone();
+        facts["context"] = v["proofs"][row["context"].as_str().unwrap()].clone();
+        let decision = |f| json!(e.event(&serde_json::from_value(f).unwrap()).unwrap());
+        assert_eq!(
+            decision(facts.clone()),
+            json!({"action":"pass"}),
+            "{}",
+            row["method"]
+        );
+        for (path, value) in [
+            ("/context/boundFrames", json!([])),
+            ("/context/realm/frameId", json!("missing")),
+            ("/context/realm/sessionId", json!("private")),
+            ("/page/frames/0/loaderId", json!("next")),
+            ("/page/revision", json!("next")),
+        ] {
+            let mut changed = facts.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert_eq!(
+                decision(changed),
+                json!({"action":"drop"}),
+                "{} {path}",
+                row["method"]
+            );
+        }
+    }
+}
+
+#[test]
+fn every_deliverable_event_loses_its_grant_on_a_foreign_route() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let invalid = json!({"method":"Example.notice","params":null,"page":v["pages"]["plain"]});
+    assert_eq!(
+        e.event(&serde_json::from_value(invalid).unwrap())
+            .unwrap_err(),
+        "invalid event facts"
+    );
+    for row in v["rows"].as_array().unwrap().iter().filter(|r| {
+        r["op"] == "event" && matches!(r["expect"]["action"].as_str(), Some("pass" | "rewrite"))
+    }) {
+        let mut facts = row.clone();
+        facts["page"] = v["pages"][row["page"].as_str().unwrap()].clone();
+        facts["context"] = row["context"]
+            .as_str()
+            .map(|name| v["proofs"][name].clone())
+            .unwrap_or_default();
+        facts["context"]["eventRoute"]["sessionId"] = json!("another-attachment");
+        let got = json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap());
+        assert!(
+            matches!(got["action"].as_str(), Some("drop" | "internal")),
+            "{}",
+            row["id"]
+        );
     }
 }
 
@@ -429,6 +577,25 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
     assert!(Engine::from_catalog("{}").is_err());
     c["seven"]["originHostPattern"] = json!("(");
     assert!(Engine::from_catalog(&c.to_string()).is_err());
+}
+
+#[test]
+fn blob_resources_check_the_tuple_origin_without_catalog_unwrapping() {
+    let mut catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+    catalog["protectedOrigins"]["innerSchemes"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s != "blob");
+    let e = Engine::from_catalog(&catalog.to_string()).unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    for id in ["blob", "protected-blob"] {
+        let proof = &v["proofs"]["realm-resources"];
+        let script = &proof["scripts"][id];
+        assert!(!e.url(script["embedderName"].as_str().unwrap()));
+        let facts = json!({"method":"Debugger.getScriptSource","params":{"scriptId":id},"page":v["pages"]["mixed"],"addressed":proof});
+        let decision = e.command(&serde_json::from_value(facts).unwrap()).unwrap();
+        assert_eq!(json!(decision)["action"] == "allow", id == "blob", "{id}");
+    }
 }
 
 #[test]

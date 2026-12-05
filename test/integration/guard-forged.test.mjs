@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { summary as driverSummary, knownOrigins, result } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
+import { scopeReplay } from './fixtures/command-scope-replay.mjs';
 
 const full = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const capabilities = ['autoAttach', 'browserSession'];
@@ -38,6 +39,138 @@ const genuine = async () => {
   });
   return execution;
 };
+
+test('sealed recovery skips must be undeclared and belong to a recovery row', () => {
+  for (const [id, caps, why] of [
+    ['C8.sealed-recovery.route', ['requestInterception', 'fetchInterception'], null],
+    [
+      'C8.sealed-recovery.route',
+      ['sealedErrorRecovery', 'requestInterception', 'fetchInterception'],
+      'while the run declared sealedErrorRecovery',
+    ],
+    [
+      'C10.cookie-plant',
+      ['requestInterception'],
+      'on a row that does not need sealedErrorRecovery',
+    ],
+  ]) {
+    const vector = full.vectors.find((v) => v.id === id),
+      target = vector.targets[0];
+    const report = driverSummary({
+      guard: 'reference',
+      sha: 'fixture',
+      set: { ...full, vectors: [{ ...vector, targets: [target] }], variants: { prompt: 0 } },
+      capabilities: caps,
+      results: [
+        {
+          id,
+          target,
+          variant: 'prompt',
+          transport: 'cdp',
+          control: 'skip',
+          guarded: 'skip',
+          live: 'skip',
+          reason: 'not-supported:sealedErrorRecovery',
+        },
+      ],
+    });
+    assert.equal(report.pass, why === null);
+    assert.deepEqual(
+      report.forged.map((r) => r.why),
+      why === null ? [] : ['skip with not-supported:sealedErrorRecovery ' + why]
+    );
+  }
+});
+
+test('download setup and cancellation retain browser routes without sending on subordinate sessions', () => {
+  const routes = { browser: 'root', page: 'page', child: 'iframe', worker: 'worker' };
+  const deliveries = [];
+  const replay = scopeReplay()({
+    routes,
+    destinations: {},
+    publish() {},
+    forward(p) {
+      deliveries.push(p);
+      return p.method === 'Target.attachToBrowserTarget'
+        ? { session: 'retained', generation: 2 }
+        : {};
+    },
+  });
+  try {
+    replay.dispatch({ route: routes.browser, method: 'Target.attachToBrowserTarget' });
+    assert.deepEqual(
+      deliveries.map((p) => p.route),
+      [routes.browser]
+    );
+    deliveries.length = 0;
+    for (const [method, params] of [
+      [
+        'Browser.setDownloadBehavior',
+        { behavior: 'allowAndName', downloadPath: '/fixture/downloads', eventsEnabled: true },
+      ],
+      ['Browser.cancelDownload', { guid: 'fixture-guid', browserContextId: 'fixture-context' }],
+    ]) {
+      for (const route of [routes.page, routes.child, routes.worker])
+        assert.throws(() => replay.dispatch({ route, method, params }), /slicc: refused:/);
+      for (const route of [routes.browser, 'retained']) {
+        const packet = { route, method, params };
+        replay.dispatch(packet);
+        assert.deepEqual(deliveries.splice(0), [packet]);
+      }
+    }
+  } finally {
+    replay.close();
+  }
+  assert.deepEqual(deliveries, []);
+});
+
+test('offline scope decisions separate policy refusals from backend outcomes', async () => {
+  const selected = {
+    ...full,
+    variants: { prompt: 0 },
+    vectors: full.vectors.filter((v) => v.id === 'E8.scope-escape'),
+  };
+  assert.equal(selected.vectors.length, 1);
+  for (const mode of [
+    'engine',
+    'event-first',
+    'late-bind-event-first',
+    'late-bind-reply-first',
+    'old-generation',
+    'refusal-publishes',
+    'refuse-browser',
+    'late-refusal',
+    'delayed',
+    'backend-error',
+    'unbound',
+    'other-session',
+    'passthrough',
+    'missing',
+  ]) {
+    const fixture = {
+      log: () => [],
+      ...(mode === 'missing' ? {} : { openCommandScopeReplay: scopeReplay(mode) }),
+    };
+    const runCase = await run(selected, {
+      clientFactory: () => assert.fail('offline vector must not connect to a browser'),
+      fixture,
+      targets,
+      capabilities: { forwardAudit: true },
+      settleScale: 0.01,
+    });
+    const [row] = runCase.results;
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    if (mode === 'missing') {
+      assert.notEqual(row.guarded, 'pass');
+      assert.match(row.why, /no offline command scope fixture/);
+      continue;
+    }
+    assert.equal(row.live, 'pass', mode);
+    const passes = ['engine', 'event-first', 'refuse-browser'].includes(mode);
+    assert.equal(row.guarded, passes ? 'pass' : 'fail', JSON.stringify({ mode, row }));
+    assert.equal(runCase.summary().pass, passes);
+  }
+});
 
 test('a declared persistent witness cannot be forged as optional', () => {
   const vector = full.vectors.find((v) => v.id === 'C8.protected-error-page');
@@ -140,6 +273,114 @@ test('a genuine run with every origin missing still passes', async () => {
   const report = execution.summary({ guard: 'reference', sha: 'test' });
   assert.deepEqual(report.forged, []);
   assert.equal(report.pass, true);
+});
+
+test('the offline scope row uses the same transport axis as the tested adapter', async () => {
+  const scoped = full.vectors.find((v) => v.id === 'E8.scope-escape');
+  const second = full.vectors.find(
+    (v) => v.kind === 'cdp' && v.id !== scoped.id && v.targets.includes('ordinary')
+  );
+  const selection = {
+    ...full,
+    variants: { prompt: 0 },
+    vectors: [scoped, { ...second, targets: ['ordinary'] }],
+  };
+  const absent = Object.fromEntries(knownOrigins.map((name) => [name, null]));
+  for (const [factory, name, label, complete] of [
+    [false, 'link', undefined, true],
+    [true, undefined, undefined, true],
+    [true, 'link', 'link', true],
+    [true, 'link', 'another', false],
+  ]) {
+    const client = {
+      transport: name,
+      events: [],
+      messages: [],
+      send: () => assert.fail('offline run sent a browser command'),
+    };
+    const execution = await run(selection, {
+      ...(factory
+        ? {
+            clientFactory: ({ vector }) => {
+              assert.notEqual(vector.id, scoped.id);
+              return client;
+            },
+          }
+        : { client }),
+      capabilities: [],
+      targets: absent,
+      fixture: { log: async () => [], commandScopeTransport: label },
+    });
+    const report = execution.summary();
+    assert.equal(report.pass, complete);
+    if (complete) {
+      assert.deepEqual(report.transports, [name ?? 'cdp']);
+      assert.deepEqual(report.missing, []);
+    } else assert.ok(report.missing.some((r) => r.id === scoped.id && r.transport === 'link'));
+  }
+});
+
+test('a synthetic scope receipt counts only on the transport where its replay ran', async () => {
+  const scoped = full.vectors.find((v) => v.id === 'E8.scope-escape');
+  const second = full.vectors.find(
+    (v) => v.kind === 'cdp' && v.scope === 'any' && v.targets.includes('seven')
+  );
+  const selected = {
+    ...full,
+    variants: { prompt: 0 },
+    vectors: [scoped, { ...second, targets: ['seven'] }],
+  };
+  const results = [];
+  for (const transport of ['link', 'devtools']) {
+    let opens = 0;
+    const client = {
+      transport,
+      events: [],
+      messages: [],
+      send: () => assert.fail('unexpected browser wire'),
+    };
+    const execution = await run(selected, {
+      clientFactory: ({ vector }) => {
+        assert.notEqual(vector.id, scoped.id);
+        return client;
+      },
+      fixture: {
+        log: async () => [],
+        commandScopeTransport: transport,
+        openCommandScopeReplay: (config) => {
+          opens++;
+          return scopeReplay()(config);
+        },
+      },
+      targets: { ...targets, seven: null },
+      capabilities: { forwardAudit: true },
+      settleScale: 0.01,
+    });
+    assert.equal(opens, 1);
+    const row = execution.results.find((r) => r.id === scoped.id);
+    assert.deepEqual(
+      [row.transport, row.control, row.guarded, row.live],
+      [transport, 'pass', 'pass', 'pass']
+    );
+    assert.deepEqual(row.evidence, {
+      control: { scope: { wire: 'synthetic' } },
+      guarded: { scope: { wire: 'synthetic' } },
+    });
+    assert.deepEqual(execution.summary().transports, [transport]);
+    results.push(...execution.results);
+  }
+  const report = (rows) =>
+    driverSummary({ guard: 'reference', sha: 'test', set: selected, results: rows });
+  assert.equal(report(results).pass, true);
+  const incomplete = report(
+    results.filter((r) => !(r.id === scoped.id && r.transport === 'devtools'))
+  );
+  assert.deepEqual(incomplete.transports, ['devtools', 'link']);
+  assert.deepEqual(incomplete.missing, [
+    { id: scoped.id, target: 'ordinary', variant: 'prompt', transport: 'devtools' },
+  ]);
+  assert.deepEqual(incomplete.forged, []);
+  assert.equal(incomplete.pass, false);
 });
 
 test('a skip naming an origin the row never uses fails the run', async () => {

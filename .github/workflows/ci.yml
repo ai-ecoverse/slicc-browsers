@@ -22,10 +22,16 @@ concurrency:
 
 jobs:
   ci:
-    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.5.5
+    needs: stock-gate
+    if: ${{ !cancelled() }}
+    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.6.0
     secrets: inherit
     with:
       lint: |
+        if [ '${{ needs.stock-gate.result == 'success' }}' != true ]; then
+          echo 'Stock-client compatibility was not verified on both bindings.' >&2
+          exit 1
+        fi
         # renovate: datasource=github-releases depName=golangci/golangci-lint
         GOLANGCI_LINT=v2.15.0
         curl -fsSL "https://raw.githubusercontent.com/golangci/golangci-lint/$GOLANGCI_LINT/install.sh" | sh -s -- -b "$RUNNER_TEMP/golangci-lint" "$GOLANGCI_LINT"
@@ -89,6 +95,99 @@ jobs:
         Run `npm run validate`, `npm run lint`, and one test file with `node --test test/integration/<file>.test.mjs`; Go and Rust run through `test/integration/go.test.mjs` and `cargo.test.mjs`. The browser tests find Chrome through `CHROME_PATH` or `npx slicc-cdp install-browser`. Don't report style preferences, or anything you haven't confirmed in the code or by a run.
 
         Severity: deny for a confirmed P1 or P2: a vector or runner change that lets a leaking guard pass or a missing measurement count as a pass, a protected origin that stops being protected, a breaking change to the catalog, the schemas or a package's API, a behaviour change without its test, or a fix whose test passes without it. A narrow problem with a workaround is P3: comment with a repro and approve. A problem in a guard belongs to the repository that ships it (ai-ecoverse/slicc-cli, slicc-cdp, slicc-bios or slicc-extension), one in the shared pipeline to ai-ecoverse/slicc-shared-web: open it there as an issue.
+
+  stock-clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      baseline: ${{ steps.stock.outputs.baseline }}
+      candidate: ${{ steps.stock.outputs.candidate }}
+    strategy:
+      fail-fast: false
+      matrix:
+        binding: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ai-ecoverse/slicc-cli
+          ref: 65a585bc32cbb283158ae4ed08684a8bd21e6429
+          path: consumer
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: consumer/go.mod
+          cache: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+        working-directory: consumer
+      - id: stock
+        shell: bash
+        run: |
+          export SOURCE="$(git rev-parse HEAD)" BYTES=checked-in
+          if [ "$BINDING" = baseline ]; then
+            git worktree add --detach "$RUNNER_TEMP/baseline" "$BASE"
+            binding="$RUNNER_TEMP/baseline"
+            echo 'Testing the checked-in baseline engine.'
+          else
+            export RUSTUP_PERMIT_COPY_RENAME=1
+            npm ci --ignore-scripts
+            npm run engine -- --out-dir "$RUNNER_TEMP/rebuilt"
+            if cmp -s "$RUNNER_TEMP/rebuilt/engine.wasm" engine/engine.wasm; then
+              echo 'Testing the checked-in candidate engine, identical to the Linux rebuild.'
+            else
+              echo 'Testing the rebuilt Linux candidate engine, different from the checked-in bytes.'
+              BYTES=linux-rebuild
+              cp "$RUNNER_TEMP/rebuilt/engine.wasm" engine/engine.wasm
+            fi
+            binding="$GITHUB_WORKSPACE"
+          fi
+          export BINDING_SHA="$(git -C "$binding" rev-parse HEAD)"
+          export DIGEST="$(sha256sum "$binding/engine/engine.wasm" | cut -d' ' -f1)"
+          node test/integration/testdata/stock-link/prepare.mjs consumer
+          cd consumer
+          go mod edit -replace "github.com/ai-ecoverse/slicc-browsers=$binding"
+          go test -count=1 -json -timeout 15m -run '^TestStockLinkContract$' ./test/integration | node "$GITHUB_WORKSPACE/test/integration/testdata/stock-link/results.mjs"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BINDING: ${{ matrix.binding }}
+          GOFLAGS: -mod=mod
+          SLICC_HEADLESS: '0'
+
+  stock-gate:
+    if: always()
+    needs: stock-clients
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - if: cancelled() || needs.stock-clients.result != 'success' || !needs.stock-clients.outputs.baseline || !needs.stock-clients.outputs.candidate
+        run: exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+      - run: node test/integration/testdata/stock-link/results.mjs gate
+        env:
+          STOCK_RESULT: ${{ needs.stock-clients.result }}
+          BASELINE_RECEIPT: ${{ needs.stock-clients.outputs.baseline }}
+          CANDIDATE_RECEIPT: ${{ needs.stock-clients.outputs.candidate }}
+          SOURCE: ${{ github.event.pull_request.head.sha || github.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
 
   released:
     needs: ci
@@ -210,6 +309,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -218,8 +319,11 @@ jobs:
       - run: npm ci && npm run engine
         env:
           RUSTUP_PERMIT_COPY_RENAME: 1
+      - run: |
+          git rev-parse HEAD HEAD^{tree}
+          sha256sum engine/engine.wasm engine/engine-wasm.mjs protected.mjs engine/engine-js.mjs protected-js.mjs startup-bundle.json
       - id: compare
-        run: git diff --quiet -- engine/engine.wasm engine/engine-wasm.mjs protected.mjs engine/engine-js.mjs protected-js.mjs
+        run: git diff --quiet -- engine/engine.wasm engine/engine-wasm.mjs protected.mjs engine/engine-js.mjs protected-js.mjs startup-bundle.json
       - if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
@@ -230,5 +334,6 @@ jobs:
             protected.mjs
             engine/engine-js.mjs
             protected-js.mjs
+            startup-bundle.json
           if-no-files-found: error
           retention-days: 7

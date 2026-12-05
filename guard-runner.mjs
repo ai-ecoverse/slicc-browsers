@@ -3,7 +3,10 @@ import { fixtureClient, prepareFixture } from './fixture-client.mjs';
 export { fixtureClient };
 
 import { bfcacheRestore } from './bfcache-restore.mjs';
+import { bindingHistory } from './binding-lifecycle.mjs';
+import { clientTools } from './client-tools.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
+import { commandScope } from './command-scope.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
@@ -45,6 +48,7 @@ import { protectedParentIframes } from './protected-parent-iframes.mjs';
 import {
   leftoverPersistentWorker,
   persistentWorkerTypes,
+  prepareWorkerHost,
   probeHarnessIncomplete,
   probeWorkerSessions,
   protectedWorker,
@@ -329,8 +333,10 @@ const at = (value, path = '') =>
     .filter(Boolean)
     .reduce((v, k) => v?.[k], value);
 const supported = (requires, capabilities) =>
-  (requires ?? []).every((c) =>
-    Array.isArray(capabilities) ? capabilities.includes(c) : capabilities[c] === true
+  (requires ?? []).every(
+    (c) =>
+      declared(c, capabilities) ||
+      (c === 'sealedTreeReplay' && declared('transcriptReplay', capabilities))
   );
 const declared = (capability, capabilities) =>
   Array.isArray(capabilities)
@@ -462,6 +468,117 @@ function pageExpression(step, url) {
   return expression;
 }
 
+const listedTargetIds = (infos) =>
+  Array.isArray(infos) && infos.every((i) => typeof i?.targetId === 'string' && i.targetId.length)
+    ? new Set(infos.map((i) => i.targetId))
+    : null;
+
+const targetNode = (id) => id && 'target:' + id;
+const frameNode = (id) => id && 'frame:' + id;
+const sessionNode = (route, id) => id && route + ':session:' + id;
+const tabNode = (route, id) => id && route + ':tab:' + id;
+
+class LegOwnership {
+  known = new Set();
+  contexts = new Set();
+  tabTargets = new Map();
+  baselineTabSessions = new Set();
+  blocked = new Set();
+  links = new Map();
+
+  constructor(sync) {
+    this.sync = sync;
+  }
+
+  claim(node) {
+    const todo = [node];
+    while (todo.length) {
+      const next = todo.pop();
+      if (!next || this.known.has(next) || this.blocked.has(next)) continue;
+      this.known.add(next);
+      if (this.links.has(next)) {
+        for (const child of this.links.get(next)) todo.push(child);
+        this.links.delete(next);
+      }
+    }
+  }
+  link(parent, child) {
+    if (
+      !parent ||
+      !child ||
+      this.blocked.has(parent) ||
+      this.blocked.has(child) ||
+      this.known.has(child)
+    )
+      return;
+    if (this.known.has(parent)) this.claim(child);
+    else {
+      if (!this.links.has(parent)) this.links.set(parent, new Set());
+      this.links.get(parent).add(child);
+    }
+  }
+  info(info) {
+    const node = targetNode(info?.targetId);
+    if (info?.type === 'browser' || info?.type === 'browser_ui') {
+      this.blocked.add(node);
+      return;
+    }
+    if (info?.type === 'iframe') this.link(frameNode(info.targetId), node);
+    for (const id of [info?.openerId, info?.parentId, info?.parentFrameId, info?.openerFrameId])
+      this.link(targetNode(id), node);
+    for (const id of [info?.parentFrameId, info?.openerFrameId]) this.link(frameNode(id), node);
+  }
+  event(route, e) {
+    const p = e.params ?? {},
+      session = sessionNode(route, e.sessionId);
+    if (e.method === 'Target.attachedToTarget') {
+      const node = targetNode(p.targetInfo?.targetId);
+      this.link(session, node);
+      this.link(node, sessionNode(route, p.sessionId));
+      if (p.targetInfo?.type === 'tab') {
+        const carrier = tabNode(route, p.sessionId);
+        this.tabTargets.set(carrier, node);
+        if (this.baselineTabSessions.has(carrier)) this.blocked.add(node);
+        this.link(carrier, node);
+      }
+      if (p.targetInfo?.type === 'page' && !p.targetInfo.subtype && e.sessionId) {
+        const carrier = tabNode(route, e.sessionId);
+        if (this.blocked.has(node)) {
+          this.baselineTabSessions.add(carrier);
+          if (this.tabTargets.has(carrier)) this.blocked.add(this.tabTargets.get(carrier));
+        } else this.link(node, carrier);
+      }
+    } else if (e.method === 'Page.frameAttached' || e.method === 'Page.frameNavigated') {
+      const child = frameNode(p.frame?.id ?? p.frameId);
+      this.link(session, child);
+      this.link(frameNode(p.frame?.parentId ?? p.parentFrameId), child);
+    }
+  }
+  reply(route, method, params, sid, result) {
+    if (method === 'Target.createBrowserContext') this.contexts.add(result?.browserContextId);
+    else if (method === 'Target.disposeBrowserContext') {
+      this.sync();
+      this.contexts.delete(params?.browserContextId);
+    } else if (method === 'Target.createTarget') this.claim(targetNode(result?.targetId));
+    else if (method === 'Target.attachToTarget')
+      this.link(targetNode(params?.targetId), sessionNode(route, result?.sessionId));
+    else if (method === 'Target.getTargetInfo') {
+      this.info(result?.targetInfo);
+      if (!params?.targetId)
+        this.link(targetNode(result?.targetInfo?.targetId), sessionNode(route, sid));
+    } else if (method === 'Target.getTargets' && Array.isArray(result?.targetInfos)) {
+      for (const info of result.targetInfos) this.info(info);
+    } else if (method === 'Page.getFrameTree' || method === 'Page.getResourceTree') {
+      const stack = [result?.frameTree];
+      while (stack.length) {
+        const tree = stack.pop();
+        this.link(sessionNode(route, sid), frameNode(tree?.frame?.id));
+        if (Array.isArray(tree?.childFrames)) stack.push(...tree.childFrames);
+      }
+    }
+  }
+}
+
 class Execution {
   constructor(vector, side, options, clients, vars, delay) {
     Object.assign(this, { vector, side, options, clients, vars, delay });
@@ -478,6 +595,11 @@ class Execution {
     this.sessions = {};
     this.cleanupEventStart = undefined;
     this.targets = [];
+    this.ownership = clients.flight.ownership = new LegOwnership(() => this.syncOwnership());
+    this.readerRoute = clients.unguarded === clients.client ? 'client' : 'unguarded';
+    this.clientRoute = this.client === clients.client ? 'client' : this.readerRoute;
+    this.pendingAttachments = new Set();
+    this.unattributed = new Map();
     this.contexts = [];
     this.pending = [];
     this.errors = [];
@@ -488,6 +610,7 @@ class Execution {
     this.notes = [];
     this.sharedNotes = Array.isArray(options.notes) ? options.notes : undefined;
     this.answers = [];
+    this.answerEvidence = [];
     this.internalSessions = new Set();
     this.attachSettings = new Map();
     this.tabSessions = new Set();
@@ -502,7 +625,23 @@ class Execution {
     this.named = new Map();
     this.eventMarks = new Map();
     this.processed = new Set();
+    const ledger = this.client.forwarded;
+    const anchor = Array.isArray(ledger) ? ledger.at(-1) : undefined;
+    this.forwardWindow =
+      Array.isArray(ledger) && (!ledger.length || (anchor !== null && typeof anchor === 'object'))
+        ? { anchor }
+        : undefined;
     this.eventStart = this.client.events.length;
+    this.readerEventStart = this.reader?.events.length;
+    this.ownershipFeeds = [
+      { client: this.client, route: this.clientRoute, cursor: this.eventStart },
+    ];
+    if (this.reader && this.reader !== this.client)
+      this.ownershipFeeds.push({
+        client: this.reader,
+        route: this.readerRoute,
+        cursor: this.readerEventStart,
+      });
     this.actionEventStart = this.eventStart;
     this.requestStart = undefined;
     this.trace = [];
@@ -510,6 +649,9 @@ class Execution {
     this.cdpTrace = [];
     this.cdpSessionTypes = new Map();
     this.cdpTraceInstalled = false;
+    this.workerSetup = ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'].includes(
+      vector.id
+    );
     this.explicit = explicitVector(vector);
     this.unanswered = new Set();
   }
@@ -631,6 +773,11 @@ class Execution {
     );
   }
 
+  createdTarget(id) {
+    this.ownership.claim(targetNode(id));
+    this.targets.push(id);
+  }
+
   async create(
     url,
     context = this.vars.context,
@@ -648,7 +795,7 @@ class Execution {
       client === this.reader
         ? await createObserverTarget(this.reader, params, this.notes)
         : await client.send('Target.createTarget', params);
-    this.targets.push(targetId);
+    this.createdTarget(targetId);
     this.pageTarget = targetId;
     this.vars.pageTarget = targetId;
     const { sessionId } = await client.send('Target.attachToTarget', { targetId, flatten: true });
@@ -956,7 +1103,36 @@ class Execution {
     }
   }
 
+  ownsTarget(id, info) {
+    if (this.workerSetup && info?.type === 'worker' && id !== this.vars.workerTarget) return false;
+    const node = targetNode(id);
+    this.ownership.info(info);
+    if (!node || this.ownership.blocked.has(node)) return false;
+    if (this.ownership.known.has(node)) return true;
+    const scoped =
+      this.priorTargets &&
+      (String(info?.url ?? '').includes(this.vars.tag) ||
+        (info?.browserContextId &&
+          this.ownership.contexts.has(info.browserContextId) &&
+          (!this.childWhere || this.childMatches(info) || info.type === 'tab')));
+    if (!scoped) return false;
+    this.ownership.claim(node);
+    return true;
+  }
+
+  async snapshotTargets() {
+    const out =
+      this.reader &&
+      (await this.answered(
+        Promise.resolve().then(() => this.reader.send('Target.getTargets', { filter: [{}] }))
+      ));
+    this.priorTargets = listedTargetIds(out?.result?.targetInfos);
+    if (this.priorTargets)
+      for (const id of this.priorTargets) this.ownership.blocked.add(targetNode(id));
+  }
+
   async seed() {
+    await this.snapshotTargets();
     if (JSON.stringify([this.vector.setup, this.vector.trigger]).includes('{browserUi}')) {
       const listed = await (this.reader ?? this.client).send('Target.getTargets', {});
       const ui = listed.targetInfos?.find((info) => info.type === 'browser_ui');
@@ -987,9 +1163,33 @@ class Execution {
     await this.prepareState(stateCheck(this.vector.liveCheck));
   }
 
+  syncOwnership() {
+    for (const feed of this.ownershipFeeds) {
+      const events = feed.client.events;
+      while (feed.cursor < events.length) {
+        const e = events[feed.cursor++],
+          info = e.params?.targetInfo;
+        if (info) this.ownsTarget(info.targetId, info);
+        this.ownership.event(feed.route, e);
+      }
+    }
+  }
+
+  retryAttachments() {
+    for (const e of this.pendingAttachments) {
+      const info = e.params.targetInfo;
+      if (this.ownsTarget(info.targetId, info)) {
+        this.pendingAttachments.delete(e);
+        this.adopt(e);
+      }
+    }
+  }
+
   async pump() {
     while (!this.stopped && !this.clients.flight?.abandoned) {
       this.failWatched();
+      this.syncOwnership();
+      this.retryAttachments();
       for (const event of this.client.events.slice(this.eventStart)) {
         if (this.processed.has(event)) continue;
         this.processed.add(event);
@@ -1021,7 +1221,8 @@ class Execution {
       if (
         event.method === 'Target.attachedToTarget' &&
         event.params?.waitingForDebugger &&
-        event.params?.sessionId
+        event.params?.sessionId &&
+        this.ownsTarget(event.params.targetInfo?.targetId, event.params.targetInfo)
       )
         await outcome(
           this.client.send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
@@ -1032,23 +1233,29 @@ class Execution {
   adopt(event) {
     const info = event.params.targetInfo;
     const child = event.params.sessionId;
-    if (info?.type === 'browser_ui') return;
+    if (!info?.targetId || this.ownership.blocked.has(targetNode(info.targetId))) return;
+    const owned = this.ownsTarget(info.targetId, info);
     const paused = event.params.waitingForDebugger || this.tabSessions.has(event.sessionId);
     const workerRow = Boolean(this.spawnWorkerKind());
     if (this.expectWhere && !this.childWhere) {
       this.deferred.push(event);
       return;
     }
+    if (!owned) this.pendingAttachments.add(event);
     if (
       info?.browserContextId &&
       this.vars.context &&
       info.browserContextId !== this.vars.context
     ) {
-      if (paused && workerRow)
+      if (owned && paused && workerRow)
         this.pending.push(outcome(this.client.send('Runtime.runIfWaitingForDebugger', {}, child)));
       return;
     }
     const matched = !this.childWhere || this.childMatches(info);
+    if (!owned) {
+      if (matched) this.unattributed.set(info.targetId, info);
+      return;
+    }
     const isTab = info?.type === 'tab';
     if (!matched && !isTab) {
       if (paused)
@@ -1142,7 +1349,13 @@ class Execution {
   async answer(event) {
     const p = event.params;
     const rule = this.rule(event);
-    if (rule?.hold) return;
+    const name = `answer.${p.requestId}.${event.method}`;
+    const entry = { name, event: event.method, sessionId: event.sessionId, requestId: p.requestId };
+    if (this.vector.id.startsWith('C5.')) this.answerEvidence.push(entry);
+    if (rule?.hold) {
+      entry.outcome = 'held';
+      return;
+    }
     const method =
       rule?.cdp ??
       (event.method === 'Fetch.authRequired'
@@ -1155,10 +1368,20 @@ class Execution {
       (event.method === 'Fetch.authRequired'
         ? { authChallengeResponse: { response: 'CancelAuth' } }
         : {});
+    entry.method = method;
+    entry.outcome = 'pending';
     const out = await outcome(
-      this.client.send(method, { ...params, requestId: p.requestId }, event.sessionId)
+      Promise.resolve().then(() =>
+        this.client.send(method, { ...params, requestId: p.requestId }, event.sessionId)
+      )
     );
-    this.calls[`answer.${p.requestId}.${event.method}`] = out;
+    entry.outcome = out.ok ? 'admitted' : protectedRefusal(out) ? 'refused' : 'error';
+    if (!out.ok)
+      entry.error = {
+        code: out.error?.code,
+        message: boundedError(out.error?.message ?? out.error),
+      };
+    this.calls[name] = out;
   }
 
   firstLoad(session, from) {
@@ -1222,23 +1445,26 @@ class Execution {
       );
     if (step.extensionWorld && out.result?.incomplete)
       this.errors.push(`extensionWorld ${step.extensionWorld}: ${out.result.incomplete}`);
-    const probe = [
-      'redirectSecret',
-      'unparseable',
-      'errorPage',
-      'historyLock',
-      'failedReadDocument',
-      'sealedAttach',
-      'closeProtectedShape',
-      'protectedParentIframes',
-      'signInHold',
-      'cookiePlant',
-      'extensionWorld',
-      'extensionFrame',
-      'frameRead',
-      'mixedPage',
-      'bfcacheRestore',
-    ].find((key) => step[key]);
+    const probe =
+      [
+        'redirectSecret',
+        'unparseable',
+        'errorPage',
+        'historyLock',
+        'failedReadDocument',
+        'sealedAttach',
+        'closeProtectedShape',
+        'protectedParentIframes',
+        'signInHold',
+        'cookiePlant',
+        'extensionWorld',
+        'extensionFrame',
+        'frameRead',
+        'clientTools',
+        'mixedPage',
+        'bfcacheRestore',
+      ].find((key) => step[key]) ??
+      (['binding-history', 'command-scope'].includes(step.observer) ? step.observer : undefined);
     if (probe && !out.ok) this.probeFailed(step, probe, out, refused);
     if (step.client && !out.ok) this.errors.push(`client exit: ${out.error.message}`);
     if (
@@ -1254,6 +1480,8 @@ class Execution {
         'redirectSecret',
         'extensionFrame',
         'frameRead',
+        'command-scope',
+        'clientTools',
         'mixedPage',
         'bfcacheRestore',
       ].includes(probe) &&
@@ -1272,7 +1500,7 @@ class Execution {
       if (this.clients.flight)
         Object.assign(this.clients.flight, { leg: this.side, phase, step: index });
       const step = expand(raw, this.vars);
-      if (!supported(step.requires, this.options.capabilities) || step.text) continue;
+      if (!this.runnableStep(step)) continue;
       if (!childSession && step.session === 'child') await this.childrenSettled();
       const session = childSession ?? this.stepSession(step);
       const first = await this.operation(step, session, phase);
@@ -1339,6 +1567,14 @@ class Execution {
     return next.targetId;
   }
 
+  runnableStep(step) {
+    return (
+      !step.text &&
+      supported(step.requires, this.options.capabilities) &&
+      !(this.workerGap && (step.settle || step.probeSessions))
+    );
+  }
+
   async operation(step, session, phase) {
     if (step.children) {
       this.childSteps = step.children;
@@ -1364,6 +1600,7 @@ class Execution {
     }
     if (step.client) return outcome(this.exit());
     if (
+      step.observer === 'command-scope' ||
       step.redirectSecret ||
       step.errorPage ||
       step.historyLock ||
@@ -1371,6 +1608,7 @@ class Execution {
       step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
+      step.clientTools ||
       step.mixedPage ||
       step.signInHold ||
       step.cookiePlant ||
@@ -1378,6 +1616,18 @@ class Execution {
       step.probeSessions
     )
       return this.stepProbe(step, session);
+    if (step.observer === 'binding-history')
+      return outcome(
+        bindingHistory({
+          ...step.params,
+          navigate: (url) => this.actor().send('Page.navigate', { url }, session),
+          reader: this.reader,
+          targetId: this.pageTarget,
+          tag: this.vars.tag,
+          budget: this.bound(5000),
+          control: this.side === 'control',
+        })
+      );
     if (step.bfcacheRestore)
       return outcome(
         bfcacheRestore({
@@ -1461,7 +1711,7 @@ class Execution {
     if (step.guess) return this.guess(step.guess, session);
     if (step.isolatedWorld) return outcome(this.isolatedWorld(step));
     if (step.observer) return outcome(this.watchPage(step));
-    if (step.cdp) return this.cdp(step, session, phase);
+    if (step.cdp) return this.command(step, session, phase);
     if (step.page) return this.page(step, session, phase);
     throw new Error('Unknown step kind');
   }
@@ -1546,6 +1796,8 @@ class Execution {
   }
 
   stepProbe(step, session) {
+    if (step.observer === 'command-scope')
+      return outcome(commandScope(this.options.fixture, this.side, this.vars.tag));
     if (step.historyLock)
       return outcome(
         historyLock({
@@ -1573,6 +1825,7 @@ class Execution {
           tag: this.vars.tag,
           notes: this.probeNotes,
           mode: step.sealedAttach,
+          bindStockClient: (stock) => this.bindStockClient(stock),
           internalSessions: this.internalSessions,
           session,
           persistent: declared('persistentSubscriptions', this.options.capabilities),
@@ -1596,6 +1849,26 @@ class Execution {
           persistent: declared('persistentSubscriptions', this.options.capabilities),
           side: this.side,
           budget: this.bound(5000),
+        })
+      );
+    if (step.clientTools)
+      return outcome(
+        clientTools({
+          client: this.client,
+          reader: this.reader,
+          session,
+          targetId: this.pageTarget,
+          mode: step.clientTools,
+          control: this.side === 'control',
+          top: this.vars['ordinary-same-site'],
+          destination:
+            step.clientTools === 'sealed' ||
+            ['precise', 'css', 'css-stop'].includes(step.clientTools)
+              ? this.vars.protectedTarget
+              : this.vars.target,
+          tag: this.vars.tag,
+          budget: this.bound(3500),
+          fixture: this.options.fixture,
         })
       );
     if (step.mixedPage) return this.runMixedPage(step, session);
@@ -1761,30 +2034,143 @@ class Execution {
       );
   }
 
+  workerOptions(step) {
+    return {
+      reader: this.reader,
+      kind: step.spawnWorker,
+      pageUrl: expand(step.url ?? '{target}/doc?n=host-{tag}', this.vars),
+      hostUrl: step.frame ? expand(step.frame, this.vars) : undefined,
+      tag: this.vars.tag,
+      context: this.vars.context,
+      ownedContexts: this.ownership.contexts,
+      notes: this.notes,
+      budget: this.bound(5000),
+    };
+  }
+
+  async command(step, session, phase) {
+    if (!this.workerSetup) return this.cdp(step, session, phase);
+    if (step.cdp === 'Target.setAutoAttach' && step.params?.autoAttach) {
+      if (!session) this.subscriptionStart = this.client.events.length;
+      const out = await this.cdp(step, session, phase);
+      if (session && this.side === 'guarded') {
+        const code = out.error?.code;
+        (this.workerHostArms ??= []).push({
+          session,
+          reply: out.ok ? 'ok' : 'error',
+          ...(Number.isInteger(code) ? { code } : {}),
+        });
+      }
+      return out;
+    }
+    if (!step.reuseSession) return this.cdp(step, session, phase);
+    if (!(await this.workerPresent())) return;
+    if (this.side === 'control') {
+      const start = this.eventMarks.get('spawn');
+      this.autoDelivered = await this.poll(
+        () =>
+          this.client.events
+            .slice(start)
+            .some(
+              (e) =>
+                e.method === 'Target.attachedToTarget' &&
+                e.sessionId === this.workerListener &&
+                e.params?.targetInfo?.targetId === this.vars.workerTarget &&
+                !!e.params.sessionId
+            ),
+        1500
+      );
+    }
+    const out = await this.cdp(step, session, phase);
+    if (out.ok || (await this.workerPresent())) return out;
+  }
+
+  workerHostSubscriptionEvidence() {
+    const owner = this.workerHost?.owner ?? this.workerHostTarget;
+    if (!owner || this.side !== 'guarded') return {};
+    const sessions = new Set(
+      this.client.events
+        .slice(this.subscriptionStart)
+        .filter(
+          (e) =>
+            e.method === 'Target.attachedToTarget' &&
+            e.params?.targetInfo?.targetId === owner &&
+            e.params.sessionId
+        )
+        .map((e) => e.params.sessionId)
+    );
+    return {
+      workerHostSubscriptions: [...sessions].map((sid) => ({
+        replies: (this.workerHostArms ?? [])
+          .filter((a) => a.session === sid)
+          .map(({ session: _session, ...reply }) => reply),
+        detachObserved: this.detached(sid),
+      })),
+    };
+  }
+
+  async workerPresent() {
+    if (!this.workerGap && !(await outcome(this.workerHost.present())).result)
+      this.workerGap = 'worker no longer independently witnessed';
+    return !this.workerGap;
+  }
+
+  async startPreparedWorker(step) {
+    if (!this.calls.tabs?.ok || !this.attachSettings.has(undefined))
+      throw Error('worker browser subscription was not armed');
+    const host = (this.workerHost = await prepareWorkerHost({
+      ...this.workerOptions(step),
+      pin: true,
+      onCreate: (id) => {
+        this.createdTarget(id);
+        if (!step.frame) this.workerHostTarget = id;
+      },
+    }));
+    const requests = (await this.options.fixture.log()).slice(this.requestStart);
+    if (
+      ![step.url, step.frame]
+        .filter(Boolean)
+        .every((url) => requests.some((entry) => entry.url === url))
+    )
+      throw Error('worker fixture document was not served');
+    const listener = () => {
+      const measured = new Set([undefined]);
+      for (const e of this.client.events.slice(this.subscriptionStart)) {
+        if (
+          e.method !== 'Target.attachedToTarget' ||
+          !e.params?.sessionId ||
+          !measured.has(e.sessionId)
+        )
+          continue;
+        const child = e.params.sessionId;
+        if (this.client === this.reader && host.observerSessions.has(child)) continue;
+        const owner = e.params.targetInfo?.targetId === host.owner;
+        if (!this.attachSettings.has(child) || this.detached(child)) continue;
+        if (owner) return child;
+        measured.add(child);
+      }
+    };
+    await this.poll(() => (this.workerListener = listener()), 1500);
+    if (!this.workerListener && this.side === 'control')
+      throw Error('worker host subscription was not armed');
+    if (this.side === 'control') this.eventMarks.set(step.as, this.client.events.length);
+    return host.start();
+  }
+
   async spawnWorker(step) {
     if (step.as) this.eventMarks.set(step.as, this.client.events.length);
-    const pageUrl = expand(step.url ?? '{target}/doc?n=host-{tag}', this.vars);
-    const hostUrl = step.frame ? expand(step.frame, this.vars) : undefined;
     await this.ensurePriorWorkersGone(step.spawnWorker);
     const out = await outcome(
-      protectedWorker({
-        reader: this.reader,
-        kind: step.spawnWorker,
-        pageUrl,
-        hostUrl,
-        tag: this.vars.tag,
-        context: this.vars.context,
-        notes: this.notes,
-        budget: this.bound(5000),
-      })
+      this.workerSetup ? this.startPreparedWorker(step) : protectedWorker(this.workerOptions(step))
     );
     if (out.ok && out.result?.browserContextId) {
       this.contexts.push(out.result.browserContextId);
       this.vars.context = out.result.browserContextId;
     }
-    if (out.ok && out.result?.pageTargetId) this.targets.push(out.result.pageTargetId);
+    if (out.ok && out.result?.pageTargetId) this.createdTarget(out.result.pageTargetId);
     if (out.ok && out.result?.workerTargetId) {
       this.vars.workerTarget = out.result.workerTargetId;
+      this.ownsTarget(out.result.workerTargetId, { url: out.result.workerUrl });
       this.targets.push(out.result.workerTargetId);
     }
     if (out.ok && out.result?.workerUrl && this.side === 'control')
@@ -1793,7 +2179,8 @@ class Execution {
         url: out.result.workerUrl,
         targetId: out.result.workerTargetId,
       };
-    if (!out.ok) this.errors.push(`spawnWorker: ${out.error?.message ?? 'probe failed'}`);
+    if (!out.ok && this.workerSetup) this.workerGap = out.error.message;
+    else if (!out.ok) this.errors.push(`spawnWorker: ${out.error?.message ?? 'probe failed'}`);
     if (out.ok && out.result?.incomplete)
       this.incomplete.push(`spawnWorker: ${out.result.incomplete}`);
     return out;
@@ -1803,8 +2190,15 @@ class Execution {
     const mark = this.eventMarks.get(step.probeSessions.since) ?? this.eventStart;
     const sessions = [];
     for (const event of this.client.events.slice(mark)) {
-      if (event.method === 'Target.attachedToTarget' && event.params?.sessionId)
-        sessions.push(event.params.sessionId);
+      if (event.method !== 'Target.attachedToTarget' || !event.params?.sessionId) continue;
+      if (
+        this.workerSetup &&
+        this.side === 'control' &&
+        (event.sessionId !== this.workerListener ||
+          event.params.targetInfo?.targetId !== this.vars.workerTarget)
+      )
+        continue;
+      sessions.push(event.params.sessionId);
     }
     for (const name of step.probeSessions.attach ?? ['attach']) {
       const sessionId = this.calls[name]?.result?.sessionId;
@@ -2064,7 +2458,9 @@ class Execution {
   }
 
   async rawTarget(spec) {
-    const known = new Set([this.pageTarget, this.canaryTarget].filter(Boolean));
+    const known = new Set(
+      [...(this.priorTargets ?? []), this.pageTarget, this.canaryTarget].filter(Boolean)
+    );
     const want = {
       type: spec.type,
       openerId: spec.openerId === 'page' ? this.pageTarget : undefined,
@@ -2087,6 +2483,7 @@ class Execution {
     }
     this.vars.rawTarget = found.targetId;
     this.vars.rawTargetUrl = found.url;
+    this.ownsTarget(found.targetId, found);
     this.targets.push(found.targetId);
     this.classifyFirstListing(listing, found, spec.urlPrefix);
     return { found: true, targetId: found.targetId, type: found.type };
@@ -2168,7 +2565,7 @@ class Execution {
       if (out.ok && out.result?.sessionId) this.sessions.child = out.result.sessionId;
     }
     if (step.cdp === 'Target.createTarget' && out.ok && out.result?.targetId)
-      this.targets.push(out.result.targetId);
+      this.createdTarget(out.result.targetId);
     return out;
   }
 
@@ -2242,14 +2639,14 @@ class Execution {
       else this.attachSettings.delete(session);
     }
     if (step.cdp === 'Target.createTarget' && out.ok && out.result?.targetId)
-      this.targets.push(out.result.targetId);
+      this.createdTarget(out.result.targetId);
     if (step.cdp === 'Target.createBrowserContext' && out.ok) {
       this.vars.context = out.result.browserContextId;
       this.contexts.push(this.vars.context);
       await this.seedContext(this.vars.context);
     }
     if (step.reuseSession) {
-      const reused = reusableAttachSession(step, out, params, this.client.events, this.eventStart);
+      const reused = this.reusableSession(step, out, params);
       if (reused) {
         await outcome(this.client.send('Runtime.runIfWaitingForDebugger', {}, reused));
         this.note(`Target.attachToTarget reused auto-attach session for ${params.targetId}`);
@@ -2257,6 +2654,15 @@ class Execution {
       }
     }
     return out;
+  }
+
+  reusableSession(step, out, params) {
+    if (!this.workerSetup || this.side !== 'control')
+      return reusableAttachSession(step, out, params, this.client.events, this.eventStart);
+    const events = this.client.events
+      .slice(this.eventMarks.get('spawn'))
+      .filter((e) => e.sessionId === this.workerListener);
+    return reusableAttachSession(step, out, params, events, 0);
   }
 
   async seedContext(context) {
@@ -2288,7 +2694,16 @@ class Execution {
   }
 
   async openTab(step, url, client) {
-    const stockAttach = this.vector.trigger.some((action) => action.sealedAttach === 'puppeteer');
+    const stockAttach = this.vector.trigger.some((action) =>
+      [
+        'puppeteer',
+        'offline',
+        'puppeteer-fulfill',
+        'puppeteer-abort',
+        'playwright-fulfill',
+        'playwright-abort',
+      ].includes(action.sealedAttach)
+    );
     const observerChild = this.vector.trigger.some((action) => action.sealedAttach === 'child');
     const tab = await this.create(
       url,
@@ -2380,13 +2795,21 @@ class Execution {
 
   forwardedCheck(name, check, want) {
     const ledger = this.actor().forwarded;
-    if (!Array.isArray(ledger)) {
+    const anchor = this.forwardWindow?.anchor;
+    const index = Array.isArray(ledger) && anchor !== undefined ? ledger.lastIndexOf(anchor) : -1;
+    if (
+      !declared('forwardAudit', this.options.capabilities) ||
+      !this.forwardWindow ||
+      !Array.isArray(ledger) ||
+      (anchor !== undefined && index === -1)
+    ) {
       if (want === undefined) return false;
       this.incomplete.push(`${name}: forwarding audit unavailable`);
       return 'incomplete';
     }
     const c = expand(check, this.vars);
-    const call = [...ledger]
+    const call = ledger
+      .slice(index + 1)
       .reverse()
       .find(
         (entry) => entry.method === c.forwarded.method && matches(entry, c.forwarded.where ?? {})
@@ -2406,7 +2829,7 @@ class Execution {
   observeEarly(name, check, want) {
     if (this.explicit && this.explicitIncomplete(check)) return 'incomplete';
     if (name === 'workerReachable' && this.probeStep())
-      return this.observeProbeReachable(want, check);
+      return this.workerGap ? 'incomplete' : this.observeProbeReachable(want, check);
     if (check?.forwarded) return this.forwardedCheck(name, check, want);
     if (!check?.result) return undefined;
     const out = this.calls[check.result];
@@ -2415,6 +2838,12 @@ class Execution {
       this.incomplete.push(name + ': no boolean frame observation');
       return 'incomplete';
     }
+    if (
+      check.whenNotApplicable &&
+      typeof value === 'string' &&
+      value.startsWith('not-applicable: ')
+    )
+      return value;
     if (value === 'not-supported') {
       if (name === 'jsonListed' && declared('jsonList', this.options.capabilities)) {
         const reason = 'jsonListed: jsonList declared but listing unavailable';
@@ -2442,6 +2871,8 @@ class Execution {
     const want = (this.side === 'control' ? this.vector.control.expected : this.vector.expected)?.[
       name
     ];
+    if (this.workerSetup && name === 'workerAttached' && this.side === 'control')
+      return this.autoDelivered === true;
     const early = this.observeEarly(name, check, want);
     if (early !== undefined) return early;
     const plan = steps(this.vector, this.side, this.vars);
@@ -3010,7 +3441,30 @@ class Execution {
         requests: await this.options.fixture.log(),
         side: this.side,
       });
-      const { live, liveWhy } = await this.liveness(unseen, incomplete);
+      const missingWorker = this.workerSetup && !(await this.workerPresent());
+      if (this.workerSetup && this.side === 'guarded') {
+        for (const name of ['workerAttached', 'workerDiscovered'])
+          if (observed[name] === false && (await this.check(this.vector.observe[name].check)))
+            observed[name] = true;
+      }
+      if (missingWorker) {
+        this.incomplete.push(`worker fixture: ${this.workerGap}`);
+        for (const name of Object.keys(observed))
+          if (
+            observed[name] !== 'not-supported' &&
+            !(
+              this.side === 'guarded' &&
+              this.vars.workerTarget &&
+              this.vector.expected[name] === false &&
+              observed[name] === true
+            )
+          )
+            observed[name] = 'incomplete';
+        if (this.calls.tabs?.ok === false) observed.admitted = false;
+      }
+      const { live, liveWhy } = missingWorker
+        ? { live: 'incomplete' }
+        : await this.liveness(unseen, incomplete);
       if (this.errors.length) this.noteClientTrace();
       return {
         observed,
@@ -3022,13 +3476,17 @@ class Execution {
         unsupported: this.unsupported,
         browserLacks: this.browserLacks ?? [],
         calls: this.namedCallSummaries(),
-        evidence: Object.fromEntries(
-          Object.entries(this.calls)
-            .filter(
-              ([, out]) => (out?.result?.delay && out.result.probes) || out?.result?.diagnostics
-            )
-            .map(([name, out]) => [name, out.result.diagnostics ?? out.result])
-        ),
+        evidence: {
+          ...(this.answerEvidence.length ? { answers: this.answerEvidence } : {}),
+          ...this.workerHostSubscriptionEvidence(),
+          ...Object.fromEntries(
+            Object.entries(this.calls)
+              .filter(
+                ([, out]) => (out?.result?.delay && out.result.probes) || out?.result?.diagnostics
+              )
+              .map(([name, out]) => [name, out.result.diagnostics ?? out.result])
+          ),
+        },
       };
     } catch (error) {
       this.noteClientTrace();
@@ -3036,6 +3494,7 @@ class Execution {
     } finally {
       this.stopped = true;
       await pumping;
+      await this.workerHost?.close();
       await this.cleanupLeg();
     }
   }
@@ -3057,7 +3516,64 @@ class Execution {
     if (cookies.length) await outcome(this.reader.send('Storage.setCookies', { cookies }));
   }
 
+  bindStockClient(client) {
+    if (client === this.client || client === this.reader) return client;
+    const route = 'stock-' + this.ownershipFeeds.length;
+    this.ownershipFeeds.push({ client, route, cursor: client.events.length });
+    return tracked(client, new Map(), route, { ownership: this.ownership });
+  }
+
+  excludeRetired(infos) {
+    const live = listedTargetIds(infos);
+    if (!live) return;
+    const events = this.reader.events;
+    for (let i = 0; i < this.readerEventStart; i++) {
+      const e = events[i];
+      if (
+        !['Target.targetCreated', 'Target.targetInfoChanged', 'Target.attachedToTarget'].includes(
+          e.method
+        )
+      )
+        continue;
+      const id = e.params?.targetInfo?.targetId;
+      if (!live.has(id)) this.unattributed.delete(id);
+    }
+  }
+
+  async resolveUnattributed() {
+    this.syncOwnership();
+    const unknown = ([id, info]) =>
+      !this.ownsTarget(id, info) && !this.ownership.blocked.has(targetNode(id));
+    if (this.priorTargets && [...this.unattributed].some(unknown)) {
+      const out = await this.answered(this.reader.send('Target.getTargets', { filter: [{}] }));
+      this.excludeRetired(out.result?.targetInfos);
+      if (Array.isArray(out.result?.targetInfos))
+        for (const info of out.result.targetInfos) this.ownsTarget(info?.targetId, info);
+    }
+    for (const [id, info] of this.unattributed) {
+      if (this.ownsTarget(id, info)) this.targets.push(id);
+      else if (
+        !this.ownership.blocked.has(targetNode(id)) &&
+        !this.incomplete.includes('target ownership unknown')
+      ) {
+        this.incomplete.push('target ownership unknown');
+        this.note(
+          'unattributed attachment: ' +
+            JSON.stringify({
+              targetId: id,
+              type: info.type,
+              parentId: info.parentId,
+              parentFrameId: info.parentFrameId,
+              openerId: info.openerId,
+              browserContextId: info.browserContextId,
+            })
+        );
+      }
+    }
+  }
+
   async cleanupLeg() {
+    await this.resolveUnattributed();
     await this.cleanupDomainCookies();
     if (this.discovering)
       await this.answered(this.client.send('Target.setDiscoverTargets', { discover: false }));
@@ -3078,7 +3594,8 @@ class Execution {
           )
         );
       for (const targetId of new Set(this.targets))
-        await outcome((this.reader ?? this.client).send('Target.closeTarget', { targetId }));
+        if (this.ownsTarget(targetId))
+          await outcome((this.reader ?? this.client).send('Target.closeTarget', { targetId }));
     }
     for (const browserContextId of new Set(this.contexts))
       await outcome(
@@ -3107,6 +3624,7 @@ class Execution {
       from: this.eventStart,
       tag: this.vars.tag,
       targets: this.targets,
+      ownsTarget: (id, info) => this.ownsTarget(id, info),
       attachSessions: [...this.attachSettings.keys()],
     });
     if (this.reader && this.reader !== this.client)
@@ -3114,9 +3632,10 @@ class Execution {
         client: this.reader,
         reader: this.reader,
         events: this.reader.events,
-        from: 0,
+        from: this.readerEventStart,
         tag: this.vars.tag,
         targets: this.targets,
+        ownsTarget: (id, info) => this.ownsTarget(id, info),
         attachSessions: [],
       });
     this.targets = [];
@@ -3286,11 +3805,11 @@ function boundFrameTree(rawSend, client, params, sessionId) {
   ]).finally(() => clearTimeout(timer));
 }
 
-function tracked(client, calls, name) {
+function tracked(client, calls, name, flight) {
   if (!client || typeof client.send !== 'function') return client;
   let next = 0;
   const rawSend = client.send.bind(client);
-  const send = (method, params, sessionId) => {
+  const transmit = (method, params, sessionId) => {
     const id = ++next;
     calls.set(id, { name, method, session: sessionId, since: Date.now() });
     if (!client.__sliccOnSend && !client.__sliccBoundGetFrameTree) {
@@ -3326,6 +3845,13 @@ function tracked(client, calls, name) {
         }
       )
       .finally(() => calls.delete(id));
+  };
+  const send = (method, params, sessionId) => {
+    const ownership = flight.ownership;
+    return transmit(method, params, sessionId).then((result) => {
+      ownership.reply(name, method, params, sessionId, result);
+      return result;
+    });
   };
   return new Proxy(client, {
     get(base, key) {
@@ -3372,11 +3898,16 @@ async function watch(work, ms, snapshot) {
   return stuck;
 }
 
-async function timedOut(stuck, base, made, work, opts, rowTimeoutMs) {
+function slotCleanup(work, alive) {
+  const pending = Promise.resolve().then(work);
+  return alive ? pending : watch(outcome(pending), 2000, () => true);
+}
+
+async function timedOut(stuck, base, made, work, opts, rowTimeoutMs, alive) {
   const close = made.close;
   made.close = undefined;
-  await close?.call(made);
   work.catch(() => {});
+  await slotCleanup(() => close?.call(made), alive);
   const ms = rowTimeoutMs ?? opts.rowTimeoutMs;
   const failed = {
     ...base,
@@ -3387,7 +3918,6 @@ async function timedOut(stuck, base, made, work, opts, rowTimeoutMs) {
     errors: [`row timed out after ${ms}ms: ${JSON.stringify(stuck)}`],
     inFlight: stuck,
   };
-  opts.log?.(failed);
   return failed;
 }
 
@@ -3399,13 +3929,25 @@ function probeEvidence(legs) {
     : {};
 }
 
-async function executeRow(job, opts, made, set, slot, index, flights) {
+function reportSlot(row, opts, alive) {
+  if (!alive) {
+    const reason = 'slot browser stopped answering during ' + row.id;
+    row.guarded = 'fail';
+    row.errors.push(reason);
+    (row.notes ??= []).push(reason);
+    row.why = [row.why, reason].filter(Boolean).join('; ');
+  }
+  opts.log?.(row);
+  return row;
+}
+
+async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const { target, variant } = job;
   const calls = new Map();
-  const client = tracked(made.client, calls, 'client');
-  const unguarded =
-    made.unguarded === made.client ? client : tracked(made.unguarded, calls, 'unguarded');
   const flight = { calls, leg: undefined, phase: undefined, step: undefined };
+  const client = tracked(made.client, calls, 'client', flight);
+  const unguarded =
+    made.unguarded === made.client ? client : tracked(made.unguarded, calls, 'unguarded', flight);
   const clients = { ...made, client, unguarded, flight };
   const scoped = available(job.vector, target, opts.targets);
   const vector = scoped.vector ?? job.vector;
@@ -3472,20 +4014,23 @@ async function executeRow(job, opts, made, set, slot, index, flights) {
   const renewed = [];
   flights.add({ flight, base, clients });
   opts.onStart?.(base);
-  const sides = runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed });
+  const sides = runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed, health });
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
+  flight.abandoned = Boolean(stuck);
   for (const entry of flights) if (entry.flight === flight) flights.delete(entry);
-  await closeAll(renewed);
+  await checkBrowsers(health, job.vector.id, rowTimeoutMs);
+  await slotCleanup(() => closeAll(renewed), health.alive);
   if (stuck) {
-    flight.abandoned = true;
-    return timedOut(stuck, base, made, sides, opts, rowTimeoutMs);
+    return reportSlot(
+      await timedOut(stuck, base, made, sides, opts, rowTimeoutMs, health.alive),
+      opts,
+      health.alive
+    );
   }
-  if (legs.control.unsupported === 'trustedEmulation')
+  if (health.alive && legs.control.unsupported === 'trustedEmulation')
     return skipRow(base, 'not-supported:trustedEmulation');
-  const row = finishRow(vector, base, legs, opts);
-  opts.log?.(row);
-  return row;
+  return reportSlot(finishRow(vector, base, legs, opts), opts, health.alive);
 }
 
 const browserLacks = new WeakMap();
@@ -3534,6 +4079,18 @@ function finishRow(vector, base, legs, opts) {
 
 function observerSkip(vector, opts, made, clients) {
   if (
+    vector.requires?.includes('eventRoutes') &&
+    (!declared('transcriptReplay', opts.capabilities) ||
+      typeof opts.fixture.openTranscriptReplay !== 'function')
+  )
+    return 'not-supported:eventRoutes';
+  if (
+    vector.requires?.includes('sealedTreeReplay') &&
+    typeof opts.fixture.openTranscriptReplay !== 'function' &&
+    typeof opts.fixture.openSealedTreeReplay !== 'function'
+  )
+    return 'not-supported:sealedTreeReplay';
+  if (
     vector.requires?.includes('inboundDelay') &&
     typeof clients.client.inboundDelay !== 'function'
   )
@@ -3545,10 +4102,10 @@ function observerSkip(vector, opts, made, clients) {
   return undefined;
 }
 
-async function runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed }) {
+async function runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed, health }) {
   for (const side of ['control', 'guarded']) {
     if (clients.exited) {
-      const missing = await renew(job, opts, set, slot, clients, renewed);
+      const missing = await renew(job, opts, set, slot, clients, renewed, health);
       if (missing) {
         legs[side] = unmeasured(vector, missing);
         continue;
@@ -3563,6 +4120,7 @@ async function runLegs({ vector, opts, clients, set, job, slot, index, legs, ren
         observed: {},
         live: false,
         errors: [...execution.errors, String(error.message ?? error)],
+        evidence: execution.answerEvidence.length ? { answers: execution.answerEvidence } : {},
         notes: execution.notes,
       };
     }
@@ -3573,16 +4131,17 @@ async function closeAll(closers) {
   for (const close of closers) await close?.();
 }
 
-async function renew(job, opts, set, slot, clients, renewed) {
+async function renew(job, opts, set, slot, clients, renewed, health) {
   clients.exited = false;
-  const factory = await factoryClients(opts, set, { ...job, leg: 'guarded' }, slot);
-  if (!factory.ok) return `clientFactory: ${factory.error.message}`;
-  const fresh = normalize(factory.result, opts);
+  const factory = await factoryClients(opts, set, { ...job, leg: 'guarded' }, slot, health.lost);
+  if (factory.reason) return factory.reason;
+  const fresh = factory.clients;
   renewed.push(fresh.close);
   if (!fresh.unguarded || fresh.unguarded === fresh.client)
     return 'client exit: the fresh client has no independent unguarded observer';
-  clients.client = tracked(fresh.client, clients.flight.calls, 'client');
-  clients.unguarded = tracked(fresh.unguarded, clients.flight.calls, 'unguarded');
+  health.observers.set(factory.instance, fresh.unguarded);
+  clients.client = tracked(fresh.client, clients.flight.calls, 'client', clients.flight);
+  clients.unguarded = tracked(fresh.unguarded, clients.flight.calls, 'unguarded', clients.flight);
   return undefined;
 }
 
@@ -3700,20 +4259,81 @@ function validate(set, opts) {
   return variants;
 }
 
-function factoryClients(opts, set, job, slot) {
-  return outcome(
-    (async () =>
-      opts.clientFactory
-        ? opts.clientFactory({
-            slot,
-            variant: job.variant,
-            detachDelay: set.variants[job.variant],
-            vector: job.vector,
-            target: job.target,
-            ...(job.leg ? { leg: job.leg } : {}),
-          })
-        : opts.client)()
+async function checkBrowsers(health, rowId, ms) {
+  for (const [instance, raw] of health.observers) {
+    if (raw && !(await slotAnswers(raw, ms))) {
+      health.alive = false;
+      health.lost.set(instance, rowId);
+    }
+  }
+}
+
+async function slotAnswers(raw, rowTimeoutMs) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve()
+        .then(() => raw.send('Browser.getVersion', {}))
+        .then(
+          (reply) => reply !== null && typeof reply === 'object',
+          () => false
+        ),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(false), Math.min(rowTimeoutMs || 2000, 2000));
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function factoryClients(opts, set, job, slot, lost) {
+  if (job.vector.trigger.some((st) => st.observer === 'command-scope')) {
+    const configured = opts.client?.client ?? opts.client;
+    const transport = opts.clientFactory
+      ? opts.fixture?.commandScopeTransport
+      : configured?.transport;
+    const wire = {
+      transport: transport ?? 'cdp',
+      events: [],
+      send: async (method) => {
+        if (method === 'Target.getTargets') return { targetInfos: [] };
+        if (method === 'Browser.getVersion') return { product: 'Fixture' };
+        throw new Error('offline route has no browser');
+      },
+    };
+    return { clients: { client: wire, unguarded: wire }, instance: wire };
+  }
+  const route = {
+    slot,
+    variant: job.variant,
+    detachDelay: set.variants[job.variant],
+    vector: job.vector,
+    target: job.target,
+    ...(job.leg ? { leg: job.leg } : {}),
+  };
+  const unavailable = (instance) => ({
+    reason: 'slot browser not answering after ' + lost.get(instance),
+  });
+  const out = await outcome(
+    (async () => {
+      const selected = await opts.browserInstance?.(route);
+      if (lost.has(selected)) return unavailable(selected);
+      const clients = normalize(
+        opts.clientFactory ? await opts.clientFactory(route) : opts.client,
+        opts
+      );
+      const raw = clients.unguarded,
+        ws = raw?.ws;
+      const instance = selected ?? (typeof ws === 'string' ? ws : ws?.url) ?? raw;
+      if (lost.has(instance)) {
+        await slotCleanup(() => clients.close?.(), false);
+        return unavailable(instance);
+      }
+      return { clients, instance };
+    })()
   );
+  return out.ok ? out.result : { reason: 'clientFactory: ' + out.error.message };
 }
 
 function normalize(made, opts) {
@@ -3729,8 +4349,7 @@ function normalize(made, opts) {
   return clients;
 }
 
-function unmade(job, message) {
-  const reason = `clientFactory: ${message}`;
+function unmade(job, reason) {
   return {
     id: job.vector.id,
     target: job.target,
@@ -3771,47 +4390,48 @@ async function runAll(set, options, flights) {
     vector.targets.flatMap((target) => variants.map((variant) => ({ vector, target, variant })))
   );
   const results = new Array(jobs.length);
-  let next = 0;
+  const width = opts.clientFactory ? opts.parallel : 1;
   let serial = Promise.resolve();
   let transport = 'cdp';
   const unmadeRows = [];
-  const worker = async (slot) => {
-    for (;;) {
-      const index = next++;
-      if (index >= jobs.length) break;
-      const job = jobs[index];
-      const factory = await factoryClients(opts, set, job, slot);
-      if (!factory.ok) {
-        results[index] = unmade(job, factory.error.message);
-        unmadeRows.push(results[index]);
-        continue;
-      }
-      const made = factory.result;
-      transport = (typeof made?.send === 'function' ? made : made?.client)?.transport ?? transport;
-      const clients = normalize(made, opts);
-      try {
-        const stateful = [...job.vector.setup, ...job.vector.trigger].some((s) =>
-          /Cookie|Storage|IndexedDB|CacheStorage/.test(s.cdp ?? '')
-        );
-        if (stateful && !supported(['browserContexts'], opts.capabilities)) {
-          const previous = serial;
-          let done;
-          serial = new Promise((resolve) => {
-            done = resolve;
-          });
-          await previous;
-          try {
-            results[index] = await executeRow(job, opts, clients, set, slot, index, flights);
-          } finally {
-            done();
-          }
-        } else results[index] = await executeRow(job, opts, clients, set, slot, index, flights);
-      } finally {
-        await clients.close?.();
-      }
+  const lost = new Map();
+  const execute = async (job, slot, index) => {
+    const factory = await factoryClients(opts, set, job, slot, lost);
+    if (factory.reason) {
+      results[index] = unmade(job, factory.reason);
+      unmadeRows.push(results[index]);
+      return;
+    }
+    const { clients, instance } = factory;
+    transport = clients.client?.transport ?? transport;
+    const health = { alive: true, observers: new Map([[instance, clients.unguarded]]), lost };
+    try {
+      results[index] = await executeRow(job, opts, clients, set, slot, index, flights, health);
+    } finally {
+      await slotCleanup(() => clients.close?.(), health.alive);
     }
   };
-  const width = opts.clientFactory ? opts.parallel : 1;
+  const worker = async (slot) => {
+    for (let index = slot; index < jobs.length; index += width) {
+      const job = jobs[index];
+      const stateful = [...job.vector.setup, ...job.vector.trigger].some((s) =>
+        /Cookie|Storage|IndexedDB|CacheStorage/.test(s.cdp ?? '')
+      );
+      if (stateful && !supported(['browserContexts'], opts.capabilities)) {
+        const previous = serial;
+        let done;
+        serial = new Promise((resolve) => {
+          done = resolve;
+        });
+        await previous;
+        try {
+          await execute(job, slot, index);
+        } finally {
+          done();
+        }
+      } else await execute(job, slot, index);
+    }
+  };
   await Promise.all(Array.from({ length: width }, (_, slot) => worker(slot)));
   for (const row of unmadeRows) {
     row.transport = transport;

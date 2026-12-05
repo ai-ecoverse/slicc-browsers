@@ -338,8 +338,10 @@ const at = (value, path = '') =>
     .filter(Boolean)
     .reduce((v, k) => v?.[k], value);
 const supported = (requires, capabilities) =>
-  (requires ?? []).every((c) =>
-    Array.isArray(capabilities) ? capabilities.includes(c) : capabilities[c] === true
+  (requires ?? []).every(
+    (c) =>
+      declared(c, capabilities) ||
+      (c === 'sealedTreeReplay' && declared('transcriptReplay', capabilities))
   );
 const declared = (capability, capabilities) =>
   Array.isArray(capabilities)
@@ -4159,7 +4161,14 @@ function finishRow(vector, base, legs, opts) {
 
 function observerSkip(vector, opts, made, clients) {
   if (
+    vector.requires?.includes('eventRoutes') &&
+    (!declared('transcriptReplay', opts.capabilities) ||
+      typeof opts.fixture.openTranscriptReplay !== 'function')
+  )
+    return 'not-supported:eventRoutes';
+  if (
     vector.requires?.includes('sealedTreeReplay') &&
+    typeof opts.fixture.openTranscriptReplay !== 'function' &&
     typeof opts.fixture.openSealedTreeReplay !== 'function'
   )
     return 'not-supported:sealedTreeReplay';

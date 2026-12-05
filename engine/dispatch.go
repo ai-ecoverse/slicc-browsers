@@ -141,6 +141,11 @@ func decodeEvent(data json.RawMessage) (EventDecision, error) {
 	return EventDecision{}, errors.New("invalid engine event decision")
 }
 
+func (e *Engine) ProjectSealedPayload(method string, params json.RawMessage) (json.RawMessage, error) {
+	v, err := callJSON(e, map[string]any{"op": "projectSealedPayload", "method": method, "params": params}, false, decodeEvent)
+	return v.Params, err
+}
+
 func (e *Engine) Event(f DispatchFacts) (EventDecision, error) {
 	v, err := callJSON(e, dispatchRequest{"event", f}, false, decodeEvent)
 	if err != nil {

@@ -12,8 +12,99 @@ pub enum Event {
     Rewrite { params: Value },
 }
 
+impl Proof<'_, '_> {
+    fn context_event(&self, method: &str, class: &str, p: &Value) -> bool {
+        let c = self.facts;
+        let r = &c["realm"];
+        let worker = self.worker_realm(r);
+        if !self.current()
+            || !(worker
+                || text(r, "frameId")
+                    .and_then(|id| self.page.frames.get(id))
+                    .is_some_and(|frame| {
+                        self.root_context(frame).unwrap_or_else(|| {
+                            self.owner(r)
+                                .is_some_and(|owner| self.realm_in(owner, true))
+                        })
+                    })
+                    && self.ordinary_event_frame(&r["frameId"], false)
+                    && self
+                        .anchor()
+                        .is_some_and(|id| self.ordinary_event_frame(&Value::from(id), false)))
+            || c.get("observed").is_some_and(|at| {
+                let ids: &[&str] = if worker {
+                    &["targetId", "uniqueId"]
+                } else {
+                    &["frameId", "loaderId", "uniqueId"]
+                };
+                ids.iter().any(|key| !same(at, r, key))
+            })
+        {
+            return false;
+        }
+        if class == "created" {
+            let realm = &p["context"];
+            return same(realm, r, "uniqueId")
+                && realm["id"] == r["id"]
+                && realm["origin"] == r["origin"]
+                && if worker {
+                    realm.get("auxData").is_none_or(Value::is_object)
+                        && realm["auxData"].get("frameId").is_none()
+                        && realm["auxData"].get("isDefault").is_none_or(|v| v == true)
+                } else {
+                    realm["auxData"]["isDefault"] == r["isDefault"]
+                        && same(&realm["auxData"], r, "frameId")
+                };
+        }
+        let id = if class == "exception" {
+            &p["exceptionDetails"]
+        } else {
+            p
+        };
+        bool_at(r, "published")
+            && (!bool_at(c, "queued")
+                || !self.routed() && c["observed"].get("published").is_none()
+                || bool_at(&c["observed"], "published"))
+            && if matches!(class, "revoked" | "profile") {
+                let source = &c["contentSource"];
+                let key = if class == "revoked" {
+                    "exceptionId"
+                } else {
+                    "id"
+                };
+                let ids: &[&str] = if worker {
+                    &["targetId"]
+                } else {
+                    &["frameId", "loaderId"]
+                };
+                source["method"] == method
+                    && (if key == "id" {
+                        text(p, key).is_some()
+                    } else {
+                        p[key].is_u64()
+                    })
+                    && source[key] == p[key]
+                    && ["sessionId", "revision", "uniqueId"]
+                        .iter()
+                        .chain(ids)
+                        .all(|k| same(source, r, k))
+            } else {
+                id["executionContextId"] == r["id"]
+            }
+            && match class {
+                "destroyed" => text(p, "executionContextUniqueId") == text(r, "uniqueId"),
+                "script" | "failedScript" => self.resource_event(method, p),
+                _ => {
+                    method != "Runtime.bindingCalled"
+                        || !bool_at(c, "startupBinding")
+                        || self.binding_event(p)
+                }
+            }
+    }
+}
+
 impl Engine {
-    fn event_urls(&self, params: &Value) -> bool {
+    pub(super) fn event_urls(&self, params: &Value) -> bool {
         let mut stack = vec![params];
         while let Some(v) = stack.pop() {
             match v {
@@ -128,14 +219,114 @@ impl Engine {
             bool_at(&f.context, "documentLocked")
                 || bool_at(&f.context["observed"], "documentLocked"),
         )?;
-        let c = &f.context;
-        page.unplaced_child = bool_at(c, "unplacedChild");
-        let cleaned = super::client_tools::trim_private_stack(&f.method, &f.params, c);
-        let p = cleaned.as_ref().unwrap_or(&f.params);
+        page.unplaced_child = bool_at(&f.context, "unplacedChild");
+        if f.method.is_empty() || !f.params.is_object() {
+            return Err("invalid event facts".into());
+        }
+        if super::sealed::legacy_projector(f, page.root_sealed()) {
+            return Ok(
+                if !page.protected_root()
+                    && !self.protected_storage_carrier(&f.method, &f.params)
+                    && (!page.frames.is_empty()
+                        || self.retained_request(&f.method, &f.params, &f.context))
+                {
+                    super::project_sealed_payload(&f.method, &f.params)
+                        .map_or(Event::Drop, |params| Event::Rewrite { params })
+                } else {
+                    Event::Drop
+                },
+            );
+        }
+        if page.root.is_none() && f.context["level"] == "child" {
+            let anchor =
+                text(&f.context["eventRoute"], "frameId").or_else(|| text(&f.context, "targetId"));
+            if let Some((id, local)) = anchor.and_then(|id| page.frames.get_key_value(id)) {
+                if local
+                    .facts
+                    .parent_id
+                    .as_deref()
+                    .is_some_and(|p| !page.frames.contains_key(p))
+                    && page.frames.values().all(|f| {
+                        std::iter::successors(Some(f), |p| {
+                            page.frames.get(p.facts.parent_id.as_deref()?)
+                        })
+                        .any(|f| f.facts.id == **id)
+                    })
+                {
+                    page.root = Some(id);
+                }
+            }
+        }
+        let proof = Proof {
+            engine: self,
+            page: &page,
+            facts: &f.context,
+            revision: &f.page.revision,
+        };
+        if !proof.routed() || proof.event_route(&f.method) {
+            let stackless = f
+                .params
+                .as_object()
+                .filter(|fields| f.method == "Page.frameAttached" && fields.contains_key("stack"))
+                .map(|fields| {
+                    let mut fields = fields.clone();
+                    fields.remove("stack");
+                    Value::Object(fields)
+                });
+            let params = stackless.as_ref().unwrap_or(&f.params);
+            let decision = self.routed_event(f, &proof, params)?;
+            if matches!(decision, Event::Drop | Event::Internal)
+                || proof.event_claims(&f.method, params, matches!(decision, Event::Rewrite { .. }))
+            {
+                if let (Event::Pass, Some(params)) = (&decision, stackless) {
+                    if !proof.frame_transition(&f.method, &f.params)
+                        || super::client_tools::private_reference(&f.params["stack"], proof.facts)
+                        || !proof.event_claims(&f.method, &f.params, false)
+                    {
+                        return Ok(Event::Rewrite { params });
+                    }
+                }
+                return Ok(decision);
+            }
+        }
+        Ok(match f.method.as_str() {
+            "Fetch.requestPaused" | "Fetch.authRequired" | "Debugger.paused" => Event::Internal,
+            _ => Event::Drop,
+        })
+    }
+
+    fn routed_event(
+        &self,
+        f: &DispatchFacts,
+        proof: &Proof<'_, '_>,
+        params: &Value,
+    ) -> Result<Event, String> {
+        let page = proof.page;
+        let c = proof.facts;
+        let cleaned = super::client_tools::trim_private_stack(&f.method, params, c);
+        let p = cleaned.as_ref().unwrap_or(params);
         let pause = matches!(
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
         );
+        if page.failed_child_present()
+            && c["level"] == "child"
+            && f.method == "Runtime.executionContextCreated"
+            && !(proof.routed()
+                && proof.event_route(&f.method)
+                && c["eventRoute"]["kind"] == "attached"
+                && text(c, "targetId")
+                    .and_then(|id| page.mapped_target(id))
+                    .is_some_and(|owner| {
+                        Some(owner.facts.id.as_str()) == proof.anchor()
+                            && text(&c["frame"], "frameId") == proof.anchor()
+                            && text(&c["realm"], "frameId") == proof.anchor()
+                            && page.ordinary_path(owner)
+                            && !page.below_failed_child(owner)
+                    }))
+        {
+            return Ok(Event::Drop);
+        }
         if let Some((scoped, context)) = page.ordinary_sibling_page(&f.page, c, &f.method) {
             if page.names_failed(p, 0) {
                 return Ok(Event::Drop);
@@ -172,15 +363,6 @@ impl Engine {
             } else {
                 Event::Drop
             }
-        };
-        if f.method.is_empty() || !p.is_object() {
-            return Err("invalid event facts".into());
-        }
-        let proof = Proof {
-            engine: self,
-            page: &page,
-            facts: c,
-            revision: &f.page.revision,
         };
         let private_destination = |u: &Value| {
             u.as_str()
@@ -245,14 +427,24 @@ impl Engine {
                     || (bool_at(c, "queued") && !bool_at(&c["observed"], "startupReleased"))))
             || (f.method == "Runtime.bindingCalled"
                 && c.get("startupReleased").is_some_and(|v| v != true))
-            || (page.root_sealed()
-                && ((pause && !recovery_pause) || self.sealed_content_event(&f.method)))
+            || ((page.root_sealed()
+                || bool_at(c, "documentLocked")
+                || bool_at(&c["observed"], "documentLocked"))
+                && ((pause && !recovery_pause)
+                    || self.sealed_content_event(&f.method)
+                    || matches!(
+                        f.method.as_str(),
+                        "Page.downloadWillBegin"
+                            | "Browser.downloadWillBegin"
+                            | "Page.windowOpen"
+                            | "Page.frameScheduledNavigation"
+                    )))
             || c.get("visibility").is_some_and(|s| s != "public")
             || (routed_child && c["child"].get("visibility").is_some_and(|s| s != "public"))
         {
             return Ok(withhold());
         }
-        if self.extension_refusal(&page, &f.method).is_some() {
+        if self.extension_refusal(page, &f.method).is_some() {
             return Ok(withhold());
         }
         if self.protected_storage_carrier(&f.method, p) {
@@ -262,11 +454,35 @@ impl Engine {
         if page.stale_positive(c["observed"]["protectedGeneration"].as_u64()) {
             return Ok(withhold());
         }
-        if bool_at(c, "queued") && c.get("observed").is_none() {
+        let sealed_sibling_dialog = f.method == "Page.javascriptDialogOpening"
+            && page.root_sealed()
+            && page.failed_child_present();
+        if (bool_at(c, "queued") || sealed_sibling_dialog) && c.get("observed").is_none() {
             return Ok(withhold());
         }
+        if proof.retired_detach(&f.method, p)
+            && !page.names_failed(p, 0)
+            && !page.names_failed(&c["eventArrival"]["frame"], 0)
+            && (!bool_at(c, "queued")
+                || same(&c["observed"], c, "sessionId")
+                    && same(&c["observed"], &c["eventArrival"], "revision"))
+        {
+            return Ok(Event::Pass);
+        }
         if let Some(at) = c.get("observed") {
-            if at["mixed"].as_bool() != Some(mixed)
+            let sealed_dialog_composition = !mixed
+                && at["mixed"] == true
+                && sealed_sibling_dialog
+                && proof.routed()
+                && proof.event_route(&f.method)
+                && proof.anchor() == page.root
+                && text(p, "frameId") == page.root
+                && !page.unplaced_child
+                && !page.missing_placement()
+                && page.frames.values().any(|child| {
+                    child.failed_child && child.class.sealed && page.complete_path(child)
+                });
+            if (at["mixed"].as_bool() != Some(mixed) && !sealed_dialog_composition)
                 || !same(c, at, "sessionId")
                 || !same(c, at, "revision")
                 || text(at, "revision") != f.page.revision.as_deref()
@@ -325,14 +541,43 @@ impl Engine {
         {
             return Ok(withhold());
         }
+        if matches!(f.method.as_str(), "Console.messageAdded" | "Log.entryAdded")
+            && !proof.unattributed_log(p)
+        {
+            return Ok(Event::Drop);
+        }
+        if let Some(root) = page
+            .root
+            .and_then(|id| page.frames.get(id))
+            .filter(|r| r.class.sealed && (!mixed || bool_at(&c["observed"], "mixed")))
+        {
+            if matches!(
+                f.method.as_str(),
+                "Page.frameNavigated" | "Page.documentOpened"
+            ) && text(&p["frame"], "id") != page.root
+            {
+                return Ok(Event::Drop);
+            }
+            if super::sealed::frame_notice(&f.method) {
+                let child = text(p, "frameId") != page.root;
+                if child && !proof.ordinary_event_frame(&p["frameId"], false) {
+                    return Ok(Event::Drop);
+                }
+                return Ok(super::sealed::notice(&f.method, p, root.origin(), child)
+                    .map_or(Event::Drop, |params| Event::Rewrite { params }));
+            }
+            if let Some(params) = super::project_sealed_payload(&f.method, p) {
+                return Ok(Event::Rewrite { params });
+            }
+        }
         let container = match f.method.split_once('.') {
             Some(("Page", _)) => Some("frame"),
             Some(("Target", _)) => Some("targetInfo"),
             _ => None,
         };
         let delivery = || {
-            if page.root_sealed() || self.retained_request(&f.method, p, c) {
-                if let Some(params) = super::sealed::payload(&f.method, p) {
+            if self.retained_request(&f.method, p, c) {
+                if let Some(params) = super::project_sealed_payload(&f.method, p) {
                     return Event::Rewrite { params };
                 }
             }
@@ -390,16 +635,57 @@ impl Engine {
                 Event::Pass
             }
         };
-        if f.method == "Runtime.bindingCalled"
-            && bool_at(c, "startupBinding")
-            && !proof.binding_event(p)
+        if f.method == "Runtime.executionContextsCleared"
+            && !(keys(p, "")
+                && (proof
+                    .anchor()
+                    .is_some_and(|id| proof.ordinary_event_frame(&Value::from(id), false))
+                    || page.frames.is_empty() && proof.ordinary_worker(&c["targetId"])))
         {
             return Ok(Event::Drop);
         }
-        if matches!(
-            f.method.as_str(),
-            "Debugger.scriptParsed" | "CSS.styleSheetAdded"
-        ) {
+        let event_rule = match f.method.as_str() {
+            "Debugger.scriptParsed" => Some(("script", "")),
+            "Debugger.scriptFailedToParse" => Some(("failedScript", "")),
+            "Runtime.exceptionRevoked" => Some(("revoked", "")),
+            "Profiler.consoleProfileStarted" | "Profiler.consoleProfileFinished" => {
+                Some(("profile", ""))
+            }
+            _ => rule(EVENTS, &f.method),
+        };
+        if let Some((
+            class @ ("created" | "destroyed" | "realm" | "exception" | "script" | "failedScript"
+            | "revoked" | "profile"),
+            _,
+        )) = event_rule
+        {
+            if !proof.routed() && !mixed && c.get("realm").is_none() {
+                let projection = match f.method.as_str() {
+                    "Debugger.scriptParsed" => {
+                        proof.current() && proof.resource_event(&f.method, p)
+                    }
+                    "Runtime.consoleAPICalled" | "Runtime.exceptionThrown" => {
+                        cleaned.is_some() && keys(c, "scripts privateObjects guardPrivate?")
+                            || c["documentLocked"] == false
+                                && p.as_object().is_some_and(|o| o.is_empty())
+                    }
+                    _ => false,
+                };
+                if projection {
+                    return Ok(delivery());
+                }
+            }
+            return Ok(
+                if (!mixed || (class != "failedScript" && bool_at(&c["observed"], "mixed")))
+                    && proof.context_event(&f.method, class, p)
+                {
+                    delivery()
+                } else {
+                    Event::Drop
+                },
+            );
+        }
+        if f.method == "CSS.styleSheetAdded" {
             return Ok(
                 if proof.current()
                     && (!mixed || bool_at(&c["observed"], "mixed"))
@@ -410,6 +696,15 @@ impl Engine {
                     Event::Drop
                 },
             );
+        }
+        if !page.failed_child_present()
+            && mixed
+            && proof.current()
+            && bool_at(&c["observed"], "mixed")
+            && c["eventArrival"]["method"] == f.method
+            && proof.frame_transition(&f.method, p)
+        {
+            return Ok(delivery());
         }
         if !page.needs_projection()
             || (!mixed
@@ -431,7 +726,7 @@ impl Engine {
                 });
             }
             if routed_child
-                && self.plain_child(&proof, p, f.method == "Target.attachedToTarget") != Some(true)
+                && self.plain_child(proof, p, f.method == "Target.attachedToTarget") != Some(true)
             {
                 return Ok(Event::Drop);
             }
@@ -440,18 +735,11 @@ impl Engine {
         if !proof.current() || c["observed"]["mixed"].as_bool() != Some(mixed) {
             return Ok(withhold());
         }
-        let Some((class, arg)) = rule(EVENTS, &f.method) else {
+        let Some((class, arg)) = event_rule else {
             return Ok(Event::Drop);
         };
-        let r = &c["realm"];
         let req = &c["request"];
         let child = &c["child"];
-        let shown = |id: &Value| {
-            proof.realm()
-                && same(&c["observed"], r, "uniqueId")
-                && bool_at(r, "published")
-                && r["id"] == *id
-        };
         let child_session = || {
             text(child, "sessionId").is_some_and(|id| text(p, "sessionId") == Some(id))
                 && text(child, "parentSessionId") == text(c, "sessionId")
@@ -468,23 +756,6 @@ impl Engine {
             return Ok(withhold());
         }
         let attributed = match class {
-            "created" => {
-                let realm = &p["context"];
-                proof.realm()
-                    && same(observed, r, "uniqueId")
-                    && observed_owner(r)
-                    && same(realm, r, "uniqueId")
-                    && realm["id"] == r["id"]
-                    && realm["origin"] == r["origin"]
-                    && realm["auxData"]["isDefault"] == r["isDefault"]
-                    && same(&realm["auxData"], r, "frameId")
-            }
-            "destroyed" => {
-                shown(&p["executionContextId"])
-                    && text(p, "executionContextUniqueId") == text(r, "uniqueId")
-            }
-            "realm" => shown(&p[arg]),
-            "exception" => shown(&p["exceptionDetails"]["executionContextId"]),
             "empty" => {
                 keys(p, "") && observed_owner(&c["frame"]) && proof.owner(&c["frame"]).is_some()
             }

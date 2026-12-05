@@ -157,6 +157,7 @@
           "minLength": 1,
           "description": "A raster capture with a failed-origin-read child must blank that child’s parent-measured frame-owner box. Without this capability a refusal applies only to the capture, and only while that child is withheld."
         },
+        "transcriptReplay": { "type": "string", "minLength": 1 },
         "inboundDelay": {
           "type": "string",
           "minLength": 1
@@ -193,6 +194,7 @@
           "type": "string",
           "minLength": 1
         },
+        "eventRoutes": { "type": "string", "minLength": 1 },
         "protectedFrameDrivable": {
           "type": "string",
           "minLength": 1
@@ -263,6 +265,7 @@
         "sealedTreeReplay",
         "captureBlanking",
         "childReplyFence",
+        "transcriptReplay",
         "stockPuppeteer",
         "stockPlaywright",
         "sealedErrorRecovery",
@@ -277,6 +280,7 @@
         "syntheticAutoAttach",
         "closeProtected",
         "signInHold",
+        "eventRoutes",
         "protectedFrameDrivable",
         "iframeAutoAttach",
         "errorFrameClass",
@@ -665,6 +669,26 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["sealedAttach", "as", "requires"],
+          "properties": {
+            "sealedAttach": {
+              "enum": [
+                "event-routes.unplaced-frame",
+                "event-routes.missing-frame",
+                "event-routes.private-only",
+                "event-routes.after-commit",
+                "event-routes.known-protected",
+                "event-routes.unrecorded-session",
+                "event-routes.foreign-target"
+              ]
+            },
+            "as": { "$ref": "#/$defs/name" },
+            "requires": { "const": ["eventRoutes", "transcriptReplay"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["observer", "as"],
           "description": "Offline only. fixture.openCommandScopeReplay({routes,destinations,forward,publish}) returns dispatch(packet), binding(session) and close(). Install the actual guard admission logic over the supplied virtual backend, never a socket. Report the configured client transport; for a clientFactory with a non-default transport name, supply that name in fixture.commandScopeTransport. The default label is cdp. No clientFactory is invoked for this row. A replay reports wire=synthetic in the named probe diagnostics; it provides no evidence for another transport. routes and destinations are synthetic IDs; dispatch takes a route, method and optional destination. Successful dispatch returns the virtual receipt and synthetic session; local policy refusal rejects with its normal slicc refusal. The trusted delivery observer calls publish({id,kind,session,generation}) at every first-visible attach reply and attached event, in wire order, before client notification. At that instant binding(session) reads the actual clientSession, generation, level, backendSession and backendGeneration from the guard routing table. Both event-first and reply-first publication require an already-installed binding. A refusal publishes no session. close drains all fixture deliveries. The runner audits every virtual delivery independently, even if forwardAudit is not declared. Missing adapter evidence is incomplete.",
           "properties": {
@@ -978,6 +1002,7 @@
                 "fetch-navigate",
                 "socket-plain",
                 "socket-mixed",
+                "socket-child-barrier",
                 "auth"
               ]
             },

@@ -22,7 +22,7 @@ import {
   tabStartup,
 } from './failed-child-placement.mjs';
 import { publicReplies } from './failed-child-publication.mjs';
-import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
+import { closeMixedPage, mixedPageAdapter, mixedRouteBook } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
 import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
@@ -1189,6 +1189,7 @@ function emulatedGuardPlain(browser, options = {}) {
     }
   };
   const mixed = mixedPageAdapter(browser, options, sessions);
+  const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
       const batch = client.events.slice(cursor);
@@ -1377,7 +1378,7 @@ function emulatedGuardPlain(browser, options = {}) {
       learnFrames();
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
-        if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Fetch.requestPaused') await settlePause(event);
         if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
@@ -2478,6 +2479,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     }
   };
   const mixed = mixedPageAdapter(browser, options, sessions);
+  const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
       const batch = client.events.slice(cursor);
@@ -2706,7 +2708,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       learnFrames();
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
-        if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Fetch.requestPaused') await settlePause(event);
         if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
@@ -3403,9 +3405,11 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
 
 export function emulatedGuard(browser, options = {}) {
   if (options.explicitAttach) return explicitAttachGuard(browser, options);
+  const eventRoutes = mixedRouteBook();
   const holdState = options.signInHold ? createSignInHoldState(options) : undefined;
   options = {
     ...options,
+    eventRoutes,
     holdState,
     publicReplies: publicReplies(),
     signInHeld: (id) => isSignInHeld(holdState, id),
@@ -3421,7 +3425,7 @@ export function emulatedGuard(browser, options = {}) {
 
   return {
     ...guard,
-    client: {
+    client: eventRoutes.wrap({
       ...client,
       send: (method, params, session) =>
         options.publicReplies.run(
@@ -3434,10 +3438,13 @@ export function emulatedGuard(browser, options = {}) {
               JSON.stringify({ id: client.messages.length + 1, result, sessionId: session })
             )
         ),
-    },
+    }),
     stop: async () => {
-      closeMixedPage(browser.client);
-      await guard.stop();
+      try {
+        await guard.stop();
+      } finally {
+        closeMixedPage(browser.client);
+      }
     },
   };
 }

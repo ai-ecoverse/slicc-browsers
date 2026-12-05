@@ -74,8 +74,42 @@ const unattributedPayload = (ev) =>
     'Network.eventSourceMessageReceived',
     'Network.dataReceived',
   ].includes(ev.method);
+const httpEvent = (ev) =>
+  ev.method === 'Network.requestWillBeSent' || ev.method === 'Network.responseReceived';
 const fetchEvent = (ev) =>
   ev.method === 'Fetch.requestPaused' || ev.method === 'Fetch.authRequired';
+
+export function mixedRouteBook() {
+  const live = new Map();
+  let serial = 0;
+  const publish = (sessionId, targetId) => {
+    if (sessionId && targetId && live.get(sessionId)?.targetId !== targetId)
+      live.set(sessionId, { sessionId, targetId, generation: String(++serial), published: true });
+  };
+  const wrap = (client) => {
+    const push = client.events.push.bind(client.events);
+    client.events.push = (...items) => {
+      const length = push(...items);
+      for (const ev of items) {
+        if (ev.method === 'Target.attachedToTarget' && (!ev.sessionId || live.has(ev.sessionId)))
+          publish(ev.params.sessionId, ev.params.targetInfo.targetId);
+        if (ev.method === 'Target.detachedFromTarget') live.delete(ev.params.sessionId);
+      }
+      return length;
+    };
+    return {
+      ...client,
+      async send(method, params, parent) {
+        const reply = await client.send(method, params, parent);
+        if (method === 'Target.attachToTarget' && (!parent || live.has(parent)))
+          publish(reply.sessionId, params.targetId);
+        if (method === 'Target.detachFromTarget') live.delete(params.sessionId);
+        return reply;
+      },
+    };
+  };
+  return { live, wrap };
+}
 
 const adapters = new WeakMap();
 export function closeMixedPage(client) {
@@ -104,6 +138,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         redactor
       ));
     return {
+      privatePauses: (decide) => decide,
       command: async (m, p, s, forward) => {
         if (
           pairedFiles(m, p) ||
@@ -140,9 +175,15 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     casts = new Map(),
     subscriptions = new Set(),
     views = new Map(),
+    networkStreams = new WeakMap(),
+    networkAtArrival = new WeakMap(),
     arrivals = new WeakMap(),
+    routeAtArrival = new WeakMap(),
+    requests = new WeakMap(),
+    httpAtArrival = new WeakMap(),
     failures = new Map(),
     epochs = new Map();
+  let hopGeneration = 0;
   let reservedCreates = 0;
   const sweepCreates = () => {
     const events = browser.client.events ?? [];
@@ -172,7 +213,16 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const generation = (s) => generationForTarget(sessions.get(s));
   const begin = (ev, measure) => {
     const epoch = epochs.get(ev.sessionId) ?? 0;
-    return observe(ev.sessionId, measure).then(
+    return observe(
+      ev.sessionId,
+      measure,
+      false,
+      undefined,
+      undefined,
+      false,
+      false,
+      httpEvent(ev) || unattributedPayload(ev)
+    ).then(
       (snapshot) => ({ snapshot, epoch }),
       (error) => ({ error })
     );
@@ -189,7 +239,45 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     'Target.targetInfoChanged',
   ]);
   const downloadOwners = new Map();
+  const noticeOwner = (p) => {
+    const frame = p.frameId ?? downloadOwners.get(p.guid)?.frame;
+    const hits = [...views].filter(([, v]) =>
+      frame ? v.page.frames.some((f) => f.id === frame) : p.targetInfo?.targetId === v.targetId
+    );
+    return hits.length === 1 ? hits[0][0] : undefined;
+  };
   const unsubscribe = browser.client.listen?.((ev) => {
+    if (ev.method === 'Target.detachedFromTarget')
+      options.eventRoutes.live.delete(ev.params.sessionId);
+    const owner = ev.sessionId ?? (rootNotices.has(ev.method) ? noticeOwner(ev.params) : undefined);
+    const route = options.eventRoutes.live.get(owner);
+    if (route)
+      routeAtArrival.set(ev, {
+        route,
+        sessionId: ev.sessionId,
+        generation: generation(owner),
+        epoch: epochs.get(owner) ?? 0,
+      });
+    const stream = route && networkStreams.get(route);
+    if (stream) {
+      networkAtArrival.set(ev, stream);
+      if (httpEvent(ev)) {
+        if (!requests.has(stream)) requests.set(stream, new Map());
+        const hops = requests.get(stream),
+          p = ev.params;
+        if (ev.method === 'Network.requestWillBeSent') {
+          hops.set(p.requestId, {
+            frameId: p.frameId,
+            loaderId: p.loaderId,
+            url: p.request?.url,
+            generation: String(++hopGeneration),
+          });
+        }
+        httpAtArrival.set(ev, hops.get(p.requestId));
+      } else if (ev.method === 'Network.loadingFinished' || ev.method === 'Network.loadingFailed') {
+        requests.get(stream)?.delete(ev.params.requestId);
+      }
+    }
     if (
       [
         'Page.frameAttached',
@@ -204,7 +292,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       arrivals.set(ev, begin(ev, 'capture'));
     if (
       (fetchEvent(ev) && subscriptions.has(ev.sessionId)) ||
-      (unattributedPayload(ev) && sessions.has(ev.sessionId))
+      (stream && (unattributedPayload(ev) || httpEvent(ev)) && sessions.has(ev.sessionId))
     )
       arrivals.set(ev, begin(ev));
   });
@@ -218,7 +306,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     routeMethod,
     filePair,
     readOnly = false,
-    measureObject = false
+    measureObject = false,
+    localTree = false
   ) {
     if (routeMethod) options.stockRouteAudit?.(routeMethod, session, 'observer-attach');
     const targetId = required(sessions.get(session)),
@@ -241,6 +330,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           unreachableUrl,
         })
       );
+      const ownFrames = frames.map((f) => f.id);
       const root = frames[0];
       required(root.id && root.loaderId);
       root.targetId = targetId;
@@ -289,6 +379,15 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           unknown.push(info.targetId);
           continue;
         }
+        if (localTree) {
+          frames.push({
+            id: info.targetId,
+            parentId: parentOf(info),
+            url: info.url,
+            type: 'iframe',
+          });
+          continue;
+        }
         try {
           const tree = await measuredTree(send, info.targetId, deadline);
           const additions = flatten(tree).map((f) => ({
@@ -306,7 +405,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             if (f.id === tree.frame.id) placed.targetId = info.targetId;
             if (!existing) frames.push(placed);
           }
-        } catch {
+        } catch (error) {
+          if (!guardedRoutes(options)) throw error;
           unknown.push(info.targetId);
           if (!readOnly) options.originReads?.unplaced?.(info, targetId);
         }
@@ -373,9 +473,11 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         level: 'page',
         visibility: 'public',
         sessionId: session,
+        targetId,
         revision,
         frame: receipt(root),
         boundFrames: frames.map((f) => f.id),
+        ownFrames,
       };
       if (measure === 'focus') {
         const focused = await send(
@@ -491,6 +593,15 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       const error = failures.get(session);
       failures.delete(session);
       throw error;
+    }
+    if (method === 'Network.enable' || method === 'Network.disable') {
+      const route = options.eventRoutes.live.get(session);
+      const reply = await forward();
+      if (route) {
+        if (method === 'Network.disable') networkStreams.delete(route);
+        else if (!networkStreams.has(route)) networkStreams.set(route, {});
+      }
+      return reply;
     }
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
@@ -1293,6 +1404,21 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   async function event(ev) {
     const s = ev.sessionId,
       p = ev.params;
+    const stampAtArrival = routeAtArrival.get(ev);
+    const routed = ({ addressed }) => ({
+      ...addressed,
+      eventRoutes: true,
+      eventArrival: stampAtArrival && {
+        ...stampAtArrival.route,
+        sessionId: stampAtArrival.sessionId,
+      },
+      eventRoute: {
+        ...options.eventRoutes.live.get(addressed.sessionId),
+        kind: s ? 'attached' : 'pageRoot',
+        revision: addressed.revision,
+        frameId: addressed.frame.frameId,
+      },
+    });
     if (ev.method === 'Page.screencastFrame' && casts.has(s)) {
       const cast = casts.get(s),
         arrival = await arrivals.get(ev);
@@ -1304,11 +1430,20 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         method: ev.method,
         params: p,
         page: after.page,
-        context: { ...after.addressed, observed, screencastParams: cast.params },
+        context: { ...routed(after), observed, screencastParams: cast.params },
       });
       if (decision.action === 'pass') return ev;
-      if (decision.action === 'rewrite')
-        return { ...ev, params: { ...p, data: await redactor(p.data, decision.params.rects) } };
+      if (decision.action === 'rewrite') {
+        const data = await redactor(p.data, decision.params.rects);
+        const final = await observe(s, 'capture');
+        if (
+          routeAtArrival.get(ev)?.route === options.eventRoutes.live.get(s) &&
+          final.page.revision === after.page.revision &&
+          generation(s) === after.startGeneration &&
+          final.epoch === (epochs.get(s) ?? 0)
+        )
+          return { ...ev, params: { ...p, data } };
+      }
       await browser.client.send('Page.screencastFrameAck', { sessionId: p.sessionId }, s);
       return null;
     }
@@ -1325,16 +1460,17 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         ev.method.startsWith('Console.') ||
         ev.method === 'Runtime.consoleAPICalled')
     ) {
-      const session =
-        s ??
-        [...views].find(([, v]) =>
-          v.page.frames.some(
-            (f) => f.id === (p.frameId ?? downloadOwners.get(p.guid) ?? p.targetInfo?.targetId)
-          )
-        )?.[0];
+      const session = s ?? noticeOwner(p);
       const a = views.get(session);
       if (a && generation(session) !== a.startGeneration) return null;
       if (a?.failedChild) {
+        const current = () =>
+          stampAtArrival?.route === options.eventRoutes.live.get(session) &&
+          !!stampAtArrival &&
+          stampAtArrival.generation === generation(session) &&
+          stampAtArrival.epoch === (epochs.get(session) ?? 0) &&
+          a.epoch === stampAtArrival.epoch;
+        if (!current()) return null;
         const root = a.page.frames[0];
         let fid =
           p.frameId ?? (p.targetInfo?.targetId === sessions.get(session) ? root.id : undefined);
@@ -1358,15 +1494,26 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             fid = hit?.params.targetInfo.openerFrameId;
           }
         }
-        if (ev.method.endsWith('.downloadWillBegin') && p.guid && fid)
-          downloadOwners.set(p.guid, fid);
-        const f = a.page.frames.find((frame) => frame.id === (fid ?? downloadOwners.get(p.guid)));
+        const owner = downloadOwners.get(p.guid);
+        if (
+          ev.method.endsWith('.downloadProgress') &&
+          (!owner || owner.route !== stampAtArrival.route || owner.revision !== a.page.revision)
+        )
+          return null;
+        if (!current()) return null;
+        const f = a.page.frames.find((frame) => frame.id === (fid ?? owner?.frame));
         const context = {
-          ...a.addressed,
+          ...routed(a),
           frame: f ? a.receipt(f) : {},
           observed: { ...a.addressed.frame, mixed: a.mixed, failedChild: true },
         };
         const out = e.event({ method: ev.method, params: p, page: a.page, context });
+        if (out.action === 'pass' && ev.method.endsWith('.downloadWillBegin') && f && p.guid)
+          downloadOwners.set(p.guid, {
+            frame: f.id,
+            revision: a.page.revision,
+            route: stampAtArrival.route,
+          });
         if (out.action === 'rewrite') return { ...ev, params: out.params };
         return out.action === 'pass' ? ev : null;
       }
@@ -1378,7 +1525,14 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     ) {
       const start = generation(s),
         a = await observe(s, undefined, true);
-      if (start !== generation(s)) return null;
+      if (
+        start !== generation(s) ||
+        (a.failedChild &&
+          (!stampAtArrival ||
+            stampAtArrival.route !== options.eventRoutes.live.get(s) ||
+            stampAtArrival.generation !== start))
+      )
+        return null;
       if (!a.failedChild) return ev;
       await handles.bind(a, ev.method, p, s);
       for (const node of [p.node, ...(Array.isArray(p.nodes) ? p.nodes : [])]) {
@@ -1391,21 +1545,69 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         params: p,
         page: a.page,
         context: {
-          ...a.addressed,
+          ...routed(a),
           observed: { ...a.addressed.frame, mixed: a.mixed, failedChild: true },
         },
       });
       return out.action === 'pass' ? ev : null;
     }
-    const payload = unattributedPayload(ev) && sessions.has(s);
-    if (!payload && (!fetchEvent(ev) || !subscriptions.has(s))) return ev;
+    const payload = unattributedPayload(ev);
+    const http = httpEvent(ev);
+    const stream = networkAtArrival.get(ev);
+    const liveStream = () =>
+      stream && networkStreams.get(options.eventRoutes.live.get(s)) === stream && sessions.has(s);
+    if ((payload || http) && !liveStream()) return null;
+    if (!payload && !http && (!fetchEvent(ev) || !subscriptions.has(s))) return ev;
+    const hop = httpAtArrival.get(ev);
+    if (
+      http &&
+      (!hop ||
+        !sessions.has(s) ||
+        !p.frameId ||
+        !p.loaderId ||
+        !p.requestId ||
+        hop.frameId !== p.frameId ||
+        hop.loaderId !== p.loaderId ||
+        hop.url !== (ev.method === 'Network.requestWillBeSent' ? p.request : p.response)?.url)
+    )
+      return null;
     const stamp = arrivals.get(ev);
     required(stamp);
     const arrival = await stamp;
     if (arrival.error) throw arrival.error;
     const before = arrival.snapshot;
-    const after = await observe(s);
+    if (
+      http &&
+      (!before.addressed.ownFrames.includes(p.frameId) ||
+        before.page.frames.find((f) => f.id === p.frameId)?.loaderId !== p.loaderId)
+    )
+      return null;
+    const after = await observe(
+      s,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      false,
+      false,
+      http || payload
+    );
+    if ((http || payload) && !liveStream()) return null;
+    if (
+      http &&
+      (!after.addressed.ownFrames.includes(p.frameId) ||
+        after.page.frames.find((f) => f.id === p.frameId)?.loaderId !== p.loaderId)
+    )
+      return null;
     if (payload) {
+      const unmeasuredChild = (snapshot) =>
+        snapshot.page.frames.some((f) => !snapshot.addressed.ownFrames.includes(f.id));
+      if (
+        unmeasuredChild(before) ||
+        unmeasuredChild(after) ||
+        interval(before, after, s).failedChild
+      )
+        return null;
       const observed = {
         ...before.addressed.frame,
         mixed: before.mixed,
@@ -1416,39 +1618,41 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         method: ev.method,
         params: p,
         page: after.page,
-        context: { ...after.addressed, observed, queued: true },
+        context: { ...routed(after), observed, queued: true },
       });
       return decision.action === 'pass' ? ev : null;
     }
     const f = before.page.frames.find((f) => f.id === p.frameId);
-    const requestGeneration = JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
+    const requestGeneration =
+      hop?.generation ?? JSON.stringify([s, p.requestId, ev.method, before.page.revision]);
     const owner = before.receipt(f);
     const observed = {
       ...owner,
       generation: requestGeneration,
-      mixed: before.mixed,
+      ...interval(before, after, s),
       revision: arrival.epoch === (epochs.get(s) ?? 0) ? owner.revision : 'changed-before-delivery',
     };
     const request = {
       ...owner,
       generation: requestGeneration,
       requestId: p.requestId,
-      kind: 'fetch',
+      kind: http ? 'network' : 'fetch',
       stage:
         ev.method === 'Fetch.authRequired'
           ? 'auth'
           : p.responseStatusCode != null || p.responseErrorReason != null
             ? 'response'
             : 'request',
-      url: p.request.url,
+      url: http ? hop.url : p.request.url,
     };
     const d = e.event({
       method: ev.method,
       params: p,
       page: after.page,
-      context: { ...after.addressed, observed, requestGeneration, request },
+      context: { ...routed(after), observed, requestGeneration, request },
     });
     if (d.action === 'pass') return ev;
+    if (http) return d.action === 'rewrite' ? { ...ev, params: d.params } : null;
     await browser.client.send(
       ev.method === 'Fetch.authRequired' ? 'Fetch.continueWithAuth' : 'Fetch.continueRequest',
       ev.method === 'Fetch.authRequired'
@@ -1458,9 +1662,38 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     );
     return null;
   }
-  adapters.set(browser.client, () => unsubscribe?.());
+  let unsubscribePrivate;
+  const privatePauses = (decide) => {
+    if (!reader.listen) return decide;
+    const seen = new WeakMap();
+    let tail = Promise.resolve();
+    const settle = (ev) => {
+      if (!seen.has(ev)) {
+        const decision = tail.then(() => decide(ev));
+        seen.set(ev, decision);
+        tail = decision.catch(() => undefined);
+      }
+      return seen.get(ev);
+    };
+    unsubscribePrivate = reader.listen((ev) => {
+      if (ev.method === 'Fetch.requestPaused') settle(ev);
+    });
+    return settle;
+  };
+  adapters.set(browser.client, () => {
+    unsubscribe?.();
+    unsubscribePrivate?.();
+  });
   const failed = async (ev, cause) => {
-    const reason = 'mixed-page observation failed: ' + String(cause?.message ?? cause);
+    const reason =
+      'mixed-page observation failed: ' +
+      ev.method +
+      ' session=' +
+      ev.sessionId +
+      ' target=' +
+      (sessions.get(ev.sessionId) ?? 'unmapped') +
+      ': ' +
+      String(cause?.message ?? cause);
     failures.set(ev.sessionId, new Error(reason));
     if (ev.method === 'Page.screencastFrame')
       await browser.client
@@ -1482,6 +1715,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     command: options.publicReplies
       ? command
       : (m, p, s, forward) => publication.run(m, p, s, () => command(m, p, s, forward)),
+    privatePauses,
     event: (ev) => event(ev).catch((error) => failed(ev, error)),
   };
 }

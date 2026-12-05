@@ -113,10 +113,13 @@ export function lacksRawCdp(vector, capabilities) {
   );
 }
 
-const has = (capabilities, capability) =>
-  Array.isArray(capabilities)
-    ? capabilities.includes(capability)
-    : capabilities?.[capability] === true;
+const has = (capabilities, capability) => {
+  const declared = (key) =>
+    Array.isArray(capabilities) ? capabilities.includes(key) : capabilities?.[key] === true;
+  return (
+    declared(capability) || (capability === 'sealedTreeReplay' && declared('transcriptReplay'))
+  );
+};
 
 const cookieStorageStep = (step) =>
   step.session === 'page-or-browser' &&
@@ -345,7 +348,7 @@ export function result(vector, run) {
   const reason = declaredSkip(vector, run.target);
   if (reason) return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason };
   const missing = (vector.requires ?? []).find(
-    (cap) => Array.isArray(run.capabilities) && !run.capabilities.includes(cap)
+    (cap) => Array.isArray(run.capabilities) && !has(run.capabilities, cap)
   );
   if (missing) {
     const reason = `not-supported:${missing}`;
@@ -492,6 +495,11 @@ const needsCapability = (vector, cap, declared) =>
   (cap === 'browserSession' && browserContextStep(vector, declared)) ||
   (cap === 'browserStorage' && declared.includes('browserSession') && cookieStorageRow(vector));
 
+const replayCaps = ['sealedTreeReplay', 'transcriptReplay', 'eventRoutes'];
+const guardedSkips = ['extensionFrame', 'explicitAttach', ...replayCaps, ...scopedCapabilities];
+const claimsSkipCapability = (declared, cap) =>
+  has(declared, cap) || (cap === 'transcriptReplay' && declared.includes('eventRoutes'));
+
 function skipWhy(vector, row, known, guard, declared, runCapabilities) {
   const { reason } = row;
   if (typeof reason !== 'string' || reason === '') return 'skip without a reason';
@@ -509,12 +517,7 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
     const cap = reason.slice('not-supported:'.length);
     if (autoAttachCaps.includes(cap) && (vector?.requires ?? []).includes('explicitAttach'))
       return `skip with not-supported:${cap} on an explicitAttach row`;
-    if (
-      ['extensionFrame', 'explicitAttach', 'sealedTreeReplay', ...scopedCapabilities].includes(
-        cap
-      ) &&
-      declared.includes(cap)
-    )
+    if (guardedSkips.includes(cap) && claimsSkipCapability(declared, cap))
       return `skip with not-supported:${cap} while the run declared ${cap}`;
     if (scopedCapabilities.includes(cap) && !needsCapability(vector, cap, declared))
       return `skip with not-supported:${cap} on a row that does not need ${cap}`;

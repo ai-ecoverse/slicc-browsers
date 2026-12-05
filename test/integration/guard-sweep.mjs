@@ -5,7 +5,7 @@ import { inertScopePeer } from '../../command-scope.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
-import { treeReplay } from './fixtures/sealed-tree-replay.mjs';
+import { transcriptReplay } from './fixtures/sealed-tree-replay.mjs';
 
 export const published = JSON.parse(
   await readFile(new URL('../../guard-vectors.json', import.meta.url), 'utf8')
@@ -31,8 +31,16 @@ export const partitions = {
   ],
 };
 
+export const rawReplayFixture = (fixture) => ({
+  ...fixture,
+  openTranscriptReplay: transcriptReplay(false),
+  openCommandScopeReplay: inertScopePeer,
+});
+
 export const capabilities = {
   sealedTreeReplay: true,
+  transcriptReplay: true,
+  eventRoutes: true,
   sealedErrorRecovery: true,
   autoAttach: true,
   browserSession: true,
@@ -309,11 +317,7 @@ async function once(name, fixture, spki) {
       capabilities,
       parallel: width,
       variant: Object.keys(published.variants),
-      fixture: {
-        ...fixture,
-        openSealedTreeReplay: treeReplay(false),
-        openCommandScopeReplay: inertScopePeer,
-      },
+      fixture: rawReplayFixture(fixture),
     });
     return { set, execution, timeouts };
   } finally {

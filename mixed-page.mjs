@@ -240,7 +240,7 @@ async function place(reader, session, { top, childURL, topURL, budget, remote, d
     session,
     `(()=>{const {x,y,width,height}=document.querySelector('iframe').getBoundingClientRect();return {box:{x,y,width,height},viewport:{width:innerWidth,height:innerHeight},dpr:devicePixelRatio}})()`
   );
-  return { ...geometry, executionContextId, frameId: frame.id };
+  return { ...geometry, executionContextId, frameId: frame.id, loaderId: frame.loaderId };
 }
 
 async function input(client, reader, session, observer, layout) {
@@ -515,6 +515,68 @@ export function networkBarrierReceipt(client, session, url, budget) {
   return outcome(client.waitEvent(fresh, budget)).then((r) => r.ok && fresh(r.result));
 }
 
+const barrierMethods = [
+  ['Network.requestWillBeSent', 'request'],
+  ['Network.responseReceived', 'response'],
+];
+
+function barrierEvent(ev, method, field, url) {
+  return ev.method === method && ev.params?.[field]?.url === url;
+}
+
+async function childBarrierWitness(client, probe, reader, observer, child, top, tag, budget) {
+  const marker = 'child-barrier-' + tag,
+    url = top + '/data?n=' + encodeURIComponent(marker);
+  const rawStart = reader.events.length,
+    start = client.events.length;
+  const body = await value(
+    reader,
+    observer,
+    'fetch(' + q(url) + ',{cache:"no-store"}).then(r=>r.text())',
+    child.executionContextId
+  );
+  check(body === 'real-' + marker, 'child network barrier fetch failed');
+  const pair = () =>
+    barrierMethods.map(([method, field]) =>
+      reader.events
+        .slice(rawStart)
+        .find(
+          (ev) =>
+            ev.sessionId === observer &&
+            ev.params?.frameId === child.frameId &&
+            barrierEvent(ev, method, field, url)
+        )
+    );
+  check(
+    await waitFor(() => pair().every(Boolean), budget),
+    'child barrier has no observed request and response'
+  );
+  const [request, response] = pair();
+  check(
+    request.params.requestId &&
+      request.params.requestId === response.params.requestId &&
+      request.params.loaderId === child.loaderId &&
+      request.params.loaderId === response.params.loaderId,
+    'child barrier frame or request changed'
+  );
+  return () =>
+    Object.fromEntries(
+      barrierMethods.map(([method, field]) => [
+        'child' + (field === 'request' ? 'Request' : 'Response'),
+        client.events
+          .slice(start)
+          .some(
+            (ev) =>
+              ev.sessionId === probe &&
+              ev.method === method &&
+              (barrierEvent(ev, method, field, url) ||
+                ev.params?.requestId === request.params.requestId ||
+                ev.params?.frameId === child.frameId)
+          ),
+      ])
+    );
+}
+
 async function preattachSocket({
   client,
   reader,
@@ -524,6 +586,7 @@ async function preattachSocket({
   tag,
   budget,
   protectedFrame,
+  childBarrier,
 }) {
   const marker = 'ordinary-' + tag,
     barrier = 'barrier-' + tag;
@@ -554,6 +617,9 @@ async function preattachSocket({
       `(async()=>{const socket=globalThis.__mixedSocket;const echo=new Promise(r=>socket.addEventListener('message',e=>r(e.data),{once:true}));socket.send(${q(marker)});return await echo})()`
     );
     check(echoed === marker, 'ordinary page did not receive the echo');
+    const childResults =
+      childBarrier &&
+      (await childBarrierWitness(client, probe, reader, observer, childBarrier, top, tag, budget));
     const url = top + '/data?n=' + encodeURIComponent(barrier);
     const receipt = networkBarrierReceipt(client, probe, url, budget);
     const body = await value(
@@ -615,6 +681,7 @@ async function preattachSocket({
     );
     return {
       live: true,
+      ...childResults?.(),
       received: seen('Received'),
       sent: seen('Sent'),
       receivedExposed: exposed('Received'),
@@ -768,7 +835,7 @@ export async function mixedPage({
   let observer, privatePage, resetMetrics;
   const detach = [];
   try {
-    const socket = mode === 'socket-plain' || mode === 'socket-mixed';
+    const socket = ['socket-plain', 'socket-mixed', 'socket-child-barrier'].includes(mode);
     check(
       reader && client && (socket || (session && targetId)),
       'missing observer or client page session'
@@ -804,7 +871,7 @@ export async function mixedPage({
       targetId,
       detach,
     });
-    if (mode === 'socket-mixed')
+    if (socket)
       return await preattachSocket({
         client,
         reader,
@@ -814,6 +881,7 @@ export async function mixedPage({
         tag,
         budget,
         protectedFrame: layout.frameId,
+        childBarrier: mode === 'socket-child-barrier' ? layout : undefined,
       });
     if (mode === 'screenshot-hidpi' || mode.startsWith('screenshot-pinch-'))
       check(layout.dpr === 2, 'DPR 2 not established');

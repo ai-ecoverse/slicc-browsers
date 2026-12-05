@@ -358,12 +358,100 @@ const sameDocument = (frame, id, loader, url) =>
   frame.url === url &&
   !frame.unreachableUrl;
 
-async function readyEvaluate(reader, sessionId, pageUrl, hostUrl, budget, sessions, pin) {
+const blockedByClient = 'net::ERR_BLOCKED_BY_CLIENT';
+const positiveId = (id) => typeof id === 'string' && id.length > 0;
+const documentRequest = (event) =>
+  event.method === 'Network.requestWillBeSent' && event.params?.type === 'Document';
+
+function witnessedHostBlock(events, url, navigation, parent) {
+  const hits = events.filter((e) => documentRequest(e) && e.params.request?.url === url);
+  if (hits.length !== 1) return false;
+  const hit = hits[0];
+  const { frameId, loaderId, requestId, redirectResponse } = hit.params;
+  if (![frameId, loaderId, requestId].every(positiveId) || redirectResponse) return false;
+  if (navigation) {
+    if (frameId !== navigation.frameId || loaderId !== navigation.loaderId) return false;
+  } else {
+    const attached = events.filter(
+      (e) => e.method === 'Page.frameAttached' && e.params?.frameId === frameId
+    );
+    if (
+      !positiveId(parent) ||
+      frameId === parent ||
+      attached.length !== 1 ||
+      attached[0].params.parentFrameId !== parent ||
+      events.indexOf(attached[0]) >= events.indexOf(hit)
+    )
+      return false;
+  }
+  if (
+    events.some(
+      (e) =>
+        e !== hit &&
+        documentRequest(e) &&
+        (e.params.frameId === frameId || e.params.requestId === requestId)
+    )
+  )
+    return false;
+  const terminal = events.filter(
+    (e) =>
+      ['Network.loadingFinished', 'Network.loadingFailed'].includes(e.method) &&
+      e.params?.requestId === requestId
+  );
+  if (
+    terminal.length !== 1 ||
+    terminal[0].method !== 'Network.loadingFailed' ||
+    terminal[0].params.type !== 'Document' ||
+    terminal[0].params.errorText !== blockedByClient ||
+    events.indexOf(terminal[0]) <= events.indexOf(hit)
+  )
+    return false;
+  return !events.some(
+    (e) =>
+      (e.method === 'Page.frameDetached' &&
+        (e.params?.frameId === frameId || (parent && e.params?.frameId === parent))) ||
+      (e.method === 'Page.frameNavigated' &&
+        ((parent && e.params?.frame?.id === parent) ||
+          (e.params?.frame?.id === frameId &&
+            !(
+              e.params.frame.loaderId === loaderId &&
+              e.params.frame.url === 'chrome-error://chromewebdata/' &&
+              e.params.frame.unreachableUrl === url
+            ))))
+  );
+}
+
+async function readyEvaluate(
+  reader,
+  sessionId,
+  pageUrl,
+  hostUrl,
+  budget,
+  sessions,
+  pin,
+  onHostBlocked
+) {
   await reader.send('Page.enable', {}, sessionId);
   await reader.send('Runtime.enable', {}, sessionId);
+  const network = onHostBlocked && (await outcome(reader.send('Network.enable', {}, sessionId))).ok;
+  const observeBlock = (from, navigation, parent) => {
+    if (
+      network &&
+      witnessedHostBlock(
+        reader.events.slice(from).filter((e) => e.sessionId === sessionId),
+        pageUrl,
+        navigation,
+        parent
+      )
+    )
+      onHostBlocked();
+  };
+  const from = reader.events.length;
   const nav = await outcome(reader.send('Page.navigate', { url: hostUrl ?? pageUrl }, sessionId));
-  if (pin && nav.result?.errorText === 'net::ERR_BLOCKED_BY_CLIENT')
+  if (pin && nav.result?.errorText === blockedByClient) {
+    if (!hostUrl) observeBlock(from, nav.result);
     throw Error('worker host Document navigation returned net::ERR_BLOCKED_BY_CLIENT');
+  }
   if (!nav.ok || nav.result?.errorText)
     throw new Error(
       `protected worker page navigate failed: ${nav.error?.message ?? nav.result?.errorText ?? 'unknown'}`
@@ -392,14 +480,22 @@ async function readyEvaluate(reader, sessionId, pageUrl, hostUrl, budget, sessio
   if (pin && !(await waitFor(currentRoot, budget)))
     throw Error('worker host document not witnessed');
   if (hostUrl) {
-    const frame = await framedEvaluate(
-      reader,
-      sessionId,
-      pageUrl,
-      budget,
-      sessions,
-      pin && { id: nav.result.frameId }
-    );
+    const inserted = reader.events.length;
+    let frame;
+    try {
+      frame = await framedEvaluate(
+        reader,
+        sessionId,
+        pageUrl,
+        budget,
+        sessions,
+        pin && { id: nav.result.frameId }
+      );
+    } catch (error) {
+      if (network && (await outcome(currentRoot())).result === true)
+        observeBlock(inserted, undefined, nav.result.frameId);
+      throw error;
+    }
     if (!pin) return frame;
     const loader = (await frame.readFrame())?.loaderId;
     const current = async () => {
@@ -521,6 +617,7 @@ export async function prepareWorkerHost({
   ownedContexts,
   pin = false,
   onCreate,
+  onHostBlocked,
   notes = [],
   budget = 5000,
 }) {
@@ -566,7 +663,8 @@ export async function prepareWorkerHost({
       hostUrl,
       budget,
       sessions,
-      pin
+      pin,
+      onHostBlocked
     );
     const owners = new Set([pageTargetId, frameTargetId, frameId].filter(Boolean));
     const observerSessions = new Set([sessionId, ...sessions]);

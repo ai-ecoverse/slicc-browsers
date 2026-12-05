@@ -438,6 +438,9 @@ export function chrome({ denyShapes = false } = {}) {
     interceptors,
     attached,
     tabOf,
+    deliver(conn, message) {
+      emit(conn, message.method, message.params, message.sessionId);
+    },
     commitTree(targetId, frame) {
       const tab = tabs.get(targetId);
       tab.frame = frame;

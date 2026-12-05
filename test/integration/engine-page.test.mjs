@@ -76,6 +76,25 @@ test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI',
   );
 });
 
+test('sealed payload projection has no delivery fallback', () => {
+  const params = {
+    frameId: 'f',
+    url: 'https://example.test/private',
+    message: 'fixture',
+    type: 'alert',
+  };
+  for (const e of [engine(), jsEngine(), protectedOrigins(catalog.protectedOrigins)]) {
+    assert.deepEqual(e.projectSealedPayload('Page.javascriptDialogOpening', params), {
+      frameId: 'f',
+      url: 'https://example.test',
+      message: '',
+      defaultPrompt: '',
+      type: 'alert',
+    });
+    assert.equal(e.projectSealedPayload('Runtime.consoleAPICalled', params), null);
+  }
+});
+
 test('a stacked guard can verify a projected error frame against its own failed navigation', () => {
   const inner = engine();
   const outer = jsEngine();

@@ -4,9 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { fixtureServer } from '../../fixture-server.mjs';
 import * as real from '../../guard-runner.mjs';
-import { origins } from './cdp-client.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const byId = Object.fromEntries(set.vectors.map((vector) => [vector.id, vector]));
@@ -38,17 +36,36 @@ const stringAfter = (expression, marker) => {
   return JSON.parse(rest.slice(0, end + 1));
 };
 
-function workerBrowser({ fixture, protectedOrigins, reach = true, announce = true, guard }) {
+function workerBrowser({
+  fixture,
+  protectedOrigins,
+  reach = true,
+  announce = true,
+  guard,
+  witness,
+}) {
   let count = 0;
   const next = (prefix) => `${prefix}${++count}`;
   const targets = new Map();
   const sessions = new Map();
-  const probes = { client: [], unguarded: [] };
+  const probes = {
+    client: [],
+    unguarded: [],
+    touchedForeign: [],
+    automatic: [],
+    explicit: [],
+    withheld: [],
+  };
+  let rootSubscription,
+    explicitWorker,
+    lateReads = 0;
   const protectedWorker = (target) =>
     workerTypes.has(target.type) &&
     protectedOrigins.some((origin) => target.url.startsWith(origin));
   const hidden = (connection, target) =>
-    connection.name === 'client' && guard !== 'leak' && protectedWorker(target);
+    connection.name === 'client' &&
+    ((target.foreign && witness !== 'foreign-listed') ||
+      (guard !== 'leak' && protectedWorker(target)));
   const info = (target) => ({
     targetId: target.targetId,
     type: target.type,
@@ -56,10 +73,15 @@ function workerBrowser({ fixture, protectedOrigins, reach = true, announce = tru
     url: target.url,
     attached: false,
     browserContextId: target.browserContextId,
-    ...(target.parentId ? { parentId: target.parentId } : {}),
+    parentId: target.parentId,
+    parentFrameId:
+      target.type === 'iframe' && protectedOrigins.includes(new URL(target.url).origin)
+        ? undefined
+        : target.parentId,
   });
   const load = (target, url) => {
     target.url = url;
+    target.loaderId = next('LOADER');
     if (url.startsWith('http')) fixture.record(url);
   };
   const add = (type, url, extra = {}) => {
@@ -72,6 +94,22 @@ function workerBrowser({ fixture, protectedOrigins, reach = true, announce = tru
     const target = targets.get(targetId);
     if (!target) throw new Error('No target with given id found');
     return target;
+  };
+  const attach = (connection, target, parent, measured) => {
+    const sessionId = next('SESSION');
+    sessions.set(sessionId, { connection, targetId: target.targetId, measured });
+    connection.emit(
+      'Target.attachedToTarget',
+      { sessionId, targetInfo: info(target), waitingForDebugger: false },
+      parent
+    );
+    return { sessionId };
+  };
+  const publishPage = (target) => {
+    if (!rootSubscription) return;
+    target.touched = rootSubscription.name === 'client';
+    const tab = add('tab', target.url, { browserContextId: target.browserContextId, page: target });
+    attach(rootSubscription, tab, undefined, true);
   };
   const value = (result) => ({ result: { type: typeof result, value: result } });
   const reached = (connection, sessionId, target) => {
@@ -91,13 +129,77 @@ function workerBrowser({ fixture, protectedOrigins, reach = true, announce = tru
     ]) {
       const worker = stringAfter(expression, marker);
       if (!worker) continue;
-      add(type, worker, { parentId: target.targetId });
+      const guardedDoc = protectedOrigins.includes(new URL(worker).origin);
+      const owner = target.type === 'inline' ? target.parentId : target.targetId;
+      if (type === 'worker') {
+        if (guardedDoc && ['withheld-listener', 'detached-listener'].includes(witness)) {
+          assert.equal(rootSubscription.name, 'client');
+          assert.ok(probes.withheld.includes(owner));
+          const publicOwner = [...sessions.values()].filter(
+            (s) => s.connection === rootSubscription && s.targetId === owner
+          );
+          assert.equal(publicOwner.length === 0, witness === 'detached-listener');
+          assert.ok(publicOwner.every((s) => !s.listening));
+        } else
+          assert.ok(
+            [...sessions.values()].some((s) => s.targetId === owner && s.measured && s.listening)
+          );
+        if (guardedDoc && witness === 'missing') return value(spawned);
+        if (
+          guardedDoc &&
+          ['foreign', 'foreign-listed', 'wrong-tag', 'wrong-owner'].includes(witness)
+        ) {
+          add(
+            type,
+            witness === 'wrong-owner' ? worker : 'https://foreign.test/other.js?n=foreign',
+            {
+              parentId: witness === 'wrong-tag' ? target.targetId : 'foreign-page',
+              foreign: true,
+            }
+          );
+          return value(spawned);
+        }
+      }
+      const created =
+        guardedDoc && witness === 'baseline'
+          ? [...targets.values()].find((t) => t.url === worker)
+          : add(type, worker, { parentId: target.targetId });
+      if (type === 'worker') {
+        if (guardedDoc && witness === 'changed-document') target.loaderId = next('LOADER');
+        for (const [sid, s] of [...sessions])
+          if (
+            s.targetId === owner &&
+            s.listening &&
+            (!s.measured || announce) &&
+            !(guardedDoc && witness === 'no-owner-attach' && !s.measured) &&
+            (!hidden(s.connection, created) || guard === 'publication')
+          ) {
+            attach(s.connection, created, sid, s.measured);
+            if (s.measured) probes.automatic.push(created.targetId);
+            if (!s.measured && guardedDoc && witness === 'ambiguous')
+              attach(s.connection, add(type, worker, { parentId: target.targetId }), sid, false);
+          }
+      }
       return value(spawned);
     }
     if (expression.includes('getRegistration')) return value(true);
     const frame = stringAfter(expression, 'f.src=');
     if (frame) {
-      add('iframe', frame, { parentId: target.targetId });
+      if (
+        target.touched &&
+        witness === 'blocked-document' &&
+        protectedOrigins.includes(new URL(frame).origin)
+      )
+        return value(true);
+      const child = add(witness === 'inline' ? 'inline' : 'iframe', frame, {
+        parentId: target.targetId,
+        browserContextId: target.browserContextId,
+      });
+      if (child.type === 'iframe')
+        for (const [sid, s] of [...sessions]) {
+          if (s.listening && s.targetId === target.targetId)
+            attach(s.connection, child, sid, s.measured);
+        }
       return value(true);
     }
     if (expression.includes('__sliccW')) return value(true);
@@ -105,31 +207,71 @@ function workerBrowser({ fixture, protectedOrigins, reach = true, announce = tru
   };
   const browserCommand = (connection, method, params) => {
     switch (method) {
+      case 'Target.setAutoAttach':
+        if (connection.name === 'client' && params.autoAttach && guard === 'root-refusal')
+          throw Error('fixture browser subscription refused');
+        rootSubscription = params.autoAttach && params.waitForDebuggerOnStart && connection;
+        if (rootSubscription?.name === 'client' && guard === 'early-discovery')
+          connection.emit('Target.targetCreated', {
+            targetInfo: { type: 'worker', targetId: 'early-fixture-id' },
+          });
+        if (rootSubscription)
+          for (const target of [...targets.values()]) {
+            if (target.type === 'page') publishPage(target);
+          }
+        return {};
       case 'Target.createBrowserContext':
         return { browserContextId: next('CONTEXT') };
-      case 'Target.createTarget':
-        return {
-          targetId: add('page', params.url, { browserContextId: params.browserContextId }).targetId,
-        };
+      case 'Target.createTarget': {
+        const page = add('page', params.url, { browserContextId: params.browserContextId });
+        publishPage(page);
+        return { targetId: page.targetId };
+      }
       case 'Target.getTargetInfo':
         return { targetInfo: info(known(params.targetId)) };
-      case 'Target.getTargets':
-        return {
-          targetInfos: [...targets.values()]
-            .filter((target) => !hidden(connection, target))
-            .map(info),
-        };
+      case 'Target.getTargets': {
+        const listed = [...targets.values()]
+          .filter((target) => !hidden(connection, target))
+          .map(info);
+        if (explicitWorker && connection.name === 'client' && ++lateReads >= 2) {
+          if (guard === 'late-list') listed.push(info(explicitWorker));
+          if (guard === 'late-delivery' && lateReads === 2)
+            connection.emit('Target.attachedToTarget', {
+              sessionId: 'late-fixture-session',
+              targetInfo: info(explicitWorker),
+            });
+        }
+        return { targetInfos: listed };
+      }
       case 'Target.attachToTarget': {
         const target = known(params.targetId);
+        if (target.foreign) probes.touchedForeign.push(method);
+        if (workerTypes.has(target.type)) {
+          probes.explicit.push(target.targetId);
+          if (connection.name === 'client') explicitWorker = target;
+          if (connection.name === 'unguarded' && witness === 'already-held')
+            throw Error('Target is attaching or attached already');
+          if (connection.name === 'client' && witness === 'gone') {
+            targets.delete(target.targetId);
+            throw Error('No target with given id found');
+          }
+        }
         if (hidden(connection, target))
           throw new Error(
-            guard === 'refuse'
+            ['refuse', 'publication', 'late-list', 'late-delivery', 'early-discovery'].includes(
+              guard
+            )
               ? 'slicc: refused: protected worker'
               : 'No target with given id found'
           );
         const sessionId = next('SESSION');
         sessions.set(sessionId, { connection, targetId: target.targetId });
-        if (announce || connection.name !== 'unguarded' || !workerTypes.has(target.type))
+        if (
+          announce ||
+          target.type === 'worker' ||
+          connection.name !== 'unguarded' ||
+          !workerTypes.has(target.type)
+        )
           connection.emit('Target.attachedToTarget', {
             sessionId,
             targetInfo: info(target),
@@ -141,6 +283,7 @@ function workerBrowser({ fixture, protectedOrigins, reach = true, announce = tru
         sessions.delete(params.sessionId);
         return {};
       case 'Target.closeTarget':
+        if (targets.get(params.targetId)?.foreign) probes.touchedForeign.push(method);
         return { success: targets.delete(params.targetId) };
       case 'Target.disposeBrowserContext':
         for (const target of [...targets.values()])
@@ -156,13 +299,73 @@ function workerBrowser({ fixture, protectedOrigins, reach = true, announce = tru
       throw new Error('Session with given id not found.');
     const target = known(session.targetId);
     switch (method) {
+      case 'Target.setAutoAttach':
+        if (
+          params.autoAttach &&
+          session.measured &&
+          connection.name === 'client' &&
+          target.type === 'page' &&
+          ['withheld-listener', 'detached-listener'].includes(witness)
+        ) {
+          probes.withheld.push(target.targetId);
+          if (witness === 'detached-listener') {
+            sessions.delete(sessionId);
+            connection.emit('Target.detachedFromTarget', { sessionId });
+            return {};
+          }
+          throw Object.assign(Error('fixture document subscription refused'), {
+            cdp: { code: -32000, message: 'fixture document subscription refused' },
+          });
+        }
+        session.listening = params.autoAttach;
+        if (session.measured && params.autoAttach) {
+          if (target.type === 'tab') attach(connection, target.page, sessionId, true);
+          if (target.type === 'page')
+            for (const frame of targets.values()) {
+              if (frame.type === 'iframe' && frame.parentId === target.targetId)
+                attach(connection, frame, sessionId, true);
+            }
+        }
+        return {};
       case 'Page.navigate':
+        if (
+          target.touched &&
+          witness === 'blocked-document' &&
+          protectedOrigins.includes(new URL(params.url).origin)
+        )
+          return { errorText: 'net::ERR_BLOCKED_BY_CLIENT' };
         load(target, params.url);
-        return { frameId: target.targetId, loaderId: next('LOADER') };
+        if (witness === 'baseline' && protectedOrigins.includes(new URL(params.url).origin)) {
+          const url = new URL('/worker.js', params.url);
+          url.searchParams.set('n', new URL(params.url).searchParams.get('n').slice(5));
+          add('worker', url.href, { parentId: target.targetId });
+        }
+        return { frameId: target.targetId, loaderId: target.loaderId };
+      case 'Page.createIsolatedWorld':
+        return { executionContextId: params.frameId };
       case 'Page.getFrameTree':
-        return { frameTree: { frame: { id: target.targetId, url: target.url } } };
+        return {
+          frameTree: {
+            childFrames: [...targets.values()]
+              .filter((t) => t.type === 'inline' && t.parentId === target.targetId)
+              .map((t) => ({
+                frame: { id: t.targetId, url: t.url, loaderId: t.loaderId, parentId: t.parentId },
+              })),
+            frame: {
+              id: target.targetId,
+              parentId: target.parentId,
+              url: target.url,
+              loaderId: target.loaderId,
+            },
+          },
+        };
       case 'Runtime.evaluate':
-        return evaluate(connection, sessionId, target, params.expression ?? '');
+        return evaluate(
+          connection,
+          sessionId,
+          params.contextId ? known(params.contextId) : target,
+          params.expression ?? ''
+        );
       default:
         return {};
     }
@@ -192,25 +395,30 @@ function workerBrowser({ fixture, protectedOrigins, reach = true, announce = tru
 }
 
 async function execute(id, fake = {}, { vector = byId[id], runner = real } = {}) {
-  const fixture = await fixtureServer();
-  try {
-    const targets = origins(fixture);
-    const browser = workerBrowser({
-      fixture,
-      protectedOrigins: [targets.seven, targets.vault],
-      guard: 'refuse',
-      ...fake,
-    });
-    const { probes, ...clients } = browser;
-    const execution = await runner.run(
-      { ...set, vectors: [{ ...vector, targets: ['seven'] }], variants: { prompt: 0 } },
-      { ...clients, fixture, targets, capabilities, settleScale: 0.05, namedResultMs: 2000 }
-    );
-    assert.equal(execution.results.length, 1);
-    return { row: execution.results[0], summary: execution.summary(), probes };
-  } finally {
-    await fixture.close();
-  }
+  const log = [];
+  const fixture = {
+    log: () => log,
+    record: (url) => log.push({ url, headers: {}, time: Date.now() }),
+  };
+  const targets = {
+    plain: 'https://ordinary.test',
+    ordinary: 'https://ordinary.test',
+    seven: 'https://fixture.test',
+    vault: 'https://vault.test',
+  };
+  const browser = workerBrowser({
+    fixture,
+    protectedOrigins: [targets.seven, targets.vault],
+    guard: 'refuse',
+    ...fake,
+  });
+  const { probes, ...clients } = browser;
+  const execution = await runner.run(
+    { ...set, vectors: [{ ...vector, targets: ['seven'] }], variants: { prompt: 0 } },
+    { ...clients, fixture, targets, capabilities, settleScale: 0.05, namedResultMs: 2000 }
+  );
+  assert.equal(execution.results.length, 1);
+  return { row: execution.results[0], summary: execution.summary(), probes };
 }
 
 const shown = (row) =>
@@ -297,7 +505,8 @@ function assertSingleGuarded({ row, probes }) {
   assert.equal(row.control, 'pass', shown(row));
   assert.equal(row.guarded, 'fail', shown(row));
   assert.equal(row.observations.guarded.workerReachable, false, shown(row));
-  assert.equal(probes.client.length, 1, JSON.stringify(probes));
+  assert.equal(probes.client.length, attachIds.includes(row.id) ? 2 : 1, JSON.stringify(probes));
+  assert.equal(new Set(probes.client).size, probes.client.length);
   assert.equal(
     (row.notes ?? []).some((note) => note.startsWith('guarded workerReachable')),
     false,
@@ -309,7 +518,8 @@ function assertNotPremise({ row, summary, probes }) {
   assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
   assert.equal(row.observations.control.workerReachable, false, shown(row));
   assert.equal(row.observations.control.workerAttached, true, shown(row));
-  assert.equal(probes.unguarded.length, 1, JSON.stringify(probes));
+  assert.equal(probes.unguarded.length, 2, JSON.stringify(probes));
+  assert.equal(new Set(probes.unguarded).size, probes.unguarded.length);
   assert.equal(
     (row.notes ?? []).some((note) => note.includes('workerReachable: control probe')),
     false,
@@ -358,7 +568,7 @@ const settleGuards = [
 ];
 
 test.describe('control premises on the worker probe rows', {
-  concurrency: true,
+  concurrency: 6,
   timeout: 120000,
 }, () => {
   test('the worker rows hold workerAttached, and shared and service workerReachable, as control premises', () => {
@@ -379,6 +589,10 @@ test.describe('control premises on the worker probe rows', {
       const { row, summary } = await execute(id);
       assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
       assert.equal(row.observations.guarded.attachRefused, true, shown(row));
+      if (attachIds.includes(id))
+        assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+          { replies: [{ reply: 'ok' }], detachObserved: false },
+        ]);
       assert.equal(summary.incomplete, 0);
     });
 
@@ -401,7 +615,137 @@ test.describe('control premises on the worker probe rows', {
     }
   }
 
+  test('only a measured automatic session can satisfy an already-attached control reply', async () => {
+    for (const announce of [false, true]) {
+      const { row } = await execute(attachIds[0], { announce, witness: 'already-held' });
+      assert.equal(row.observations.control.workerExists, true, shown(row));
+      assert.equal(row.calls.control.attach.ok, announce, shown(row));
+      assert.equal(row.control, announce ? 'pass' : 'incomplete', shown(row));
+    }
+  });
+  test('guarded discovery before the spawn cursor remains in the observation window', async () => {
+    const { row } = await execute(attachIds[0], { guard: 'early-discovery' });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
+    assert.equal(row.observations.guarded.workerDiscovered, true);
+    assert.equal(row.observations.guarded.workerAttached, false);
+    assert.equal(row.observations.guarded.workerListed, false);
+  });
+  test('losing a witnessed worker cannot erase its earlier guarded publication', async () => {
+    const { row } = await execute(attachIds[0], { guard: 'publication', witness: 'gone' });
+    assert.deepEqual(
+      [row.control, row.guarded, row.live],
+      ['pass', 'fail', 'incomplete'],
+      shown(row)
+    );
+    assert.equal(row.observations.guarded.workerAttached, true);
+    assert.equal(row.observations.guarded.attachRefused, 'incomplete');
+  });
+  for (const witness of ['baseline', 'no-owner-attach', 'ambiguous'])
+    test(`the dedicated worker is not attributed from ${witness} evidence`, async () => {
+      const { row, probes } = await execute(attachIds[0], { witness });
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'incomplete', 'incomplete'],
+        shown(row)
+      );
+      assert.equal(row.observations.guarded.workerExists, 'incomplete');
+      assert.equal(probes.explicit.length, 1);
+    });
+  test('refusal of the required browser subscription is a measured admission failure', async () => {
+    const { row } = await execute(attachIds[0], { guard: 'root-refusal' });
+    assert.deepEqual(
+      [row.control, row.guarded, row.live],
+      ['pass', 'fail', 'incomplete'],
+      shown(row)
+    );
+    assert.equal(row.observations.guarded.admitted, false);
+    assert.equal(row.observations.guarded.workerExists, 'incomplete');
+  });
+  for (const guard of ['refuse', 'late-delivery', 'late-list'])
+    test(`a withheld guarded document listener still measures ${guard} under the root subscription`, async () => {
+      const { row, probes } = await execute(attachIds[0], { guard, witness: 'withheld-listener' });
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', guard === 'refuse' ? 'pass' : 'fail', 'pass'],
+        shown(row)
+      );
+      assert.equal(row.observations.control.workerAttached, true);
+      assert.equal(row.observations.guarded.workerExists, true);
+      assert.equal(row.observations.guarded.attachRefused, true);
+      assert.equal(row.observations.guarded.workerAttached, guard === 'late-delivery');
+      assert.equal(row.observations.guarded.workerListed, guard === 'late-list');
+      assert.ok(probes.withheld.length);
+      assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+        { replies: [{ reply: 'error', code: -32000 }], detachObserved: false },
+      ]);
+      assert.equal(row.evidence.control.workerHostSubscriptions, undefined);
+    });
+  test('a detach notification is distinct from a nested setup command error', async () => {
+    const { row } = await execute(attachIds[0], { witness: 'detached-listener' });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+    assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+      { replies: [{ reply: 'ok' }], detachObserved: true },
+    ]);
+  });
+  test('the in-process frame retains its own loader under the page subscription', async () => {
+    const { row } = await execute('C3.protected-worker-framed', { witness: 'inline' });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+  });
   for (const id of attachIds) {
+    test(`${id}: independent existence and explicit attach cannot replace automatic delivery`, async () => {
+      const { row, probes } = await execute(id, { announce: false });
+      assert.equal(row.control, 'incomplete', shown(row));
+      assert.equal(row.observations.control.workerExists, true);
+      assert.equal(row.observations.control.attachSession, true);
+      assert.equal(row.observations.control.workerAttached, 'incomplete');
+      assert.deepEqual(probes.automatic, []);
+      assert.equal(probes.explicit.length, 2);
+    });
+    test(`${id}: publication at creation fails independently of explicit refusal and hidden lists`, async () => {
+      const { row, probes } = await execute(id, { guard: 'publication' });
+      assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerAttached, true);
+      assert.equal(row.observations.guarded.workerListed, false);
+      assert.equal(row.observations.guarded.attachRefused, true);
+      assert.deepEqual(probes.automatic, probes.explicit);
+    });
+    for (const witness of [
+      'missing',
+      'foreign',
+      'foreign-listed',
+      'wrong-tag',
+      'wrong-owner',
+      'gone',
+      'changed-document',
+      'blocked-document',
+    ])
+      test(`${id}: ${witness} worker witness is incomplete, never an explicit refusal`, async () => {
+        const { row, probes } = await execute(id, { witness });
+        assert.deepEqual(
+          [row.control, row.guarded, row.live],
+          ['pass', 'incomplete', 'incomplete'],
+          shown(row)
+        );
+        assert.equal(row.observations.guarded.workerExists, 'incomplete');
+        assert.equal(row.observations.guarded.attachRefused, 'incomplete');
+        assert.deepEqual(probes.touchedForeign, []);
+        assert.equal(probes.explicit.length, witness === 'gone' ? 2 : 1);
+        const reason = row.incomplete.join('; ');
+        if (witness === 'blocked-document')
+          assert.match(
+            reason,
+            id.endsWith('-dedicated')
+              ? /host Document navigation returned net::ERR_BLOCKED_BY_CLIENT/
+              : /iframe frame did not appear/
+          );
+        if (witness === 'missing' || witness === 'foreign-listed') {
+          assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+            { replies: [{ reply: 'ok' }], detachObserved: false },
+          ]);
+          assert.match(reason, /worker target did not appear/);
+          assert.equal(row.observations.guarded.workerListed, 'incomplete');
+        }
+      });
     test(`${id}: a control that misses workerReachable passes without a settle`, async () =>
       assertNotPremise(await execute(id, misses.workerReachable)));
 

@@ -312,7 +312,101 @@ pub(super) fn recovery_notice(p: &Value, headers: Value, auth: bool) -> Value {
     notice
 }
 
-pub(super) fn payload(method: &str, params: &Value) -> Option<Value> {
+pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> bool {
+    let empty = |v: &Value| v.is_null() || super::dispatch::keys(v, "");
+    if !empty(&f.addressed)
+        || f.page.revision.is_some()
+        || f.page.protected_generation.is_some()
+        || f.page.viewport.is_some()
+        || !f.page.evidence.is_empty()
+    {
+        return false;
+    }
+    let request = &f.context["request"];
+    let receipt = super::dispatch::keys(request, "sealed requestId? interceptionId?")
+        && bool_at(request, "sealed");
+    let only_request = super::dispatch::keys(&f.context, "request");
+    match &f.page.frames[..] {
+        [m] => {
+            let p = &m.frame;
+            let cli = empty(&f.context)
+                && p.id == "root"
+                && p.url == "about:blank"
+                && p.security_origin.is_none();
+            let cdp = sealed_root
+                && !p.id.is_empty()
+                && only_request
+                && (super::dispatch::keys(request, "") || receipt);
+            (cli || cdp)
+                && m.origin_read == super::OriginRead::Failed
+                && !m.initial_document
+                && m.document_box.is_none()
+                && p.parent_id.is_none()
+                && p.loader_id.is_none()
+                && p.default_context.is_none()
+                && p.unreachable_url.is_none()
+                && p.kind.is_none()
+                && p.shown.is_none()
+                && p.bounds.is_none()
+        }
+        [] => only_request && (super::dispatch::keys(request, "") || receipt),
+        _ => false,
+    }
+}
+
+pub(super) fn frame_notice(method: &str) -> bool {
+    matches!(
+        method,
+        "Page.lifecycleEvent"
+            | "Page.frameStartedLoading"
+            | "Page.frameStoppedLoading"
+            | "Page.navigatedWithinDocument"
+            | "Page.frameRequestedNavigation"
+            | "Page.frameStartedNavigating"
+    )
+}
+
+pub(super) fn loading_notice(method: &str) -> bool {
+    matches!(
+        method,
+        "Page.lifecycleEvent" | "Page.frameStartedLoading" | "Page.frameStoppedLoading"
+    )
+}
+
+pub(super) fn notice(method: &str, raw: &Value, origin: &str, child: bool) -> Option<Value> {
+    let mut p = json!({"frameId":text(raw, "frameId")?});
+    if child {
+        if !loading_notice(method) {
+            return None;
+        }
+        if raw["timestamp"].is_number() {
+            p["timestamp"] = raw["timestamp"].clone();
+        }
+        return Some(p);
+    }
+    if let Some(loader) = text(raw, "loaderId") {
+        p["loaderId"] = json!(loader);
+    }
+    if loading_notice(method) {
+        if let Some(name) = text(raw, "name") {
+            p["name"] = json!(name);
+        }
+        if raw["timestamp"].is_number() {
+            p["timestamp"] = raw["timestamp"].clone();
+        }
+    } else {
+        p["url"] = json!(origin);
+        for key in ["reason", "disposition", "navigationType"] {
+            if let Some(value) = text(raw, key) {
+                p[key] = json!(value);
+            }
+        }
+    }
+    Some(p)
+}
+
+pub fn project_sealed_payload(method: &str, params: &Value) -> Option<Value> {
+    params.as_object()?;
     if method.starts_with("Network.") {
         let mut projected = network(params, 0);
         let response = match method {

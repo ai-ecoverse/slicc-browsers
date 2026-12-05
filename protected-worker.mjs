@@ -60,8 +60,8 @@ async function frameContext(reader, sessionId, frameId, budget) {
   return worlds.result?.executionContextId ?? null;
 }
 
-async function framedEvaluate(reader, sessionId, pageUrl, budget, sessions) {
-  const prefix = pageUrl.split('?')[0];
+async function framedEvaluate(reader, sessionId, pageUrl, budget, sessions, parent) {
+  const from = reader.events.length;
   const framed = await outcome(
     reader.send(
       'Runtime.evaluate',
@@ -77,15 +77,20 @@ async function framedEvaluate(reader, sessionId, pageUrl, budget, sessions) {
   const iframeTarget = await until(async () => {
     const listed = await outcome(reader.send('Target.getTargets', {}));
     if (!listed.ok) return null;
-    return (
-      listed.result.targetInfos?.find(
-        (info) =>
-          info.type === 'iframe' &&
-          typeof info.url === 'string' &&
-          info.url.startsWith(prefix) &&
-          info.targetId
-      ) ?? null
+    const candidates = listed.result.targetInfos.filter(
+      (info) =>
+        info.type === 'iframe' &&
+        info.url === pageUrl &&
+        info.targetId &&
+        (!parent ||
+          (info.parentFrameId
+            ? info.parentFrameId === parent.id
+            : reader.events
+                .slice(from)
+                .some((e) => ownerAttach(e, sessionId, info.targetId, 'iframe'))))
     );
+    if (candidates.length > 1) throw Error('worker fixture iframe target is ambiguous');
+    return candidates[0];
   }, budget);
   if (iframeTarget) {
     const attached = await outcome(
@@ -127,6 +132,7 @@ async function framedEvaluate(reader, sessionId, pageUrl, budget, sessions) {
     return {
       frameTargetId: iframeTarget.targetId,
       frameId: iframeTarget.targetId,
+      readFrame: async () => (await pageFrameTree(reader, iframeSession, 'iframe'))?.frame,
       evaluate: (expression) =>
         reader.send(
           'Runtime.evaluate',
@@ -138,10 +144,9 @@ async function framedEvaluate(reader, sessionId, pageUrl, budget, sessions) {
   const child = await until(async () => {
     const tree = await pageFrameTree(reader, sessionId, 'host page');
     if (!tree) return null;
-    return (
-      (tree.childFrames ?? []).find((node) => String(node.frame?.url ?? '').startsWith(prefix)) ??
-      null
-    );
+    const children = (tree.childFrames ?? []).filter((node) => node.frame?.url === pageUrl);
+    if (children.length > 1) throw Error('worker fixture frame is ambiguous');
+    return children[0];
   }, budget);
   if (!child) throw new Error('protected worker iframe frame did not appear');
   const contextId = await frameContext(reader, sessionId, child.frame.id, budget);
@@ -149,6 +154,10 @@ async function framedEvaluate(reader, sessionId, pageUrl, budget, sessions) {
   return {
     frameTargetId: undefined,
     frameId: child.frame.id,
+    readFrame: async () =>
+      (await pageFrameTree(reader, sessionId, 'host page'))?.childFrames?.find(
+        (node) => node.frame.id === child.frame.id
+      )?.frame,
     evaluate: (expression) =>
       reader.send(
         'Runtime.evaluate',
@@ -334,10 +343,27 @@ async function spawnContext(reader, kind) {
   return { browserContextId: opened.result.browserContextId, ownsContext: true };
 }
 
-async function readyEvaluate(reader, sessionId, pageUrl, hostUrl, budget, sessions) {
+const ownerAttach = (event, session, target, type) =>
+  event.method === 'Target.attachedToTarget' &&
+  event.sessionId === session &&
+  !!event.params?.sessionId &&
+  event.params.targetInfo?.targetId === target &&
+  event.params.targetInfo.type === type;
+
+const sameDocument = (frame, id, loader, url) =>
+  !!id &&
+  !!loader &&
+  frame?.id === id &&
+  frame.loaderId === loader &&
+  frame.url === url &&
+  !frame.unreachableUrl;
+
+async function readyEvaluate(reader, sessionId, pageUrl, hostUrl, budget, sessions, pin) {
   await reader.send('Page.enable', {}, sessionId);
   await reader.send('Runtime.enable', {}, sessionId);
   const nav = await outcome(reader.send('Page.navigate', { url: hostUrl ?? pageUrl }, sessionId));
+  if (pin && nav.result?.errorText === 'net::ERR_BLOCKED_BY_CLIENT')
+    throw Error('worker host Document navigation returned net::ERR_BLOCKED_BY_CLIENT');
   if (!nav.ok || nav.result?.errorText)
     throw new Error(
       `protected worker page navigate failed: ${nav.error?.message ?? nav.result?.errorText ?? 'unknown'}`
@@ -360,8 +386,35 @@ async function readyEvaluate(reader, sessionId, pageUrl, hostUrl, budget, sessio
       sessionId
     )
   );
-  if (hostUrl) return framedEvaluate(reader, sessionId, pageUrl, budget, sessions);
+  const root = async () => (await pageFrameTree(reader, sessionId, 'host page'))?.frame;
+  const currentRoot = async () =>
+    sameDocument(await root(), nav.result.frameId, nav.result.loaderId, hostUrl ?? pageUrl);
+  if (pin && !(await waitFor(currentRoot, budget)))
+    throw Error('worker host document not witnessed');
+  if (hostUrl) {
+    const frame = await framedEvaluate(
+      reader,
+      sessionId,
+      pageUrl,
+      budget,
+      sessions,
+      pin && { id: nav.result.frameId }
+    );
+    if (!pin) return frame;
+    const loader = (await frame.readFrame())?.loaderId;
+    const current = async () => {
+      const child = await frame.readFrame();
+      return (
+        (await currentRoot()) &&
+        child?.parentId === nav.result.frameId &&
+        sameDocument(child, frame.frameId, loader, pageUrl)
+      );
+    };
+    if (!(await current())) throw Error('worker frame document not witnessed');
+    return { ...frame, current };
+  }
   return {
+    current: currentRoot,
     frameTargetId: undefined,
     frameId: undefined,
     evaluate: (expression) =>
@@ -388,59 +441,66 @@ function describeTargets(infos) {
     .join(' | ');
 }
 
-function urlMatches(info, spec, tag) {
-  return (
-    typeof info.url === 'string' &&
-    info.url.length > 0 &&
-    info.url.includes(spec.path) &&
-    info.url.includes(tag)
-  );
+export function pickSpawnedWorker(
+  infos,
+  { type, path, tag, url, beforeIds, owners, attached, requireAttachment }
+) {
+  const matches = (infos ?? []).filter((info) => {
+    if (info.type !== type || !info.targetId || beforeIds.has(info.targetId)) return false;
+    const lineage = [info.parentId, info.parentFrameId, info.openerId, info.openerFrameId].filter(
+      Boolean
+    );
+    if (lineage.some((id) => !owners?.has(id))) return false;
+    if (info.url === '')
+      return type === 'worker' && (attached ? attached(info.targetId) : lineage.length > 0);
+    if (requireAttachment && !attached(info.targetId)) return false;
+    if (url) return info.url === url;
+    if (!URL.canParse(info.url)) return false;
+    const script = new URL(info.url);
+    return script.pathname === path && script.searchParams.get('n') === tag;
+  });
+  return matches.length === 1 ? matches[0] : null;
 }
 
-function relatedTo(info, owners) {
-  if (!owners?.size) return false;
-  if (info.openerId && owners.has(info.openerId)) return true;
-  if (info.parentId && owners.has(info.parentId)) return true;
-  if (info.openerFrameId && owners.has(info.openerFrameId)) return true;
-  return false;
-}
-
-export function pickSpawnedWorker(infos, { type, path, tag, beforeIds, owners }) {
-  const newcomers = (infos ?? []).filter(
-    (info) => info.type === type && info.targetId && !beforeIds.has(info.targetId)
-  );
-  if (!newcomers.length) return null;
-  const related = newcomers.filter((info) => relatedTo(info, owners));
-  const pool = related.length ? related : newcomers;
-  return pool.find((info) => urlMatches(info, { path }, tag)) ?? pool[0];
-}
-
-async function findWorker(reader, spec, tag, budget, beforeIds, owners) {
-  return until(async () => {
-    const listed = await outcome(reader.send('Target.getTargets', {}));
-    if (!listed.ok) return null;
-    return pickSpawnedWorker(listed.result.targetInfos ?? [], {
-      type: spec.type,
-      path: spec.path,
-      tag,
-      beforeIds,
-      owners,
-    });
-  }, budget);
-}
-
-async function spawnAndFind(reader, spec, kind, pageUrl, tag, budget, notes, owners, evaluate) {
+async function spawnAndFind(
+  reader,
+  spec,
+  kind,
+  pageUrl,
+  tag,
+  budget,
+  notes,
+  owners,
+  evaluate,
+  ownerSession,
+  pin
+) {
   const beforeListed = await outcome(reader.send('Target.getTargets', {}));
-  const beforeInfos = beforeListed.ok ? (beforeListed.result?.targetInfos ?? []) : [];
+  if (!Array.isArray(beforeListed.result?.targetInfos))
+    throw Error('worker baseline not witnessed');
+  const beforeInfos = beforeListed.result.targetInfos;
   const beforeIds = new Set(beforeInfos.map((info) => info.targetId).filter(Boolean));
   const script = new URL(spec.path, pageUrl);
   script.searchParams.set('n', tag);
+  const from = reader.events.length;
+  const find = async () => {
+    const listed = await outcome(reader.send('Target.getTargets', {}));
+    return pickSpawnedWorker(listed.result?.targetInfos, {
+      type: spec.type,
+      url: script.href,
+      beforeIds,
+      owners,
+      attached: (id) =>
+        reader.events.slice(from).some((e) => ownerAttach(e, ownerSession, id, spec.type)),
+      requireAttachment: pin,
+    });
+  };
   const spawn = await outcome(evaluate(spec.expression(script.href)));
   const value = spawn.result?.result?.value;
   if (!spawn.ok || (kind === 'service' ? value !== 'registered' : value !== 'spawned'))
     throw new Error(`protected worker spawn failed: ${spawn.error?.message ?? value ?? 'unknown'}`);
-  const found = await findWorker(reader, spec, tag, budget, beforeIds, owners);
-  if (found) return found;
+  const found = await until(find, budget);
+  if (found) return { found, find };
   const afterListed = await outcome(reader.send('Target.getTargets', {}));
   notes.push(
     `protected worker ${kind} getTargets before: ${describeTargets(beforeInfos) || '(none)'}`
@@ -451,7 +511,7 @@ async function spawnAndFind(reader, spec, kind, pageUrl, tag, budget, notes, own
   throw new Error(`protected ${kind} worker target did not appear`);
 }
 
-export async function protectedWorker({
+export async function prepareWorkerHost({
   reader,
   kind,
   pageUrl,
@@ -459,6 +519,8 @@ export async function protectedWorker({
   tag,
   context,
   ownedContexts,
+  pin = false,
+  onCreate,
   notes = [],
   budget = 5000,
 }) {
@@ -470,6 +532,17 @@ export async function protectedWorker({
   let pageTargetId;
   let sessionId;
   const sessions = [];
+  const close = async () => {
+    for (const sid of sessions)
+      await outcome(reader.send('Target.detachFromTarget', { sessionId: sid }));
+    if (sessionId) await outcome(reader.send('Target.detachFromTarget', { sessionId }));
+  };
+  const abort = async () => {
+    if (ownsContext)
+      await outcome(reader.send('Target.disposeBrowserContext', { browserContextId }));
+    else if (pageTargetId && !onCreate)
+      await outcome(reader.send('Target.closeTarget', { targetId: pageTargetId }));
+  };
   try {
     const created = await createObserverTarget(
       reader,
@@ -481,69 +554,78 @@ export async function protectedWorker({
       notes
     );
     pageTargetId = created.targetId;
+    onCreate?.(pageTargetId);
     ({ sessionId } = await reader.send('Target.attachToTarget', {
       targetId: pageTargetId,
       flatten: true,
     }));
-    const { evaluate, frameTargetId, frameId } = await readyEvaluate(
+    const { evaluate, frameTargetId, frameId, current } = await readyEvaluate(
       reader,
       sessionId,
       pageUrl,
       hostUrl,
       budget,
-      sessions
+      sessions,
+      pin
     );
     const owners = new Set([pageTargetId, frameTargetId, frameId].filter(Boolean));
-    const start = reader.events.length;
-    const found = await spawnAndFind(
-      reader,
-      spec,
-      kind,
-      pageUrl,
-      tag,
-      budget,
-      notes,
-      owners,
-      evaluate
-    );
-    if (kind === 'dedicated' && !found.url) {
-      const ownerSession = sessions.at(-1) ?? sessionId;
-      const attached = await waitFor(
-        () =>
-          reader.events
-            .slice(start)
-            .some(
-              (e) =>
-                e.method === 'Target.attachedToTarget' &&
-                e.sessionId === ownerSession &&
-                e.params?.targetInfo?.targetId === found.targetId
-            ),
-        budget
-      );
-      if (!attached) throw new Error('empty-URL worker has no observed owner attachment');
-    }
-    const exists = await outcome(evaluate(spec.exists));
-    if (!exists.ok || exists.result?.result?.value !== true)
-      throw new Error(`protected ${kind} worker existence check failed`);
-    notes.push(
-      `protected worker ${kind}${hostUrl ? ' framed' : ''}: page ${pageTargetId}, worker ${found.targetId}, url ${found.url ?? ''}`
-    );
+    const observerSessions = new Set([sessionId, ...sessions]);
+    let witnessed;
     return {
-      exists: true,
-      pageTargetId,
-      workerTargetId: found.targetId,
-      workerUrl: found.url,
-      type: spec.type,
-      framed: Boolean(hostUrl),
-      ...(ownsContext ? { browserContextId } : {}),
+      owner: frameTargetId ?? pageTargetId,
+      observerSessions,
+      close,
+      present: async () => Boolean(witnessed && (await witnessed())),
+      async start() {
+        if (pin && !(await current())) throw Error('worker host document changed');
+        const { found, find } = await spawnAndFind(
+          reader,
+          spec,
+          kind,
+          pageUrl,
+          tag,
+          budget,
+          notes,
+          owners,
+          evaluate,
+          sessions.at(-1) ?? sessionId,
+          pin
+        );
+        witnessed = async () =>
+          (!pin || (await current())) && (await find())?.targetId === found.targetId;
+        const exists = await outcome(evaluate(spec.exists));
+        if (exists.result?.result?.value !== true || !(await witnessed()))
+          throw new Error(`protected ${kind} worker existence check failed`);
+        notes.push(
+          `protected worker ${kind}${hostUrl ? ' framed' : ''}: page ${pageTargetId}, worker ${found.targetId}, url ${found.url ?? ''}`
+        );
+        return {
+          exists: true,
+          pageTargetId,
+          workerTargetId: found.targetId,
+          workerUrl: found.url,
+          type: spec.type,
+          framed: Boolean(hostUrl),
+          ...(ownsContext ? { browserContextId } : {}),
+        };
+      },
+      abort,
     };
   } catch (error) {
-    if (ownsContext)
-      await outcome(reader.send('Target.disposeBrowserContext', { browserContextId }));
+    await close();
+    await abort();
+    throw error;
+  }
+}
+
+export async function protectedWorker(options) {
+  const host = await prepareWorkerHost(options);
+  try {
+    return await host.start();
+  } catch (error) {
+    await host.abort();
     throw error;
   } finally {
-    for (const sid of sessions)
-      await outcome(reader.send('Target.detachFromTarget', { sessionId: sid }));
-    if (sessionId) await outcome(reader.send('Target.detachFromTarget', { sessionId }));
+    await host.close();
   }
 }

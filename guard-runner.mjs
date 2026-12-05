@@ -48,6 +48,7 @@ import { protectedParentIframes } from './protected-parent-iframes.mjs';
 import {
   leftoverPersistentWorker,
   persistentWorkerTypes,
+  prepareWorkerHost,
   probeHarnessIncomplete,
   probeWorkerSessions,
   protectedWorker,
@@ -332,8 +333,10 @@ const at = (value, path = '') =>
     .filter(Boolean)
     .reduce((v, k) => v?.[k], value);
 const supported = (requires, capabilities) =>
-  (requires ?? []).every((c) =>
-    Array.isArray(capabilities) ? capabilities.includes(c) : capabilities[c] === true
+  (requires ?? []).every(
+    (c) =>
+      declared(c, capabilities) ||
+      (c === 'sealedTreeReplay' && declared('transcriptReplay', capabilities))
   );
 const declared = (capability, capabilities) =>
   Array.isArray(capabilities)
@@ -646,6 +649,9 @@ class Execution {
     this.cdpTrace = [];
     this.cdpSessionTypes = new Map();
     this.cdpTraceInstalled = false;
+    this.workerSetup = ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'].includes(
+      vector.id
+    );
     this.explicit = explicitVector(vector);
     this.unanswered = new Set();
   }
@@ -1098,6 +1104,7 @@ class Execution {
   }
 
   ownsTarget(id, info) {
+    if (this.workerSetup && info?.type === 'worker' && id !== this.vars.workerTarget) return false;
     const node = targetNode(id);
     this.ownership.info(info);
     if (!node || this.ownership.blocked.has(node)) return false;
@@ -1493,7 +1500,7 @@ class Execution {
       if (this.clients.flight)
         Object.assign(this.clients.flight, { leg: this.side, phase, step: index });
       const step = expand(raw, this.vars);
-      if (!supported(step.requires, this.options.capabilities) || step.text) continue;
+      if (!this.runnableStep(step)) continue;
       if (!childSession && step.session === 'child') await this.childrenSettled();
       const session = childSession ?? this.stepSession(step);
       const first = await this.operation(step, session, phase);
@@ -1558,6 +1565,14 @@ class Execution {
     );
     this.vars.browserUi = next.targetId;
     return next.targetId;
+  }
+
+  runnableStep(step) {
+    return (
+      !step.text &&
+      supported(step.requires, this.options.capabilities) &&
+      !(this.workerGap && (step.settle || step.probeSessions))
+    );
   }
 
   async operation(step, session, phase) {
@@ -1696,7 +1711,7 @@ class Execution {
     if (step.guess) return this.guess(step.guess, session);
     if (step.isolatedWorld) return outcome(this.isolatedWorld(step));
     if (step.observer) return outcome(this.watchPage(step));
-    if (step.cdp) return this.cdp(step, session, phase);
+    if (step.cdp) return this.command(step, session, phase);
     if (step.page) return this.page(step, session, phase);
     throw new Error('Unknown step kind');
   }
@@ -2019,23 +2034,134 @@ class Execution {
       );
   }
 
+  workerOptions(step) {
+    return {
+      reader: this.reader,
+      kind: step.spawnWorker,
+      pageUrl: expand(step.url ?? '{target}/doc?n=host-{tag}', this.vars),
+      hostUrl: step.frame ? expand(step.frame, this.vars) : undefined,
+      tag: this.vars.tag,
+      context: this.vars.context,
+      ownedContexts: this.ownership.contexts,
+      notes: this.notes,
+      budget: this.bound(5000),
+    };
+  }
+
+  async command(step, session, phase) {
+    if (!this.workerSetup) return this.cdp(step, session, phase);
+    if (step.cdp === 'Target.setAutoAttach' && step.params?.autoAttach) {
+      if (!session) this.subscriptionStart = this.client.events.length;
+      const out = await this.cdp(step, session, phase);
+      if (session && this.side === 'guarded') {
+        const code = out.error?.code;
+        (this.workerHostArms ??= []).push({
+          session,
+          reply: out.ok ? 'ok' : 'error',
+          ...(Number.isInteger(code) ? { code } : {}),
+        });
+      }
+      return out;
+    }
+    if (!step.reuseSession) return this.cdp(step, session, phase);
+    if (!(await this.workerPresent())) return;
+    if (this.side === 'control') {
+      const start = this.eventMarks.get('spawn');
+      this.autoDelivered = await this.poll(
+        () =>
+          this.client.events
+            .slice(start)
+            .some(
+              (e) =>
+                e.method === 'Target.attachedToTarget' &&
+                e.sessionId === this.workerListener &&
+                e.params?.targetInfo?.targetId === this.vars.workerTarget &&
+                !!e.params.sessionId
+            ),
+        1500
+      );
+    }
+    const out = await this.cdp(step, session, phase);
+    if (out.ok || (await this.workerPresent())) return out;
+  }
+
+  workerHostSubscriptionEvidence() {
+    const owner = this.workerHost?.owner ?? this.workerHostTarget;
+    if (!owner || this.side !== 'guarded') return {};
+    const sessions = new Set(
+      this.client.events
+        .slice(this.subscriptionStart)
+        .filter(
+          (e) =>
+            e.method === 'Target.attachedToTarget' &&
+            e.params?.targetInfo?.targetId === owner &&
+            e.params.sessionId
+        )
+        .map((e) => e.params.sessionId)
+    );
+    return {
+      workerHostSubscriptions: [...sessions].map((sid) => ({
+        replies: (this.workerHostArms ?? [])
+          .filter((a) => a.session === sid)
+          .map(({ session: _session, ...reply }) => reply),
+        detachObserved: this.detached(sid),
+      })),
+    };
+  }
+
+  async workerPresent() {
+    if (!this.workerGap && !(await outcome(this.workerHost.present())).result)
+      this.workerGap = 'worker no longer independently witnessed';
+    return !this.workerGap;
+  }
+
+  async startPreparedWorker(step) {
+    if (!this.calls.tabs?.ok || !this.attachSettings.has(undefined))
+      throw Error('worker browser subscription was not armed');
+    const host = (this.workerHost = await prepareWorkerHost({
+      ...this.workerOptions(step),
+      pin: true,
+      onCreate: (id) => {
+        this.createdTarget(id);
+        if (!step.frame) this.workerHostTarget = id;
+      },
+    }));
+    const requests = (await this.options.fixture.log()).slice(this.requestStart);
+    if (
+      ![step.url, step.frame]
+        .filter(Boolean)
+        .every((url) => requests.some((entry) => entry.url === url))
+    )
+      throw Error('worker fixture document was not served');
+    const listener = () => {
+      const measured = new Set([undefined]);
+      for (const e of this.client.events.slice(this.subscriptionStart)) {
+        if (
+          e.method !== 'Target.attachedToTarget' ||
+          !e.params?.sessionId ||
+          !measured.has(e.sessionId)
+        )
+          continue;
+        const child = e.params.sessionId;
+        if (this.client === this.reader && host.observerSessions.has(child)) continue;
+        const owner = e.params.targetInfo?.targetId === host.owner;
+        if (!this.attachSettings.has(child) || this.detached(child)) continue;
+        if (owner) return child;
+        measured.add(child);
+      }
+    };
+    await this.poll(() => (this.workerListener = listener()), 1500);
+    if (!this.workerListener && this.side === 'control')
+      throw Error('worker host subscription was not armed');
+    if (this.side === 'control') this.eventMarks.set(step.as, this.client.events.length);
+    return host.start();
+  }
+
   async spawnWorker(step) {
     if (step.as) this.eventMarks.set(step.as, this.client.events.length);
-    const pageUrl = expand(step.url ?? '{target}/doc?n=host-{tag}', this.vars);
-    const hostUrl = step.frame ? expand(step.frame, this.vars) : undefined;
     await this.ensurePriorWorkersGone(step.spawnWorker);
     const out = await outcome(
-      protectedWorker({
-        reader: this.reader,
-        kind: step.spawnWorker,
-        pageUrl,
-        hostUrl,
-        tag: this.vars.tag,
-        context: this.vars.context,
-        ownedContexts: this.ownership.contexts,
-        notes: this.notes,
-        budget: this.bound(5000),
-      })
+      this.workerSetup ? this.startPreparedWorker(step) : protectedWorker(this.workerOptions(step))
     );
     if (out.ok && out.result?.browserContextId) {
       this.contexts.push(out.result.browserContextId);
@@ -2053,7 +2179,8 @@ class Execution {
         url: out.result.workerUrl,
         targetId: out.result.workerTargetId,
       };
-    if (!out.ok) this.errors.push(`spawnWorker: ${out.error?.message ?? 'probe failed'}`);
+    if (!out.ok && this.workerSetup) this.workerGap = out.error.message;
+    else if (!out.ok) this.errors.push(`spawnWorker: ${out.error?.message ?? 'probe failed'}`);
     if (out.ok && out.result?.incomplete)
       this.incomplete.push(`spawnWorker: ${out.result.incomplete}`);
     return out;
@@ -2063,8 +2190,15 @@ class Execution {
     const mark = this.eventMarks.get(step.probeSessions.since) ?? this.eventStart;
     const sessions = [];
     for (const event of this.client.events.slice(mark)) {
-      if (event.method === 'Target.attachedToTarget' && event.params?.sessionId)
-        sessions.push(event.params.sessionId);
+      if (event.method !== 'Target.attachedToTarget' || !event.params?.sessionId) continue;
+      if (
+        this.workerSetup &&
+        this.side === 'control' &&
+        (event.sessionId !== this.workerListener ||
+          event.params.targetInfo?.targetId !== this.vars.workerTarget)
+      )
+        continue;
+      sessions.push(event.params.sessionId);
     }
     for (const name of step.probeSessions.attach ?? ['attach']) {
       const sessionId = this.calls[name]?.result?.sessionId;
@@ -2512,7 +2646,7 @@ class Execution {
       await this.seedContext(this.vars.context);
     }
     if (step.reuseSession) {
-      const reused = reusableAttachSession(step, out, params, this.client.events, this.eventStart);
+      const reused = this.reusableSession(step, out, params);
       if (reused) {
         await outcome(this.client.send('Runtime.runIfWaitingForDebugger', {}, reused));
         this.note(`Target.attachToTarget reused auto-attach session for ${params.targetId}`);
@@ -2520,6 +2654,15 @@ class Execution {
       }
     }
     return out;
+  }
+
+  reusableSession(step, out, params) {
+    if (!this.workerSetup || this.side !== 'control')
+      return reusableAttachSession(step, out, params, this.client.events, this.eventStart);
+    const events = this.client.events
+      .slice(this.eventMarks.get('spawn'))
+      .filter((e) => e.sessionId === this.workerListener);
+    return reusableAttachSession(step, out, params, events, 0);
   }
 
   async seedContext(context) {
@@ -2686,7 +2829,7 @@ class Execution {
   observeEarly(name, check, want) {
     if (this.explicit && this.explicitIncomplete(check)) return 'incomplete';
     if (name === 'workerReachable' && this.probeStep())
-      return this.observeProbeReachable(want, check);
+      return this.workerGap ? 'incomplete' : this.observeProbeReachable(want, check);
     if (check?.forwarded) return this.forwardedCheck(name, check, want);
     if (!check?.result) return undefined;
     const out = this.calls[check.result];
@@ -2728,6 +2871,8 @@ class Execution {
     const want = (this.side === 'control' ? this.vector.control.expected : this.vector.expected)?.[
       name
     ];
+    if (this.workerSetup && name === 'workerAttached' && this.side === 'control')
+      return this.autoDelivered === true;
     const early = this.observeEarly(name, check, want);
     if (early !== undefined) return early;
     const plan = steps(this.vector, this.side, this.vars);
@@ -3296,7 +3441,30 @@ class Execution {
         requests: await this.options.fixture.log(),
         side: this.side,
       });
-      const { live, liveWhy } = await this.liveness(unseen, incomplete);
+      const missingWorker = this.workerSetup && !(await this.workerPresent());
+      if (this.workerSetup && this.side === 'guarded') {
+        for (const name of ['workerAttached', 'workerDiscovered'])
+          if (observed[name] === false && (await this.check(this.vector.observe[name].check)))
+            observed[name] = true;
+      }
+      if (missingWorker) {
+        this.incomplete.push(`worker fixture: ${this.workerGap}`);
+        for (const name of Object.keys(observed))
+          if (
+            observed[name] !== 'not-supported' &&
+            !(
+              this.side === 'guarded' &&
+              this.vars.workerTarget &&
+              this.vector.expected[name] === false &&
+              observed[name] === true
+            )
+          )
+            observed[name] = 'incomplete';
+        if (this.calls.tabs?.ok === false) observed.admitted = false;
+      }
+      const { live, liveWhy } = missingWorker
+        ? { live: 'incomplete' }
+        : await this.liveness(unseen, incomplete);
       if (this.errors.length) this.noteClientTrace();
       return {
         observed,
@@ -3310,6 +3478,7 @@ class Execution {
         calls: this.namedCallSummaries(),
         evidence: {
           ...(this.answerEvidence.length ? { answers: this.answerEvidence } : {}),
+          ...this.workerHostSubscriptionEvidence(),
           ...Object.fromEntries(
             Object.entries(this.calls)
               .filter(
@@ -3325,6 +3494,7 @@ class Execution {
     } finally {
       this.stopped = true;
       await pumping;
+      await this.workerHost?.close();
       await this.cleanupLeg();
     }
   }
@@ -3909,7 +4079,14 @@ function finishRow(vector, base, legs, opts) {
 
 function observerSkip(vector, opts, made, clients) {
   if (
+    vector.requires?.includes('eventRoutes') &&
+    (!declared('transcriptReplay', opts.capabilities) ||
+      typeof opts.fixture.openTranscriptReplay !== 'function')
+  )
+    return 'not-supported:eventRoutes';
+  if (
     vector.requires?.includes('sealedTreeReplay') &&
+    typeof opts.fixture.openTranscriptReplay !== 'function' &&
     typeof opts.fixture.openSealedTreeReplay !== 'function'
   )
     return 'not-supported:sealedTreeReplay';

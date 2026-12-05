@@ -100,7 +100,11 @@ impl Proof<'_, '_> {
 
     pub fn realm(&self) -> bool {
         let r = &self.facts["realm"];
-        let Some(p) = self.owner(r) else { return false };
+        self.owner(r).is_some_and(|p| self.realm_in(p, false))
+    }
+
+    pub(super) fn realm_in(&self, p: &Placed<'_>, require_document: bool) -> bool {
+        let r = &self.facts["realm"];
         let Some(origin) = r["origin"].as_str() else {
             return false;
         };
@@ -117,6 +121,7 @@ impl Proof<'_, '_> {
                 .iter()
                 .all(|k| same(r, v, k))
         };
+        let known_origin = p.class.origin.is_some() || !require_document;
         match r["isDefault"].as_bool() {
             Some(true) => {
                 let data_realm = matches!(origin, "null" | "://")
@@ -124,12 +129,15 @@ impl Proof<'_, '_> {
                         .url
                         .split_once(':')
                         .is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("data"));
-                (!opaque || data_realm || (p.facts.url == "about:blank" && receipt("ownedBlank")))
-                    && (opaque
-                        || p.class.origin.is_none()
-                        || self.engine.url_class(origin).origin == p.class.origin)
+                if opaque {
+                    data_realm || (p.facts.url == "about:blank" && receipt("ownedBlank"))
+                } else {
+                    known_origin
+                        && (p.class.origin.is_none()
+                            || self.engine.url_class(origin).origin == p.class.origin)
+                }
             }
-            Some(false) => receipt("confinedWorld"),
+            Some(false) => known_origin && receipt("confinedWorld"),
             None => false,
         }
     }

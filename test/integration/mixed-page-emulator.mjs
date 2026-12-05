@@ -13,7 +13,7 @@ import {
   resourceOwner,
   verifiedResource,
 } from './failed-child-placement.mjs';
-import { publicReplies } from './failed-child-publication.mjs';
+import { objectProducer, pairedFiles, publicReplies } from './failed-child-publication.mjs';
 import { auditDecision } from './failed-child-root-trace.mjs';
 import { realmFence, sessionReceipts } from './failed-child-session.mjs';
 
@@ -97,8 +97,16 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     return {
       command: async (m, p, s, forward) => {
         if (
-          active() &&
-          (m === 'Target.attachToTarget' || !options.sealedChildren.has(sessions.get(s)))
+          pairedFiles(m, p) ||
+          (objectProducer(m) &&
+            !p.returnByValue &&
+            sessions.has(s) &&
+            !options.sealedChildren.has(sessions.get(s)) &&
+            browser.client.events?.some(
+              (ev) => ev.sessionId === s && ev.method === 'Runtime.executionContextCreated'
+            )) ||
+          (active() &&
+            (m === 'Target.attachToTarget' || !options.sealedChildren.has(sessions.get(s))))
         )
           return scoped().command(m, p, s, forward);
         const epoch = JSON.stringify(options.originReads.generation(sessions.get(s)));
@@ -181,7 +189,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     needNodes = false,
     routeMethod,
     filePair,
-    readOnly = false
+    readOnly = false,
+    measureObject = false
   ) {
     if (routeMethod) options.stockRouteAudit?.(routeMethod, session, 'observer-attach');
     const targetId = required(sessions.get(session)),
@@ -396,7 +405,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         visual,
         startGeneration,
       };
-      if (needNodes && failedChild)
+      if (needNodes && (failedChild || filePair || measureObject))
         await handles.measureNodes(stamp, filePair, session, () =>
           send('DOM.getDocument', { depth: -1, pierce: true }, privateSession)
         );
@@ -457,7 +466,9 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     }
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
+    const filePair = pairedFiles(method, p) ? p : undefined;
     if (!session || !sessions.has(session)) {
+      if (filePair) throw Error(e.refusal('session.changed'));
       if (!intent) return forward();
       const parentTarget = sessions.get(session),
         prior = (
@@ -512,7 +523,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         intent
       );
     }
-    const guarded = !!intent || guardedRoutes(options);
+    const guarded = !!filePair || !!intent || guardedRoutes(options);
     const document =
       guarded &&
       [
@@ -555,12 +566,6 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       guarded &&
       (method.startsWith('DOM.') ||
         ['Runtime.callFunctionOn', 'Runtime.getProperties', 'Runtime.evaluate'].includes(method));
-    const filePair =
-      method === 'DOM.setFileInputFiles' &&
-      p.objectId !== undefined &&
-      p.backendNodeId !== undefined
-        ? p
-        : undefined;
     const identity = attachmentFence(browser.client, sessions, session),
       cursor = browser.client.events?.length ?? 0;
     const before = await observe(session, measure, needNodes, method, filePair);
@@ -625,13 +630,13 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         before.addressed.resource = resourceOwner(browser.client.events, session, p, before);
       if (
         filePair &&
-        (before.epoch !== (epochs.get(session) ?? 0) ||
+        (before.changedDuringMeasurement ||
+          before.epoch !== (epochs.get(session) ?? 0) ||
           before.startGeneration !== generation(session) ||
           sessions.get(session) !== before.targetId)
       )
         throw Error(e.refusal('session.changed'));
-      const slot =
-        filePair && before.failedChild ? (before.inputCurrent ?? (() => false)) : undefined;
+      const slot = filePair && before.inputCurrent;
       const realmLive = realmFence(
         browser.client,
         session,
@@ -639,18 +644,14 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         before.addressed.realm,
         cursor
       );
-      if (slot && (!identity() || !slot() || !realmLive()))
+      if (filePair && (!identity() || !slot?.() || !realmLive()))
         throw Error(e.refusal('session.changed'));
       const admission = e.command({ method, params: p, ...before });
       auditDecision(options.failedChildAudit, 'dispatch', method, p, before, admission);
       if (admission.action === 'refuse')
         options.stockRouteAudit?.(method, session, 'admission-refused');
       reject(admission);
-      const provisional = [
-        'Runtime.evaluate',
-        'Runtime.callFunctionOn',
-        'DOM.resolveNode',
-      ].includes(method);
+      const provisional = objectProducer(method);
       if (
         provisional &&
         (!identity() ||
@@ -659,8 +660,18 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       )
         throw Error(e.refusal('session.changed'));
       const producer = provisional ? handles.producer(session, before.placementKey) : undefined;
+      if (filePair) p = structuredClone(p);
       const result = await forward(p);
-      const after = await observe(session, measure, needNodes, undefined, filePair);
+      const object = method === 'DOM.resolveNode' ? result?.object : result?.result;
+      const after = await observe(
+        session,
+        measure,
+        needNodes,
+        undefined,
+        filePair,
+        false,
+        provisional && object?.subtype === 'node'
+      );
       await handles.bind(after, method, p, session);
       if (filePair)
         after.addressed.dispatchedFileInputReceiver = before.addressed.fileInputReceiver;
@@ -782,7 +793,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       reject(filtered);
       const remote = (v) => (method === 'DOM.resolveNode' ? v.object : v.result);
       if (
-        slot ||
+        filePair ||
         publish ||
         (provisional && after.failedChild && remote(filtered.result)?.objectId)
       ) {
@@ -808,7 +819,15 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           const deadline = performance.now() + 1500,
             changes = browser.client.events?.length ?? 0;
           const end = await bounded(deadline, () =>
-            observe(session, measure, needNodes, undefined, slot ? params : undefined, true)
+            observe(
+              session,
+              measure,
+              needNodes,
+              undefined,
+              filePair ? params : undefined,
+              true,
+              publish?.stored.subtype === 'node'
+            )
           );
           await bounded(deadline, () => handles.bind(end, method, params, session));
           if (slot) end.addressed.dispatchedFileInputReceiver = dispatched;
@@ -838,8 +857,11 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           if (
             end.page.revision !== before.page.revision ||
             end.changedDuringMeasurement ||
-            end.addressed.realm?.id !== realm.id ||
-            end.addressed.realm?.uniqueId !== realm.uniqueId ||
+            (filePair &&
+              (!end.inputCurrent?.() ||
+                end.addressed.fileInputReceiver?.uniqueId !== dispatched?.uniqueId)) ||
+            end.addressed.realm?.id !== realm?.id ||
+            end.addressed.realm?.uniqueId !== realm?.uniqueId ||
             !live()
           )
             refuse();
@@ -855,7 +877,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           return () => {
             if (
               !live() ||
-              ((slot || publish?.stored.subtype === 'node') &&
+              ((filePair || publish?.stored.subtype === 'node') &&
                 (browser.client.events ?? [])
                   .slice(changes)
                   .some(

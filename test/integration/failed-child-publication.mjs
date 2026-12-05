@@ -1,8 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-const guarded = (m, p) =>
-  ['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(m) ||
-  (m === 'DOM.setFileInputFiles' && p?.objectId !== undefined && p?.backendNodeId !== undefined);
+export const pairedFiles = (m, p) =>
+  m === 'DOM.setFileInputFiles' && p?.objectId !== undefined && p?.backendNodeId !== undefined;
+export const objectProducer = (m) =>
+  ['Runtime.evaluate', 'Runtime.callFunctionOn', 'DOM.resolveNode'].includes(m);
+const guarded = (m, p) => objectProducer(m) || pairedFiles(m, p);
 export function publicReplies() {
   const storage = new AsyncLocalStorage();
   const owns = (method, session) => {

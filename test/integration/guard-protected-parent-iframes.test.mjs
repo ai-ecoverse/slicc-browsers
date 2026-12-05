@@ -592,9 +592,16 @@ for (const name of ['refuseIframeReads', 'overblockOrdinaryFrames', 'ancestorRul
   });
 }
 
-for (const workerRules of [false, true])
+for (const [workerRules, originReadFault] of [
+  [false, false],
+  [false, true],
+  [true, false],
+  [true, true],
+])
   test('public file acknowledgment and object publication use the final realm, worker rules=' +
-    workerRules, { timeout: 10000 }, async () => {
+    workerRules +
+    ', armed=' +
+    originReadFault, { timeout: 10000 }, async () => {
     const b = nestedFake({ rootLoader: 'L', srcdocTarget: false }),
       reader = b.unguarded,
       actor = b.client,
@@ -627,6 +634,8 @@ for (const workerRules of [false, true])
         : rs(m, ...args);
     let writes = 0,
       changedNode = false,
+      failedGeneration = 0,
+      failed = true,
       duringDescribe,
       hold;
     const remote = { type: 'object', subtype: 'node', objectId: 'file-fixture' };
@@ -647,12 +656,13 @@ for (const workerRules of [false, true])
     const guard = emulatedGuard(
       {
         ...b,
+        failedChildGeneration: () => failedGeneration,
         originReadFor: (f) =>
-          f.id === child.id && f.loaderId === child.loaderId ? 'failed' : undefined,
+          failed && f.id === child.id && f.loaderId === child.loaderId ? 'failed' : undefined,
       },
       {
         protectedOrigins: catalog.protectedOrigins,
-        originReadFault: true,
+        originReadFault,
         workerRules,
         replyLatency: (m) => {
           if (hold?.method === m && !hold.seen) {
@@ -754,12 +764,29 @@ for (const workerRules of [false, true])
       duringDescribe = undefined;
       await assert.rejects(upload(), /slicc: refused/);
       assert.equal(writes, 4);
+      failed = false;
+      failedGeneration++;
+      assert.deepEqual(await evaluate(), { result: remote });
+      assert.deepEqual(await upload(), {});
+      assert.equal(writes, 5);
+      const ordinaryStart = guard.client.messages.length,
+        newlyFailed = await held('DOM.setFileInputFiles', upload);
+      failed = true;
+      failedGeneration++;
+      newlyFailed.release();
+      await assert.rejects(newlyFailed.result, /slicc: refused/);
+      assert.equal(writes, 6);
+      assert.ok(
+        !guard.client.messages
+          .slice(ordinaryStart)
+          .some((line) => Object.hasOwn(JSON.parse(line), 'result'))
+      );
       assert.deepEqual(await evaluate(), { result: remote });
       const detached = await held('DOM.setFileInputFiles', upload);
       ev('Target.detachedFromTarget', { sessionId: s });
       detached.release();
       await assert.rejects(detached.result, /slicc: refused/);
-      assert.equal(writes, 5);
+      assert.equal(writes, 7);
     } finally {
       hold?.gate.resolve();
       await guard.stop();

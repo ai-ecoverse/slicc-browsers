@@ -1,0 +1,12 @@
+{
+  "method": "Page.captureScreenshot",
+  "params": {},
+  "page": {
+    "frames": [
+      { "id": "root", "targetId": "page", "loaderId": "load", "url": "https://example.test/" }
+    ],
+    "revision": "r"
+  },
+  "observed": { "revision": "r", "mixed": false, "failedChild": true },
+  "result": { "data": "fixture" }
+}

@@ -1,4 +1,4 @@
-use super::page::{MeasuredPage, Partition};
+use super::page::{MappedPage, Partition};
 use super::{Engine, Role, UrlClass};
 use serde::{Deserialize, Serialize};
 
@@ -38,7 +38,7 @@ const fn rank(class: &UrlClass) -> u8 {
 impl Engine {
     pub(super) fn apply_evidence(
         &self,
-        page: &MeasuredPage,
+        page: &MappedPage,
         view: &mut Partition<'_>,
     ) -> Result<(), String> {
         let high_water = page.protected_generation.unwrap_or_default();
@@ -58,6 +58,7 @@ impl Engine {
             } else if loader != fact.loader_id {
                 continue;
             }
+            let was_failed = std::mem::take(&mut p.failed_child);
             let known = UrlClass {
                 protected: true,
                 role: Role::Unparseable,
@@ -69,7 +70,7 @@ impl Engine {
                 .map(|o| self.url_class(o))
                 .filter(|c| c.protected)
                 .unwrap_or(known);
-            if rank(&c) > rank(&p.class) {
+            if was_failed || rank(&c) > rank(&p.class) {
                 p.class.class = c;
                 p.foreign_extension = !p.class.sealed
                     && p.class

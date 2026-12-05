@@ -1,8 +1,43 @@
 import { once } from 'node:events';
 import { chromium } from 'playwright-core';
 import { WebSocket, WebSocketServer } from 'ws';
+import { noteRootDelivery } from './failed-child-root-trace.mjs';
+import { publishedStockPage } from './stock-page-selection.mjs';
 
-export async function connectPlaywright({ client, targetId }) {
+export async function matchStockPage(page, targetId, stage) {
+  const step = async (work, fail) => {
+    try {
+      return await work();
+    } catch (error) {
+      stage?.(fail);
+      throw error;
+    }
+  };
+  stage?.('candidate');
+  const session = await step(() => page.context().newCDPSession(page), 'extra-session-failed');
+  stage?.('extra-session');
+  try {
+    const { targetInfo } = await step(
+      () => session.send('Target.getTargetInfo'),
+      'target-info-failed'
+    );
+    const ok = targetInfo.targetId === targetId;
+    stage?.(ok ? 'target-info-matched' : 'target-info-other');
+    return ok;
+  } finally {
+    await step(() => session.detach(), 'extra-detach-failed');
+    stage?.('extra-detached');
+  }
+}
+export async function connectPlaywright({
+  client,
+  targetId,
+  rootContextDelivered,
+  rootSelection,
+  fixturePage,
+  pagePremise,
+}) {
+  const evidence = fixturePage ? publishedStockPage(targetId, fixturePage) : undefined;
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   await once(server, 'listening');
   let peer,
@@ -13,8 +48,12 @@ export async function connectPlaywright({ client, targetId }) {
   const errors = [],
     refused = new Set();
   const flush = () => {
-    while (peer?.readyState === WebSocket.OPEN && cursor < client.events.length)
-      peer.send(JSON.stringify(client.events[cursor++]));
+    while (peer?.readyState === WebSocket.OPEN && cursor < client.events.length) {
+      const ev = client.events[cursor++];
+      peer.send(JSON.stringify(ev));
+      evidence?.event(ev);
+      noteRootDelivery(rootContextDelivered, ev);
+    }
   };
   server.on('connection', (ws) => {
     if (peer) {
@@ -27,7 +66,11 @@ export async function connectPlaywright({ client, targetId }) {
       const { id, method, params, sessionId } = JSON.parse(bytes.toString());
       let packet;
       try {
-        packet = { result: await client.send(method, params ?? {}, sessionId) };
+        const receipt = evidence?.request(method, params ?? {}, sessionId);
+        const result = await client.send(method, params ?? {}, sessionId);
+        flush();
+        receipt?.(result);
+        packet = { result };
       } catch (e) {
         refused.add(method);
         packet = { error: { code: e.cdp?.code ?? -32000, message: e.message } };
@@ -50,37 +93,41 @@ export async function connectPlaywright({ client, targetId }) {
     }
   };
   try {
+    rootSelection?.('opening-browser');
     browser = await chromium.connectOverCDP(`ws://127.0.0.1:${server.address().port}`, {
       noDefaults: true,
       timeout: 15000,
     });
-    const match = async (page) => {
-      const session = await page.context().newCDPSession(page);
-      try {
-        return (await session.send('Target.getTargetInfo')).targetInfo.targetId === targetId;
-      } finally {
-        await session.detach();
-      }
-    };
+    rootSelection?.('browser-connected');
+    if (evidence) {
+      rootSelection?.('checking-published-page');
+      const selected = await evidence.wait(browser, pagePremise, (s) =>
+        client.send('Page.getFrameTree', {}, s)
+      );
+      rootSelection?.('published-page-selected');
+      return { ...selected, close, clean: async () => !errors.length };
+    }
     const contexts = browser.contexts();
     const selected = Promise.withResolvers();
     const candidate = (page) =>
-      match(page).then(
+      matchStockPage(page, targetId, rootSelection).then(
         (ok) => {
-          if (ok) selected.resolve(page);
+          if (ok) {
+            rootSelection?.('target-selected');
+            selected.resolve(page);
+          }
         },
         () => {}
       );
-    const deadline = setTimeout(
-      () =>
-        selected.reject(
-          Error(
-            'stock Playwright did not attach the selected fixture page; refused methods: ' +
-              [...refused].join(', ')
-          )
-        ),
-      8000
-    );
+    const deadline = setTimeout(() => {
+      rootSelection?.('candidate-deadline');
+      selected.reject(
+        Error(
+          'stock Playwright did not attach the selected fixture page; refused methods: ' +
+            [...refused].join(', ')
+        )
+      );
+    }, 8000);
     try {
       for (const context of contexts) {
         context.on('page', candidate);

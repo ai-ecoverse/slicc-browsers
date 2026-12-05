@@ -1,4 +1,4 @@
-use super::page::{MeasuredPage, Partition, Placed};
+use super::page::{MappedPage, MeasuredPage, Partition, Placed};
 use super::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -7,14 +7,28 @@ pub(super) const COMMANDS: &str = include_str!("command.table");
 pub(super) const EVENTS: &str = include_str!("event.table");
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct DispatchFacts {
+pub struct DispatchEnvelope<P> {
     pub method: String,
     pub params: Value,
-    pub page: MeasuredPage,
+    pub page: P,
     #[serde(default)]
     pub addressed: Value,
     #[serde(default)]
     pub context: Value,
+}
+
+pub type DispatchFacts = DispatchEnvelope<MeasuredPage>;
+pub type MappedDispatchFacts = DispatchEnvelope<MappedPage>;
+impl From<DispatchFacts> for MappedDispatchFacts {
+    fn from(f: DispatchFacts) -> Self {
+        Self {
+            method: f.method,
+            params: f.params,
+            page: f.page.into(),
+            addressed: f.addressed,
+            context: f.context,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -89,8 +103,23 @@ impl Proof<'_, '_> {
         (same(self.facts, v, "sessionId")
             && same(self.facts, v, "revision")
             && !p.class.protected
+            && !self.page.below_failed_child(p)
+            && (!self.page.failed_child_present() || self.page.ordinary_path(p))
             && text(v, "loaderId").is_some_and(|l| Some(l) == p.facts.loader_id.as_deref()))
         .then_some(p)
+    }
+
+    pub(super) fn root_evaluation(&self, method: &str, p: &Value) -> bool {
+        self.page.failed_child_present()
+            && !self.page.root_sealed()
+            && method == "Runtime.evaluate"
+            && self.current()
+            && self.root()
+            && self.facts["level"] == "page"
+            && p["expression"].is_string()
+            && ["contextId", "uniqueContextId", "objectId"]
+                .iter()
+                .all(|k| p.get(k).is_none())
     }
 
     pub fn root(&self) -> bool {
@@ -142,17 +171,20 @@ impl Proof<'_, '_> {
         }
     }
 
-    fn handle(&self, id: &str) -> Option<&Value> {
+    pub(super) fn handle(&self, id: &str) -> Option<&Value> {
         let r = &self.facts["realm"];
         let h = self.facts["objects"].get(id)?;
         (text(h, "objectId") == Some(id)
+            && (!self.page.failed_child_present()
+                || h["subtype"] != "node"
+                || self.placed_backend_node(h))
             && ["sessionId", "revision", "frameId", "loaderId", "uniqueId"]
                 .iter()
                 .all(|k| same(h, r, k)))
         .then_some(h)
     }
 
-    fn arguments(&self, p: &Value) -> bool {
+    pub(super) fn arguments(&self, p: &Value) -> bool {
         p.get("arguments").is_none_or(|a| {
             a.as_array().is_some_and(|a| {
                 a.iter().all(|v| {
@@ -488,6 +520,9 @@ impl Proof<'_, '_> {
         if !self.current() {
             return deny("session.changed");
         }
+        if let Some(d) = self.stock_runtime(method, params) {
+            return d;
+        }
         let Some((class, spec)) = rule(COMMANDS, method) else {
             return deny("session.unsupported");
         };
@@ -503,6 +538,11 @@ impl Proof<'_, '_> {
                 .is_some_and(|v| v.as_bool() != Some(false))
         {
             return deny("capability.debugger");
+        }
+        if self.root_evaluation(method, params) {
+            return Command::Allow {
+                reply_filter: Some("rootRemote"),
+            };
         }
         if class == "capture" {
             if let Err(reason) = self.page.mask(method, params, None) {
@@ -583,12 +623,53 @@ impl Engine {
     }
 
     pub fn command(&self, f: &DispatchFacts) -> Result<Command, String> {
-        let page = self.partition(&f.page, bool_at(&f.addressed, "documentLocked"))?;
+        self.mapped_command(&f.clone().into())
+    }
+    pub fn mapped_command(&self, f: &MappedDispatchFacts) -> Result<Command, String> {
+        let mut page = self.partition(&f.page, bool_at(&f.addressed, "documentLocked"))?;
+        page.unplaced_child = bool_at(&f.addressed, "unplacedChild");
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid command facts".into());
         }
         if let Some(reason) = self.scope_refusal(f) {
             return Ok(Command::Refuse { reason });
+        }
+        if page.conflicting_attach(&f.method, &f.params, &f.addressed["attachTarget"]) {
+            return Ok(Command::Refuse {
+                reason: "surface.protected",
+            });
+        }
+        if let Some((scoped, addressed)) =
+            page.ordinary_sibling_page(&f.page, &f.addressed, &f.method)
+        {
+            if page.names_failed(&f.params, 0) {
+                return Ok(Command::Refuse {
+                    reason: "surface.protected",
+                });
+            }
+            return self.mapped_command(&MappedDispatchFacts {
+                page: scoped,
+                addressed,
+                ..f.clone()
+            });
+        }
+        if let Some(scoped) = page.child_page(&f.page, &f.addressed) {
+            if f.method.starts_with("Target.")
+                && text(&f.params, "targetId").is_some_and(|id| {
+                    text(&f.addressed, "targetId") != Some(id)
+                        && page
+                            .target_frame(id)
+                            .is_none_or(|p| p.class.protected || page.below_failed_child(p))
+                })
+            {
+                return Ok(Command::Refuse {
+                    reason: "surface.protected",
+                });
+            }
+            return self.mapped_command(&MappedDispatchFacts {
+                page: scoped,
+                ..f.clone()
+            });
         }
         if f.method.starts_with("Fetch.")
             && f.params.get("requestId").is_some()
@@ -607,6 +688,7 @@ impl Engine {
             });
         }
         if page.protected_root()
+            || page.hidden_session(&f.addressed)
             || bool_at(&f.addressed, "guardPrivate")
             || (bool_at(&f.addressed, "privatePause")
                 && (f.params.get("callFrameId").is_some() || f.method.starts_with("Debugger.")))
@@ -655,6 +737,26 @@ impl Engine {
                 revision: &f.page.revision,
             }
             .client_command(&f.method, &f.params));
+        }
+        if page.failed_child_present()
+            && matches!(
+                f.method.as_str(),
+                "Page.captureScreenshot" | "Page.startScreencast" | "Page.printToPDF"
+            )
+            && !bool_at(&f.addressed, "captureBlanking")
+        {
+            return Ok(Command::Refuse {
+                reason: "resource.protected",
+            });
+        }
+        let proof = Proof {
+            engine: self,
+            page: &page,
+            facts: &f.addressed,
+            revision: &f.page.revision,
+        };
+        if let Some(decision) = proof.failed_child_command(&f.method, &f.params) {
+            return Ok(decision);
         }
         if !page.mixed() {
             let reply_filter = if !page.root_sealed() {

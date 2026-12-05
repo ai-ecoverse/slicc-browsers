@@ -1,0 +1,5 @@
+package main
+import "github.com/ai-ecoverse/slicc-browsers/engine"
+var _ = engine.Observation{"r", false}
+var _ = engine.MeasuredFrame{engine.ReadPageFrame{}, false, nil}
+func main() {}

@@ -9,14 +9,16 @@ mod event_lifecycle;
 mod event_route;
 mod event_worker;
 mod evidence;
+mod failed_child;
 pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;
+mod placements;
 mod scope;
 mod sealed;
 pub use sealed::{project_sealed_payload, FailedNavigation};
 mod snapshot;
-pub use dispatch::{Command, DispatchFacts};
+pub use dispatch::{Command, DispatchFacts, MappedDispatchFacts};
 pub use event::Event;
 mod recovery;
 mod reply;
@@ -24,12 +26,13 @@ mod rules;
 mod storage;
 use crate::ProtectedOrigins;
 pub use page::{
-    Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision,
-    MeasuredFrame, MeasuredPage, PageDecision, PageFacts, PageFrame, ReadPageFacts, ReadPageFrame,
-    Rect, Viewport,
+    Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision, MappedFrame,
+    MappedPage, MeasuredFrame, MeasuredPage, PageDecision, PageFacts, PageFrame, ReadPageFacts,
+    ReadPageFrame, Rect, Viewport,
 };
 pub use reply::{
-    MeasuredReply, Observation, Projection, ReadReplyFacts, Refuse, Reply, ReplyFacts,
+    IntervalReply, MappedObservation, MappedReply, MeasuredReply, Observation, Projection,
+    ReadReplyFacts, Refuse, Reply, ReplyEnvelope, ReplyFacts,
 };
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};
@@ -37,6 +40,12 @@ use std::sync::LazyLock;
 use url::Url;
 
 pub const ABI: u32 = 1;
+
+fn present_fact<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

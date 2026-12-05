@@ -109,7 +109,7 @@ export function lacksRawCdp(vector, capabilities) {
   return [...(vector.setup ?? []), ...(vector.trigger ?? [])].some(
     (step) =>
       (step.requires ?? []).every((cap) => has(capabilities, cap)) &&
-      Object.keys(step).some((kind) => rawSteps.has(kind))
+      (step.observer === 'failed-child' || Object.keys(step).some((kind) => rawSteps.has(kind)))
   );
 }
 

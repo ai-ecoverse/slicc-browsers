@@ -80,7 +80,13 @@ Only `./fixture` requires Node. MV3 pages using wasm need `'wasm-unsafe-eval'`. 
 
 ## Engine
 
-One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. Default JS and Go share import-free wasm up to 1 MiB; macOS Go defaults to wazero’s interpreter for hardened runtimes. Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. Invalid extra origins fail configuration: use Rust’s `try_with_extra_origins`, not the lossy `with_extra_origins`. Go’s `NewChecked` validates eagerly. `refusal(key)` returns catalog text or errors on unknown keys.
+Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go share import-free wasm (ABI 1); macOS Go defaults to the interpreter. Treat errors as refusals. Validate configuration with Rust’s `try_with_extra_origins` or Go’s `NewChecked`.
+
+Decode rich JSON directly into `MappedDispatchFacts` or `MappedReply`. Use legacy structs only for legacy facts: decoding rich input into them discards frame `targetId` and `observed.failedChild` and can turn a refusal into an allow. Missing is unmeasured, not false. For measured intervals use `IntervalReply`: both languages retain mapped frames and require a boolean. [Runnable Go example](test/integration/testdata/mapped-reply/main.go):
+
+```sh
+go run ./test/integration/testdata/mapped-reply -interval < test/integration/testdata/mapped-reply/reply.json
+```
 
 Command admission enforces the catalog’s `commandScope` on ordinary pages too. An inheriting document’s origin is its default execution context’s `contextOrigin`.
 
@@ -154,9 +160,9 @@ Never navigate to, open, attach to, or read cookies or storage of:
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Each target uses its own URL and origin, even if inherited. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal content, not listing, attach or navigation. Error trees keep root and loader IDs, Chrome’s error URL and opaque origin, and only the failed origin. `verifyErrorRoot(targetId, frame, expected)` checks the guard’s own `{targetId, frameId, loaderId, failedUrl}` record. It proves only the root, not descendants or a history unlock; verify again after every commit. Locks allow stock subscriptions and emulation writes, not content or replay. Verified error pages honor offline mode, throttling and ordinary routes; protected Fetch pauses stay private. Failed URL metadata and Page/Network events keep only origins. On failed origin reads, dialogs dismiss without text; Network hides headers and bodies.
+Classify targets by their own URL and origin, including inherited origins. An unknown origin alone is ordinary; an unparseable URL is protected. At the top level, both a protected or unparseable navigation failure and a failed inherited-origin read seal content, not listing, attach or navigation. Error trees retain the root and loader IDs, Chrome’s error URL, opaque origin and failed origin only. After every commit, check the guard’s own `{targetId, frameId, loaderId, failedUrl}` with `verifyErrorRoot(targetId, frame, expected)`. This proves neither descendants nor a history unlock. Locks allow stock subscriptions and emulation writes, not content or replay. Verified error pages honor offline mode, throttling and ordinary routes; protected Fetch pauses stay private. Failed URL metadata and Page/Network events retain only origins. Failed reads dismiss dialogs without text and hide Network headers and bodies.
 
-Guards withhold protected frames, not their ordinary page. Report mixed state from capture to release: screenshots and screencasts show Seven but blank other protected boxes; refuse PDFs needing blanking.
+A failed child-origin read seals existing child sessions and cuts the subtree to a placeholder. The ordinary root and siblings remain available. New raw attaches to the failed subtree are refused; no virtual session is issued. From capture to release, keep Seven visible, mask failed or protected boxes in screenshots and screencasts, and refuse PDFs that need masking.
 
 Foreign extension frames cannot be attached or read. Discovery, snapshots, accessibility trees and evaluate results hide their URLs; the tab remains readable and snapshottable. Screenshots and input require all extension frames to be hidden (no layout box or `visibility: hidden`) and unfocused, even in nested documents or shadow roots. Opacity and position don’t count. Drop screenshots if a frame becomes visible; the check can race the CDP reply. While a frame is present, refuse whole-page captures and new screencasts; stop active casts or drop their frames. Refusals name the extension frame, not seven. `protectedOrigins.extensionFrames` lists schemes, methods and refusals; `protected.mjs` offers `extensionFrame(url)`.
 
@@ -178,9 +184,7 @@ Sign-in hosts are ordinary. `credentialOrigins.origins` is empty for compatibili
 
 ## Guard vectors
 
-A guard sits between a CDP client and the browser and keeps the client away from protected origins. `guard-vectors.json` holds the attacks every guard must pass.
-
-Each vector runs twice. The **control** runs against an ordinary origin and must work. The **guarded** leg runs through the guard against a protected target and must be refused or have no effect. A **liveness** check outside the guard proves the target was really there. All three must pass.
+Each case in `guard-vectors.json` requires three results: the ordinary **control** works, the **guarded** action against the protected target is refused or has no effect, and independent **liveness** confirms the target was present.
 
 A guard may refuse every client navigation to an `about:` URL that inherits an origin. Refusing an ordinary navigation away from a protected page still fails.
 
@@ -215,7 +219,7 @@ console.log(execution.summary({ guard: 'my-guard', sha: process.env.GITHUB_SHA }
 await fixture.close();
 ```
 
-Supply a guarded client per row (`send(method, params, sessionId)`, `waitEvent(predicate, ms)`, `events`) and a raw observer on the same browser. When routing rows to a pool, `browserInstance(row)` may return a stable ID per browser lifetime before `clientFactory(row)` connects. Otherwise the runner uses the raw browser WebSocket URL or observer object.
+Supply a guarded client (`send(method, params, sessionId)`, `waitEvent(predicate, ms)`, `events`) and a raw observer on the same browser per row. For a pool, `browserInstance(row)` can identify the browser lifetime before `clientFactory(row)` connects. Otherwise the runner uses the raw WebSocket URL or observer object.
 
 Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`.
 
@@ -258,7 +262,7 @@ GUARD-PASS my-guard@1a2b3c4 (vectors @ai-ecoverse/slicc-browsers@1.18.5)
 
 Every row must pass or have a valid skip. Missing rows fail; impossible skip reasons are forged. The summary counts skipped and incomplete rows.
 
-To find out what a vector checks, read it in `guard-vectors.json`: each one lists its steps, each observation's `means`, its `live` condition and its expected outcome. [`schema/guard-vectors.schema.json`](schema/guard-vectors.schema.json) defines the format.
+Each vector lists its steps, observations (`means`), liveness condition and expected outcome. See the [guard vector schema](schema/guard-vectors.schema.json).
 
 ## Development
 
@@ -270,14 +274,14 @@ Use Go 1.26, rustup (see `rust-toolchain.toml`), Node 24+ and Chrome/Chromium (`
 | `npm run engine` | rebuilds the wasm and JS artifacts on Linux; on macOS use `-- --out-dir <scratch>` for a non-release build |
 | `npm run validate` | checks every file against its schema and the rules a schema can't express, and runs `protected.json` through `protected.mjs` |
 | `npm run lint` | the JavaScript, Go and Rust linters and formatters, and a `wasm32-wasip1` check of each feature |
-| `npm test` | every file in `test/integration/`: validation, the Node, Go and Rust tests, and the reference runner against real Chromium with no guard, where every control must pass and every protection must fail |
+| `npm test` | integration tests in Node, Go and Rust, including unguarded Chromium controls |
 | `npm run build` | the Go module, the crate (also for `wasm32-wasip1`), and the npm package |
 
 A new discovery behaviour gets a corpus case, and a new guard behaviour gets a guard vector.
 
 ## CI and releases
 
-CI is [slicc-shared-web's pipeline](https://github.com/ai-ecoverse/slicc-shared-web#pipeline), called from `.github/workflows/ci.yml`. A pull request gets lint, then `npm test` split over shards by timing, then a Claude and a Codex review; the merge queue runs lint and the tests again. Tests run on Linux only.
+[Linux CI](.github/workflows/ci.yml) runs lint, sharded tests and reviews; the merge queue repeats lint and tests.
 
 semantic-release versions all three packages together on qualifying `main` merges. Never move or delete a pushed tag; fix a bad release in the next one.
 

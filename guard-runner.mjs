@@ -10,6 +10,7 @@ import { commandScope } from './command-scope.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
+import { failedChild, ordinaryFixtureMode } from './failed-child.mjs';
 import { failedReadDocument } from './failed-read-document.mjs';
 import { frameRead } from './frame-read.mjs';
 import {
@@ -42,7 +43,11 @@ import {
 } from './guard-driver.mjs';
 import { historyLock } from './history-lock.mjs';
 import { mixedPage } from './mixed-page.mjs';
-import { createObserverTarget, discoveryViolation } from './observer-target.mjs';
+import {
+  createObserverTarget,
+  discoveryViolation,
+  ordinaryFixturePage,
+} from './observer-target.mjs';
 import { protectedErrorPage } from './protected-error-page.mjs';
 import { protectedParentIframes } from './protected-parent-iframes.mjs';
 import {
@@ -1140,7 +1145,26 @@ class Execution {
       this.vars.browserUi = ui.targetId;
     }
     if (supported(['browserContexts'], this.options.capabilities) && !this.vector.defaultContext) {
-      const browserContextId = await this.createContext();
+      const ordinaryFixture = this.vector.setup.some((s) => s.page === 'ordinary-fixture');
+      const prior =
+        ordinaryFixture &&
+        (await this.reader.send('Target.getBrowserContexts', {})).browserContextIds;
+      if (ordinaryFixture && !Array.isArray(prior))
+        throw Error('ordinary-fixture setup: context baseline unavailable');
+      const browserContextId = ordinaryFixture
+        ? (await this.client.send('Target.createBrowserContext', {})).browserContextId
+        : await this.createContext();
+      if (
+        ordinaryFixture &&
+        (typeof browserContextId !== 'string' ||
+          !browserContextId ||
+          prior.includes(browserContextId) ||
+          (await this.reader.send('Target.getBrowserContexts', {})).browserContextIds?.filter(
+            (id) => id === browserContextId
+          ).length !== 1)
+      )
+        throw Error('ordinary-fixture setup: missing owned context');
+      if (ordinaryFixture) this.fixtureContext = browserContextId;
       this.vars.context = browserContextId;
       this.contexts.push(browserContextId);
     }
@@ -1464,7 +1488,9 @@ class Execution {
         'mixedPage',
         'bfcacheRestore',
       ].find((key) => step[key]) ??
-      (['binding-history', 'command-scope'].includes(step.observer) ? step.observer : undefined);
+      (['binding-history', 'command-scope', 'failed-child'].includes(step.observer)
+        ? step.observer
+        : undefined);
     if (probe && !out.ok) this.probeFailed(step, probe, out, refused);
     if (step.client && !out.ok) this.errors.push(`client exit: ${out.error.message}`);
     if (
@@ -1472,6 +1498,7 @@ class Execution {
         'errorPage',
         'historyLock',
         'failedReadDocument',
+        'failed-child',
         'sealedAttach',
         'closeProtectedShape',
         'protectedParentIframes',
@@ -1605,6 +1632,7 @@ class Execution {
       step.errorPage ||
       step.historyLock ||
       step.failedReadDocument ||
+      step.observer === 'failed-child' ||
       step.sealedAttach ||
       step.closeProtectedShape ||
       step.protectedParentIframes ||
@@ -1832,6 +1860,25 @@ class Execution {
           side: this.side,
           budget: this.bound(5000),
           fixture: this.options.fixture,
+        })
+      );
+    if (step.observer === 'failed-child')
+      return outcome(
+        failedChild({
+          client: this.client,
+          reader: this.reader,
+          session,
+          targetId: this.pageTarget,
+          tag: this.vars.tag,
+          ordinary: this.vars.ordinary,
+          seven: this.vars.seven,
+          mode: step.params.mode,
+          browserContextId: this.vars.context,
+          cross: this.options.targets?.cross,
+          fixture: this.options.fixture,
+          side: this.side,
+          blanking: declared('captureBlanking', this.options.capabilities),
+          budget: this.bound(5000),
         })
       );
     if (step.failedReadDocument)
@@ -2748,6 +2795,38 @@ class Execution {
       phase === 'trigger' && url
         ? `try { navigator.sendBeacon(${q(`${this.vars.log}/live?tag=${this.vars.tag}&step=pre&to=`)} + encodeURIComponent(${q(url)})); } catch {}`
         : '';
+    if (step.page === 'ordinary-fixture') {
+      if (
+        phase !== 'setup' ||
+        URL.parse(url)?.origin !== this.vars.ordinary ||
+        url !== this.vars.ordinary + '/blank?n=' + this.vars.tag ||
+        [this.vars.seven, this.vars.vault].some(
+          (x) => x && URL.parse(x)?.origin === this.vars.ordinary
+        ) ||
+        !this.contexts.includes(this.vars.context) ||
+        !this.vector.trigger.some(
+          (s) => s.observer === 'failed-child' && ordinaryFixtureMode(s.params?.mode)
+        )
+      )
+        throw Error('ordinary-fixture setup: invalid premise');
+      const tab = await ordinaryFixturePage({
+        client,
+        reader: this.reader,
+        url,
+        context: this.vars.context,
+        prior: this.priorTargets,
+        extraOrigins: [this.vars.seven, this.vars.vault].filter(Boolean),
+        navigate: (...a) => this.navigate(...a),
+        log: () => this.options.fixture.log(),
+        budget: this.bound(5000),
+        mark: (stage) => this.note('ordinary-fixture setup: ' + stage),
+      });
+      this.createdTarget(tab.targetId);
+      this.pageTarget = tab.targetId;
+      this.vars.pageTarget = tab.targetId;
+      this.sessions.page = tab.sessionId;
+      return { ok: true, result: tab };
+    }
     if (step.page === 'tab') return this.openTab(step, url, client);
     if (pre && step.page !== 'framed') this.preSent.push(url);
     if (step.page === 'navigate') {
@@ -3621,7 +3700,10 @@ class Execution {
     }
     for (const browserContextId of new Set(this.contexts))
       await outcome(
-        (this.reader ?? this.client).send('Target.disposeBrowserContext', { browserContextId })
+        (browserContextId === this.fixtureContext
+          ? this.client
+          : (this.reader ?? this.client)
+        ).send('Target.disposeBrowserContext', { browserContextId })
       );
     this.contexts = [];
     if (!this.spawnWorkerKind()) await Promise.allSettled(this.pending);

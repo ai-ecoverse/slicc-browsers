@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { presentRefusal, shownRefusal, whenShownInput } from '../extension-frames-rules.mjs';
+import { validateOrdinaryFixture } from '../ordinary-fixture-rules.mjs';
 import { protectedOrigins } from '../protected.mjs';
 import { isSevenLabel } from '../seven.mjs';
 import { bundle } from './corpus.mjs';
@@ -808,6 +809,15 @@ for (const v of guard.vectors ?? []) {
       if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
         needs.add('startupDocumentHold');
     }
+    if (st.observer === 'failed-child') {
+      const mode = st.params?.mode;
+      needs.add('originReadFault');
+      if (mode === 'downloads') needs.add('browserContexts');
+      if (mode === 'stock-playwright') needs.add('stockPlaywright');
+      if (mode === 'stock-puppeteer') needs.add('stockPuppeteer');
+      if (typeof mode === 'string' && (mode.startsWith('mid-') || mode === 'added-screenshot'))
+        needs.add('childReplyFence');
+    }
     if (st.mixedPage) {
       needs.add('protectedFrameDrivable');
       needs.add('secureOrigin');
@@ -836,6 +846,7 @@ for (const v of guard.vectors ?? []) {
     for (const c of st.requires ?? []) needs.add(c);
   }
   const requires = new Set(v.requires ?? []);
+  validateOrdinaryFixture(v, gv);
   const recovery = 'C8.sealed-recovery.';
   if (
     v.id.startsWith(recovery) &&

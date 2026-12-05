@@ -1,14 +1,36 @@
-use super::page::{MeasuredPage, PageFacts, PageFrame, Partition, ReadPageFacts};
+use super::page::{MappedPage, MeasuredPage, PageFacts, PageFrame, Partition, ReadPageFacts};
 use super::Engine;
 use super::OriginRead;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
 pub struct Observation {
     pub revision: String,
     pub mixed: bool,
+}
+
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
+pub struct MappedObservation {
+    #[serde(flatten)]
+    pub observation: Observation,
+    #[serde(
+        default,
+        rename = "failedChild",
+        deserialize_with = "super::present_fact",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub failed_child: Option<bool>,
+}
+
+impl Observation {
+    pub fn with_failed_child(self, failed_child: bool) -> MappedObservation {
+        MappedObservation {
+            observation: self,
+            failed_child: Some(failed_child),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -53,7 +75,7 @@ impl From<ReplyFacts> for ReadReplyFacts {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct MeasuredReply {
+pub struct ReplyEnvelope<O, P = MeasuredPage> {
     #[serde(rename = "observedGeneration")]
     pub observed_generation: Option<u64>,
     #[serde(rename = "backendError")]
@@ -63,10 +85,63 @@ pub struct MeasuredReply {
     pub params: Value,
     #[serde(default)]
     pub result: Value,
-    pub page: MeasuredPage,
-    pub observed: Option<Observation>,
+    pub page: P,
+    pub observed: Option<O>,
     #[serde(default)]
     pub addressed: Value,
+}
+
+pub type MeasuredReply = ReplyEnvelope<Observation>;
+pub type MappedReply = ReplyEnvelope<MappedObservation, MappedPage>;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(try_from = "MappedReply")]
+pub struct IntervalReply(MappedReply);
+
+impl TryFrom<MappedReply> for IntervalReply {
+    type Error = &'static str;
+    fn try_from(mapped: MappedReply) -> Result<Self, Self::Error> {
+        if mapped
+            .observed
+            .as_ref()
+            .and_then(|o| o.failed_child)
+            .is_none()
+        {
+            return Err("missing interval observation");
+        }
+        Ok(Self(mapped))
+    }
+}
+pub(super) type NormalizedReply = ReplyEnvelope<Observation, MappedPage>;
+
+impl<O> ReplyEnvelope<O, MeasuredPage> {
+    pub fn with_mapped_page(self) -> ReplyEnvelope<O, MappedPage> {
+        ReplyEnvelope {
+            observed_generation: self.observed_generation,
+            backend_error: self.backend_error,
+            method: self.method,
+            params: self.params,
+            result: self.result,
+            page: self.page.into(),
+            observed: self.observed,
+            addressed: self.addressed,
+        }
+    }
+}
+
+impl<O, P> ReplyEnvelope<O, P> {
+    pub fn map_observation<T>(self, f: impl FnOnce(O) -> T) -> ReplyEnvelope<T, P> {
+        ReplyEnvelope {
+            observed_generation: self.observed_generation,
+            backend_error: self.backend_error,
+            method: self.method,
+            params: self.params,
+            result: self.result,
+            page: self.page,
+            observed: self.observed.map(f),
+            addressed: self.addressed,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -174,6 +249,9 @@ impl Tree<'_, '_> {
             for child in raw.as_array()? {
                 children.extend(self.project(child, Some(id), depth + 1)?);
             }
+        }
+        if self.page.below_failed_child(placed) {
+            children.clear();
         }
         if placed.foreign_extension {
             for child in &mut children {
@@ -393,11 +471,23 @@ impl Engine {
         mut result: Value,
         list: bool,
         page: &Partition<'_>,
+        addressed: &Value,
+        revision: &Option<String>,
     ) -> Option<Value> {
+        let proof = super::dispatch::Proof {
+            engine: self,
+            page,
+            facts: addressed,
+            revision,
+        };
         if result.as_object()?.is_empty() {
             return Some(result);
         }
         let project = |info: &mut Value| -> Option<()> {
+            if super::dispatch::text(info, "targetId").is_some_and(|id| page.failed_target(id)) {
+                *info = page.failed_metadata(info)?;
+                return Some(());
+            }
             let fields = info.as_object_mut()?;
             let id = nonempty(fields.get("targetId")?.as_str())?;
             let class = self.url_class(fields.get("url")?.as_str()?);
@@ -417,12 +507,23 @@ impl Engine {
             }
             Some(())
         };
+        let considered = |info: &Value| {
+            (!page.failed_child_present() || proof.visible_iframe(info))
+                && super::dispatch::text(info, "targetId")
+                    .is_none_or(|id| page.failed_target(id) || !page.covered_target(id))
+        };
         if list {
-            for info in result.get_mut("targetInfos")?.as_array_mut()? {
+            let infos = result.get_mut("targetInfos")?.as_array_mut()?;
+            infos.retain(considered);
+            for info in infos {
                 project(info)?;
             }
         } else {
-            project(result.get_mut("targetInfo")?)?;
+            let info = result.get_mut("targetInfo")?;
+            if !considered(info) {
+                return None;
+            }
+            project(info)?;
         }
         Some(result)
     }
@@ -456,9 +557,23 @@ impl Engine {
         self.measured_reply(facts.into())
     }
 
-    pub fn project_reply(&self, mut facts: MeasuredReply) -> Result<Projection, String> {
+    pub fn project_reply(&self, facts: MeasuredReply) -> Result<Projection, String> {
+        self.project_observed(facts.with_mapped_page(), None)
+    }
+    pub fn project_interval_reply(&self, facts: IntervalReply) -> Result<Projection, String> {
+        self.project_mapped_reply(facts.0)
+    }
+    pub fn project_mapped_reply(&self, facts: MappedReply) -> Result<Projection, String> {
+        let failed = facts.observed.as_ref().and_then(|o| o.failed_child);
+        self.project_observed(facts.map_observation(|o| o.observation), failed)
+    }
+    fn project_observed(
+        &self,
+        mut facts: NormalizedReply,
+        failed: Option<bool>,
+    ) -> Result<Projection, String> {
         let Some(error) = facts.backend_error.take() else {
-            return self.measured_reply(facts).map(Projection::Reply);
+            return self.measured_observed(facts, failed).map(Projection::Reply);
         };
         if !error.is_object()
             || !facts.result.is_null()
@@ -467,15 +582,35 @@ impl Engine {
         {
             return Err("invalid backend error envelope".into());
         }
-        let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
+        let mut page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
+        page.unplaced_child = facts.addressed["unplacedChild"] == true;
+        if let Some((scoped, addressed)) =
+            page.ordinary_sibling_page(&facts.page, &facts.addressed, &facts.method)
+        {
+            if page.names_failed(&facts.params, 0) {
+                return Ok(Projection::Reply(refuse("reply.unprojectable")));
+            }
+            return self.project_observed(
+                NormalizedReply {
+                    page: scoped,
+                    addressed,
+                    backend_error: Some(error),
+                    ..facts
+                },
+                failed,
+            );
+        }
         if page.protected_root()
             || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
             || self.client_tool(&facts.method, &facts.params)
+            || page.hidden_session(&facts.addressed)
             || super::client_tools::private_reference(&facts.params, &facts.addressed)
             || super::client_tools::private_reference(&error, &facts.addressed)
             || page.root_sealed()
             || self.retained_request(&facts.method, &facts.params, &facts.addressed)
-            || page.mixed()
+            || page.needs_projection()
+            || (super::failed_child::interval_sensitive(&facts.method, &facts.params)
+                && failed == Some(true))
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
             || facts.observed.as_ref().is_none_or(|o| {
@@ -495,6 +630,13 @@ impl Engine {
         })
     }
     pub fn measured_reply(&self, facts: MeasuredReply) -> Result<Reply, String> {
+        self.measured_observed(facts.with_mapped_page(), None)
+    }
+    pub(super) fn measured_observed(
+        &self,
+        facts: NormalizedReply,
+        failed: Option<bool>,
+    ) -> Result<Reply, String> {
         if facts.method.is_empty()
             || !facts.result.is_object()
             || facts.backend_error.is_some()
@@ -502,8 +644,92 @@ impl Engine {
         {
             return Err("invalid reply facts".into());
         }
-        let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
+        let mut page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
+        page.unplaced_child = facts.addressed["unplacedChild"] == true;
         let mixed = page.mixed();
+        if page.conflicting_attach(
+            &facts.method,
+            &facts.params,
+            &facts.addressed["attachTarget"],
+        ) {
+            return Ok(refuse("surface.protected"));
+        }
+        if let Some((scoped, addressed)) =
+            page.ordinary_sibling_page(&facts.page, &facts.addressed, &facts.method)
+        {
+            if page.names_failed(&facts.params, 0) {
+                return Ok(refuse("surface.protected"));
+            }
+            return self.measured_observed(
+                NormalizedReply {
+                    page: scoped,
+                    addressed,
+                    ..facts
+                },
+                failed,
+            );
+        }
+        if let Some(scoped) = page.child_page(&facts.page, &facts.addressed) {
+            let mut raw = facts.result.clone();
+            if matches!(
+                facts.method.as_str(),
+                "Page.getFrameTree" | "Page.getResourceTree"
+            ) {
+                let Some(tree) = raw.get_mut("frameTree").and_then(Value::as_object_mut) else {
+                    return Ok(refuse("reply.unprojectable"));
+                };
+                let Some(frame) = tree.get_mut("frame").and_then(Value::as_object_mut) else {
+                    return Ok(refuse("reply.unprojectable"));
+                };
+                let placed = &page.frames[scoped.frames[0].measured.frame.id.as_str()];
+                if frame
+                    .get("parentId")
+                    .is_some_and(|v| v.as_str() != placed.facts.parent_id.as_deref())
+                {
+                    return Ok(refuse("reply.unprojectable"));
+                }
+                frame.remove("parentId");
+                tree.remove("childFrames");
+                if facts.method == "Page.getResourceTree" {
+                    tree.insert("resources".into(), json!([]));
+                }
+            }
+            let projected = self.measured_observed(
+                NormalizedReply {
+                    page: scoped,
+                    result: raw,
+                    ..facts.clone()
+                },
+                failed,
+            )?;
+            if matches!(
+                facts.method.as_str(),
+                "Target.getTargets" | "Target.getTargetInfo"
+            ) {
+                if let Reply::Result { result } = projected {
+                    return Ok(self
+                        .target_metadata(
+                            result,
+                            facts.method == "Target.getTargets",
+                            &page,
+                            &facts.addressed,
+                            &facts.page.revision,
+                        )
+                        .map_or_else(
+                            || refuse("reply.unprojectable"),
+                            |result| Reply::Result { result },
+                        ));
+                }
+            }
+            return Ok(projected);
+        }
+        if failed == Some(true)
+            && super::failed_child::interval_sensitive(&facts.method, &facts.params)
+            && !page.failed_child_present()
+            && !(page.root_sealed() && super::sealed::metadata_filter(&facts.method).is_some())
+        {
+            return Ok(refuse("reply.unprojectable"));
+        }
         if page.stale_positive(facts.observed_generation)
             || (page.missing_placement()
                 && matches!(
@@ -529,6 +755,15 @@ impl Engine {
         if page.protected_root()
             || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
             || super::client_tools::private_reference(&facts.params, &facts.addressed)
+            || page.hidden_session(&facts.addressed)
+            || (matches!(
+                facts.method.as_str(),
+                "Target.attachToTarget" | "Target.getTargetInfo"
+            ) && facts
+                .params
+                .get("targetId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| page.covered_target(id) && !page.failed_target(id)))
             || (!self.client_tool(&facts.method, &facts.params)
                 && super::client_tools::private_reference(&facts.result, &facts.addressed))
             || facts
@@ -555,8 +790,19 @@ impl Engine {
         {
             return Ok(refuse("reply.unprojectable"));
         }
+        if page.failed_child_present()
+            && super::failed_child::interval_sensitive(&facts.method, &facts.params)
+            && !(root_sealed && tree)
+            && facts.observed.is_none()
+        {
+            return Ok(refuse("reply.unprojectable"));
+        }
         if let Some(o) = &facts.observed {
-            if (tree || o.mixed || mixed)
+            if (tree
+                || o.mixed
+                || mixed
+                || (super::failed_child::interval_sensitive(&facts.method, &facts.params)
+                    && (failed == Some(true) || page.failed_child_present())))
                 && (o.mixed != mixed
                     || o.revision.is_empty()
                     || Some(&o.revision) != facts.page.revision.as_ref())
@@ -633,15 +879,256 @@ impl Engine {
                 refuse("reply.unprojectable")
             });
         }
-        if !mixed
-            && root_sealed
+        let proof = super::dispatch::Proof {
+            engine: self,
+            page: &page,
+            facts: &facts.addressed,
+            revision: &facts.page.revision,
+        };
+        if page.failed_child_present()
+            && facts.method == "DOM.resolveNode"
+            && (facts.result["object"]["subtype"] != "node"
+                || facts.result["object"]["type"] != "object")
+        {
+            return Ok(refuse("reply.unprojectable"));
+        }
+        if page.failed_child_present()
+            && [
+                &facts.result["result"],
+                &facts.result["object"],
+                &facts.result["exceptionDetails"]["exception"],
+            ]
+            .into_iter()
+            .any(|v| {
+                v["subtype"] == "node"
+                    && super::dispatch::text(v, "objectId")
+                        .and_then(|id| proof.handle(id))
+                        .is_none_or(|h| h["subtype"] != "node")
+            })
+        {
+            return Ok(refuse("reply.unprojectable"));
+        }
+        if let Some(decision) = proof
+            .failed_child_command(&facts.method, &facts.params)
+            .filter(|_| facts.method != "Page.screencastFrame")
+        {
+            match decision {
+                super::Command::Refuse { .. } => return Ok(refuse("surface.protected")),
+                super::Command::Allow { reply_filter: None } => {
+                    return Ok(Reply::Result {
+                        result: facts.result,
+                    })
+                }
+                super::Command::Allow {
+                    reply_filter: Some("guardedAttachment"),
+                } => {
+                    return Ok(if proof.attachment(&facts.params, &facts.result) {
+                        let sid = &facts.result["sessionId"];
+                        Reply::Result {
+                            result: json!({"sessionId":sid}),
+                        }
+                    } else {
+                        refuse("reply.unprojectable")
+                    })
+                }
+                super::Command::Allow {
+                    reply_filter: Some("ordinaryNodeAck"),
+                } => {
+                    let issued = &facts.addressed["dispatchedFileInputReceiver"];
+                    let live = &facts.addressed["fileInputReceiver"];
+                    let unchanged = issued == live && live.is_object();
+                    return Ok(
+                        if unchanged && facts.result.as_object().is_some_and(|v| v.is_empty()) {
+                            Reply::Result {
+                                result: facts.result,
+                            }
+                        } else {
+                            refuse("reply.unprojectable")
+                        },
+                    );
+                }
+                super::Command::Allow {
+                    reply_filter: Some("ordinaryNodeDescription"),
+                } => {
+                    let node = &facts.result["node"];
+                    let Some(id) = node["backendNodeId"].as_u64().filter(|v| *v > 0) else {
+                        return Ok(refuse("reply.unprojectable"));
+                    };
+                    let n = &facts.addressed["backendNodes"][id.to_string()];
+                    let source = &facts.params;
+                    let requested = source
+                        .get("backendNodeId")
+                        .or_else(|| {
+                            source
+                                .get("nodeId")
+                                .and_then(Value::as_u64)
+                                .and_then(|key| {
+                                    facts.addressed["nodes"][key.to_string()].get("backendNodeId")
+                                })
+                        })
+                        .or_else(|| {
+                            super::dispatch::text(source, "objectId").and_then(|key| {
+                                facts.addressed["objects"][key].get("backendNodeId")
+                            })
+                        });
+                    if requested.and_then(Value::as_u64) != Some(id) || proof.owner(n).is_none() {
+                        return Ok(refuse("reply.unprojectable"));
+                    }
+                    let mut safe = json!({"backendNodeId":id});
+                    for k in [
+                        "nodeId",
+                        "nodeType",
+                        "nodeName",
+                        "localName",
+                        "nodeValue",
+                        "attributes",
+                        "childNodeCount",
+                    ] {
+                        if let Some(v) = node.get(k) {
+                            safe[k] = v.clone();
+                        }
+                    }
+                    return Ok(Reply::Result {
+                        result: json!({"node":safe}),
+                    });
+                }
+                super::Command::Allow {
+                    reply_filter: Some("world"),
+                } => {
+                    return Ok(facts.result["executionContextId"]
+                        .as_u64()
+                        .filter(|v| *v > 0)
+                        .map_or_else(
+                            || refuse("reply.unprojectable"),
+                            |id| Reply::Result {
+                                result: json!({"executionContextId":id}),
+                            },
+                        ))
+                }
+                super::Command::Allow {
+                    reply_filter: Some("ownedResource"),
+                } => {
+                    let owner = &facts.addressed["resource"];
+                    let dispatched = &facts.addressed["dispatchedResource"];
+                    if ![
+                        "sessionId",
+                        "revision",
+                        "frameId",
+                        "loaderId",
+                        "requestId",
+                        "url",
+                    ]
+                    .iter()
+                    .all(|k| super::dispatch::same(owner, dispatched, k))
+                    {
+                        return Ok(refuse("reply.unprojectable"));
+                    }
+                    let expected = &owner["verifiedResult"];
+                    return Ok(
+                        if expected.is_object()
+                            && expected == &facts.result
+                            && (if facts.method == "Page.getResourceContent" {
+                                super::dispatch::keys(expected, "content base64Encoded")
+                                    && expected["content"].is_string()
+                                    && expected["base64Encoded"].is_boolean()
+                            } else {
+                                super::dispatch::keys(expected, "result")
+                                    && expected["result"].is_array()
+                            })
+                        {
+                            Reply::Result {
+                                result: facts.result,
+                            }
+                        } else {
+                            refuse("reply.unprojectable")
+                        },
+                    );
+                }
+                super::Command::Allow {
+                    reply_filter: Some("headlessAck"),
+                } => {
+                    return Ok(facts.result["hasDamage"]
+                        .as_bool()
+                        .filter(|_| facts.result.get("screenshotData").is_none())
+                        .map_or_else(
+                            || refuse("reply.unprojectable"),
+                            |d| Reply::Result {
+                                result: json!({"hasDamage":d}),
+                            },
+                        ))
+                }
+                super::Command::Allow {
+                    reply_filter: Some("rootProperties"),
+                } => {
+                    let mut result = facts.result.clone();
+                    if !result["result"].is_array() {
+                        return Ok(refuse("reply.unprojectable"));
+                    }
+                    for key in ["result", "internalProperties", "privateProperties"] {
+                        if let Some(items) = result.get_mut(key) {
+                            let Some(list) = items.as_array_mut() else {
+                                return Ok(refuse("reply.unprojectable"));
+                            };
+                            list.retain(|item| {
+                                ["value", "get", "set", "symbol"].iter().all(|k| {
+                                    item[*k]["objectId"]
+                                        .as_str()
+                                        .is_none_or(|id| proof.handle(id).is_some())
+                                })
+                            });
+                        }
+                    }
+                    return Ok(Reply::Result { result });
+                }
+                super::Command::Allow {
+                    reply_filter: Some("ordinaryNodes"),
+                } => {
+                    let safe = |v: &Value| v.as_i64() == Some(0) || proof.ordinary_node(v);
+                    let valid = if facts.method == "DOM.querySelector" {
+                        super::dispatch::keys(&facts.result, "nodeId")
+                            && safe(&facts.result["nodeId"])
+                    } else {
+                        super::dispatch::keys(&facts.result, "nodeIds")
+                            && facts.result["nodeIds"]
+                                .as_array()
+                                .is_some_and(|v| v.iter().all(safe))
+                    };
+                    return Ok(if valid {
+                        Reply::Result {
+                            result: facts.result,
+                        }
+                    } else {
+                        refuse("reply.unprojectable")
+                    });
+                }
+                super::Command::Allow {
+                    reply_filter: Some(f),
+                } if !super::failed_child::interval_sensitive(&facts.method, &facts.params)
+                    && !matches!(f, "targetInfo" | "targetInfos") =>
+                {
+                    return Ok(proof.deliver(&facts).map_or_else(
+                        || refuse("reply.unprojectable"),
+                        |result| Reply::Result { result },
+                    ))
+                }
+                _ => {}
+            }
+        }
+        if ((!mixed && root_sealed)
+            || (page.failed_child_present() && (!mixed || facts.addressed["level"] == "browser")))
             && matches!(
                 facts.method.as_str(),
                 "Target.getTargetInfo" | "Target.getTargets"
             )
         {
             return Ok(self
-                .target_metadata(facts.result, facts.method == "Target.getTargets", &page)
+                .target_metadata(
+                    facts.result,
+                    facts.method == "Target.getTargets",
+                    &page,
+                    &facts.addressed,
+                    &facts.page.revision,
+                )
                 .map_or_else(
                     || refuse("reply.unprojectable"),
                     |result| Reply::Result { result },
@@ -659,6 +1146,8 @@ impl Engine {
             ));
         }
         if !mixed
+            && !(page.failed_child_present()
+                && super::failed_child::interval_sensitive(&facts.method, &facts.params))
             && !(tree
                 && (page
                     .frames
@@ -700,7 +1189,13 @@ impl Engine {
             "Page.captureScreenshot"
             | "Page.printToPDF"
             | "Page.startScreencast"
-            | "Page.screencastFrame" => {
+            | "Page.screencastFrame"
+            | "HeadlessExperimental.beginFrame" => {
+                if page.failed_child_present()
+                    && !super::dispatch::bool_at(&facts.addressed, "captureBlanking")
+                {
+                    return Ok(refuse("resource.protected"));
+                }
                 let rects =
                     match page.mask(&facts.method, &facts.params, facts.result.get("metadata")) {
                         Ok(r) => r,
@@ -712,6 +1207,18 @@ impl Engine {
                     }
                     "Page.printToPDF" => {
                         facts.result["data"].is_string() || facts.result["stream"].is_string()
+                    }
+                    "HeadlessExperimental.beginFrame" => {
+                        facts.result["screenshotData"].is_string()
+                            && facts.result["hasDamage"].is_boolean()
+                            && page.viewport.is_some_and(|v| {
+                                let size = &facts.addressed["raster"];
+                                size["width"].as_u64().is_some_and(|n| {
+                                    n > 0 && n as f64 == (v.width * v.device_scale_factor).round()
+                                }) && size["height"].as_u64().is_some_and(|n| {
+                                    n > 0 && n as f64 == (v.height * v.device_scale_factor).round()
+                                })
+                            })
                     }
                     _ => facts.result["data"].is_string(),
                 };

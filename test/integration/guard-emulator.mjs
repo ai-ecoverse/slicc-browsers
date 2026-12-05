@@ -4,6 +4,24 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
+import {
+  bindReply,
+  bounded,
+  checkedTabStartup,
+  deferAttachNotice,
+  firstAttachNotice,
+  foreignPlacement,
+  guardedRoutes,
+  noteSession,
+  preserveReply,
+  publishedTab,
+  readyAttachNotices,
+  recordedReply,
+  recordRoute,
+  releaseRoute,
+  tabStartup,
+} from './failed-child-placement.mjs';
+import { publicReplies } from './failed-child-publication.mjs';
 import { closeMixedPage, mixedPageAdapter, mixedRouteBook } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
@@ -11,7 +29,8 @@ import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
 import { sealedTreeReader, treeRead } from './sealed-tree-reader.mjs';
 import { applySignInHold, createSignInHoldState, isSignInHeld } from './sign-in-hold-emulator.mjs';
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms) =>
+  typeof ms?.then === 'function' ? ms : new Promise((resolve) => setTimeout(resolve, ms));
 
 async function listingDecision(check) {
   try {
@@ -71,41 +90,77 @@ async function pageDecision(reader, catalog, info, observed, targetURLOnly, insp
 async function readIframeDecision(unguarded, catalog, info, options, frameBlocked) {
   if (!catalog || info?.type !== 'iframe') return false;
   if (options.overblockOrdinaryFrames) return true;
-  const attached = await unguarded
-    .send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
-    .catch(() => null);
-  if (!attached?.sessionId) return false;
+  const inheriting = typeof info.url === 'string' && catalog.inheriting(info.url);
+  const deadline = performance.now() + (options.childReadBudget ?? 1500);
+  const detach = (r) =>
+    void unguarded.send('Target.detachFromTarget', { sessionId: r.sessionId }).catch(() => {});
+  const attached = await bounded(
+    deadline,
+    () => unguarded.send('Target.attachToTarget', { targetId: info.targetId, flatten: true }),
+    detach
+  ).catch(() => null);
+  const known = options.sealedChildren.get(info.targetId);
+  const unresolved = () => {
+    if (inheriting) options.originReads.unplaced(info);
+    return inheriting || !!known || catalog.target(info);
+  };
+  if (!attached?.sessionId) return unresolved();
   try {
-    const tree = await timedSend(
-      unguarded,
-      'Page.getFrameTree',
-      {},
-      attached.sessionId,
-      1500,
-      'read iframe origin'
-    ).catch(() => null);
+    const read = (method, params) =>
+      bounded(deadline, () => unguarded.send(method, params, attached.sessionId)).catch(() => null);
+    const tree = await read('Page.getFrameTree', {});
     const frame = tree?.frameTree?.frame;
     const committed = frame && (frame.url || frame.loaderId);
-    if (committed && info.url && catalog.inheriting(info.url) && catalog.inheriting(frame.url)) {
-      const own = await unguarded
-        .send(
-          'Runtime.evaluate',
-          { expression: 'self.origin', returnByValue: true },
-          attached.sessionId
-        )
-        .catch(() => null);
+    if (committed && inheriting && catalog.inheriting(frame.url)) {
+      const own = await read('Runtime.evaluate', {
+        expression: 'self.origin',
+        returnByValue: true,
+      });
       const ok = !own?.exceptionDetails && typeof own?.result?.value === 'string';
-      options.originReads.record(frame, ok);
-      const blocked = catalog.frame({
+      if (known || !ok || options.originReads.read(frame) === 'failed') {
+        if (!frame.id || !frame.loaderId) return unresolved();
+        const again = await read('Page.getFrameTree', {});
+        const current = again?.frameTree?.frame;
+        if (
+          current?.id !== frame.id ||
+          current.loaderId !== frame.loaderId ||
+          current.url !== frame.url
+        )
+          return unresolved();
+      }
+      const verified =
+        ok &&
+        (!known ||
+          known.loaderId !== frame.loaderId ||
+          !['', 'null', '://', 'about://'].includes(own.result.value));
+      options.originReads.placed(info.targetId);
+      options.originReads.record(frame, verified, info.parentId ?? info.parentFrameId ?? null);
+      const originRead = options.originReads.read(frame) ?? (ok ? 'ok' : 'failed');
+      const facts = {
         ...frame,
         type: 'iframe',
-        originRead: ok ? 'ok' : 'failed',
+        originRead,
         contextOrigin: ok ? own.result.value : undefined,
-      });
-      frameBlocked.set(frame.id, blocked);
-      return blocked;
+      };
+      const classification = catalog.frameClass(facts);
+      if (originRead === 'failed' && classification.sealed) {
+        options.sealedChildren.set(info.targetId, {
+          ...frame,
+          type: 'page',
+          observedParentId: frame.parentId,
+          parentId: undefined,
+          originRead,
+        });
+        frameBlocked.set(frame.id, true);
+        return false;
+      }
+      options.sealedChildren.delete(info.targetId);
+      frameBlocked.set(frame.id, classification.protected);
+      return classification.protected;
     }
-    if (!tree?.frameTree?.frame) return catalog.target(info);
+    if (!frame || (!committed && inheriting)) return unresolved();
+    options.originReads.placed(info.targetId);
+    options.sealedChildren.delete(info.targetId);
     const blocked = catalog.frame({
       ...frame,
       url: info.url,
@@ -116,9 +171,7 @@ async function readIframeDecision(unguarded, catalog, info, options, frameBlocke
     frameBlocked.set(tree.frameTree.frame.id, blocked);
     return blocked;
   } finally {
-    await unguarded
-      .send('Target.detachFromTarget', { sessionId: attached.sessionId })
-      .catch(() => {});
+    detach(attached);
   }
 }
 
@@ -205,7 +258,10 @@ function sealedPlaceholder(frame, catalog) {
     id: frame.id,
     parentId: frame.parentId,
     ...(frame.loaderId ? { loaderId: frame.loaderId } : {}),
-    url: frame.url,
+    url:
+      frame.originRead === 'failed' && catalog.inheriting(frame.url)
+        ? (frame.url ?? '').split(/[?#]/)[0]
+        : frame.url,
     securityOrigin: '',
     ...(frame.unreachableUrl ? { unreachableUrl: origin } : {}),
   };
@@ -235,8 +291,18 @@ function frameProtection(tree, catalog, options, ids = new Map(), nested = false
 function scrubFrameTree(tree, ids, options, catalog) {
   const children = (tree.childFrames ?? []).flatMap((child) => {
     const visible = scrubFrameTree(child, ids, options, catalog);
-    if (catalog?.sealed({ ...child.frame, type: 'iframe' }))
-      return [{ frame: sealedPlaceholder(child.frame, catalog), childFrames: visible.childFrames }];
+    const facts = {
+      ...child.frame,
+      type: 'iframe',
+      originRead: options.originReads?.read(child.frame) ?? child.frame.originRead,
+    };
+    if (catalog?.sealed(facts))
+      return [
+        {
+          frame: sealedPlaceholder(facts, catalog),
+          childFrames: facts.originRead === 'failed' ? [] : visible.childFrames,
+        },
+      ];
     if (!ids.get(child.frame.id)) return [visible];
     if (!options.bareFrameNodes) return visible.childFrames;
     const origin = child.frame.securityOrigin;
@@ -365,9 +431,29 @@ function ownFrames(unguarded, catalog, options, currentFrame) {
   const protectedIframe = async (info) => {
     if (info?.type !== 'iframe' || (options.extensionFrames && catalog?.extensionFrame(info.url)))
       return false;
-    const blocked =
+    let blocked =
       (options.ancestorRuleMutant && (await ancestorMutant(info))) ||
       (await readIframeDecision(unguarded, catalog, info, options, frameBlocked));
+    if (
+      !blocked &&
+      (options.originReadFault || options.sealedChildren.size || options.originReads.unresolved)
+    ) {
+      const send = (...args) => unguarded.send(...args);
+      const deadline = performance.now() + (options.childReadBudget ?? 1500);
+      const path = await bounded(deadline, () => send('Target.getTargets', {}))
+        .then((r) => foreignPlacement(send, info, r.targetInfos, deadline, options.originReads))
+        .catch(() => null);
+      blocked =
+        !path ||
+        path.frames
+          .slice(0, -1)
+          .some(
+            (f) =>
+              options.sealedChildren.has(f.targetId) ||
+              f.originRead === 'failed' ||
+              catalog.frameClass(f).sealed
+          );
+    }
     if (blocked) withheldTargets.add(info.targetId);
     else withheldTargets.delete(info.targetId);
     return blocked;
@@ -394,8 +480,11 @@ function ownFrames(unguarded, catalog, options, currentFrame) {
     )
       return true;
     if (sealedEvent(event, () => currentFrame(owner))) return true;
-    if (event.method === 'Target.targetDestroyed')
+    if (event.method === 'Target.targetDestroyed') {
+      options.originReads.placed(event.params.targetId);
+      options.sealedChildren.delete(event.params.targetId);
       return withheldTargets.delete(event.params.targetId);
+    }
     const context = event.params?.context;
     const frame = event.params?.frame;
     const frameId = frame?.id ?? event.params?.frameId;
@@ -464,6 +553,128 @@ function checkSealed(catalog, frame, method, params, traffic, sessionId) {
     if (dispatch.action === 'refuse') throw new Error(catalog.refusal(dispatch.reason));
   } else accept(method === 'Page.addScriptToEvaluateOnNewDocument' ? { identifier: 'setup' } : {});
   return accept;
+}
+
+function childInfo(info, catalog, options, frame) {
+  const child = options.sealedChildren.get(info.targetId);
+  if (!child) return projectTargetInfo(info, catalog, frame);
+  const origin = catalog.frameClass(child).origin ?? '';
+  return {
+    targetId: info.targetId,
+    type: 'iframe',
+    url: origin,
+    title: origin,
+    attached: info.attached,
+    browserContextId: info.browserContextId,
+  };
+}
+
+async function childEvent(e, catalog, options, sessions, client) {
+  if (!e) return e;
+  const owner = sessions.get(e.sessionId),
+    child = options.sealedChildren.get(owner);
+  if (!child) return e;
+  if (
+    e.method.startsWith('Target.') ||
+    e.method.startsWith('Page.frame') ||
+    e.method === 'Page.navigatedWithinDocument'
+  )
+    return null;
+  const out = catalog.event({ method: e.method, params: e.params, page: { frames: [child] } });
+  if (out.action === 'pass') return e;
+  if (out.action === 'rewrite') return { ...e, params: out.params };
+  if (out.action === 'internal' && e.method === 'Fetch.requestPaused')
+    await outcome(
+      client.send(
+        'Fetch.failRequest',
+        { requestId: e.params.requestId, errorReason: 'BlockedByClient' },
+        e.sessionId
+      )
+    );
+  if (out.action === 'internal' && e.method === 'Fetch.authRequired')
+    await outcome(
+      client.send(
+        'Fetch.continueWithAuth',
+        { requestId: e.params.requestId, authChallengeResponse: { response: 'CancelAuth' } },
+        e.sessionId
+      )
+    );
+  if (e.method === 'Page.screencastFrame')
+    await outcome(
+      client.send('Page.screencastFrameAck', { sessionId: e.params.sessionId }, e.sessionId)
+    );
+  return null;
+}
+
+async function childCommand(method, params, sid, run, catalog, options, sessions) {
+  const owner = sessions.get(sid),
+    child = options.sealedChildren.get(owner);
+  const input = { method, params, page: { frames: child ? [child] : [] } };
+  const denied = () => {
+    throw Error(catalog.refusal('surface.protected'));
+  };
+  if (child && catalog.command(input).action !== 'allow') denied();
+  const result = await run();
+  const current = options.sealedChildren.get(owner);
+  if (!child && !current) return result;
+  if (
+    !child ||
+    !current ||
+    current.id !== child.id ||
+    current.loaderId !== child.loaderId ||
+    sessions.get(sid) !== owner
+  )
+    denied();
+  let measured = result;
+  if (treeRead(method)) {
+    const frame = result.frameTree?.frame;
+    if (
+      frame?.id !== current.id ||
+      frame.loaderId !== current.loaderId ||
+      (frame.parentId && frame.parentId !== current.observedParentId)
+    )
+      denied();
+    measured = {
+      frameTree: {
+        frame: { ...frame, parentId: undefined },
+        ...(method === 'Page.getResourceTree' ? { resources: [] } : {}),
+      },
+    };
+  }
+  const out = catalog.reply({ ...input, result: measured });
+  if (out.action === 'refuse') denied();
+  return preserveReply(result, out.result);
+}
+
+async function guardedNotice(event, client, sessions, options, catalog) {
+  if (!options.originReadFault && !options.sealedChildren.size && !options.originReads.unresolved)
+    return true;
+  const info = event.params.targetInfo,
+    parent = event.sessionId;
+  if (event.method !== 'Target.attachedToTarget' || !['page', 'iframe'].includes(info?.type))
+    return true;
+  if (parent && !sessions.has(parent)) return false;
+  return recordRoute(
+    client,
+    sessions,
+    info.targetId,
+    parent,
+    sessions.get(parent),
+    event.params,
+    performance.now() + 1500,
+    (c, f) => {
+      if (c.targetInfo.type !== info.type || c.targetInfo.url !== info.url)
+        throw Error('slicc: refused: changed attachment');
+      const originRead = options.originReads.read(f);
+      if (
+        options.sealedChildren.has(info.targetId) ||
+        originRead === 'failed' ||
+        catalog?.frame({ ...f, originRead })
+      )
+        throw Error('slicc: refused: unavailable attachment');
+      return firstAttachNotice(sessions, event);
+    }
+  ).catch(() => false);
 }
 
 function historyReply(catalog, frame, result) {
@@ -629,7 +840,7 @@ function emulatedGuardPlain(browser, options = {}) {
   const shields = new Map();
   const readyShields = new Map();
   const sessions = new Map();
-  const tabSessions = new Set();
+  const tabSessions = new Map();
   const privateTabPages = new Set();
   const leakedSessions = new Set();
   const frames = new Map();
@@ -703,7 +914,7 @@ function emulatedGuardPlain(browser, options = {}) {
     )
       return { ...info, url: '', title: '' };
     learnFrames();
-    return projectTargetInfo(info, catalog, frames.get(info.targetId));
+    return childInfo(info, catalog, options, frames.get(info.targetId));
   };
   const recovery = recoveryFetch(
     catalog,
@@ -981,9 +1192,17 @@ function emulatedGuardPlain(browser, options = {}) {
   const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
-      for (const raw of client.events.slice(cursor)) {
-        cursor++;
-        const event = mixed ? await mixed.event(raw) : raw;
+      const batch = client.events.slice(cursor);
+      cursor += batch.length;
+      for (const raw of [...readyAttachNotices(sessions), ...batch]) {
+        if (deferAttachNotice(sessions, raw)) continue;
+        const event = await childEvent(
+          mixed ? await mixed.event(raw) : raw,
+          catalog,
+          options,
+          sessions,
+          client
+        );
         if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         if (
@@ -1121,9 +1340,11 @@ function emulatedGuardPlain(browser, options = {}) {
         const admitPause =
           options.admitProtectedNavigation &&
           (event.method === 'Fetch.requestPaused' || event.method === 'Network.requestIntercepted');
+        if (!(await guardedNotice(event, client, sessions, options, catalog))) continue;
         if ((!mentions(event) || admitPause) && !hidden(event))
           for (const packet of packets) {
             const exposed = sanitize(packet);
+            publishedTab(tabSessions, sessions, client, raw, exposed);
             recovery.published(exposed);
             messages.push(JSON.stringify(exposed));
             events.push(exposed);
@@ -1137,8 +1358,9 @@ function emulatedGuardPlain(browser, options = {}) {
           tabSessions.delete(event.params.sessionId);
         if (event.method !== 'Target.attachedToTarget') continue;
         const info = event.params.targetInfo;
-        sessions.set(event.params.sessionId, info.targetId);
-        if (info.type === 'tab') tabSessions.add(event.params.sessionId);
+        if (!noteSession(sessions, event)) continue;
+        if (info.type === 'tab' && !tabSessions.has(event.params.sessionId))
+          tabSessions.set(event.params.sessionId, null);
         if (event.params.waitingForDebugger) children.add(event.params.sessionId);
         if (!pages.has(info.targetId) && !pages.has(info.openerId))
           foreign.add(event.params.sessionId);
@@ -1172,7 +1394,7 @@ function emulatedGuardPlain(browser, options = {}) {
       waitEvent: (pred, ms) =>
         new Promise((resolve, reject) => {
           const found = events.find(pred);
-          if (found) return resolve(found);
+          if (found !== undefined) return resolve(found);
           const waiter = { pred, resolve };
           waiters.add(waiter);
           setTimeout(() => {
@@ -1181,7 +1403,8 @@ function emulatedGuardPlain(browser, options = {}) {
         }),
       send: async (method, params, sessionId) => {
         const reply = await outcomeSend(method, params, sessionId);
-        messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
+        if (!options.publicReplies.owns(method, sessionId))
+          messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
         return reply;
       },
     },
@@ -1411,6 +1634,15 @@ function emulatedGuardPlain(browser, options = {}) {
         : method === 'Target.attachToTarget' && (await keepClosed(targetId)))
     )
       throw refusal('protected target');
+    options.stockRouteAudit?.(
+      method,
+      sessionId,
+      tabSessions.has(sessionId)
+        ? 'guard-tab'
+        : sessions.has(sessionId)
+          ? 'guard-mapped'
+          : 'guard-unmapped'
+    );
     if (
       catalog &&
       !options.catalogAttachOnly &&
@@ -1420,10 +1652,7 @@ function emulatedGuardPlain(browser, options = {}) {
         method === 'Target.attachToTarget' ||
         ((!options.closeProtected || options.refuseClose) && method === 'Target.closeTarget')) &&
       method !== 'Target.attachToTarget' &&
-      !(
-        tabSessions.has(sessionId) &&
-        (method === 'Target.setAutoAttach' || method === 'Runtime.runIfWaitingForDebugger')
-      ) &&
+      !tabStartup(tabSessions, sessionId, method) &&
       (await decision(targetId))
     )
       throw refusal('protected target');
@@ -1656,7 +1885,32 @@ function emulatedGuardPlain(browser, options = {}) {
       forwarded.push({ method, params: actual, sessionId, sentAt: Date.now() });
       return client.send(method, actual, sessionId);
     };
-    let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
+    let result = await childCommand(
+      method,
+      forward ?? {},
+      sessionId,
+      () =>
+        guardedRoutes(options) && tabStartup(tabSessions, sessionId, method)
+          ? checkedTabStartup(
+              tabSessions,
+              sessions,
+              browser,
+              catalog,
+              sessionId,
+              method,
+              forward ?? {},
+              () => {
+                options.stockRouteAudit?.(method, sessionId, 'tab-forward');
+                return send();
+              }
+            )
+          : mixed
+            ? mixed.command(method, forward ?? {}, sessionId, send)
+            : send(),
+      catalog,
+      options,
+      sessions
+    );
     if (projectSealed) result = projectSealed(result);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
@@ -1721,7 +1975,7 @@ function emulatedGuardPlain(browser, options = {}) {
     if (method === 'Target.createBrowserContext' && result?.browserContextId)
       contexts.add(result.browserContextId);
     if (method === 'Target.attachToTarget' && result?.sessionId) {
-      sessions.set(result.sessionId, params.targetId);
+      bindReply(sessions, options, params.targetId, result);
       if (!shielded.has(params.targetId)) {
         const { targetInfo } = await unguarded.send('Target.getTargetInfo', {
           targetId: params.targetId,
@@ -1880,6 +2134,16 @@ function emulatedGuardPlain(browser, options = {}) {
       !(options.forwardFrameReads ?? []).includes(method)
     )
       return scrubExtensionSecrets(result);
+    if (method === 'Target.attachToTarget' && (recordedReply(result) || guardedRoutes(options)))
+      return releaseRoute(
+        client,
+        sessions,
+        params.targetId,
+        sessionId,
+        result,
+        true,
+        options.publicReplies
+      );
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }
@@ -1894,7 +2158,7 @@ async function timedSend(client, method, params, sessionId, ms, label) {
           () =>
             reject(
               new Error(
-                `Page.getFrameTree timed out on ${label} session ${sessionId ?? 'browser'} after ${ms}ms`
+                `${method} timed out on ${label} session ${sessionId ?? 'browser'} after ${ms}ms`
               )
             ),
           ms
@@ -1976,7 +2240,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     )
       return { ...info, url: '', title: '' };
     learnFrames();
-    return projectTargetInfo(info, catalog, frames.get(info.targetId));
+    return childInfo(info, catalog, options, frames.get(info.targetId));
   };
   const rewriteWorkerInfo = (info) => {
     if (options.emptyWorkerTargetInfo) return {};
@@ -2037,7 +2301,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     );
   };
   const contexts = new Set();
-  const tabSessions = new Set();
+  const tabSessions = new Map();
   const cutFrameSessions = new Set();
   const casting = new Set();
   const castStopped = new Set();
@@ -2218,9 +2482,17 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
-      for (const raw of client.events.slice(cursor)) {
-        cursor++;
-        let event = mixed ? await mixed.event(raw) : raw;
+      const batch = client.events.slice(cursor);
+      cursor += batch.length;
+      for (const raw of [...readyAttachNotices(sessions), ...batch]) {
+        if (deferAttachNotice(sessions, raw)) continue;
+        let event = await childEvent(
+          mixed ? await mixed.event(raw) : raw,
+          catalog,
+          options,
+          sessions,
+          client
+        );
         if (!event) continue;
         options.trace?.push({ at: Date.now(), event });
         const workerAttach =
@@ -2384,9 +2656,11 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         const admitPause =
           options.admitProtectedNavigation &&
           (event.method === 'Fetch.requestPaused' || event.method === 'Network.requestIntercepted');
+        if (!(await guardedNotice(event, client, sessions, options, catalog))) continue;
         if ((!mentions(event) || admitPause) && !hidden(event))
           for (const packet of packets) {
             const exposed = sanitize(packet);
+            publishedTab(tabSessions, sessions, client, raw, exposed);
             recovery.published(exposed);
             messages.push(JSON.stringify(exposed));
             events.push(exposed);
@@ -2408,11 +2682,12 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
             await client
               .send('Runtime.runIfWaitingForDebugger', {}, event.params.sessionId)
               .catch(() => {});
-          if (type === 'tab') tabSessions.add(event.params.sessionId);
+          if (type === 'tab' && !tabSessions.has(event.params.sessionId))
+            tabSessions.set(event.params.sessionId, null);
         }
         if (event.method !== 'Target.attachedToTarget') continue;
         const info = event.params.targetInfo;
-        sessions.set(event.params.sessionId, info.targetId);
+        if (!noteSession(sessions, event)) continue;
         if (event.params.waitingForDebugger) children.add(event.params.sessionId);
         const owned = pages.has(info.targetId) || pages.has(info.openerId);
         if (!owned) {
@@ -2449,7 +2724,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       waitEvent: (pred, ms) =>
         new Promise((resolve, reject) => {
           const found = events.find(pred);
-          if (found) return resolve(found);
+          if (found !== undefined) return resolve(found);
           const waiter = { pred, resolve };
           waiters.add(waiter);
           setTimeout(() => {
@@ -2458,7 +2733,8 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         }),
       send: async (method, params, sessionId) => {
         const reply = await outcomeSend(method, params, sessionId);
-        messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
+        if (!options.publicReplies.owns(method, sessionId))
+          messages.push(JSON.stringify({ id: messages.length + 1, result: reply, sessionId }));
         return reply;
       },
     },
@@ -2659,6 +2935,15 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
         sessionId
       );
     }
+    options.stockRouteAudit?.(
+      method,
+      sessionId,
+      tabSessions.has(sessionId)
+        ? 'guard-tab'
+        : sessions.has(sessionId)
+          ? 'guard-mapped'
+          : 'guard-unmapped'
+    );
     const startup =
       options.resumeUnexposed &&
       (method === 'Runtime.runIfWaitingForDebugger' ||
@@ -2932,7 +3217,34 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       return client.send(method, actual, sessionId);
     };
     if (messages.length > 200) messages.splice(0, messages.length - 200);
-    let result = mixed ? await mixed.command(method, forward ?? {}, sessionId, send) : await send();
+    let result = await childCommand(
+      method,
+      forward ?? {},
+      sessionId,
+      () =>
+        options.resumeUnexposed &&
+        guardedRoutes(options) &&
+        tabStartup(tabSessions, sessionId, method)
+          ? checkedTabStartup(
+              tabSessions,
+              sessions,
+              browser,
+              catalog,
+              sessionId,
+              method,
+              forward ?? {},
+              () => {
+                options.stockRouteAudit?.(method, sessionId, 'tab-forward');
+                return send();
+              }
+            )
+          : mixed
+            ? mixed.command(method, forward ?? {}, sessionId, send)
+            : send(),
+      catalog,
+      options,
+      sessions
+    );
     if (projectSealed) result = projectSealed(result);
     if (method === 'Page.getNavigationHistory') {
       learnFrames();
@@ -2966,7 +3278,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     if (method === 'Target.createBrowserContext' && result?.browserContextId)
       contexts.add(result.browserContextId);
     if (method === 'Target.attachToTarget' && result?.sessionId) {
-      sessions.set(result.sessionId, params.targetId);
+      bindReply(sessions, options, params.targetId, result);
       if (!shielded.has(params.targetId)) {
         const { targetInfo } = await unguarded.send('Target.getTargetInfo', {
           targetId: params.targetId,
@@ -3077,19 +3389,31 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       !(options.forwardFrameReads ?? []).includes(method)
     )
       return scrubExtensionSecrets(result);
+    if (method === 'Target.attachToTarget' && (recordedReply(result) || guardedRoutes(options)))
+      return releaseRoute(
+        client,
+        sessions,
+        params.targetId,
+        sessionId,
+        result,
+        true,
+        options.publicReplies
+      );
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }
 
 export function emulatedGuard(browser, options = {}) {
   if (options.explicitAttach) return explicitAttachGuard(browser, options);
-  const eventRoutes = options.protectedFrameDrivable ? mixedRouteBook() : undefined;
+  const eventRoutes = mixedRouteBook();
   const holdState = options.signInHold ? createSignInHoldState(options) : undefined;
   options = {
     ...options,
     eventRoutes,
     holdState,
+    publicReplies: publicReplies(),
     signInHeld: (id) => isSignInHeld(holdState, id),
+    sealedChildren: new Map(),
     originReads: originReadEvidence(browser.originReadFor),
   };
   const guard = options.workerRules
@@ -3098,11 +3422,23 @@ export function emulatedGuard(browser, options = {}) {
   let client = guard.client;
   if (options.signInHold) client = applySignInHold(client, browser, options);
   if (options.cookiePlant) client = applyCookiePlant(client, options);
-  if (eventRoutes) client = eventRoutes.wrap(client);
-  if (!options.protectedFrameDrivable && client === guard.client) return guard;
+
   return {
     ...guard,
-    client,
+    client: eventRoutes.wrap({
+      ...client,
+      send: (method, params, session) =>
+        options.publicReplies.run(
+          method,
+          params,
+          session,
+          () => client.send(method, params, session),
+          (result) =>
+            client.messages.push(
+              JSON.stringify({ id: client.messages.length + 1, result, sessionId: session })
+            )
+        ),
+    }),
     stop: async () => {
       try {
         await guard.stop();

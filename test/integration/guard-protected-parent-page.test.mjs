@@ -4,6 +4,7 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { judge } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
+import { documentRealm } from './failed-child-session.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { drivable } from './guard-sweep.mjs';
 
@@ -34,7 +35,18 @@ function pageFake({
   const touched = new Set();
   const connRole = new WeakMap();
   const connections = [];
-  let next = 0;
+  let next = 0,
+    generation = 0;
+  const documents = new Map();
+  const documentLoader = (frame) => {
+    if (!documents.has(frame.id)) documents.set(frame.id, 'loader-' + ++generation);
+    return documents.get(frame.id);
+  };
+  const reportTree = (tree) => ({
+    ...tree,
+    frame: { ...tree.frame, loaderId: documentLoader(tree.frame) },
+    ...(tree.childFrames ? { childFrames: tree.childFrames.map(reportTree) } : {}),
+  });
   const shouldBlockLive = (tab) => {
     if (!blockLiveMid || !tab) return false;
     if (touched.has(tab.targetId)) return true;
@@ -51,7 +63,14 @@ function pageFake({
     ...(tab.parentId ? { parentId: tab.parentId } : {}),
   });
   const emit = (conn, method, params, sessionId) => {
-    conn.events.push({ method, params, ...(sessionId ? { sessionId } : {}) });
+    conn.events.push({
+      method,
+      params:
+        method === 'Page.frameNavigated'
+          ? { ...params, frame: { ...params.frame, loaderId: documentLoader(params.frame) } }
+          : params,
+      ...(sessionId ? { sessionId } : {}),
+    });
   };
   const hostOf = (url) => {
     try {
@@ -344,6 +363,7 @@ function pageFake({
       }
       return;
     }
+    emit(conn, 'Page.frameNavigated', { frame: { ...tab.frame } }, sessionId);
     const mid = tab.frameTree.childFrames?.[0];
     if (!mid) return;
     emit(
@@ -379,8 +399,23 @@ function pageFake({
     );
     emit(conn, 'Page.frameStartedLoading', { frameId: child.frame.id }, sessionId);
   };
+  const realms = (tab) => {
+    const all = [...(tab.contexts ?? [])];
+    if (!all.some((c) => c.auxData.isDefault && c.auxData.frameId === tab.frame.id)) {
+      tab.rootRealm ??= ++next;
+      all.push({
+        id: tab.rootRealm,
+        origin: originOf(tab.frame.url),
+        auxData: { frameId: tab.frame.id, isDefault: true },
+      });
+    }
+    return all.map((c) => ({
+      ...c,
+      uniqueId: c.id + '-' + documentLoader({ id: c.auxData.frameId }),
+    }));
+  };
   const emitContexts = (conn, sessionId, tab) => {
-    for (const context of tab.contexts ?? [])
+    for (const context of realms(tab))
       emit(conn, 'Runtime.executionContextCreated', { context }, sessionId);
   };
   async function handle(conn, method, params = {}, sessionId) {
@@ -397,7 +432,11 @@ function pageFake({
         type: 'page',
         url: params.url ?? 'about:blank',
         title: params.url ?? 'about:blank',
-        frame: { id: `F${++next}`, url: params.url ?? 'about:blank' },
+        frame: {
+          id: `F${++next}`,
+          url: params.url ?? 'about:blank',
+          securityOrigin: originOf(params.url ?? 'about:blank'),
+        },
         children: [],
         contexts: [],
       };
@@ -485,6 +524,7 @@ function pageFake({
       if (tab && /\/oopif-nest\?/.test(params.url ?? '')) {
         tab.url = params.url;
         tab.frame.url = params.url;
+        tab.frame.securityOrigin = originOf(params.url);
         const page = new URL(params.url);
         const live = page.searchParams.get('live') === '1';
         const mid = page.searchParams.get('mid') ?? tab.midUrl;
@@ -505,6 +545,8 @@ function pageFake({
           emitBlockedMid(conn, sessionId, mid);
           return { frameId: tab.frame.id };
         }
+        documents.delete(tab.frame.id);
+        delete tab.rootRealm;
         const skipChild = omitLiveGrandchild && live;
         buildNest(tab, mid, { skipChild });
         for (const [otherSession, targetId] of sessions) {
@@ -529,6 +571,8 @@ function pageFake({
           tab.children = [];
         }
         tab.url = params.url;
+        documents.delete(tab.frame.id);
+        delete tab.rootRealm;
         tab.frame = {
           id: tab.frame?.id ?? `F${++next}`,
           url: params.url,
@@ -639,10 +683,12 @@ function pageFake({
     if (method === 'Page.getFrameTree') {
       const tab = tabs.get(sessions.get(sessionId));
       return {
-        frameTree: tab?.frameTree ?? {
-          frame: tab?.frame ?? { id: sessions.get(sessionId), url: '' },
-          childFrames: [],
-        },
+        frameTree: reportTree(
+          tab?.frameTree ?? {
+            frame: tab?.frame ?? { id: sessions.get(sessionId), url: '' },
+            childFrames: [],
+          }
+        ),
       };
     }
     if (method === 'Page.getResourceTree') {
@@ -651,10 +697,14 @@ function pageFake({
         frame: tab?.frame ?? { id: sessions.get(sessionId), url: '' },
         childFrames: [],
       };
-      return { frameTree: tree };
+      return { frameTree: reportTree(tree) };
     }
+    if (method === 'DOM.getDocument')
+      return { root: { nodeType: 9, nodeName: '#document', nodeId: 1, backendNodeId: 17 } };
     if (method === 'DOM.describeNode')
-      return { node: { nodeType: 9, documentURL: params.objectId.slice('doc:'.length) } };
+      return {
+        node: { nodeType: 9, backendNodeId: 17, documentURL: params.objectId.slice('doc:'.length) },
+      };
     if (method === 'Runtime.evaluate') {
       if (params.expression === 'self.origin') {
         const origin = tabs.get(sessions.get(sessionId))?.frame?.securityOrigin;
@@ -681,23 +731,34 @@ function pageFake({
         const text = tab?.bodyText ?? (tab?.midMarker ? `ordinary srcdoc ${tab.midMarker}` : '');
         return { result: { type: 'string', value: text } };
       }
-      if (params.contextId == null && ['location.href', 'document'].includes(params.expression)) {
+      if (
+        params.contextId == null &&
+        params.uniqueContextId == null &&
+        ['location.href', 'document'].includes(params.expression)
+      ) {
         const url = tabs.get(sessions.get(sessionId))?.url;
         return {
           result:
             params.expression === 'document'
-              ? { type: 'object', objectId: 'doc:' + url }
+              ? { type: 'object', subtype: 'node', objectId: 'doc:' + url }
               : { type: 'string', value: url },
         };
       }
-      if (params.contextId != null) {
+      if (params.contextId != null || params.uniqueContextId != null) {
         const tab = tabs.get(sessions.get(sessionId));
-        const context = (tab?.contexts ?? []).find((entry) => entry.id === params.contextId);
+        const context =
+          tab &&
+          realms(tab).find((entry) =>
+            params.uniqueContextId != null
+              ? entry.uniqueId === params.uniqueContextId
+              : entry.id === params.contextId
+          );
         if (!context) throw new Error('Cannot find context');
         if (params.expression === 'document')
           return {
             result: {
               type: 'object',
+              subtype: 'node',
               objectId:
                 'doc:' +
                 (context.auxData.frameId === tab.childFrameId ? tab.childUrl : tab.frame.url),
@@ -941,6 +1002,98 @@ test('each guarded data read follows only the reader topology, and the middle mu
     assert.ok(
       judge(v, 'control', { ...v.control.expected, independentGrandchildTarget: own }).pass
     );
+  }
+});
+
+test('ordinary document controls: a destroyed or conflicted realm is not current', () => {
+  const origin = 'https://ordinary.example.test';
+  const root = { id: 'root', loaderId: 'first', url: origin + '/doc', securityOrigin: origin };
+  const session = 'ordinary',
+    events = [];
+  const add = (method, params, sessionId = session) => events.push({ method, params, sessionId });
+  const current = (expected = root) => documentRealm(events, 0, session, expected);
+  const create = (id, uniqueId) => {
+    const context = { id, uniqueId, origin, auxData: { frameId: root.id, isDefault: true } };
+    add('Runtime.executionContextCreated', { context });
+    return context;
+  };
+  const destroy = (params, owner) => add('Runtime.executionContextDestroyed', params, owner);
+  add('Page.frameNavigated', { frame: root });
+  const first = create(7, 'one');
+  destroy({ executionContextId: 7 }, 'unrelated');
+  destroy({ executionContextId: 8, executionContextUniqueId: 'other' });
+  assert.equal(current(), first);
+  destroy({ executionContextId: 7, executionContextUniqueId: 'other' });
+  assert.equal(current(), undefined);
+  add('Runtime.executionContextsCleared', {});
+  assert.equal(current(), undefined);
+  const fresh = create(7, 'two');
+  assert.equal(current(), fresh);
+  destroy({ executionContextUniqueId: 'two' });
+  assert.equal(current(), undefined);
+  create(8, 'two');
+  assert.equal(current(), undefined);
+  const next = { ...root, loaderId: 'second' };
+  add('Page.documentOpened', { frame: next });
+  assert.equal(current(next), undefined);
+  const last = create(8, 'two');
+  assert.equal(current(), undefined);
+  assert.equal(current(next), last);
+  destroy({ executionContextId: 8, executionContextUniqueId: 'two' });
+  assert.equal(current(next), undefined);
+});
+
+test('ordinary document controls: omit only the top selector and require the described document URL', async () => {
+  const { protectedParentIframes } = await import('../../protected-parent-iframes.mjs');
+  const ordinary = 'http://ordinary.example.test';
+  for (const omitURL of [false, true]) {
+    const browser = pageFake({ oopifGrandchildTargets: true });
+    const send = browser.client.send,
+      reads = [];
+    browser.client.send = async (method, params, sessionId) => {
+      const reply = await send(method, params, sessionId);
+      if (method === 'Runtime.evaluate' && params.expression === 'document')
+        reads.push({ sessionId, params, objectId: reply.result.objectId, steps: [] });
+      if (['DOM.describeNode', 'Runtime.releaseObject'].includes(method)) {
+        const read = reads.findLast(
+          (r) => r.sessionId === sessionId && r.objectId === params.objectId
+        );
+        if (read) {
+          read.steps.push(method);
+          if (omitURL && method === 'DOM.describeNode' && !Object.hasOwn(read.params, 'contextId'))
+            delete reply.node.documentURL;
+        }
+      }
+      return reply;
+    };
+    const row = await protectedParentIframes({
+      client: browser.client,
+      reader: browser.unguarded,
+      protectedOrigin: ordinary,
+      ordinary,
+      cross: 'http://cross.test',
+      mode: 'page-ordinary',
+      tag: 'document-selectors',
+      budget: 500,
+    });
+    assert.equal(row.topDomRead, !omitURL);
+    assert.equal(row.domRead, true);
+    const implicit = reads.filter((r) => !Object.hasOwn(r.params, 'contextId'));
+    const explicit = reads.filter((r) => Object.hasOwn(r.params, 'contextId'));
+    assert.ok(implicit.length && explicit.length);
+    for (const r of implicit) assert.deepEqual(r.params, { expression: 'document' });
+    for (const r of explicit) {
+      assert.ok(Number.isSafeInteger(r.params.contextId) && r.params.contextId > 0);
+      assert.ok(
+        browser.client.events.some(
+          (e) =>
+            e.sessionId === r.sessionId &&
+            e.method === 'Runtime.executionContextCreated' &&
+            e.params.context.id === r.params.contextId
+        )
+      );
+    }
+    for (const r of reads) assert.deepEqual(r.steps, ['DOM.describeNode', 'Runtime.releaseObject']);
   }
 });
 

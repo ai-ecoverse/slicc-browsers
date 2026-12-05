@@ -1,5 +1,5 @@
 use super::dispatch::{keys, same, text, Command, Proof};
-use super::MeasuredReply;
+use super::reply::NormalizedReply;
 use serde_json::{json, Value};
 
 fn fields(v: &Value, names: &str) -> Option<Value> {
@@ -46,7 +46,7 @@ impl Proof<'_, '_> {
         Some(entry)
     }
 
-    pub(super) fn deliver(&self, f: &MeasuredReply) -> Option<Value> {
+    pub(super) fn deliver(&self, f: &NormalizedReply) -> Option<Value> {
         f.observed.as_ref()?;
         let Command::Allow {
             reply_filter: Some(filter),
@@ -121,7 +121,7 @@ impl Proof<'_, '_> {
                 }
                 json!({"result":{"type": if data.is_string(){"string"} else {"number"},"value":data}})
             }
-            "remote" => {
+            "rootRemote" | "remote" => {
                 let r = v.get("result")?;
                 r.get("type")?.as_str()?;
                 fields(v, "result exceptionDetails?")?

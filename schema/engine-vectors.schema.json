@@ -322,7 +322,10 @@
         "loaderId": { "type": "string" },
         "url": { "type": "string" },
         "securityOrigin": { "type": "string" },
-        "originRead": { "enum": ["ok", "failed", "none"] },
+        "originRead": {
+          "enum": ["ok", "failed", "none"],
+          "description": "Frame-local result for this document. An unanswered, timed-out or errored origin measurement MUST be reported as failed, never as none or ok. An unseen inheriting target without a verified frame tree is withheld until it can be placed. A failed read on an inheriting child with no positive protection evidence seals its subtree, not its ordinary root. Report mixed only for actually protected or positively evidenced children; mixed:false is not permission to forward unprojected content or captures. Root JavaScript is admitted in its own default context, including when another sibling is protected. Browser same-origin policy, not CDP reply filtering, governs its access: a root-created same-origin blank/srcdoc document is readable, while reading a cross-origin child's document is denied. A descendant that is same-origin with the root remains reachable through window.frames even below a cross-origin child; a child can voluntarily postMessage its own data. Both are accepted. This assumes default origin-keyed agent clusters (document.domain inert); protected sites opting out with Origin-Agent-Cluster: ?0 are outside the guarantee. A failed child's target remains listed with origin-only metadata and attachable under the sealed allowlist; its descendants and content stay withheld. On a genuinely mixed page the existing page-session target-list restrictions still apply. Re-evaluate on a verified success and advance the composition revision."
+        },
         "unreachableUrl": { "type": "string" },
         "type": { "type": "string" },
         "shown": { "type": "boolean" },
@@ -344,6 +347,11 @@
         "opener": { "type": "string" },
         "previous": { "type": "boolean" },
         "creator": { "type": "string" },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional, including on the root. To admit a named attach to a measured ordinary page or OOPIF when a child read has failed, supply its independently verified current target-to-frame mapping at this loader. Decode mapped pages directly: legacy typed frames discard targetId. A frame ID alone is not a target mapping, even if the strings match. Do not alias two placed frames to one target."
+        },
         "documentBox": {
           "$ref": "#/$defs/rect",
           "description": "Document-relative CSS pixels in the actual beyond-viewport capture layout, not viewport bounds from before relayout."
@@ -444,7 +452,11 @@
       "required": ["revision", "mixed"],
       "properties": {
         "revision": { "type": "string", "minLength": 1 },
-        "mixed": { "type": "boolean" }
+        "mixed": { "type": "boolean" },
+        "failedChild": {
+          "type": "boolean",
+          "description": "Guard-owned OR over all observations of an unresolved failed-read child from dispatch through delivery, or from individual cast-frame observation through release. Include both endpoints and intervening transitions. Never infer false from a final ordinary tree. A true flag with no current mask/subtree, or a changed revision, refuses the capture or structured read; it does not lock the root. Adapters without a reliable interval observation must withhold the result. Decode rich JSON into MappedReply (missing means unmeasured) or IntervalReply (a boolean is mandatory), never into a legacy reply that discards this bit."
+        }
       },
       "description": "Keep the dispatch-time mixed/revision proof plus the observed positive generation. Feed current facts again at release. No inference of a new document from a replay failure or an ID-only notification."
     },
@@ -624,6 +636,50 @@
           "type": "boolean",
           "description": "Set for any guard-private command, reply or event, including indirect stack or scope references to private scripts or objects."
         },
+        "nodes": {
+          "type": "object",
+          "description": "Guard-owned positive DOM node receipts keyed by public nodeId, bound to the request session, frame, loader and current revision. A query may start only from a verified ordinary node. Validate returned IDs against ordinary placements at release; 0 means no match."
+        },
+        "dispatchedFileInputReceiver": {
+          "type": "object",
+          "description": "Keep the exact fileInputReceiver used to admit a paired file-input dispatch. The independently reverified receiver at delivery must still match it before releasing the empty acknowledgment."
+        },
+        "fileInputReceiver": {
+          "type": "object",
+          "description": "Guard-owned fresh receiver receipt only for simultaneous objectId and backendNodeId on DOM.setFileInputFiles. Verify the published object's actual backendNodeId independently on the requesting session, bound to the same current frame, loader, revision and unique realm. Compare to the separate backendNodes placement and repeat at delivery. A cached handle alone is not the current receiver check; a missing or disagreeing selector refuses without forwarding. File and path handling is unchanged."
+        },
+        "backendNodes": {
+          "type": "object",
+          "description": "Positive DOM backend node receipts keyed by backendNodeId, bound independently to their owning document, loader, session and revision. A JavaScript handle's execution realm alone is not evidence that a DOM node belongs to that document. For a file input, a simultaneous objectId and backendNodeId must resolve to the same positively placed node at dispatch and delivery; the only successful acknowledgment is empty."
+        },
+        "dispatchedTarget": {
+          "type": "object",
+          "description": "For a destination outside the measured page, retain the independently verified target, URL, frame and loader from dispatch. Before releasing an attached session, confirm all four on its guarded route and bind the receipt to the original requester and revision."
+        },
+        "foreignPlacements": {
+          "type": "object",
+          "description": "Guard-owned current ancestry keyed by targetId. Each entry binds targetId, requester sessionId and revision, an independently observed top page TargetInfo, and a measured page at the same revision. Follow a complete, disjoint chain of current ordinary frame and loader identities from that top to this exact iframe. parentFrameId identifies its immediate frame parent; parentId identifies the owning target on that ancestry. Preserve measured in-process intermediate frames without inventing target IDs. Absence from the local tree is never evidence of foreign ownership."
+        },
+        "resource": {
+          "type": "object",
+          "description": "Guard-owned completed Network request receipt for the exact ordinary URL, frame, loader, requester session and revision. At release verifiedResult is independently derived from that response's body; a frameId or a cache lookup alone cannot authorize data or search results."
+        },
+        "dispatchedResource": {
+          "type": "object",
+          "description": "Retain the resource receipt used at dispatch. At delivery its requestId, URL, session, revision, frame and loader must still agree with resource."
+        },
+        "unplacedChild": {
+          "type": "boolean",
+          "description": "A child on this page could not be independently placed within a bounded measurement. Withhold the child, affected tree and capture; do not invent its identity or loader. Unrelated verified root operations remain available."
+        },
+        "raster": {
+          "type": "object",
+          "description": "Independent decoded headless screenshot width and height. Mask only a supported PNG raster that matches the measured viewport and scale; otherwise withhold. Recheck composition through final release."
+        },
+        "captureBlanking": {
+          "type": "boolean",
+          "description": "Guard-owned adapter capability, never a CDP parameter. Pass at dispatch, delivery and cast release. False or absent refuses a capture with an unresolved failed-read child; true requires applying the returned mask, never releasing raw pixels. This permission is not a page lock."
+        },
         "documentLocked": {
           "type": "boolean",
           "description": "Guard-owned current content lock on this top-level document, independent of URL classification. Supply at dispatch and delivery, and retain in context.observed for queued events; do not trust client input. Subscriptions remain open under the sealed allowlist. A true protected URL is still refused."
@@ -724,11 +780,11 @@
         "observed": { "type": "object" },
         "child": {
           "type": "object",
-          "description": "A routed child receipt binds sessionId to parentSessionId, targetId and revision. Non-public children are never delivered. On a non-mixed page the reported targetInfo can prove an ordinary child without a receipt. For absent or empty targetInfo supply the bound child’s retained targetInfo, or a bound public attached/retiredOrdinary receipt. For an empty-URL dedicated worker without its own reported origin, context.frame identifies the attaching document and loader. Shared and service worker routes need their own script URL, never an owner verdict."
+          "description": "An ordinary sibling's own public session is scoped to its positively placed targetId, frame, loader, session and revision; unrelated siblings do not enter its observed.failedChild. An absent or mismatched owner is not a sibling receipt. A routed child receipt binds sessionId to parentSessionId, targetId and revision. For an explicit attachment, bind the returned session to the pending authorized request before publishing, regardless of whether its notice or reply arrives first. Verify targetInfo on the new route and its committed frameId and loaderId. Final delivery only validates the original recorded route: reject a changed requester, target, revision, retired route or replacement, even with the same sessionId. Non-public children are never delivered. On a non-mixed page the reported targetInfo can prove an ordinary child without a receipt. For absent or empty targetInfo supply the bound child’s retained targetInfo, or a bound public attached/retiredOrdinary receipt. For an empty-URL dedicated worker without its own reported origin, context.frame identifies the attaching document and loader. Shared and service worker routes need their own script URL, never an owner verdict."
         },
         "targetInfo": {
           "type": "object",
-          "description": "Independently read current TargetInfo: type page, attached true, targetId equal to this attached public page session’s targetId, the URL matches the verified error frame’s protected/unparseable unreachableUrl ignoring only the fragment. During a bound request-stage Document pause or its published settlement, it may instead equal the exact ordinary HTTP(S) destination in the guard-owned request receipt. Chromium can show that pending URL before commit. Target, session, root frame, committed sealed loader, revision and request generation remain bound; a URL matching neither is refused. Destination classification is independent: protected or unparseable request and challenge URLs remain private even on an exact pending URL match. Reclassify the actual eventual response URL after continuation or redirect. An ordinary server challenge requires its own delivered, current auth-stage receipt."
+          "description": "For an attach outside the measured tree, independently read the addressed destination's current TargetInfo: a matching ordinary page target is not an unplaced local iframe. For sealed Fetch recovery, independently read current TargetInfo: type page, attached true, targetId equal to this attached public page session’s targetId, the URL matches the verified error frame’s protected/unparseable unreachableUrl ignoring only the fragment. During a bound request-stage Document pause or its published settlement, it may instead equal the exact ordinary HTTP(S) destination in the guard-owned request receipt. Chromium can show that pending URL before commit. Target, session, root frame, committed sealed loader, revision and request generation remain bound; a URL matching neither is refused. Destination classification is independent: protected or unparseable request and challenge URLs remain private even on an exact pending URL match. Reclassify the actual eventual response URL after continuation or redirect. An ordinary server challenge requires its own delivered, current auth-stage receipt."
         },
         "signInHold": {
           "type": "boolean",

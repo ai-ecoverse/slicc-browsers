@@ -60,6 +60,45 @@ type Observation struct {
 	Mixed    bool   `json:"mixed"`
 }
 
+type MappedObservation struct {
+	Observation
+	FailedChild *bool `json:"failedChild,omitempty"`
+}
+
+func optionalFact[T any](raw json.RawMessage) (*T, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var value *T
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		return nil, errors.New("null is not a measured fact")
+	}
+	return value, nil
+}
+
+func (o *MappedObservation) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		Revision    *string         `json:"revision"`
+		Mixed       *bool           `json:"mixed"`
+		FailedChild json.RawMessage `json:"failedChild"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	if wire.Revision == nil || wire.Mixed == nil {
+		return errors.New("missing observation revision or mixed state")
+	}
+	bit, err := optionalFact[bool](wire.FailedChild)
+	if err != nil {
+		return err
+	}
+	*o = MappedObservation{Observation{*wire.Revision, *wire.Mixed}, bit}
+	return nil
+}
+
 type ReplyFacts struct {
 	Method   string          `json:"method"`
 	Params   json.RawMessage `json:"params,omitempty"`

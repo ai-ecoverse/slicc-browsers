@@ -1,5 +1,8 @@
-use super::dispatch::{bool_at, keys, rule, same, text, DispatchFacts, Proof, EVENTS};
-use super::{Engine, MeasuredReply, Observation, ReadFrameFacts, Reply, TargetFacts};
+use super::dispatch::{
+    bool_at, keys, rule, same, text, DispatchFacts, MappedDispatchFacts, Proof, EVENTS,
+};
+use super::reply::NormalizedReply;
+use super::{Engine, Observation, ReadFrameFacts, Reply, TargetFacts};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -214,11 +217,15 @@ impl Engine {
     }
 
     pub fn event(&self, f: &DispatchFacts) -> Result<Event, String> {
+        self.mapped_event(&f.clone().into())
+    }
+    pub fn mapped_event(&self, f: &MappedDispatchFacts) -> Result<Event, String> {
         let mut page = self.partition(
             &f.page,
             bool_at(&f.context, "documentLocked")
                 || bool_at(&f.context["observed"], "documentLocked"),
         )?;
+        page.unplaced_child = bool_at(&f.context, "unplacedChild");
         if f.method.is_empty() || !f.params.is_object() {
             return Err("invalid event facts".into());
         }
@@ -296,7 +303,7 @@ impl Engine {
 
     fn routed_event(
         &self,
-        f: &DispatchFacts,
+        f: &MappedDispatchFacts,
         proof: &Proof<'_, '_>,
         params: &Value,
     ) -> Result<Event, String> {
@@ -308,6 +315,52 @@ impl Engine {
             f.method.as_str(),
             "Fetch.requestPaused" | "Fetch.authRequired"
         );
+        if page.failed_child_present()
+            && c["level"] == "child"
+            && f.method == "Runtime.executionContextCreated"
+            && !(proof.routed()
+                && proof.event_route(&f.method)
+                && c["eventRoute"]["kind"] == "attached"
+                && text(c, "targetId")
+                    .and_then(|id| page.mapped_target(id))
+                    .is_some_and(|owner| {
+                        Some(owner.facts.id.as_str()) == proof.anchor()
+                            && text(&c["frame"], "frameId") == proof.anchor()
+                            && text(&c["realm"], "frameId") == proof.anchor()
+                            && page.ordinary_path(owner)
+                            && !page.below_failed_child(owner)
+                    }))
+        {
+            return Ok(Event::Drop);
+        }
+        if let Some((scoped, context)) = page.ordinary_sibling_page(&f.page, c, &f.method) {
+            if page.names_failed(p, 0) {
+                return Ok(Event::Drop);
+            }
+            return self.mapped_event(&MappedDispatchFacts {
+                page: scoped,
+                context,
+                ..f.clone()
+            });
+        }
+        if let Some(scoped) = page.child_page(&f.page, c) {
+            if f.method.starts_with("Target.")
+                || f.method.starts_with("Page.frame")
+                || f.method == "Page.navigatedWithinDocument"
+            {
+                return Ok(Event::Drop);
+            }
+            return self.mapped_event(&MappedDispatchFacts {
+                page: scoped,
+                ..f.clone()
+            });
+        }
+        if f.method == "Page.screencastFrame"
+            && bool_at(&c["observed"], "failedChild")
+            && !page.failed_child_present()
+        {
+            return Ok(Event::Drop);
+        }
         let private_pause = f.method == "Debugger.paused"
             && (bool_at(c, "guardPrivate") || super::client_tools::private_reference(p, c));
         let withhold = || {
@@ -353,7 +406,24 @@ impl Engine {
             f.method.as_str(),
             "Target.attachedToTarget" | "Target.detachedFromTarget"
         );
+        let sealed_notice = matches!(
+            f.method.as_str(),
+            "Target.attachedToTarget" | "Target.targetCreated" | "Target.targetInfoChanged"
+        ) && text(&p["targetInfo"], "targetId")
+            .is_some_and(|id| page.failed_target(id));
         if page.protected_root()
+            || page.hidden_session(c)
+            || (routed_child
+                && !sealed_notice
+                && [
+                    &c["child"]["targetId"],
+                    &c["child"]["frameId"],
+                    &p["targetInfo"]["targetId"],
+                    &p["targetId"],
+                ]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .any(|id| page.hidden_child_id(id) || page.covered_target(id)))
             || bool_at(c, "guardPrivate")
             || super::client_tools::private_reference(p, c)
             || f.method == "Profiler.preciseCoverageDeltaUpdate"
@@ -390,10 +460,15 @@ impl Engine {
         if page.stale_positive(c["observed"]["protectedGeneration"].as_u64()) {
             return Ok(withhold());
         }
-        if bool_at(c, "queued") && c.get("observed").is_none() {
+        let sealed_sibling_dialog = f.method == "Page.javascriptDialogOpening"
+            && page.root_sealed()
+            && page.failed_child_present();
+        if (bool_at(c, "queued") || sealed_sibling_dialog) && c.get("observed").is_none() {
             return Ok(withhold());
         }
         if proof.retired_detach(&f.method, p)
+            && !page.names_failed(p, 0)
+            && !page.names_failed(&c["eventArrival"]["frame"], 0)
             && (!bool_at(c, "queued")
                 || same(&c["observed"], c, "sessionId")
                     && same(&c["observed"], &c["eventArrival"], "revision"))
@@ -401,13 +476,76 @@ impl Engine {
             return Ok(Event::Pass);
         }
         if let Some(at) = c.get("observed") {
-            if at["mixed"].as_bool() != Some(mixed)
+            let sealed_dialog_composition = !mixed
+                && at["mixed"] == true
+                && sealed_sibling_dialog
+                && proof.routed()
+                && proof.event_route(&f.method)
+                && proof.anchor() == page.root
+                && text(p, "frameId") == page.root
+                && !page.unplaced_child
+                && !page.missing_placement()
+                && page.frames.values().any(|child| {
+                    child.failed_child && child.class.sealed && page.complete_path(child)
+                });
+            if (at["mixed"].as_bool() != Some(mixed) && !sealed_dialog_composition)
                 || !same(c, at, "sessionId")
                 || !same(c, at, "revision")
                 || text(at, "revision") != f.page.revision.as_deref()
             {
                 return Ok(withhold());
             }
+        }
+        if page.failed_child_present() && !proof.visible_iframe(&p["targetInfo"]) {
+            return Ok(Event::Drop);
+        }
+        if sealed_notice {
+            if !proof.current()
+                || (routed_child
+                    && !(same(&c["child"], p, "sessionId")
+                        && c["child"]["parentSessionId"] == c["sessionId"]
+                        && same(c, &c["child"], "revision")
+                        && same(&c["child"], &p["targetInfo"], "targetId")
+                        && c["child"]["state"] == "attached"
+                        && page
+                            .target_frame(text(&p["targetInfo"], "targetId").unwrap_or_default())
+                            .is_some_and(|placed| {
+                                text(&c["child"], "frameId") == Some(placed.facts.id.as_str())
+                                    && text(&c["child"], "loaderId").is_some_and(|id| {
+                                        Some(id) == placed.facts.loader_id.as_deref()
+                                    })
+                            })
+                        && c["child"]["visibility"] == "public"))
+            {
+                return Ok(Event::Drop);
+            }
+            let Some(info) = page.failed_metadata(&p["targetInfo"]) else {
+                return Ok(Event::Drop);
+            };
+            let mut params = serde_json::json!({"targetInfo":info});
+            if routed_child {
+                params["sessionId"] = p["sessionId"].clone();
+                if let Some(wait) = p["waitingForDebugger"].as_bool() {
+                    params["waitingForDebugger"] = wait.into();
+                }
+            }
+            return Ok(Event::Rewrite { params });
+        }
+        if (page.failed_child_present() || bool_at(&c["observed"], "failedChild"))
+            && (["Log.", "Console."].iter().any(|d| f.method.starts_with(d))
+                || f.method == "Runtime.consoleAPICalled"
+                || [
+                    &p["frameId"],
+                    &p["frame"]["id"],
+                    &p["targetInfo"]["targetId"],
+                    &p["targetId"],
+                    &c["frame"]["frameId"],
+                ]
+                .into_iter()
+                .filter_map(Value::as_str)
+                .any(|id| page.hidden_child_id(id) || page.covered_target(id)))
+        {
+            return Ok(withhold());
         }
         if matches!(f.method.as_str(), "Console.messageAdded" | "Log.entryAdded")
             && !proof.unattributed_log(p)
@@ -565,7 +703,8 @@ impl Engine {
                 },
             );
         }
-        if mixed
+        if !page.failed_child_present()
+            && mixed
             && proof.current()
             && bool_at(&c["observed"], "mixed")
             && c["eventArrival"]["method"] == f.method
@@ -573,7 +712,20 @@ impl Engine {
         {
             return Ok(delivery());
         }
-        if !mixed {
+        if !page.needs_projection()
+            || (!mixed
+                && !page.root_sealed()
+                && (routed_child
+                    || (c["level"] == "browser"
+                        && proof.current()
+                        && matches!(
+                            f.method.as_str(),
+                            "Target.targetCreated" | "Target.targetInfoChanged"
+                        )
+                        && !page.names_failed(p, 0)
+                        && self.event_urls(p))
+                    || (proof.ordinary_root_event(&f.method, p) && self.event_urls(p))))
+        {
             if recovery_pause {
                 return Ok(Event::Rewrite {
                     params: proof.projected_recovery(p, f.method == "Fetch.authRequired"),
@@ -586,7 +738,7 @@ impl Engine {
             }
             return Ok(delivery());
         }
-        if !proof.current() || !bool_at(&c["observed"], "mixed") {
+        if !proof.current() || c["observed"]["mixed"].as_bool() != Some(mixed) {
             return Ok(withhold());
         }
         let Some((class, arg)) = event_rule else {
@@ -699,19 +851,22 @@ impl Engine {
                     && p.get("targetId").is_none_or(|v| v == &child["targetId"])
             }
             "pixels" => {
-                let projected = self.measured_reply(MeasuredReply {
-                    observed_generation: c["observed"]["protectedGeneration"].as_u64(),
-                    backend_error: None,
-                    method: f.method.clone(),
-                    params: c["screencastParams"].clone(),
-                    result: p.clone(),
-                    page: f.page.clone(),
-                    observed: Some(Observation {
-                        revision: f.page.revision.clone().unwrap_or_default(),
-                        mixed: true,
-                    }),
-                    addressed: Value::Null,
-                })?;
+                let projected = self.measured_observed(
+                    NormalizedReply {
+                        observed_generation: c["observed"]["protectedGeneration"].as_u64(),
+                        backend_error: None,
+                        method: f.method.clone(),
+                        params: c["screencastParams"].clone(),
+                        result: p.clone(),
+                        page: f.page.clone(),
+                        observed: Some(Observation {
+                            revision: f.page.revision.clone().unwrap_or_default(),
+                            mixed,
+                        }),
+                        addressed: c.clone(),
+                    },
+                    c["observed"]["failedChild"].as_bool(),
+                )?;
                 return Ok(match projected {
                     Reply::Result { result } => Event::Rewrite { params: result },
                     _ => Event::Drop,

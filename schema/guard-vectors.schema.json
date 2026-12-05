@@ -151,6 +151,12 @@
         "sealedErrorRecovery": { "type": "string", "minLength": 1 },
         "originReadFault": { "type": "string", "minLength": 1 },
         "sealedTreeReplay": { "type": "string", "minLength": 1 },
+        "childReplyFence": { "type": "string", "minLength": 1 },
+        "captureBlanking": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A raster capture with a failed-origin-read child must blank that child’s parent-measured frame-owner box. Without this capability a refusal applies only to the capture, and only while that child is withheld."
+        },
         "transcriptReplay": { "type": "string", "minLength": 1 },
         "inboundDelay": {
           "type": "string",
@@ -257,6 +263,8 @@
         "inboundDelay",
         "originReadFault",
         "sealedTreeReplay",
+        "captureBlanking",
+        "childReplyFence",
         "transcriptReplay",
         "stockPuppeteer",
         "stockPlaywright",
@@ -728,6 +736,58 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["observer", "params", "as", "requires"],
+          "properties": {
+            "observer": { "const": "failed-child" },
+            "params": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["mode"],
+              "properties": {
+                "mode": {
+                  "description": "Stock root operations use the declared connectPlaywright or connectPuppeteer transport. For an already attached page the fixturePage carries the row's ordinary URL, origin, frame, loader and independent recheck. Require a unique stock page and a current published session for the selected target; a URL alone, an ambiguous candidate or a missing session cannot qualify. No extra attachment is required to identify a proven page. Observe the evaluated title, click and fill effects, and the uploaded file's name and contents separately on the unchanged root and child loaders. fixture.stockUploadFile names a disposable stock-upload.txt containing ordinary root upload followed by one newline.",
+                  "enum": [
+                    "isolate",
+                    "sibling",
+                    "release",
+                    "events",
+                    "downloads",
+                    "emulation",
+                    "targets",
+                    "queries",
+                    "properties",
+                    "text-input",
+                    "stock-playwright",
+                    "stock-puppeteer",
+                    "same-origin",
+                    "same-origin-srcdoc",
+                    "cross-origin",
+                    "clip",
+                    "cast-before",
+                    "mid-screenshot",
+                    "added-screenshot",
+                    "mid-pdf",
+                    "mid-dom",
+                    "mid-cast-start"
+                  ]
+                }
+              }
+            },
+            "requires": {
+              "enum": [
+                ["originReadFault"],
+                ["originReadFault", "childReplyFence"],
+                ["originReadFault", "browserContexts", "stockPlaywright"],
+                ["originReadFault", "browserContexts", "stockPuppeteer"],
+                ["originReadFault", "browserContexts"]
+              ]
+            },
+            "as": { "$ref": "#/$defs/name" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["failedReadDocument", "as", "requires"],
           "properties": {
             "failedReadDocument": { "enum": ["blank", "srcdoc", "empty"] },
@@ -1109,6 +1169,16 @@
           "dependentRequired": {
             "refusable": ["refusal"],
             "refusal": ["refusable"]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["page", "url"],
+          "description": "Create the row's tagged ordinary HTTP(S) fixture directly in its owned non-default context, witness its committed document independently, and attach with the subject client. This setup does not test initial blank acquisition or a stock client's newPage workflow.",
+          "properties": {
+            "page": { "const": "ordinary-fixture" },
+            "url": { "const": "{ordinary}/blank?n={tag}" }
           }
         },
         {

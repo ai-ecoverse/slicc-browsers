@@ -135,8 +135,8 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
             let facts: TargetFacts = serde_json::from_value(request).map_err(|e| e.to_string())?;
             e.kept_target(&facts)
         }
-        "command" => return Ok(json!(e.command(&facts(request)?)?)),
-        "event" => return Ok(json!(e.event(&facts(request)?)?)),
+        "command" => return Ok(json!(e.mapped_command(&facts(request)?)?)),
+        "event" => return Ok(json!(e.mapped_event(&facts(request)?)?)),
         "projectSealedPayload" => {
             return Ok(json!(slicc_browsers::engine::project_sealed_payload(
                 field("method")?,
@@ -146,9 +146,9 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
                 slicc_browsers::engine::Event::Rewrite { params }
             })))
         }
-        "page" => return Ok(json!(e.measured_page(&facts(request)?)?)),
+        "page" => return Ok(json!(e.mapped_page(&facts(request)?)?)),
         "capture" => return Ok(json!(e.capture_read(&facts(request)?))),
-        "reply" => return Ok(json!(e.project_reply(facts(request)?)?)),
+        "reply" => return Ok(json!(e.project_mapped_reply(facts(request)?)?)),
         "urlClass" => return Ok(json!(e.url_class(field("url")?))),
         "zoneHost" => e.zone_host(field("host")?),
         "inheriting" => e.inheriting(field("url")?),

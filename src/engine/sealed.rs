@@ -312,7 +312,7 @@ pub(super) fn recovery_notice(p: &Value, headers: Value, auth: bool) -> Value {
     notice
 }
 
-pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> bool {
+pub(super) fn legacy_projector(f: &super::MappedDispatchFacts, sealed_root: bool) -> bool {
     let empty = |v: &Value| v.is_null() || super::dispatch::keys(v, "");
     if !empty(&f.addressed)
         || f.page.revision.is_some()
@@ -327,7 +327,8 @@ pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> b
         && bool_at(request, "sealed");
     let only_request = super::dispatch::keys(&f.context, "request");
     match &f.page.frames[..] {
-        [m] => {
+        [mapped] => {
+            let m = &mapped.measured;
             let p = &m.frame;
             let cli = empty(&f.context)
                 && p.id == "root"
@@ -340,6 +341,7 @@ pub(super) fn legacy_projector(f: &super::DispatchFacts, sealed_root: bool) -> b
             (cli || cdp)
                 && m.origin_read == super::OriginRead::Failed
                 && !m.initial_document
+                && mapped.target_id.is_none()
                 && m.document_box.is_none()
                 && p.parent_id.is_none()
                 && p.loader_id.is_none()

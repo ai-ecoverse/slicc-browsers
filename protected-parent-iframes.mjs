@@ -1258,7 +1258,11 @@ async function readOrdinaryTop(client, sessionId, url, result, missing) {
 
 async function readContextDocument(client, sessionId, contextId, raw, refusedCall) {
   const doc = await outcome(
-    client.send('Runtime.evaluate', { expression: 'document', contextId }, sessionId)
+    client.send(
+      'Runtime.evaluate',
+      { expression: 'document', ...(contextId === undefined ? {} : { contextId }) },
+      sessionId
+    )
   );
   if (sliccRefused(doc)) refusedCall?.();
   const objectId = doc.result?.result?.objectId;

@@ -107,7 +107,10 @@ impl Partition<'_> {
         params: &Value,
         metadata: Option<&Value>,
     ) -> Result<Vec<Rect>, &'static str> {
-        if self.missing_placement() {
+        if self.missing_placement()
+            || self.unplaced_child
+            || (self.failed_child_present() && self.frames.values().any(|f| !self.complete_path(f)))
+        {
             return Err(INVALID);
         }
         let blank = || {
@@ -128,6 +131,17 @@ impl Partition<'_> {
             .ok_or(INVALID)?;
         let transform = match method {
             "Page.captureScreenshot" => Transform::screenshot(params, viewport),
+            "HeadlessExperimental.beginFrame"
+                if params["screenshot"].is_object()
+                    && params["screenshot"]
+                        .get("format")
+                        .is_none_or(|f| f == "png")
+                    && viewport.page_scale_factor == Some(1.0)
+                    && viewport.offset_x == Some(0.)
+                    && viewport.offset_y == Some(0.) =>
+            {
+                Transform::screenshot(&Value::Null, viewport)
+            }
             "Page.startScreencast" => Transform::cast(params, viewport, None),
             "Page.screencastFrame" if params.is_object() => {
                 Transform::cast(params, viewport, Some(metadata.ok_or(INVALID)?))

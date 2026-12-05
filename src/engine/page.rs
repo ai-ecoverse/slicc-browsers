@@ -1,5 +1,6 @@
 use super::{has, DocumentClass, DocumentEvidence, Engine, OriginRead, Role, UrlClass};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -84,6 +85,28 @@ pub struct MeasuredFrame {
     pub initial_document: bool,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedFrame {
+    #[serde(flatten)]
+    pub measured: MeasuredFrame,
+    #[serde(
+        default,
+        deserialize_with = "super::present_fact",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target_id: Option<String>,
+}
+
+impl From<MeasuredFrame> for MappedFrame {
+    fn from(measured: MeasuredFrame) -> Self {
+        Self {
+            measured,
+            target_id: None,
+        }
+    }
+}
+
 impl From<PageFrame> for MeasuredFrame {
     fn from(frame: PageFrame) -> Self {
         Self {
@@ -142,14 +165,29 @@ impl From<PageFacts> for ReadPageFacts {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct MeasuredPage {
+pub struct PageEnvelope<F> {
     #[serde(default)]
     pub evidence: Vec<DocumentEvidence>,
     #[serde(rename = "protectedGeneration")]
     pub protected_generation: Option<u64>,
     pub viewport: Option<Viewport>,
-    pub frames: Vec<MeasuredFrame>,
+    pub frames: Vec<F>,
     pub revision: Option<String>,
+}
+
+pub type MeasuredPage = PageEnvelope<MeasuredFrame>;
+pub type MappedPage = PageEnvelope<MappedFrame>;
+
+impl From<MeasuredPage> for MappedPage {
+    fn from(p: MeasuredPage) -> Self {
+        Self {
+            evidence: p.evidence,
+            protected_generation: p.protected_generation,
+            viewport: p.viewport,
+            frames: p.frames.into_iter().map(Into::into).collect(),
+            revision: p.revision,
+        }
+    }
 }
 
 impl From<PageFacts> for MeasuredPage {
@@ -228,9 +266,11 @@ impl From<DocumentPageDecision> for PageDecision {
 pub(super) struct Placed<'a> {
     pub facts: &'a PageFrame,
     pub document_box: Option<&'a Rect>,
+    pub target_id: Option<&'a str>,
     pub class: DocumentClass,
     pub foreign_extension: bool,
     pub failed_read: bool,
+    pub failed_child: bool,
     pub unplaced_positive: bool,
     pub initial_document: bool,
 }
@@ -260,6 +300,7 @@ impl Placed<'_> {
 }
 
 pub(super) struct Partition<'a> {
+    pub unplaced_child: bool,
     pub protected_generation: u64,
     pub viewport: Option<&'a Viewport>,
     pub frames: BTreeMap<&'a str, Placed<'a>>,
@@ -279,11 +320,50 @@ impl Partition<'_> {
             .is_some_and(|p| p.class.sealed)
     }
 
+    pub(super) fn failed_child_present(&self) -> bool {
+        self.unplaced_child || self.frames.values().any(|p| p.failed_child)
+    }
+    pub(super) fn below_failed_child(&self, p: &Placed<'_>) -> bool {
+        let mut next = Some(p);
+        while let Some(frame) = next {
+            if frame.failed_child {
+                return true;
+            }
+            next = frame
+                .facts
+                .parent_id
+                .as_deref()
+                .and_then(|id| self.frames.get(id));
+        }
+        false
+    }
+    pub(super) fn needs_projection(&self) -> bool {
+        self.mixed() || self.failed_child_present()
+    }
+    pub(super) fn hidden_session(&self, facts: &Value) -> bool {
+        facts.get("level").and_then(Value::as_str) == Some("child")
+            && (facts
+                .pointer("/frame/frameId")
+                .and_then(Value::as_str)
+                .is_some_and(|id| self.hidden_child_id(id))
+                || facts
+                    .get("targetId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| self.covered_target(id)))
+    }
+
+    pub(super) fn hidden_child_id(&self, id: &str) -> bool {
+        self.frames
+            .get(id)
+            .is_some_and(|p| self.below_failed_child(p))
+    }
+
     pub(super) fn mixed(&self) -> bool {
         !self.protected_root()
             && self.frames.values().any(|p| {
                 (p.class.protected || p.class.sealed)
                     && !p.foreign_extension
+                    && !p.failed_child
                     && Some(p.facts.id.as_str()) != self.root
             })
     }
@@ -409,6 +489,10 @@ impl Engine {
         locked: bool,
     ) -> Placed<'a> {
         let mut class = self.document_class(f, origin_read);
+        let failed_child = f.parent_id.is_some()
+            && origin_read == OriginRead::Failed
+            && self.inheriting(&f.url)
+            && class.sealed;
         class.sealed |= locked && f.parent_id.is_none() && f.kind.as_deref() != Some("iframe");
         let foreign_extension = !class.sealed
             && class
@@ -418,9 +502,11 @@ impl Engine {
         Placed {
             facts: f,
             document_box,
+            target_id: None,
             class,
             foreign_extension,
             failed_read: origin_read == OriginRead::Failed,
+            failed_child,
             unplaced_positive: false,
             initial_document,
         }
@@ -438,11 +524,12 @@ impl Engine {
 
     pub(super) fn partition<'a>(
         &self,
-        page: &'a MeasuredPage,
+        page: &'a MappedPage,
         locked: bool,
     ) -> Result<Partition<'a>, String> {
         let mut view = self.partition_frames(
-            page.frames.iter().map(|m| {
+            page.frames.iter().map(|mapped| {
+                let m = &mapped.measured;
                 (
                     &m.frame,
                     m.origin_read,
@@ -453,6 +540,20 @@ impl Engine {
             page.viewport.as_ref(),
             locked,
         )?;
+        let mut targets = BTreeSet::new();
+        for f in &page.frames {
+            if let Some(id) = f.target_id.as_deref() {
+                if id.is_empty()
+                    || !targets.insert(id)
+                    || (id != f.measured.frame.id && view.frames.contains_key(id))
+                {
+                    return Err("ambiguous target placement".into());
+                }
+                if let Some(p) = view.frames.get_mut(f.measured.frame.id.as_str()) {
+                    p.target_id = Some(id);
+                }
+            }
+        }
         self.apply_evidence(page, &mut view)?;
         Ok(view)
     }
@@ -464,6 +565,7 @@ impl Engine {
         locked: bool,
     ) -> Result<Partition<'a>, String> {
         let mut view = Partition {
+            unplaced_child: false,
             protected_generation: 0,
             viewport,
             frames: BTreeMap::new(),
@@ -542,6 +644,9 @@ impl Engine {
     }
 
     pub fn measured_page(&self, facts: &MeasuredPage) -> Result<DocumentPageDecision, String> {
+        self.mapped_page(&facts.clone().into())
+    }
+    pub fn mapped_page(&self, facts: &MappedPage) -> Result<DocumentPageDecision, String> {
         Ok(Self::page_decision(self.partition(facts, false)?))
     }
 

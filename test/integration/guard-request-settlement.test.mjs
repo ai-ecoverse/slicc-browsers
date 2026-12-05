@@ -27,6 +27,7 @@ function fixture() {
     held = new Map(),
     seen = new Set(),
     effects = [],
+    evidence = [],
     pauses = new Map(),
     delivered = new Map();
   let page = { revision: 'initial', frames: [top, child] },
@@ -70,8 +71,28 @@ function fixture() {
   };
   const commit = (...frames) => {
     pending = undefined;
-    page = { revision: stamp(), frames };
-    if (!e.page(page).frames[frames[0].id].protected) return;
+    page = { revision: stamp(), frames, evidence, protectedGeneration: evidence.length };
+    const view = e.page(page).frames;
+    for (const f of frames) {
+      if (
+        view[f.id].protected &&
+        f.loaderId &&
+        !evidence.some((p) => p.frameId === f.id && p.loaderId === f.loaderId)
+      ) {
+        evidence.push({
+          frameId: f.id,
+          loaderId: f.loaderId,
+          source: 'frameTree',
+          protected: true,
+        });
+      }
+      if (view[f.id].protected || view[f.id].sealed || f.originRead === 'failed') {
+        for (const [handle, d] of delivered)
+          if (d.frameId === f.id && d.loaderId === f.loaderId) delivered.delete(handle);
+      }
+    }
+    page.protectedGeneration = evidence.length;
+    if (!view[frames[0].id].protected) return;
     const { sessionId } = route;
     route = undefined;
     delivered.clear();
@@ -96,6 +117,7 @@ function fixture() {
       observed = {
         revision: page.revision,
         mixed: e.page(page).mixed,
+        protectedGeneration: page.protectedGeneration ?? 0,
         sessionId: owner?.sessionId,
       };
     const identity = {
@@ -190,6 +212,7 @@ function fixture() {
     const f = facts();
     if (e.command(f).action !== 'allow') refuse();
     const request = pauses.get(requestId),
+      observedGeneration = page.protectedGeneration ?? 0,
       observed = { revision: page.revision, mixed: e.page(page).mixed };
     request.state = 'sent';
     request.ticket = ticket;
@@ -201,13 +224,13 @@ function fixture() {
       effects.push({ method, requestId: params.requestId });
       pending?.release();
     };
-    wire.push({ method, params, sessionId: caller.sessionId, apply, reply });
+    wire.push({ ticket, method, params, sessionId: caller.sessionId, apply, reply });
     try {
       const envelope = await reply.promise;
       if (caller !== route || pauses.get(requestId)?.ticket !== ticket || envelope === undefined)
         refuse();
       const { result, backendError } = envelope;
-      const projected = e.reply({ ...facts(), observed, result, backendError });
+      const projected = e.reply({ ...facts(), observed, observedGeneration, result, backendError });
       if (projected.action === 'refuse') refuse();
       outbox.push({ id: ticket, ...projected });
       return projected;
@@ -242,6 +265,13 @@ function fixture() {
   };
 }
 
+function counts(h, ticket) {
+  return [
+    h.wire.filter((entry) => entry.ticket === ticket).length,
+    h.outbox.filter((entry) => entry.id === ticket).length,
+  ];
+}
+
 for (const [transition, method, extra] of [
   [
     'pending',
@@ -267,7 +297,8 @@ for (const [transition, method, extra] of [
     const service = h.submit(route, method, { requestId, ...extra });
     const duplicate = h.submit(route, method, { requestId, ...extra });
     assert.notEqual(service.ticket, duplicate.ticket);
-    await assert.rejects(duplicate.result, /unavailable/);
+    await assert.rejects(duplicate.result, { message: 'unavailable' });
+    assert.deepEqual(counts(h, duplicate.ticket), [0, 0]);
     assert.equal(h.wire.length, 1);
     assert.deepEqual(h.wire[0].params, { requestId: 'beacon', ...extra });
     assert.equal(h.wire[0].sessionId, route.sessionId);
@@ -416,21 +447,79 @@ test('protected root commit revokes before detach acknowledgement; browser relea
   assert.equal(h.wire.length, 2);
 });
 
+for (const transition of [
+  'ordinary sibling',
+  'original failed read',
+  'original now protected',
+  'new protected sibling',
+]) {
+  test(
+    'a delayed settlement reply rechecks the source and current composition: ' + transition,
+    async () => {
+      const h = fixture(),
+        route = h.attach();
+      h.commit(top, child, frame('sibling', 'previous', ordinary, 'top'));
+      const requestId = h.arrival('once', { frameId: 'child' })();
+      const submit = () => h.submit(route, 'Fetch.continueRequest', { requestId });
+      const call = submit();
+      assert.deepEqual(counts(h, call.ticket), [1, 0]);
+      h.wire[0].apply();
+      const sibling = frame(
+        'sibling',
+        'next',
+        transition === 'new protected sibling' ? destination : ordinary,
+        'top'
+      );
+      if (transition === 'original failed read')
+        h.commit(top, { ...child, originRead: 'failed' }, sibling);
+      else if (transition === 'original now protected')
+        h.commit(top, { ...child, url: destination }, sibling);
+      else h.commit(top, child, sibling);
+      h.wire[0].reply.resolve({ result: {} });
+      if (transition === 'ordinary sibling') {
+        assert.deepEqual(await call.result, { result: {} });
+        assert.deepEqual(counts(h, call.ticket), [1, 1]);
+      } else {
+        await assert.rejects(call.result, { message: 'unavailable' });
+        assert.deepEqual(counts(h, call.ticket), [1, 0]);
+      }
+      const retry = submit();
+      await assert.rejects(retry.result, { message: 'unavailable' });
+      assert.deepEqual(counts(h, retry.ticket), [0, 0]);
+    }
+  );
+}
+
+test('a contrary observation of the request document retires its handle even after that frame leaves', async () => {
+  const h = fixture(),
+    route = h.attach(),
+    requestId = h.arrival('held', { frameId: 'child' })();
+  h.commit(top, { ...child, originRead: 'failed' });
+  h.commit(top);
+  const call = h.submit(route, 'Fetch.continueRequest', { requestId });
+  await assert.rejects(call.result, { message: 'unavailable' });
+  assert.deepEqual(counts(h, call.ticket), [0, 0]);
+});
+
 for (const outcome of ['lost', 'nonempty', 'error', 'sealed-error']) {
   test('a sent reservation cannot be retried: ' + outcome, async () => {
     const h = fixture(),
       route = h.attach(),
       requestId = h.arrival('once')();
-    const send = () => h.send(route, 'Fetch.continueRequest', { requestId });
-    const result = send();
+    const send = () => h.submit(route, 'Fetch.continueRequest', { requestId });
+    const { ticket, result } = send();
+    assert.deepEqual(counts(h, ticket), [1, 0]);
     const error = { backendError: { code: -1, message: 'fixture error' } };
     if (outcome === 'sealed-error') h.commit(seal);
     if (outcome === 'lost') h.wire[0].reply.reject(Error('offline'));
     else
       h.wire[0].reply.resolve(outcome === 'nonempty' ? { result: { value: 'not an ack' } } : error);
     if (outcome === 'error') assert.deepEqual(await result, error);
-    else await assert.rejects(result, /offline|unavailable/);
-    await assert.rejects(send(), /unavailable/);
+    else await assert.rejects(result, { message: outcome === 'lost' ? 'offline' : 'unavailable' });
+    assert.deepEqual(counts(h, ticket), [1, outcome === 'error' ? 1 : 0]);
+    const retry = send();
+    await assert.rejects(retry.result, { message: 'unavailable' });
+    assert.deepEqual(counts(h, retry.ticket), [0, 0]);
     assert.equal(h.wire.length, 1);
     assert.equal(h.outbox.length, outcome === 'error' ? 3 : 2);
   });

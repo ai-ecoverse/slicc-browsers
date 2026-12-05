@@ -463,7 +463,7 @@ impl Engine {
             facts: &f.addressed,
             revision: &f.page.revision,
         }
-        .settlement(&f.method, &f.params, true)
+        .settlement(&f.method, &f.params, true, &f.page.evidence)
         .map(|valid| valid && f.observed.as_ref().is_some_and(|o| !o.revision.is_empty()))
     }
 

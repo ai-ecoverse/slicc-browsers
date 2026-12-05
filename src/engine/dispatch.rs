@@ -596,7 +596,7 @@ impl Engine {
             facts: &f.addressed,
             revision: &f.page.revision,
         };
-        let settlement = proof.settlement(&f.method, &f.params, false);
+        let settlement = proof.settlement(&f.method, &f.params, false, &f.page.evidence);
         if settlement.is_none()
             && f.method.starts_with("Fetch.")
             && f.params.get("requestId").is_some()

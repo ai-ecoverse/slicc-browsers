@@ -24,6 +24,52 @@
     "fnv1a64": "cf6c166606b0a9c5"
   },
   "pages": {
+    "settlement-same-document": {
+      "revision": "r2",
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "previous-child",
+          "url": "https://vault.sliccy.ai/"
+        }
+      ]
+    },
+    "settlement-journal-original": {
+      "revision": "r2",
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "loaderId": "L2", "url": "https://vault.sliccy.ai/" }
+      ],
+      "protectedGeneration": 1,
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "previous-child",
+          "source": "runtimeContext",
+          "protected": true,
+          "generation": 1
+        }
+      ]
+    },
+    "settlement-journal-replacement": {
+      "revision": "r2",
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "child", "parentId": "top", "loaderId": "L2", "url": "https://vault.sliccy.ai/" }
+      ],
+      "protectedGeneration": 1,
+      "evidence": [
+        {
+          "frameId": "child",
+          "loaderId": "L2",
+          "source": "runtimeContext",
+          "protected": true,
+          "generation": 1
+        }
+      ]
+    },
     "settledChild": {
       "revision": "r2",
       "frames": [
@@ -2308,6 +2354,68 @@
     }
   ],
   "rows": [
+    {
+      "id": "settlement.source.same-document",
+      "op": "command",
+      "page": "settlement-same-document",
+      "addressed": "settlement-child",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.same-document.reply",
+      "op": "reply",
+      "page": "settlement-same-document",
+      "addressed": "settlement-child-sent",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "result": {},
+      "observed": { "revision": "r2", "mixed": true },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.journal-original",
+      "op": "command",
+      "page": "settlement-journal-original",
+      "addressed": "settlement-child",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.journal-original.reply",
+      "op": "reply",
+      "page": "settlement-journal-original",
+      "addressed": "settlement-child-sent",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "result": {},
+      "observed": { "revision": "r2", "mixed": true },
+      "observedGeneration": 1,
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "settlement.source.journal-replacement",
+      "op": "command",
+      "page": "settlement-journal-replacement",
+      "addressed": "settlement-child",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "settlement.source.journal-replacement.reply",
+      "op": "reply",
+      "page": "settlement-journal-replacement",
+      "addressed": "settlement-child-sent",
+      "method": "Fetch.fulfillRequest",
+      "params": { "requestId": "pause", "responseCode": 204 },
+      "result": {},
+      "observed": { "revision": "r2", "mixed": true },
+      "observedGeneration": 1,
+      "expect": { "result": {} }
+    },
     {
       "id": "settlement.pending",
       "op": "command",
@@ -29838,9 +29946,7 @@
       "level": "page",
       "visibility": "public",
       "signInHold": false,
-      "boundFrames": [
-        "top"
-      ],
+      "boundFrames": ["top", "child"],
       "frame": {
         "sessionId": "client",
         "targetId": "target",
@@ -29900,9 +30006,7 @@
       "level": "page",
       "visibility": "public",
       "signInHold": false,
-      "boundFrames": [
-        "top"
-      ],
+      "boundFrames": ["top", "child"],
       "frame": {
         "sessionId": "client",
         "targetId": "target",

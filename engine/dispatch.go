@@ -37,6 +37,22 @@ type MappedFrame struct {
 	TargetID *string `json:"targetId,omitempty"`
 }
 
+func (f *MappedFrame) UnmarshalJSON(data []byte) error {
+	var wire struct {
+		MeasuredFrame
+		TargetID json.RawMessage `json:"targetId"`
+	}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	id, err := optionalFact[string](wire.TargetID)
+	if err != nil {
+		return err
+	}
+	*f = MappedFrame{wire.MeasuredFrame, id}
+	return nil
+}
+
 type pageEnvelope[F any] struct {
 	Evidence            []DocumentEvidence `json:"evidence,omitempty"`
 	ProtectedGeneration *uint64            `json:"protectedGeneration,omitempty"`
@@ -45,7 +61,13 @@ type pageEnvelope[F any] struct {
 	Viewport            *Viewport          `json:"viewport,omitempty"`
 }
 
-type MeasuredPage pageEnvelope[MeasuredFrame]
+type MeasuredPage struct {
+	Evidence            []DocumentEvidence `json:"evidence,omitempty"`
+	ProtectedGeneration *uint64            `json:"protectedGeneration,omitempty"`
+	Frames              []MeasuredFrame    `json:"frames"`
+	Revision            string             `json:"revision,omitempty"`
+	Viewport            *Viewport          `json:"viewport,omitempty"`
+}
 type MappedPage pageEnvelope[MappedFrame]
 
 func (p MeasuredFrame) readFrame() ReadPageFrame { return p.ReadPageFrame }
@@ -84,20 +106,68 @@ type replyEnvelope[P, O any] struct {
 	Addressed          json.RawMessage `json:"addressed,omitempty"`
 }
 
-type MeasuredReply replyEnvelope[MeasuredPage, Observation]
-type MappedReply replyEnvelope[MappedPage, IntervalObservation]
+type MeasuredReply struct {
+	BackendError       json.RawMessage `json:"backendError,omitempty"`
+	ObservedGeneration *uint64         `json:"observedGeneration,omitempty"`
+	Method             string          `json:"method"`
+	Params             json.RawMessage `json:"params,omitempty"`
+	Result             json.RawMessage `json:"result"`
+	Page               MeasuredPage    `json:"page"`
+	Observed           *Observation    `json:"observed,omitempty"`
+	Addressed          json.RawMessage `json:"addressed,omitempty"`
+}
+type MappedReply replyEnvelope[MappedPage, MappedObservation]
+type IntervalReply MappedReply
+
+func (f *MappedReply) UnmarshalJSON(data []byte) error {
+	var wire replyEnvelope[MappedPage, MappedObservation]
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+	*f = MappedReply(wire)
+	return nil
+}
+
+func (f IntervalReply) mapped() (MappedReply, error) {
+	if f.Observed == nil || f.Observed.FailedChild == nil {
+		return MappedReply{}, errors.New("missing interval observation")
+	}
+	return MappedReply(f), nil
+}
+
+func (f *IntervalReply) UnmarshalJSON(data []byte) error {
+	var mapped MappedReply
+	if err := json.Unmarshal(data, &mapped); err != nil {
+		return err
+	}
+	interval := IntervalReply(mapped)
+	if _, err := interval.mapped(); err != nil {
+		return err
+	}
+	*f = interval
+	return nil
+}
+
+func (f IntervalReply) MarshalJSON() ([]byte, error) {
+	mapped, err := f.mapped()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(mapped)
+}
 
 func (e *Engine) ReplyMeasured(facts MeasuredReply) (ReplyDecision, error) {
 	return measuredReply(e, replyEnvelope[MeasuredPage, Observation](facts))
 }
 func (e *Engine) ReplyMapped(facts MappedReply) (ReplyDecision, error) {
-	return measuredReply(e, replyEnvelope[MappedPage, IntervalObservation](facts))
+	return measuredReply(e, replyEnvelope[MappedPage, MappedObservation](facts))
 }
-func (e *Engine) ReplyInterval(facts MappedReply) (ReplyDecision, error) {
-	if facts.Observed == nil || facts.Observed.FailedChild == nil {
-		return ReplyDecision{Action: "refuse", Reason: "engine.failure"}, errors.New("missing interval observation")
+func (e *Engine) ReplyInterval(facts IntervalReply) (ReplyDecision, error) {
+	mapped, err := facts.mapped()
+	if err != nil {
+		return ReplyDecision{Action: "refuse", Reason: "engine.failure"}, err
 	}
-	return e.ReplyMapped(facts)
+	return e.ReplyMapped(mapped)
 }
 func measuredReply[P, O any](e *Engine, facts replyEnvelope[P, O]) (ReplyDecision, error) {
 	v, err := callJSON(e, struct {
@@ -118,7 +188,13 @@ type dispatchEnvelope[P any] struct {
 	Context   json.RawMessage `json:"context,omitempty"`
 }
 
-type DispatchFacts dispatchEnvelope[MeasuredPage]
+type DispatchFacts struct {
+	Method    string          `json:"method"`
+	Params    json.RawMessage `json:"params"`
+	Page      MeasuredPage    `json:"page"`
+	Addressed json.RawMessage `json:"addressed,omitempty"`
+	Context   json.RawMessage `json:"context,omitempty"`
+}
 type MappedDispatchFacts dispatchEnvelope[MappedPage]
 
 type CommandDecision struct {

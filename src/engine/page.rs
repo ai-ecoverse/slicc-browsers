@@ -90,7 +90,11 @@ pub struct MeasuredFrame {
 pub struct MappedFrame {
     #[serde(flatten)]
     pub measured: MeasuredFrame,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "super::present_fact",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub target_id: Option<String>,
 }
 

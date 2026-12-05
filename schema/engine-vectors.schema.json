@@ -350,7 +350,7 @@
         "targetId": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional, including on the root. To admit a named attach to a measured ordinary page or OOPIF when a child read has failed, supply its independently verified current target-to-frame mapping at this loader. A frame ID alone is not a target mapping, even if the strings match. Do not alias two placed frames to one target."
+          "description": "Optional, including on the root. To admit a named attach to a measured ordinary page or OOPIF when a child read has failed, supply its independently verified current target-to-frame mapping at this loader. Decode mapped pages directly: legacy typed frames discard targetId. A frame ID alone is not a target mapping, even if the strings match. Do not alias two placed frames to one target."
         },
         "documentBox": {
           "$ref": "#/$defs/rect",
@@ -455,7 +455,7 @@
         "mixed": { "type": "boolean" },
         "failedChild": {
           "type": "boolean",
-          "description": "Guard-owned OR over all observations of an unresolved failed-read child from dispatch through delivery, or from individual cast-frame observation through release. Include both endpoints and intervening transitions. Never infer false from a final ordinary tree. A true flag with no current mask/subtree, or a changed revision, refuses the capture or structured read; it does not lock the root. Adapters without a reliable interval observation must withhold the result."
+          "description": "Guard-owned OR over all observations of an unresolved failed-read child from dispatch through delivery, or from individual cast-frame observation through release. Include both endpoints and intervening transitions. Never infer false from a final ordinary tree. A true flag with no current mask/subtree, or a changed revision, refuses the capture or structured read; it does not lock the root. Adapters without a reliable interval observation must withhold the result. Decode rich JSON into MappedReply (missing means unmeasured) or IntervalReply (a boolean is mandatory), never into a legacy reply that discards this bit."
         }
       },
       "description": "Keep the dispatch-time mixed/revision proof plus the observed positive generation. Feed current facts again at release. No inference of a new document from a replay failure or an ID-only notification."

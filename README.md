@@ -80,7 +80,13 @@ Only `./fixture` requires Node. MV3 pages using wasm need `'wasm-unsafe-eval'`. 
 
 ## Engine
 
-One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. Default JS and Go share import-free wasm up to 1 MiB; macOS Go defaults to wazero’s interpreter for hardened runtimes. Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. Invalid extra origins fail configuration: use Rust’s `try_with_extra_origins`, not the lossy `with_extra_origins`. Go’s `NewChecked` validates eagerly. `refusal(key)` returns catalog text or errors on unknown keys.
+Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go share import-free wasm (ABI 1); macOS Go defaults to the interpreter. Treat errors as refusals. Validate configuration with Rust’s `try_with_extra_origins` or Go’s `NewChecked`.
+
+Decode rich JSON directly into `MappedDispatchFacts` or `MappedReply`. Use legacy structs only for legacy facts: decoding rich input into them discards frame `targetId` and `observed.failedChild` and can turn a refusal into an allow. Missing is unmeasured, not false. For measured intervals use `IntervalReply`: both languages retain mapped frames and require a boolean. [Runnable Go example](test/integration/testdata/mapped-reply/main.go):
+
+```sh
+go run ./test/integration/testdata/mapped-reply -interval < test/integration/testdata/mapped-reply/reply.json
+```
 
 Command admission enforces the catalog’s `commandScope` on ordinary pages too. An inheriting document’s origin is its default execution context’s `contextOrigin`.
 
@@ -268,14 +274,14 @@ Use Go 1.26, rustup (see `rust-toolchain.toml`), Node 24+ and Chrome/Chromium (`
 | `npm run engine` | rebuilds the wasm and JS artifacts on Linux; on macOS use `-- --out-dir <scratch>` for a non-release build |
 | `npm run validate` | checks every file against its schema and the rules a schema can't express, and runs `protected.json` through `protected.mjs` |
 | `npm run lint` | the JavaScript, Go and Rust linters and formatters, and a `wasm32-wasip1` check of each feature |
-| `npm test` | every file in `test/integration/`: validation, the Node, Go and Rust tests, and the reference runner against real Chromium with no guard, where every control must pass and every protection must fail |
+| `npm test` | integration tests in Node, Go and Rust, including unguarded Chromium controls |
 | `npm run build` | the Go module, the crate (also for `wasm32-wasip1`), and the npm package |
 
 A new discovery behaviour gets a corpus case, and a new guard behaviour gets a guard vector.
 
 ## CI and releases
 
-CI is [slicc-shared-web's pipeline](https://github.com/ai-ecoverse/slicc-shared-web#pipeline), called from `.github/workflows/ci.yml`. A pull request gets lint, then `npm test` split over shards by timing, then a Claude and a Codex review; the merge queue runs lint and the tests again. Tests run on Linux only.
+[Linux CI](.github/workflows/ci.yml) runs lint, sharded tests and reviews; the merge queue repeats lint and tests.
 
 semantic-release versions all three packages together on qualifying `main` merges. Never move or delete a pushed tag; fix a bad release in the next one.
 

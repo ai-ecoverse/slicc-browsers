@@ -12,44 +12,23 @@ pub struct Observation {
 }
 
 #[derive(Clone, Default, Debug, Deserialize, Serialize)]
-pub struct IntervalObservation {
-    #[serde(flatten)]
-    pub observation: Observation,
-    #[serde(rename = "failedChild")]
-    pub failed_child: bool,
-}
-
-#[derive(Clone, Default, Debug, Deserialize, Serialize)]
 pub struct MappedObservation {
     #[serde(flatten)]
     pub observation: Observation,
     #[serde(
         default,
         rename = "failedChild",
-        deserialize_with = "present_bool",
+        deserialize_with = "super::present_fact",
         skip_serializing_if = "Option::is_none"
     )]
     pub failed_child: Option<bool>,
 }
 
-fn present_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
-    bool::deserialize(d).map(Some)
-}
-
-impl From<IntervalObservation> for MappedObservation {
-    fn from(o: IntervalObservation) -> Self {
-        Self {
-            observation: o.observation,
-            failed_child: Some(o.failed_child),
-        }
-    }
-}
-
 impl Observation {
-    pub fn with_failed_child(self, failed_child: bool) -> IntervalObservation {
-        IntervalObservation {
+    pub fn with_failed_child(self, failed_child: bool) -> MappedObservation {
+        MappedObservation {
             observation: self,
-            failed_child,
+            failed_child: Some(failed_child),
         }
     }
 }
@@ -113,8 +92,26 @@ pub struct ReplyEnvelope<O, P = MeasuredPage> {
 }
 
 pub type MeasuredReply = ReplyEnvelope<Observation>;
-pub type IntervalReply = ReplyEnvelope<IntervalObservation>;
 pub type MappedReply = ReplyEnvelope<MappedObservation, MappedPage>;
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(try_from = "MappedReply")]
+pub struct IntervalReply(MappedReply);
+
+impl TryFrom<MappedReply> for IntervalReply {
+    type Error = &'static str;
+    fn try_from(mapped: MappedReply) -> Result<Self, Self::Error> {
+        if mapped
+            .observed
+            .as_ref()
+            .and_then(|o| o.failed_child)
+            .is_none()
+        {
+            return Err("missing interval observation");
+        }
+        Ok(Self(mapped))
+    }
+}
 pub(super) type NormalizedReply = ReplyEnvelope<Observation, MappedPage>;
 
 impl<O> ReplyEnvelope<O, MeasuredPage> {
@@ -564,10 +561,7 @@ impl Engine {
         self.project_observed(facts.with_mapped_page(), None)
     }
     pub fn project_interval_reply(&self, facts: IntervalReply) -> Result<Projection, String> {
-        if facts.observed.is_none() {
-            return Err("missing interval observation".into());
-        }
-        self.project_mapped_reply(facts.with_mapped_page().map_observation(Into::into))
+        self.project_mapped_reply(facts.0)
     }
     pub fn project_mapped_reply(&self, facts: MappedReply) -> Result<Projection, String> {
         let failed = facts.observed.as_ref().and_then(|o| o.failed_child);

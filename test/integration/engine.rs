@@ -121,6 +121,10 @@ fn released_page_and_reply_literals_remain_source_compatible() {
     .into();
 }
 
+mod released_aggregate_layouts {
+    include!("testdata/released-layout/aggregates.rs");
+}
+
 mod released_measured_layout {
     include!("testdata/released-layout/consumer.rs");
     #[test]
@@ -154,7 +158,13 @@ fn released_observation_literal_and_interval_projection() {
     );
     assert_eq!(
         json!(e
-            .project_interval_reply(reply.map_observation(|o| o.with_failed_child(true)))
+            .project_interval_reply(
+                reply
+                    .with_mapped_page()
+                    .map_observation(|o| o.with_failed_child(true))
+                    .try_into()
+                    .unwrap()
+            )
             .unwrap())["action"],
         "refuse"
     );
@@ -234,15 +244,69 @@ fn mapped_facts_round_trip_without_changing_legacy_decisions() {
     measured["observed"]["failedChild"] = json!(null);
     assert!(serde_json::from_value::<MappedReply>(measured.clone()).is_err());
     measured.as_object_mut().unwrap().remove("observed");
-    assert!(e
-        .project_interval_reply(serde_json::from_value(measured).unwrap())
-        .is_err());
+    assert!(serde_json::from_value::<IntervalReply>(measured).is_err());
     assert_eq!(
         json!(e.project_reply(f).unwrap()),
         json!(e
             .project_mapped_reply(serde_json::from_value(old).unwrap())
             .unwrap())
     );
+}
+
+#[test]
+fn rich_reply_wire_contract() {
+    use serde_json::{from_str, from_value, Value};
+    use slicc_browsers::engine::{IntervalReply, MappedReply};
+    let engine = Engine::embedded().unwrap();
+    let base: Value = from_str(include_str!("testdata/mapped-reply/reply.json")).unwrap();
+    let cases: Vec<Value> = from_str(include_str!("testdata/mapped-reply/cases.json")).unwrap();
+    for case in cases {
+        let mut input = base.clone();
+        input.as_object_mut().unwrap().remove("observed");
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(case["fields"].as_object().unwrap().clone());
+        let m = from_value::<MappedReply>(input.clone());
+        let i = from_value::<IntervalReply>(input.clone());
+        assert_eq!(m.is_ok(), case["mapped"]);
+        assert_eq!(i.is_ok(), case["interval"]);
+        if let Ok(mapped) = m {
+            let wire = json!(&mapped);
+            assert_eq!(wire["observed"], input["observed"]);
+            assert_eq!(wire["page"]["frames"][0]["targetId"], "page");
+            let decision = json!(engine.project_mapped_reply(mapped).unwrap());
+            assert_eq!(
+                decision["action"] == "refuse",
+                input["observed"]["failedChild"] == true
+            );
+            if let Ok(interval) = i {
+                assert_eq!(json!(&interval), wire);
+                assert_eq!(
+                    json!(engine.project_interval_reply(interval).unwrap()),
+                    decision
+                );
+            }
+        }
+    }
+    let v: Value = from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let mut input = json!({"method":"Target.attachToTarget","params":{"targetId":"top","flatten":true},"result":{"sessionId":"new","discard":true},"addressed":v["proofs"]["recordedRoot"],"observed":{"revision":"r1","mixed":false,"failedChild":true},"page":v["pages"]["failedChildOrdinarySibling"]});
+    for present in [true, false] {
+        if !present {
+            for f in input["page"]["frames"].as_array_mut().unwrap() {
+                f.as_object_mut().unwrap().remove("targetId");
+            }
+        }
+        let i = from_value::<IntervalReply>(input.clone()).unwrap();
+        let decision = json!(engine.project_interval_reply(i).unwrap());
+        if present {
+            assert_eq!(decision, json!({"result":{"sessionId":"new"}}));
+        } else {
+            assert_eq!(decision["action"], "refuse");
+        }
+    }
+    input["page"]["frames"][0]["targetId"] = Value::Null;
+    assert!(from_value::<IntervalReply>(input).is_err());
 }
 
 #[test]

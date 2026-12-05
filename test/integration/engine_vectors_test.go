@@ -88,13 +88,13 @@ func TestMappedWireAndReleasedFacts(t *testing.T) {
 	var recovered engine.MappedPage
 	decode(v.Pages["failedChildRecovered"], &recovered)
 	failed := true
-	r := engine.MappedReply{Method: "Page.captureScreenshot", Params: json.RawMessage("{}"), Result: json.RawMessage(`{"data":"fixture"}`), Page: recovered, Observed: &engine.IntervalObservation{Observation: engine.Observation{Revision: "r1"}, FailedChild: &failed}}
+	r := engine.MappedReply{Method: "Page.captureScreenshot", Params: json.RawMessage("{}"), Result: json.RawMessage(`{"data":"fixture"}`), Page: recovered, Observed: &engine.MappedObservation{Observation: engine.Observation{Revision: "r1"}, FailedChild: &failed}}
 	var rr engine.MappedReply
 	decode(encode(r), &rr)
 	if rr.Observed.FailedChild == nil || !*rr.Observed.FailedChild || !reflect.DeepEqual(encode(rr), encode(r)) {
 		t.Fatal("lost interval evidence")
 	}
-	reject, err := e.ReplyInterval(rr)
+	reject, err := e.ReplyInterval(engine.IntervalReply(rr))
 	if err != nil || reject.Action != "refuse" {
 		t.Fatal(reject, err)
 	}
@@ -102,26 +102,26 @@ func TestMappedWireAndReleasedFacts(t *testing.T) {
 	if strings.Contains(string(encode(rr)), "failedChild") {
 		t.Fatal("invented interval observation")
 	}
-	if missing, err := e.ReplyInterval(rr); err == nil || missing.Action != "refuse" {
+	if missing, err := e.ReplyInterval(engine.IntervalReply(rr)); err == nil || missing.Action != "refuse" {
 		t.Fatal(missing, err)
 	}
 	missing := rr
 	missing.Observed = nil
-	if d, err := e.ReplyInterval(missing); err == nil || d.Action != "refuse" {
+	if d, err := e.ReplyInterval(engine.IntervalReply(missing)); err == nil || d.Action != "refuse" {
 		t.Fatal(d, err)
 	}
+	var legacy engine.MeasuredReply
+	decode(encode(rr), &legacy)
 	failed = false
 	rr.Observed.FailedChild = &failed
 	if !strings.Contains(string(encode(rr)), `"failedChild":false`) {
 		t.Fatal("lost measured negative")
 	}
-	var legacy engine.MeasuredReply
-	decode(encode(rr), &legacy)
 	p, err := e.ReplyMeasured(legacy)
 	if err != nil || len(p.Result) == 0 {
 		t.Fatal(p, err)
 	}
-	pr, err := e.ReplyInterval(rr)
+	pr, err := e.ReplyInterval(engine.IntervalReply(rr))
 	if err != nil || !reflect.DeepEqual(pr, p) {
 		t.Fatal(pr, err)
 	}
@@ -153,7 +153,7 @@ func TestMixedPageVectors(t *testing.T) {
 			URL                                      string
 			OwnerProtected                           *bool
 			Frame                                    engine.ReadPageFrame
-			Observed                                 *engine.IntervalObservation
+			Observed                                 *engine.MappedObservation
 			ObservedGeneration                       *uint64
 			Params, Result, BackendError             json.RawMessage
 			Expect                                   any

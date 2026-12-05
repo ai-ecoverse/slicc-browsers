@@ -1,0 +1,30 @@
+[
+  { "fields": {}, "mapped": true, "interval": false },
+  { "fields": { "observed": null }, "mapped": true, "interval": false },
+  {
+    "fields": { "observed": { "revision": "r", "mixed": false } },
+    "mapped": true,
+    "interval": false
+  },
+  {
+    "fields": { "observed": { "revision": "r", "mixed": false, "failedChild": false } },
+    "mapped": true,
+    "interval": true
+  },
+  {
+    "fields": { "observed": { "revision": "r", "mixed": false, "failedChild": true } },
+    "mapped": true,
+    "interval": true
+  },
+  {
+    "fields": { "observed": { "revision": "r", "mixed": false, "failedChild": null } },
+    "mapped": false,
+    "interval": false
+  },
+  {
+    "fields": { "observed": { "revision": "r", "mixed": false, "failedChild": "false" } },
+    "mapped": false,
+    "interval": false
+  },
+  { "fields": { "observed": { "failedChild": true } }, "mapped": false, "interval": false }
+]

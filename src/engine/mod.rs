@@ -31,8 +31,8 @@ pub use page::{
     ReadPageFrame, Rect, Viewport,
 };
 pub use reply::{
-    IntervalObservation, IntervalReply, MappedObservation, MappedReply, MeasuredReply, Observation,
-    Projection, ReadReplyFacts, Refuse, Reply, ReplyEnvelope, ReplyFacts,
+    IntervalReply, MappedObservation, MappedReply, MeasuredReply, Observation, Projection,
+    ReadReplyFacts, Refuse, Reply, ReplyEnvelope, ReplyFacts,
 };
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,12 @@ use std::sync::LazyLock;
 use url::Url;
 
 pub const ABI: u32 = 1;
+
+fn present_fact<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
+}
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

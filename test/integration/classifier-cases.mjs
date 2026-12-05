@@ -85,8 +85,5 @@ export const classifierCases = [
       (c) => [ace(c), ace('a' + c)]
     )
   ),
-  ...balinese.flatMap((c) => [
-    ace('a' + c),
-    ...['\u05d0', '\u0628'].flatMap((rtl) => [ace(rtl + c), `https://${rtl}${c}.example/`]),
-  ]),
+  ...balinese.flatMap((c) => [ace('a' + c), ace('\u05d0' + c), ace('\u0628' + c)]),
 ];

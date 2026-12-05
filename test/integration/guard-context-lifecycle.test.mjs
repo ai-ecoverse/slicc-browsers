@@ -60,8 +60,9 @@ function setup(vs, options = {}) {
           if (m === 'Target.getBrowserContexts')
             return options.noInventory ? {} : { browserContextIds: [...ctx] };
           if (m === 'Target.createBrowserContext') {
-            const id = 'C' + ++seq;
+            const id = options.reply === 'reissued' ? 'reissued' : 'C' + ++seq;
             ctx.add(id);
+            if (options.reply === 'ambiguous') ctx.add('another-new-context');
             issuer.set(id, token);
             entry.context = id;
             if (options.stockReply && role === 'S') return options.stockReply({ id, ctx });
@@ -77,7 +78,7 @@ function setup(vs, options = {}) {
           }
           if (m === 'Target.disposeBrowserContext') {
             assert.equal(issuer.get(p.browserContextId), token);
-            ctx.delete(p.browserContextId);
+            if (!options.keepDisposed) ctx.delete(p.browserContextId);
             if (options.disposeLost && (!options.disposalRole || options.disposalRole === role))
               throw Error('reply lost');
             return {};
@@ -251,7 +252,7 @@ test('a raw subject negative twin fails on the measured ordinary forward, not on
   for (const side of ['control', 'guarded'])
     assert.equal(row.evidence[side].contextLifecycle.roles.seed.disposed, 1);
 });
-for (const fault of ['noInventory', 'opaque', 'preexisting', 'empty'])
+for (const fault of ['noInventory', 'opaque', 'preexisting', 'empty', 'ambiguous'])
   test(`unproved context is never adopted: ${fault}`, async () => {
     const { execute, trace } = setup([ua], { [fault]: true, reply: fault });
     const {
@@ -264,6 +265,29 @@ for (const fault of ['noInventory', 'opaque', 'preexisting', 'empty'])
     if (['noInventory', 'opaque'].includes(fault))
       assert.ok(!trace.some((c) => c.m === 'Target.createBrowserContext'));
   });
+test('a reissued receipt cannot establish a second owner after disposal', async () => {
+  const { execute, trace } = setup([ua], { reply: 'reissued' });
+  const {
+    results: [row],
+  } = await execute();
+  assert.deepEqual(triple(row), ['pass', 'incomplete', 'incomplete']);
+  assert.equal(row.evidence.guarded.contextLifecycle.possibleOrphan, true);
+  assert.deepEqual(
+    trace.filter((e) => e.m === 'Target.disposeBrowserContext').map((e) => e.role),
+    ['R']
+  );
+});
+
+test('a dispose reply alone is not proof of removal', async () => {
+  const { execute, trace } = setup([ua, ua], { keepDisposed: true });
+  const { results } = await execute();
+  assert.equal(results[0].evidence.control.contextLifecycle.roles.seed.disposed, 0);
+  assert.equal(results[0].evidence.control.contextLifecycle.roles.seed.unverified, 1);
+  assert.equal(results[0].evidence.control.contextLifecycle.possibleOrphan, true);
+  assert.match(results[1].why, /quarantined.*disposal unverified/);
+  assert.equal(trace.filter((e) => e.m === 'Target.disposeBrowserContext').length, 1);
+});
+
 for (const [key, value] of [
   ['lost create', false],
   ['lost disposal', true],
@@ -824,6 +848,7 @@ test('a reused disposable handle or generation cannot reserve a new job', () => 
     () => gen.open('one', true, { ...handle, instance: 'other' }, true, 'one'),
     /unavailable/
   );
+  assert.throws(() => gen.open('one', true, handle, true, 'other'), /unavailable/);
   gen.open('one', true, handle, true, 'one');
   assert.throws(() => gen.open('one', true, undefined, false), /reserved/);
   handle.instance = 'two';

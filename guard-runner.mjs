@@ -4339,9 +4339,13 @@ function settleIncomplete(row, vector, base, legs) {
     ),
     liveWhy: legs.guarded.liveWhy,
   });
-  for (const side of ['control', 'guarded'])
-    if (legs[side].unmeasured || (legs[side].incomplete?.length && filled[side] === 'pass'))
+  for (const side of ['control', 'guarded']) {
+    if (legs[side].unmeasured) {
       row[side] = 'incomplete';
+      continue;
+    }
+    if (legs[side].incomplete?.length && filled[side] === 'pass') row[side] = 'incomplete';
+  }
   if (legs.guarded.errors.length) return;
   if (legs.control.incomplete?.length && row.guarded === 'fail' && filled.guarded === 'pass')
     row.guarded = 'incomplete';

@@ -623,7 +623,20 @@ test('C6.clear-cookies runs with browserStorage and its control clears the creat
 for (const strictContexts of [false, true])
   test(`published cookie clears keep owned and foreign page and storage scopes: strict=${strictContexts}`, async () => {
     const b = storageBrowser({ browserStorage: true, strictContexts });
+    const sentinel = {
+      name: 'fixture-default',
+      value: 'default-intact',
+      url: 'https://ordinary.test/',
+    };
+    const hasSentinel = async () =>
+      (await b.unguarded.send('Storage.getCookies', {})).cookies.some(
+        (c) => c.name === sentinel.name && c.value === sentinel.value
+      );
+    await b.unguarded.send('Storage.setCookies', { cookies: [sentinel] });
+    assert.ok(await hasSentinel());
     const results = await rows(['C6.clear-cookies'], b, clearCapabilities);
+    assert.ok(await hasSentinel());
+    assert.ok(!b.backendClears.some((c) => c.context === 'default'));
     for (const row of results) {
       assert.deepEqual(statuses(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
       assert.equal(row.evidence.control.contextLifecycle.roles.measured.disposed, 1);

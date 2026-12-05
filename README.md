@@ -37,7 +37,7 @@ chrome, ok := c.Browser("chrome")
 rank := c.Priority("chrome")
 ```
 
-No disk access required. `Default()` caches the embedded catalog; `Load()` returns parsing errors and `Parse(b)` accepts other bytes.
+Embedded data needs no disk access. `Default()` caches the embedded catalog and panics on a parse error; `Load()` returns the error and `Parse(b)` accepts other bytes.
 - `Corpus()`, `Protected()`, `Guard()` and `DebuggerStage1()` return the vectors as typed structs.
 - `CatalogJSON()`, `CorpusJSON()`, `ProtectedJSON()`, `GuardVectorsJSON()`, `DebuggerStage1JSON()` and the `…SchemaJSON()` functions return the raw files.
 

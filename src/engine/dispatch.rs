@@ -590,17 +590,19 @@ impl Engine {
         if let Some(reason) = self.scope_refusal(f) {
             return Ok(Command::Refuse { reason });
         }
-        if f.method.starts_with("Fetch.")
+        let proof = Proof {
+            engine: self,
+            page: &page,
+            facts: &f.addressed,
+            revision: &f.page.revision,
+        };
+        let settlement = proof.settlement(&f.method, &f.params, false);
+        if settlement.is_none()
+            && f.method.starts_with("Fetch.")
             && f.params.get("requestId").is_some()
             && !page.root_sealed()
             && !page.mixed()
-            && !(Proof {
-                engine: self,
-                page: &page,
-                facts: &f.addressed,
-                revision: &f.page.revision,
-            })
-            .published_fetch(&f.params)
+            && !proof.published_fetch(&f.params)
         {
             return Ok(Command::Refuse {
                 reason: "request.pause",
@@ -611,7 +613,10 @@ impl Engine {
             || (bool_at(&f.addressed, "privatePause")
                 && (f.params.get("callFrameId").is_some() || f.method.starts_with("Debugger.")))
             || super::client_tools::private_reference(&f.params, &f.addressed)
-            || self.sealed_refusal(&page, &f.method, &f.params, &f.addressed, &f.page.revision)
+            || settlement.map_or_else(
+                || self.sealed_refusal(&page, &f.method, &f.params, &f.addressed, &f.page.revision),
+                |valid| !valid,
+            )
             || self.retained_request(&f.method, &f.params, &f.addressed)
             || f.addressed.get("visibility").is_some_and(|v| v != "public")
         {
@@ -637,24 +642,18 @@ impl Engine {
                 reason: "storage.unscoped",
             });
         }
-        if !page.mixed() && !self.known_domain(&f.method) {
+        if (settlement.is_some() || !page.mixed()) && !self.known_domain(&f.method) {
             return Ok(Command::Refuse {
                 reason: "session.unsupported",
             });
         }
-        if page.root_sealed() && f.method == "Fetch.disable" {
+        if settlement == Some(true) || (page.root_sealed() && f.method == "Fetch.disable") {
             return Ok(Command::Allow {
                 reply_filter: Some("ack"),
             });
         }
         if self.client_tool(&f.method, &f.params) {
-            return Ok(Proof {
-                engine: self,
-                page: &page,
-                facts: &f.addressed,
-                revision: &f.page.revision,
-            }
-            .client_command(&f.method, &f.params));
+            return Ok(proof.client_command(&f.method, &f.params));
         }
         if !page.mixed() {
             let reply_filter = if !page.root_sealed() {
@@ -670,12 +669,6 @@ impl Engine {
             };
             return Ok(Command::Allow { reply_filter });
         }
-        Ok(Proof {
-            engine: self,
-            page: &page,
-            facts: &f.addressed,
-            revision: &f.page.revision,
-        }
-        .admit(&f.method, &f.params))
+        Ok(proof.admit(&f.method, &f.params))
     }
 }

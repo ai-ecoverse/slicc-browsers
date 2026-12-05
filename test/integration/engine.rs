@@ -253,6 +253,108 @@ fn mixed_page_vectors_run_through_native_decisions() {
 }
 
 #[test]
+fn settlement_rechecks_the_route_and_the_outstanding_incarnation() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let decision = |f: serde_json::Value, sent| {
+        if sent {
+            json!(e.project_reply(serde_json::from_value(f).unwrap()).unwrap())
+        } else {
+            json!(e.command(&serde_json::from_value(f).unwrap()).unwrap())
+        }
+    };
+    for sent in [false, true] {
+        let proof = if sent {
+            "settlement-pending-sent"
+        } else {
+            "settlement-pending"
+        };
+        let mut f = json!({"page":v["pages"]["plain"],"addressed":v["proofs"][proof],"method":"Fetch.continueRequest","params":{"requestId":"pause"},"result":{},"observed":{"revision":"r1","mixed":false}});
+        f["addressed"]["request"]["published"] = json!(true);
+        for (field, value) in [
+            ("/connectionId", json!("renewed")),
+            ("/targetId", json!("other")),
+            ("/sessionId", json!("foreign")),
+            ("/visibility", json!("tombstone")),
+            ("/revision", json!("stale")),
+            ("/level", json!("browser")),
+            ("/signInHold", json!(true)),
+            ("/eventRoute/published", json!(false)),
+            ("/eventRoute/generation", json!("renewed")),
+            ("/eventRoute/frameId", json!("unbound")),
+            ("/eventRoute/kind", json!("browserRoot")),
+            ("/boundFrames", json!([])),
+            ("/frame/loaderId", json!("stale")),
+            ("/deliveredRequest/rootLoaderId", json!("other")),
+            ("/deliveredRequest/rootFrameId", json!("other")),
+            ("/requestGeneration", json!("next")),
+            ("/request/state", json!("consumed")),
+            ("/deliveredRequest/published", json!(false)),
+            ("/deliveredRequest/stage", json!("response")),
+            ("/deliveredRequest/url", json!("https://vault.sliccy.ai/")),
+            ("/fetchSettlement", json!(false)),
+        ] {
+            let mut changed = f.clone();
+            *changed["addressed"].pointer_mut(field).unwrap() = value;
+            assert_eq!(decision(changed, sent)["action"], "refuse", "{field}");
+        }
+        for absent in [
+            "requestGeneration",
+            "eventRoute",
+            "frame",
+            "request",
+            "deliveredRequest",
+            "fetchSettlement",
+        ] {
+            let mut changed = f.clone();
+            changed["addressed"].as_object_mut().unwrap().remove(absent);
+            assert_eq!(decision(changed, sent)["action"], "refuse", "{absent}");
+        }
+        for k in [
+            "kind",
+            "stage",
+            "url",
+            "frameId",
+            "loaderId",
+            "revision",
+            "connectionId",
+            "targetId",
+            "sessionId",
+            "routeGeneration",
+            "requestId",
+            "generation",
+        ] {
+            let mut changed = f.clone();
+            changed["addressed"]["request"][k] = json!("other");
+            assert_eq!(decision(changed, sent)["action"], "refuse", "{k}");
+        }
+        let mut changed = f.clone();
+        changed["page"]["frames"][0]["loaderId"] = json!("replacement");
+        changed["addressed"]["frame"]["loaderId"] = json!("replacement");
+        assert_eq!(decision(changed, sent)["action"], "refuse");
+        let mut unsupported = f.clone();
+        unsupported["method"] = json!("Fetch.getResponseBody");
+        assert_eq!(decision(unsupported, sent)["action"], "refuse");
+        if sent {
+            for (key, value) in [
+                ("method", json!("Fetch.failRequest")),
+                ("params", json!({"requestId":"different"})),
+            ] {
+                let mut changed = f.clone();
+                changed["addressed"]["request"]["command"][key] = value;
+                assert_eq!(decision(changed, true)["action"], "refuse");
+            }
+        }
+        let mut missing = f;
+        missing["addressed"]["deliveredRequest"]
+            .as_object_mut()
+            .unwrap()
+            .remove("rootLoaderId");
+        assert_eq!(decision(missing, sent)["action"], "refuse");
+    }
+}
+
+#[test]
 fn an_ordinary_root_does_not_replace_any_context_event_receipt() {
     let e = Engine::embedded().unwrap();
     let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();

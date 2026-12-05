@@ -168,6 +168,10 @@ impl Proof<'_, '_> {
             && p.get("body").is_none_or(Value::is_string)
     }
 
+    pub(super) fn fetch_fail(p: &Value) -> bool {
+        keys(p, "requestId errorReason") && text(p, "errorReason").is_some()
+    }
+
     fn recovery_request(&self, params: &Value, stage: &str) -> bool {
         let r = &self.facts["request"];
         self.request(params, "fetch")
@@ -208,8 +212,7 @@ impl Proof<'_, '_> {
             "Fetch.failRequest" => {
                 self.recovery_request(p, "request")
                     && self.published_fetch(p)
-                    && keys(p, "requestId errorReason")
-                    && text(p, "errorReason").is_some()
+                    && Self::fetch_fail(p)
             }
             "Fetch.continueWithAuth" => {
                 self.recovery_request(p, "auth")

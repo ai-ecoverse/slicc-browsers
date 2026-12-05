@@ -7,7 +7,13 @@ import { bindingHistory } from './binding-lifecycle.mjs';
 import { clientTools } from './client-tools.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
 import { commandScope } from './command-scope.mjs';
-import { BrowserGenerations, ContextLifecycle, ContextPremise } from './context-lifecycle.mjs';
+import {
+  BrowserGenerations,
+  bindContextTransport,
+  ContextLifecycle,
+  ContextPremise,
+  closeContextOwner,
+} from './context-lifecycle.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
@@ -1845,7 +1851,7 @@ class Execution {
     if (step.historyLock)
       return outcome(
         historyLock({
-          client: this.client,
+          client: this.bindStockClient(this.client),
           reader: this.reader,
           seven: this.vars.seven,
           ordinary: this.vars.ordinary,
@@ -1861,7 +1867,7 @@ class Execution {
     if (step.sealedAttach)
       return outcome(
         sealedAttach({
-          client: this.client,
+          client: this.bindStockClient(this.client),
           reader: this.reader,
           targetId: this.pageTarget,
           ordinary: this.vars.ordinary,
@@ -1898,7 +1904,7 @@ class Execution {
     if (step.clientTools)
       return outcome(
         clientTools({
-          client: this.client,
+          client: this.bindStockClient(this.client),
           reader: this.reader,
           session,
           targetId: this.pageTarget,
@@ -3598,10 +3604,24 @@ class Execution {
   }
 
   bindStockClient(client) {
-    if (client === this.client || client === this.reader) return client;
-    const route = 'stock-' + this.ownershipFeeds.length;
-    this.ownershipFeeds.push({ client, route, cursor: client.events.length });
-    return tracked(client, new Map(), route, { ownership: this.ownership });
+    this.stockConnections ??= new WeakMap();
+    if (!this.stockConnections.has(client)) {
+      const route =
+        client === this.client
+          ? this.clientRoute
+          : client === this.reader
+            ? this.readerRoute
+            : 'stock-' + this.ownershipFeeds.length;
+      if (!this.ownershipFeeds.some((feed) => feed.client === client))
+        this.ownershipFeeds.push({ client, route, cursor: client.events.length });
+      const bound = tracked(client, new Map(), route, {
+        ownership: this.ownership,
+        stockContexts: this.contextLifecycle,
+      });
+      this.stockConnections.set(client, bound);
+      this.stockConnections.set(bound, bound);
+    }
+    return this.stockConnections.get(client);
   }
 
   excludeRetired(infos) {
@@ -3922,20 +3942,42 @@ function tracked(client, calls, name, flight) {
       )
       .finally(() => calls.delete(id));
   };
-  const send = (method, params, sessionId) => {
+
+  let proxy;
+  const send = async (method, params, sessionId) => {
     const ownership = flight.ownership;
+    const lifecycle = flight.stockContexts;
+    if (
+      lifecycle &&
+      (method === 'Target.createBrowserContext' || method === 'Target.disposeBrowserContext')
+    ) {
+      if (lifecycle.finished || lifecycle.abandoned())
+        throw new ContextPremise('stock context leg ended');
+      const out =
+        method === 'Target.createBrowserContext'
+          ? await lifecycle.create(proxy, 'stock', params, sessionId)
+          : await lifecycle.dispose(proxy, params, sessionId, true);
+      if (!out.ok) throw Object.assign(new Error(out.error.message), { cdp: out.error });
+      return out.result;
+    }
     return transmit(method, params, sessionId).then((result) => {
       ownership.reply(name, method, params, sessionId, result);
       return result;
     });
   };
-  return new Proxy(client, {
+  proxy = new Proxy(client, {
     get(base, key) {
       if (key === 'send') return send;
+      if (key === 'close' && typeof base.close === 'function')
+        return (...args) => {
+          closeContextOwner(proxy);
+          return base.close(...args);
+        };
       const value = Reflect.get(base, key);
       return typeof value === 'function' ? value.bind(base) : value;
     },
   });
+  return bindContextTransport(proxy, transmit);
 }
 
 function view(flight, base, clients) {

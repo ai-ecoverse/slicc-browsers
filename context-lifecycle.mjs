@@ -1,3 +1,14 @@
+const transports = new WeakMap();
+const closedConnections = new WeakSet();
+export function closeContextOwner(owner) {
+  closedConnections.add(owner);
+}
+export function bindContextTransport(owner, transmit) {
+  transports.set(owner, transmit);
+  return owner;
+}
+const send = (owner, method, params, session) =>
+  (transports.get(owner) ?? owner.send.bind(owner))(method, params, session);
 const id = (s) => typeof s === 'string' && s.trim() !== '';
 const roleCounts = () => ({ verified: 0, unavailable: 0, disposed: 0, retired: 0, unverified: 0 });
 export class ContextPremise extends Error {}
@@ -141,7 +152,7 @@ export class ContextLifecycle {
       this.unavailable(role, 'generation unavailable');
     this.creating = true;
     const out = await this.bounded(
-      Promise.resolve().then(() => owner.send('Target.createBrowserContext', params, session))
+      Promise.resolve().then(() => send(owner, 'Target.createBrowserContext', params, session))
     );
     this.creating = false;
     if (!out.ok) {
@@ -186,18 +197,18 @@ export class ContextLifecycle {
     const key = params.browserContextId;
     if (!id(key)) throw new ContextPremise('context disposal lacks a non-default address');
     const lease = this.active.get(key);
-    const send = () =>
+    const attempt = () =>
       this.bounded(
-        Promise.resolve().then(() => owner.send('Target.disposeBrowserContext', params, session))
+        Promise.resolve().then(() => send(owner, 'Target.disposeBrowserContext', params, session))
       );
     if (!lease || lease.owner !== owner) {
       const claim = this.generation.claims.get(key);
-      if (measured && claim?.owner !== owner) return send();
+      if (measured && claim?.owner !== owner) return attempt();
       throw new ContextPremise('context disposal has no current owner receipt');
     }
     this.consume(lease);
     this.disposing = true;
-    const out = await send();
+    const out = await attempt();
     const after = out.ok && (await this.inventory());
     this.disposing = false;
     if (after && !after.has(key)) this.count(lease.role).disposed++;
@@ -210,9 +221,10 @@ export class ContextLifecycle {
   }
 
   async finish(closedOwner, retire) {
+    this.finished = true;
     const orphaned = [];
     for (const lease of [...this.active.values()]) {
-      if (lease.owner !== closedOwner && !this.abandoned())
+      if (lease.owner !== closedOwner && !closedConnections.has(lease.owner) && !this.abandoned())
         await this.dispose(lease.owner, { browserContextId: lease.key }, lease.session);
       else {
         this.consume(lease);

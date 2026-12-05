@@ -7,6 +7,7 @@ import vectors from '../../guard-vectors.json' with { type: 'json' };
 
 const targets = {
   ordinary: 'https://ordinary.test',
+  'ordinary-same-site': 'https://same.ordinary.test',
   plain: 'https://ordinary.test',
   seven: 'https://fixture.test',
   log: 'https://log.test',
@@ -23,7 +24,7 @@ function setup(vs, options = {}) {
     generationIds = new Set();
   let seq = 0;
   const generation = (route) => options.same ?? route.vector.id + ':' + (route.leg ?? 'control');
-  const fixture = () => ({ log: () => log });
+  const fixture = () => ({ log: () => log, ...options.fixture });
   const browserInstance = (route) => generation(route);
   function clients(route) {
     const g = generation(route);
@@ -453,6 +454,40 @@ test('an aliased pair is not an independent exclusive exit fixture', async () =>
   assert.equal(row.guarded, 'incomplete');
   assert.match(row.why, /no independent reader/);
   assert.ok(!trace.some((c) => c.m === 'Target.createBrowserContext' || c.m === 'retire'));
+});
+
+test('a stock Puppeteer page adapter uses the corroborated owner even without an implicit seed', async () => {
+  const v = vectors.vectors.find((v) => v.id === 'E7.binding-expose');
+  const saved = [];
+  const { execute } = setup([v], {
+    contextless: true,
+    capabilities: { clientStartupScripts: true, stockPuppeteer: true },
+    fixture: {
+      async connectPuppeteer({ client }) {
+        const { browserContextId } = await client.send('Target.createBrowserContext', {});
+        saved.push(client);
+        return {
+          page: {
+            async exposeFunction() {},
+            async goto() {},
+            async evaluate(_fn, _name, arg) {
+              return arg ? arg + '-received' : true;
+            },
+          },
+          clean: async () => true,
+          close: () => client.send('Target.disposeBrowserContext', { browserContextId }),
+        };
+      },
+    },
+  });
+  const {
+    results: [row],
+  } = await execute();
+  assert.deepEqual(triple(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+  for (const side of ['control', 'guarded'])
+    assert.equal(row.evidence[side].contextLifecycle.roles.stock.disposed, 1);
+  for (const client of saved)
+    await assert.rejects(client.send('Target.createBrowserContext', {}), /stock context leg ended/);
 });
 
 test('retirement without a completion promise is not an acknowledgement and cannot be retried', async () => {

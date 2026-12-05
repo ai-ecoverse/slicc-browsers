@@ -13,6 +13,7 @@ import {
   ContextLifecycle,
   ContextPremise,
   closeContextOwner,
+  retireBrowser,
 } from './context-lifecycle.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
@@ -4061,11 +4062,14 @@ function reportSlot(row, opts, alive) {
   return row;
 }
 
-function abandonContexts(flight, generation, health, stuck) {
+async function abandonContexts(flight, generation, health, stuck, ms) {
   flight.resources?.abandon();
   const first = generation?.firstUnverified;
   if (first) stuck.contextLifecycle = { possibleOrphan: true, firstUnverified: first };
-  if (generation?.exclusive) health.observers.delete(generation.instance);
+  if (generation?.exclusive) {
+    health.observers.delete(generation.instance);
+    stuck.browserTeardown = await retireBrowser(generation, Math.min(ms, namedResultMs));
+  }
 }
 
 function rowBase({ vector, target, variant }, transport = 'cdp', transportVariant = false) {
@@ -4127,12 +4131,12 @@ function staticRow(job, opts, base, scoped) {
 }
 
 async function unusedBundle(row, generation, opts) {
-  if (!generation?.retire) return row;
-  const retire = generation.retire;
-  generation.retire = undefined;
-  const done = outcome(Promise.resolve().then(retire));
-  const expired = await watch(done, Math.min(opts.rowTimeoutMs || 10000, 10000), () => true);
-  if (!expired && (await done).ok) return { ...row, evidence: { browserTeardown: 'confirmed' } };
+  if (!generation?.exclusive) return row;
+  const retirement = await retireBrowser(
+    generation,
+    Math.min(opts.rowTimeoutMs || namedResultMs, namedResultMs)
+  );
+  if (retirement === 'confirmed') return { ...row, evidence: { browserTeardown: retirement } };
   const { reason, ...base } = row;
   const why = 'unused exclusive browser retirement unverified';
   return {
@@ -4171,7 +4175,7 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
   flight.abandoned = Boolean(stuck);
-  if (stuck) abandonContexts(flight, clients.generation, health, stuck);
+  if (stuck) await abandonContexts(flight, clients.generation, health, stuck, rowTimeoutMs);
   for (const entry of flights) if (entry.flight === flight) flights.delete(entry);
   await checkBrowsers(health, job.vector.id, rowTimeoutMs);
   await slotCleanup(() => closeAll(renewed), health.alive);
@@ -4258,6 +4262,7 @@ function observerSkip(vector, opts, made, clients) {
 
 async function runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed, health }) {
   for (const side of ['control', 'guarded']) {
+    if (clients.flight.abandoned) return;
     if (clients.exited) {
       const missing = await renew(job, opts, set, slot, clients, renewed, health);
       if (missing) {
@@ -4290,7 +4295,13 @@ async function runLegs({ vector, opts, clients, set, job, slot, index, legs, ren
         };
     }
     const generation = clients.generation;
-    const retire = generation?.retire;
+    const retire = generation?.exclusive
+      ? () =>
+          retireBrowser(
+            generation,
+            Math.max(1, execution.bound(opts.namedResultMs ?? namedResultMs))
+          )
+      : undefined;
     if (retire) health.observers.delete(generation.instance);
     await execution.contextLifecycle.finish(execution.closedOwner, retire);
     Object.assign((legs[side].evidence ??= {}), execution.contextLifecycle.evidence());
@@ -4307,21 +4318,32 @@ async function closeAll(closers) {
 
 async function renew(job, opts, set, slot, clients, renewed, health) {
   clients.exited = false;
+  clients.flight.resources = undefined;
+  clients.generation = undefined;
   const factory = await factoryClients(
     opts,
     set,
     { ...job, leg: 'guarded' },
     slot,
     health.lost,
-    health.generations
+    health.generations,
+    () => clients.flight.abandoned
   );
   if (factory.reason) return factory.reason;
   const fresh = factory.clients;
+  if (clients.flight.abandoned) {
+    await retireBrowser(
+      factory.generation,
+      Math.min(opts.rowTimeoutMs || namedResultMs, namedResultMs)
+    );
+    await slotCleanup(() => fresh.close?.(), false);
+    return 'client exit: cancelled during factory renewal';
+  }
   renewed.push(fresh.close);
   if (!fresh.unguarded || fresh.unguarded === fresh.client)
     return 'client exit: the fresh client has no independent unguarded observer';
   health.observers.set(factory.instance, fresh.unguarded);
-  clients.generation = factory.generation;
+  clients.generation = health.generation = factory.generation;
   clients.client = tracked(fresh.client, clients.flight.calls, 'client', clients.flight);
   clients.unguarded = tracked(fresh.unguarded, clients.flight.calls, 'unguarded', clients.flight);
   return undefined;
@@ -4483,7 +4505,7 @@ async function slotAnswers(raw, rowTimeoutMs) {
   }
 }
 
-async function factoryClients(opts, set, job, slot, lost, generations) {
+async function factoryClients(opts, set, job, slot, lost, generations, cancelled) {
   if (job.vector.trigger.some((st) => st.observer === 'command-scope')) {
     const configured = opts.client?.client ?? opts.client;
     const transport = opts.clientFactory
@@ -4514,6 +4536,7 @@ async function factoryClients(opts, set, job, slot, lost, generations) {
   const out = await outcome(
     (async () => {
       const selected = await opts.browserInstance?.(route);
+      if (cancelled?.()) return { reason: 'client exit: cancelled before factory open' };
       if (lost.has(selected)) return unavailable(selected);
       if (generations.block(selected)) return { reason: generations.block(selected) };
       const clients = normalize(
@@ -4646,6 +4669,17 @@ async function runAll(set, options, flights) {
     };
     try {
       results[index] = await executeRow(job, opts, clients, set, slot, index, flights, health);
+    } catch (error) {
+      const cleanup = await retireBrowser(
+        health.generation,
+        Math.min(opts.rowTimeoutMs || namedResultMs, namedResultMs)
+      );
+      if (cleanup === 'unverified')
+        throw new AggregateError(
+          [error, new ContextPremise('abandoned exclusive browser retirement unverified')],
+          'row failed and exclusive browser retirement unverified'
+        );
+      throw error;
     } finally {
       await slotCleanup(() => clients.close?.(), health.alive);
     }

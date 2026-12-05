@@ -60,6 +60,23 @@ export class BrowserGenerations {
   }
 }
 
+export function retireBrowser(generation, ms) {
+  if (!generation?.exclusive) return undefined;
+  if (!generation.retirement) {
+    let timer;
+    generation.retirement = Promise.race([
+      generation.retire().then(
+        () => 'confirmed',
+        () => 'unverified'
+      ),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve('unverified'), ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
+  return generation.retirement;
+}
+
 export class ContextLifecycle {
   active = new Map();
   counts = {};
@@ -260,10 +277,7 @@ export class ContextLifecycle {
       }
     }
     if (retire) {
-      this.generation.blocked = 'browser generation retired';
-      this.generation.retire = undefined;
-      const out = await this.bounded(Promise.resolve().then(retire));
-      this.retirement = out.ok ? 'confirmed' : 'unverified';
+      this.retirement = await retire();
       if (this.retirement !== 'confirmed') this.report('exclusive browser retirement unverified');
     }
     for (const lease of orphaned) {

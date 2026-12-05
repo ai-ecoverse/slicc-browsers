@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BrowserGenerations, ContextLifecycle } from '../../context-lifecycle.mjs';
+import { BrowserGenerations, ContextLifecycle, retireBrowser } from '../../context-lifecycle.mjs';
 import { outcome } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
@@ -25,8 +25,9 @@ function setup(vs, options = {}) {
   let seq = 0;
   const generation = (route) => options.same ?? route.vector.id + ':' + (route.leg ?? 'control');
   const fixture = () => ({ log: () => log, ...options.fixture });
-  const browserInstance = (route) => {
+  const browserInstance = async (route) => {
     trace.push({ g: generation(route), m: 'select', side: route.leg ?? 'control' });
+    await options.select?.(route);
     return generation(route);
   };
   function clients(route) {
@@ -60,6 +61,7 @@ function setup(vs, options = {}) {
             target: p.targetId ?? sessions.get(sid),
           };
           trace.push(entry);
+          await options.command?.(entry);
           if (closed) throw Error('closed connection');
           if (m === 'Target.getBrowserContexts')
             return options.noInventory ? {} : { browserContextIds: [...ctx] };
@@ -164,6 +166,7 @@ function setup(vs, options = {}) {
             instance: g,
             async retire() {
               trace.push({ g, side, m: 'retire', pages: pages.size });
+              await options.teardown?.(route);
               if (options.retire === 'timeout') return new Promise(() => {});
               if (options.retire === 'reject') throw Error('fixture teardown failed');
               ctx.clear();
@@ -183,7 +186,12 @@ function setup(vs, options = {}) {
     run(
       { ...vectors, vectors: vs, variants: { prompt: 0 } },
       {
-        clientFactory: clients,
+        clientFactory: async (route) => {
+          const bundle = clients(route);
+          await options.open?.(route);
+          return bundle;
+        },
+        onStart: options.onStart,
         ...(options.opaque ? {} : { browserInstance }),
         fixture: fixture(),
         targets: { ...targets, ...options.targets },
@@ -889,6 +897,99 @@ for (const retire of ['ok', 'reject', 'timeout'])
       assert.match(result.why, /unused exclusive browser retirement unverified/);
     }
   });
+
+for (const retire of ['ok', 'reject'])
+  test(`an exception before a leg retires the accepted browser: ${retire}`, async () => {
+    const { execute, trace } = setup([exit], {
+      exclusive: true,
+      onStart() {
+        throw Error('fixture setup failed');
+      },
+      retire,
+    });
+    await assert.rejects(execute(), (error) =>
+      retire === 'ok'
+        ? error.message === 'fixture setup failed'
+        : error instanceof AggregateError &&
+          error.errors[0].message === 'fixture setup failed' &&
+          /retirement unverified/.test(error.errors[1].message)
+    );
+    assert.deepEqual(
+      trace.map((e) => e.m),
+      ['select', 'provision', 'retire', 'bundle-close']
+    );
+  });
+
+test('timeout retires the hung generation without waiting for the abandoned leg or affecting its neighbor', async () => {
+  const held = Promise.withResolvers(),
+    neighbor = { ...ua, id: 'Fixture.healthy' };
+  const { execute, trace } = setup([exit, neighbor], {
+    exclusive: true,
+    parallel: 2,
+    rowTimeoutMs: 550,
+    command: (e) => (e.g.startsWith(exit.id) && e.m === 'Page.enable' ? held.promise : undefined),
+  });
+  const { results } = await execute();
+  assert.match(results[0].why, /row timed out/);
+  assert.equal(results[0].inFlight.browserTeardown, 'confirmed');
+  assert.deepEqual(triple(results[1]), ['pass', 'pass', 'pass']);
+  const disposals = () => trace.filter((e) => e.m === 'retire').map((e) => [e.g, e.side]);
+  assert.deepEqual(disposals(), [[exit.id + ':control', 'control']]);
+  held.resolve();
+  assert.equal(
+    trace.filter((e) => e.m === 'Browser.getVersion' && e.g.startsWith(exit.id)).length,
+    0
+  );
+});
+
+for (const phase of ['select', 'open'])
+  test(`cancellation during guarded renewal fences a late ${phase}`, async () => {
+    const released = Promise.withResolvers(),
+      finished = Promise.withResolvers();
+    const { execute, trace } = setup([exit], {
+      exclusive: true,
+      rowTimeoutMs: 420,
+      [phase]: (route) => (route.leg === 'guarded' ? released.promise : undefined),
+      teardown: (route) => {
+        if (route.leg === 'guarded') finished.resolve();
+      },
+    });
+    const {
+      results: [row],
+    } = await execute();
+    assert.match(row.why, /row timed out/);
+    released.resolve();
+    if (phase === 'open') await finished.promise;
+    await new Promise((r) => setImmediate(r));
+    const guarded = trace.filter((c) => c.side === 'guarded');
+    assert.equal(guarded.filter((c) => c.m === 'provision').length, phase === 'open' ? 1 : 0);
+    assert.equal(guarded.filter((c) => c.m === 'retire').length, phase === 'open' ? 1 : 0);
+    assert.ok(!guarded.some((c) => c.m === 'Target.createBrowserContext'));
+  });
+
+test('a late teardown success never replaces an already unverified acknowledgement', async () => {
+  let count = 0;
+  const done = Promise.withResolvers();
+  const gen = new BrowserGenerations().open(
+    'one',
+    true,
+    {
+      instance: 'one',
+      retire() {
+        count++;
+        return done.promise;
+      },
+    },
+    true,
+    'one'
+  );
+  const first = retireBrowser(gen, 10);
+  assert.equal(first, retireBrowser(gen, 100));
+  assert.equal(await first, 'unverified');
+  done.resolve();
+  assert.equal(await retireBrowser(gen, 100), 'unverified');
+  assert.equal(count, 1);
+});
 
 test('a reused disposable handle or generation cannot reserve a new job', () => {
   const gen = new BrowserGenerations();

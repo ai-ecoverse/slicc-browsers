@@ -210,7 +210,7 @@ await fixture.close();
 
 Supply a guarded client (`send`, `waitEvent`, `events`) and a raw observer on the same browser. Identify pooled browser lifetimes with `browserInstance(row)` or the raw WebSocket URL. Contexts need corroborated creation receipts and cleanup by their original owner.
 
-When the owner must exit before measurement ends, a trusted factory may grant `disposableBrowser: {instance, retire}` for a fresh browser exclusive to that leg. `instance` must match `browserInstance(row)`; `await retire()` must confirm destruction of that browser, not just close a socket. Never grant this for shared or user browsers. Without safe teardown the context-dependent leg is incomplete.
+When the owner must exit before measurement ends, a trusted factory may grant `disposableBrowser: {instance, retire}` for a fresh browser exclusive to that leg. `instance` must match `browserInstance(row)`; `await retire()` must confirm destruction of that browser, not just close a socket. Never grant this for shared or user browsers. The factory must abort any launch that fails before its grant is accepted. Without safe teardown the context-dependent leg is incomplete.
 
 Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`.
 

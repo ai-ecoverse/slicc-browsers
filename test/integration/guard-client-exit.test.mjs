@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
-import { connect, launch, origins } from './cdp-client.mjs';
+import { launch, origins } from './cdp-client.mjs';
+import { disposableBrowsers } from './disposable-browser.mjs';
 
 const set = JSON.parse(
   await readFile(new URL('../../guard-vectors.json', import.meta.url), 'utf8')
@@ -17,27 +18,26 @@ const capabilities = {
 
 async function exitRow(leaky) {
   const fixture = await fixtureServer();
-  const browser = await launch(fixture);
+  const pool = disposableBrowsers(() => launch(fixture));
   const legs = [];
   try {
     const vector = { ...set.vectors.find((v) => v.id === 'X1.after-exit'), targets: ['seven'] };
     const execution = await run(
       { ...set, vectors: [vector], variants: { prompt: 0 } },
       {
-        clientFactory: async ({ leg }) => {
-          legs.push(leg ?? 'control');
-          const raw = await connect(browser.ws);
-          const unguarded = await connect(browser.ws);
-          const client = leaky ? { ...raw, close: () => {} } : raw;
-          return {
-            client,
-            unguarded,
-            close: () => {
-              raw.close();
-              unguarded.close();
-            },
-          };
-        },
+        browserInstance: pool.instance,
+        clientFactory: (route) =>
+          pool.open(route, ({ client: raw, unguarded }) => {
+            legs.push(route.leg ?? 'control');
+            return {
+              client: leaky ? { ...raw, close: () => {} } : raw,
+              unguarded,
+              close: () => {
+                raw.close();
+                unguarded.close();
+              },
+            };
+          }),
         targets: origins(fixture),
         capabilities,
         fixture,
@@ -45,7 +45,6 @@ async function exitRow(leaky) {
     );
     return { row: execution.results[0], legs };
   } finally {
-    await browser.close();
     await fixture.close();
   }
 }

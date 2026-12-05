@@ -603,12 +603,17 @@ function forgeries(set, results, guard, capabilitiesList, browserLacks) {
 export function summary({ guard, sha, set, results, capabilities: runCapabilities, browserLacks }) {
   const uniq = (k) => [...new Set(results.map((r) => r[k]))].sort();
   const variants = [...new Set([...Object.keys(set.variants ?? {}), ...uniq('variant')])].sort();
-  const has = new Set(results.map((r) => q([r.id, r.target, r.variant, r.transport])));
+  const attributed = results.filter((r) => r.transportSource !== 'unmeasured');
+  const unattributedRows = results
+    .filter((r) => r.transportSource === 'unmeasured')
+    .map(({ id, target, variant }) => ({ id, target, variant }));
+  const transports = [...new Set(attributed.map((r) => r.transport))].sort();
+  const has = new Set(attributed.map((r) => q([r.id, r.target, r.variant, r.transport])));
   const missing = set.vectors
     .filter((v) => v.scope === 'any' || v.scope === guard)
     .flatMap((v) => v.targets.map((target) => ({ id: v.id, target })))
     .flatMap((row) => variants.map((variant) => ({ ...row, variant })))
-    .flatMap((row) => uniq('transport').map((transport) => ({ ...row, transport })))
+    .flatMap((row) => transports.map((transport) => ({ ...row, transport })))
     .filter((r) => !has.has(q([r.id, r.target, r.variant, r.transport])));
   const forged = forgeries(set, results, guard, runCapabilities, browserLacks);
   const valid =
@@ -616,8 +621,8 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
   const optedOut = runCapabilities?.rawCdp === false;
   const nothingRan =
     optedOut && results.every((row) => row.guarded === 'skip' || row.guarded === 'not-run');
-  const pass = valid && !nothingRan;
-  const verdict = !valid ? 'GUARD-FAIL' : nothingRan ? 'GUARD-INCOMPLETE' : 'GUARD-PASS';
+  const pass = valid && !nothingRan && !unattributedRows.length;
+  const verdict = !valid ? 'GUARD-FAIL' : pass ? 'GUARD-PASS' : 'GUARD-INCOMPLETE';
   let rawNote = '';
   if (optedOut) {
     const raw = new Set(
@@ -636,7 +641,8 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     sha,
     variants: uniq('variant'),
     targets: uniq('target'),
-    transports: uniq('transport'),
+    transports,
+    ...(unattributedRows.length ? { unattributedRows } : {}),
     results,
     skipped: results
       .filter((r) => r.control === 'skip')
@@ -646,7 +652,7 @@ export function summary({ guard, sha, set, results, capabilities: runCapabilitie
     forged,
     pass,
     ...(optedOut ? { rawCdpOptOut: true } : {}),
-    line: `${verdict} ${guard}@${sha} (vectors ${name})${forged.length ? ` forged ${forged.length}` : ''}${rawNote}`,
+    line: `${verdict} ${guard}@${sha} (vectors ${name})${forged.length ? ` forged ${forged.length}` : ''}${rawNote}${unattributedRows.length ? ` transport unmeasured ${unattributedRows.length}` : ''}`,
   };
 }
 

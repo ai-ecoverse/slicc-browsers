@@ -45,12 +45,21 @@ function browser({ emulation }) {
   const sessions = new Map();
   let next = 0;
   let side = 'control';
-  const overrides = new Map();
+  const overrides = new Map(),
+    contexts = new Set();
   const connect = () => {
     const client = { events: [], messages: [], transport: 'extension' };
     client.send = async (method, params = {}, sessionId) => {
-      if (method === 'Target.createBrowserContext') return { browserContextId: `C${++next}` };
-      if (method === 'Target.disposeBrowserContext') return {};
+      if (method === 'Target.getBrowserContexts') return { browserContextIds: [...contexts] };
+      if (method === 'Target.createBrowserContext') {
+        const browserContextId = `C${++next}`;
+        contexts.add(browserContextId);
+        return { browserContextId };
+      }
+      if (method === 'Target.disposeBrowserContext') {
+        contexts.delete(params.browserContextId);
+        return {};
+      }
       if (method === 'Target.createTarget') {
         const targetId = `T${++next}`;
         pages.set(targetId, { url: params.url ?? 'about:blank' });

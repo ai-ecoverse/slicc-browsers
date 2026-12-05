@@ -28,6 +28,7 @@ export function explicitBrowser({
   const next = (prefix) => `${prefix}${++count}`;
   const targets = new Map();
   const sessions = new Map();
+  const contexts = new Set();
   const connections = [];
   const sent = [];
   const info = (target) => ({
@@ -145,9 +146,15 @@ export function explicitBrowser({
       }
       case 'Target.getTargetInfo':
         return { targetInfo: info(known(params.targetId)) };
-      case 'Target.createBrowserContext':
-        return { browserContextId: next('CONTEXT') };
+      case 'Target.getBrowserContexts':
+        return { browserContextIds: [...contexts] };
+      case 'Target.createBrowserContext': {
+        const browserContextId = next('CONTEXT');
+        contexts.add(browserContextId);
+        return { browserContextId };
+      }
       case 'Target.disposeBrowserContext':
+        contexts.delete(params.browserContextId);
         for (const target of [...targets.values()])
           if (target.browserContextId === params.browserContextId && target.type === 'page')
             close(target.targetId);

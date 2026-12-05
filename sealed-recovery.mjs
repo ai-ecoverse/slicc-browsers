@@ -410,8 +410,18 @@ async function stockRoute({
     abort = mode.endsWith('-abort');
   const connect = playwright ? fixture.connectPlaywright : fixture.connectPuppeteer;
   if (typeof connect !== 'function') return missing('no stock route transport factory');
-  const bindClient = (connection) =>
-    stockTransport(bindStockClient ? bindStockClient(connection) : connection, internalSessions);
+  const bound = new WeakMap();
+  const bindClient = (connection) => {
+    if (!bound.has(connection)) {
+      const stock = stockTransport(
+        bindStockClient ? bindStockClient(connection) : connection,
+        internalSessions
+      );
+      bound.set(connection, stock);
+      bound.set(stock, stock);
+    }
+    return bound.get(connection);
+  };
   const stock = await connect({
       client: bindClient(client),
       bindClient,

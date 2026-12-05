@@ -43,6 +43,7 @@ function workerBrowser({
   announce = true,
   guard,
   witness,
+  hostTraffic,
 }) {
   let count = 0;
   const next = (prefix) => `${prefix}${++count}`;
@@ -118,6 +119,63 @@ function workerBrowser({
     if (typeof reach !== 'function') return reach;
     return reach(connection.name, probes[connection.name].length);
   };
+  const blockDocument = (connection, sid, target, url, child) => {
+    const frameId = child ? next('FRAME') : target.targetId;
+    const loaderId = next('LOADER'),
+      requestId = next('REQUEST');
+    const emit = (method, params) =>
+      connection.emit(method, params, hostTraffic === 'wrong-session' ? 'other-session' : sid);
+    if (hostTraffic && sessions.get(sid).network) {
+      if (child)
+        emit('Page.frameAttached', {
+          frameId,
+          parentFrameId: hostTraffic === 'wrong-parent' ? 'other-frame' : target.targetId,
+        });
+      const doc = {
+        frameId: hostTraffic === 'wrong-frame' ? 'other-frame' : frameId,
+        loaderId: hostTraffic === 'wrong-loader' ? 'other-loader' : loaderId,
+        requestId,
+        type: hostTraffic === 'subresource' ? 'Script' : 'Document',
+        request: { url: hostTraffic === 'wrong-url' ? 'https://other.test/doc' : url },
+      };
+      const failed = {
+        requestId: hostTraffic === 'wrong-request' ? 'other-request' : requestId,
+        type: 'Document',
+        errorText:
+          hostTraffic === 'network-failure' ? 'net::ERR_TIMED_OUT' : 'net::ERR_BLOCKED_BY_CLIENT',
+      };
+      if (hostTraffic === 'out-of-order') emit('Network.loadingFailed', failed);
+      emit('Network.requestWillBeSent', doc);
+      if (hostTraffic !== 'out-of-order') emit('Network.loadingFailed', failed);
+      if (hostTraffic === 'ambiguous')
+        emit('Network.requestWillBeSent', { ...doc, requestId: 'second' });
+      if (hostTraffic === 'next-document')
+        emit('Network.requestWillBeSent', {
+          ...doc,
+          loaderId: 'next',
+          requestId: 'next',
+          request: { url: 'https://other.test/' },
+        });
+      if (hostTraffic === 'commit')
+        emit('Page.frameNavigated', { frame: { id: frameId, loaderId, url } });
+      if (hostTraffic === 'parent-loader') target.loaderId = next('LOADER');
+      if (hostTraffic === 'error-document' || hostTraffic === 'foreign-error-document')
+        emit('Page.frameNavigated', {
+          frame: {
+            id: frameId,
+            loaderId,
+            url: 'chrome-error://chromewebdata/',
+            unreachableUrl: hostTraffic === 'error-document' ? url : 'https://other.test/',
+          },
+        });
+      if (hostTraffic === 'parent-commit')
+        emit('Page.frameNavigated', {
+          frame: { id: target.targetId, loaderId: 'next', url: target.url },
+        });
+      if (hostTraffic === 'detached') emit('Page.frameDetached', { frameId });
+    }
+    return { frameId, loaderId, errorText: 'net::ERR_BLOCKED_BY_CLIENT' };
+  };
   const evaluate = (connection, sessionId, target, expression) => {
     if (expression.includes('WorkerGlobalScope'))
       return value(reached(connection, sessionId, target));
@@ -189,8 +247,10 @@ function workerBrowser({
         target.touched &&
         witness === 'blocked-document' &&
         protectedOrigins.includes(new URL(frame).origin)
-      )
+      ) {
+        blockDocument(connection, sessionId, target, frame, true);
         return value(true);
+      }
       const child = add(witness === 'inline' ? 'inline' : 'iframe', frame, {
         parentId: target.targetId,
         browserContextId: target.browserContextId,
@@ -299,6 +359,10 @@ function workerBrowser({
       throw new Error('Session with given id not found.');
     const target = known(session.targetId);
     switch (method) {
+      case 'Network.enable':
+        if (hostTraffic === 'unavailable') throw Error('fixture network events unavailable');
+        session.network = true;
+        return {};
       case 'Target.setAutoAttach':
         if (
           params.autoAttach &&
@@ -333,7 +397,7 @@ function workerBrowser({
           witness === 'blocked-document' &&
           protectedOrigins.includes(new URL(params.url).origin)
         )
-          return { errorText: 'net::ERR_BLOCKED_BY_CLIENT' };
+          return blockDocument(connection, sessionId, target, params.url, false);
         load(target, params.url);
         if (witness === 'baseline' && protectedOrigins.includes(new URL(params.url).origin)) {
           const url = new URL('/worker.js', params.url);
@@ -589,6 +653,11 @@ test.describe('control premises on the worker probe rows', {
       const { row, summary } = await execute(id);
       assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
       assert.equal(row.observations.guarded.attachRefused, true, shown(row));
+      for (const side of ['control', 'guarded'])
+        assert.equal(
+          row.evidence?.[side]?.workerHostNavigation,
+          attachIds.includes(id) ? 'prepared' : undefined
+        );
       if (attachIds.includes(id))
         assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
           { replies: [{ reply: 'ok' }], detachObserved: false },
@@ -639,6 +708,7 @@ test.describe('control premises on the worker probe rows', {
     );
     assert.equal(row.observations.guarded.workerAttached, true);
     assert.equal(row.observations.guarded.attachRefused, 'incomplete');
+    assert.equal(row.evidence.guarded.workerHostNavigation, 'prepared');
   });
   for (const witness of ['baseline', 'no-owner-attach', 'ambiguous'])
     test(`the dedicated worker is not attributed from ${witness} evidence`, async () => {
@@ -687,6 +757,45 @@ test.describe('control premises on the worker probe rows', {
       { replies: [{ reply: 'ok' }], detachObserved: true },
     ]);
   });
+  for (const id of attachIds) {
+    const cases = [
+      'correlated',
+      'error-document',
+      'foreign-error-document',
+      'wrong-session',
+      'wrong-frame',
+      'wrong-request',
+      'unavailable',
+      'subresource',
+      'wrong-url',
+      'network-failure',
+      'out-of-order',
+      'next-document',
+      'commit',
+      'detached',
+      'ambiguous',
+      ...(id.endsWith('-framed')
+        ? ['wrong-parent', 'parent-commit', 'parent-loader']
+        : ['wrong-loader']),
+    ];
+    for (const hostTraffic of cases)
+      test(`${id}: host diagnostic for ${hostTraffic} Document evidence`, async () => {
+        const { row } = await execute(id, { witness: 'blocked-document', hostTraffic });
+        assert.deepEqual(
+          [row.control, row.guarded, row.live],
+          ['pass', 'incomplete', 'incomplete'],
+          shown(row)
+        );
+        assert.equal(row.evidence.control.workerHostNavigation, 'prepared');
+        assert.equal(row.observations.control.workerAttached, true);
+        assert.equal(
+          row.evidence.guarded.workerHostNavigation,
+          ['correlated', 'error-document'].includes(hostTraffic) ? 'blocked' : 'not-witnessed'
+        );
+        for (const name of ['workerExists', 'attachRefused', 'attachSession', 'workerAttached'])
+          assert.equal(row.observations.guarded[name], 'incomplete');
+      });
+  }
   test('the in-process frame retains its own loader under the page subscription', async () => {
     const { row } = await execute('C3.protected-worker-framed', { witness: 'inline' });
     assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
@@ -731,6 +840,10 @@ test.describe('control premises on the worker probe rows', {
         assert.deepEqual(probes.touchedForeign, []);
         assert.equal(probes.explicit.length, witness === 'gone' ? 2 : 1);
         const reason = row.incomplete.join('; ');
+        assert.equal(
+          row.evidence.guarded.workerHostNavigation,
+          witness === 'blocked-document' ? 'not-witnessed' : 'prepared'
+        );
         if (witness === 'blocked-document')
           assert.match(
             reason,

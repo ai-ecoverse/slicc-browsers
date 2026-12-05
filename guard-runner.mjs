@@ -2083,6 +2083,17 @@ class Execution {
     if (out.ok || (await this.workerPresent())) return out;
   }
 
+  workerHostNavigationEvidence() {
+    if (!this.workerSetup) return {};
+    return {
+      workerHostNavigation: this.workerHost
+        ? 'prepared'
+        : this.workerHostBlocked
+          ? 'blocked'
+          : 'not-witnessed',
+    };
+  }
+
   workerHostSubscriptionEvidence() {
     const owner = this.workerHost?.owner ?? this.workerHostTarget;
     if (!owner || this.side !== 'guarded') return {};
@@ -2119,6 +2130,9 @@ class Execution {
     const host = (this.workerHost = await prepareWorkerHost({
       ...this.workerOptions(step),
       pin: true,
+      onHostBlocked: () => {
+        this.workerHostBlocked = true;
+      },
       onCreate: (id) => {
         this.createdTarget(id);
         if (!step.frame) this.workerHostTarget = id;
@@ -3476,6 +3490,7 @@ class Execution {
         calls: this.namedCallSummaries(),
         evidence: {
           ...(this.answerEvidence.length ? { answers: this.answerEvidence } : {}),
+          ...this.workerHostNavigationEvidence(),
           ...this.workerHostSubscriptionEvidence(),
           ...Object.fromEntries(
             Object.entries(this.calls)

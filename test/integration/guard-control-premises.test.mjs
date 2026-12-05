@@ -126,15 +126,16 @@ function workerBrowser({
     const emit = (method, params) =>
       connection.emit(method, params, hostTraffic === 'wrong-session' ? 'other-session' : sid);
     if (hostTraffic && sessions.get(sid).network) {
-      if (child)
-        emit('Page.frameAttached', {
-          frameId,
-          parentFrameId: hostTraffic === 'wrong-parent' ? 'other-frame' : target.targetId,
-        });
+      const attached = {
+        frameId,
+        parentFrameId: hostTraffic === 'wrong-parent' ? 'other-frame' : target.targetId,
+      };
+      if (child && hostTraffic !== 'late-attach') emit('Page.frameAttached', attached);
       const doc = {
         frameId: hostTraffic === 'wrong-frame' ? 'other-frame' : frameId,
         loaderId: hostTraffic === 'wrong-loader' ? 'other-loader' : loaderId,
-        requestId,
+        requestId: hostTraffic === 'empty-id' ? '' : requestId,
+        redirectResponse: hostTraffic === 'redirect' ? {} : undefined,
         type: hostTraffic === 'subresource' ? 'Script' : 'Document',
         request: { url: hostTraffic === 'wrong-url' ? 'https://other.test/doc' : url },
       };
@@ -146,7 +147,20 @@ function workerBrowser({
       };
       if (hostTraffic === 'out-of-order') emit('Network.loadingFailed', failed);
       emit('Network.requestWillBeSent', doc);
-      if (hostTraffic !== 'out-of-order') emit('Network.loadingFailed', failed);
+      if (hostTraffic === 'late-attach' || hostTraffic === 'duplicate-attach')
+        emit('Page.frameAttached', attached);
+      if (hostTraffic !== 'out-of-order')
+        emit('Network.loadingFailed', {
+          ...failed,
+          requestId: hostTraffic === 'empty-id' ? '' : failed.requestId,
+        });
+      if (hostTraffic === 'duplicate-terminal') emit('Network.loadingFinished', { requestId });
+      if (hostTraffic === 'other-frame-same-request')
+        emit('Network.requestWillBeSent', {
+          ...doc,
+          frameId: 'other-frame',
+          request: { url: 'https://other.test/' },
+        });
       if (hostTraffic === 'ambiguous')
         emit('Network.requestWillBeSent', { ...doc, requestId: 'second' });
       if (hostTraffic === 'next-document')
@@ -159,20 +173,23 @@ function workerBrowser({
       if (hostTraffic === 'commit')
         emit('Page.frameNavigated', { frame: { id: frameId, loaderId, url } });
       if (hostTraffic === 'parent-loader') target.loaderId = next('LOADER');
-      if (hostTraffic === 'error-document' || hostTraffic === 'foreign-error-document')
+      if (['error-document', 'foreign-error-document', 'stale-error-loader'].includes(hostTraffic))
         emit('Page.frameNavigated', {
           frame: {
             id: frameId,
-            loaderId,
+            loaderId: hostTraffic === 'stale-error-loader' ? 'other-loader' : loaderId,
             url: 'chrome-error://chromewebdata/',
-            unreachableUrl: hostTraffic === 'error-document' ? url : 'https://other.test/',
+            unreachableUrl: hostTraffic === 'foreign-error-document' ? 'https://other.test/' : url,
           },
         });
       if (hostTraffic === 'parent-commit')
         emit('Page.frameNavigated', {
           frame: { id: target.targetId, loaderId: 'next', url: target.url },
         });
-      if (hostTraffic === 'detached') emit('Page.frameDetached', { frameId });
+      if (hostTraffic === 'detached' || hostTraffic === 'parent-detach')
+        emit('Page.frameDetached', {
+          frameId: hostTraffic === 'parent-detach' ? target.targetId : frameId,
+        });
     }
     return { frameId, loaderId, errorText: 'net::ERR_BLOCKED_BY_CLIENT' };
   };
@@ -477,6 +494,7 @@ async function execute(id, fake = {}, { vector = byId[id], runner = real } = {})
     ...fake,
   });
   const { probes, ...clients } = browser;
+  if (fake.aliasReader) clients.client = clients.unguarded;
   const execution = await runner.run(
     { ...set, vectors: [{ ...vector, targets: ['seven'] }], variants: { prompt: 0 } },
     { ...clients, fixture, targets, capabilities, settleScale: 0.05, namedResultMs: 2000 }
@@ -757,11 +775,23 @@ test.describe('control premises on the worker probe rows', {
       { replies: [{ reply: 'ok' }], detachObserved: true },
     ]);
   });
+  test('a guarded transport aliased to the reader adds no independent host observation', async () => {
+    const { row } = await execute(attachIds[0], { aliasReader: true });
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
+    assert.equal(row.evidence.control.workerHostNavigation, 'prepared');
+    assert.equal(row.observations.guarded.workerExists, true);
+    assert.equal(row.evidence.guarded.workerHostNavigation, 'not-witnessed');
+  });
   for (const id of attachIds) {
     const cases = [
       'correlated',
       'error-document',
       'foreign-error-document',
+      'stale-error-loader',
+      'empty-id',
+      'redirect',
+      'duplicate-terminal',
+      'other-frame-same-request',
       'wrong-session',
       'wrong-frame',
       'wrong-request',
@@ -775,7 +805,14 @@ test.describe('control premises on the worker probe rows', {
       'detached',
       'ambiguous',
       ...(id.endsWith('-framed')
-        ? ['wrong-parent', 'parent-commit', 'parent-loader']
+        ? [
+            'wrong-parent',
+            'parent-commit',
+            'parent-loader',
+            'late-attach',
+            'duplicate-attach',
+            'parent-detach',
+          ]
         : ['wrong-loader']),
     ];
     for (const hostTraffic of cases)

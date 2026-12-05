@@ -2085,6 +2085,8 @@ class Execution {
 
   workerHostNavigationEvidence() {
     if (!this.workerSetup) return {};
+    if (this.side === 'guarded' && this.reader === this.client)
+      return { workerHostNavigation: 'not-witnessed' };
     return {
       workerHostNavigation: this.workerHost
         ? 'prepared'

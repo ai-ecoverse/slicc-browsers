@@ -56,9 +56,13 @@ type PageDecision struct {
 }
 
 type Observation struct {
-	Revision    string `json:"revision"`
-	Mixed       bool   `json:"mixed"`
-	FailedChild bool   `json:"failedChild,omitempty"`
+	Revision string `json:"revision"`
+	Mixed    bool   `json:"mixed"`
+}
+
+type IntervalObservation struct {
+	Observation
+	FailedChild bool `json:"failedChild,omitempty"`
 }
 
 type ReplyFacts struct {

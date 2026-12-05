@@ -1,5 +1,5 @@
 use super::dispatch::{keys, same, text, Command, Proof};
-use super::page::{MeasuredPage, Partition, Placed};
+use super::page::{MappedPage, Partition, Placed};
 use serde_json::{json, Value};
 
 pub(super) fn structured_read(method: &str) -> bool {
@@ -155,10 +155,10 @@ impl Partition<'_> {
     }
     pub(super) fn ordinary_sibling_page(
         &self,
-        page: &MeasuredPage,
+        page: &MappedPage,
         facts: &Value,
         method: &str,
-    ) -> Option<(MeasuredPage, Value)> {
+    ) -> Option<(MappedPage, Value)> {
         if !self.failed_child_present()
             || self.protected_root()
             || self.root_sealed()
@@ -173,10 +173,15 @@ impl Partition<'_> {
         }
         let id = self.ordinary_child_owner(facts, &page.revision)?;
         let mut result = page.clone();
-        result.frames.retain(|f| self.within(&f.frame.id, id));
-        let root = result.frames.iter_mut().find(|f| f.frame.id == id)?;
-        root.frame.parent_id = None;
-        root.frame.kind = None;
+        result
+            .frames
+            .retain(|f| self.within(&f.measured.frame.id, id));
+        let root = result
+            .frames
+            .iter_mut()
+            .find(|f| f.measured.frame.id == id)?;
+        root.measured.frame.parent_id = None;
+        root.measured.frame.kind = None;
         let mut scoped = facts.clone();
         scoped["level"] = json!("page");
         Some((result, scoped))
@@ -185,7 +190,7 @@ impl Partition<'_> {
         self.target_frame(id).is_some_and(|f| f.failed_child)
     }
 
-    pub(super) fn child_page(&self, page: &MeasuredPage, facts: &Value) -> Option<MeasuredPage> {
+    pub(super) fn child_page(&self, page: &MappedPage, facts: &Value) -> Option<MappedPage> {
         if !self.hidden_session(facts) || self.protected_root() || self.missing_placement() {
             return None;
         }
@@ -205,10 +210,14 @@ impl Partition<'_> {
         {
             return None;
         }
-        let mut root = page.frames.iter().find(|f| f.frame.id == id)?.clone();
-        root.frame.parent_id = None;
-        root.frame.kind = None;
-        Some(MeasuredPage {
+        let mut root = page
+            .frames
+            .iter()
+            .find(|f| f.measured.frame.id == id)?
+            .clone();
+        root.measured.frame.parent_id = None;
+        root.measured.frame.kind = None;
+        Some(MappedPage {
             frames: vec![root],
             revision: page.revision.clone(),
             protected_generation: page.protected_generation,

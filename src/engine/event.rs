@@ -1,5 +1,8 @@
-use super::dispatch::{bool_at, keys, rule, same, text, DispatchFacts, Proof, EVENTS};
-use super::{Engine, MeasuredReply, Observation, ReadFrameFacts, Reply, TargetFacts};
+use super::dispatch::{
+    bool_at, keys, rule, same, text, DispatchFacts, MappedDispatchFacts, Proof, EVENTS,
+};
+use super::reply::NormalizedReply;
+use super::{Engine, Observation, ReadFrameFacts, Reply, TargetFacts};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -214,6 +217,9 @@ impl Engine {
     }
 
     pub fn event(&self, f: &DispatchFacts) -> Result<Event, String> {
+        self.mapped_event(&f.clone().into())
+    }
+    pub fn mapped_event(&self, f: &MappedDispatchFacts) -> Result<Event, String> {
         let mut page = self.partition(
             &f.page,
             bool_at(&f.context, "documentLocked")
@@ -297,7 +303,7 @@ impl Engine {
 
     fn routed_event(
         &self,
-        f: &DispatchFacts,
+        f: &MappedDispatchFacts,
         proof: &Proof<'_, '_>,
         params: &Value,
     ) -> Result<Event, String> {
@@ -331,7 +337,7 @@ impl Engine {
             if page.names_failed(p, 0) {
                 return Ok(Event::Drop);
             }
-            return self.event(&DispatchFacts {
+            return self.mapped_event(&MappedDispatchFacts {
                 page: scoped,
                 context,
                 ..f.clone()
@@ -344,7 +350,7 @@ impl Engine {
             {
                 return Ok(Event::Drop);
             }
-            return self.event(&DispatchFacts {
+            return self.mapped_event(&MappedDispatchFacts {
                 page: scoped,
                 ..f.clone()
             });
@@ -846,7 +852,7 @@ impl Engine {
             }
             "pixels" => {
                 let projected = self.measured_observed(
-                    MeasuredReply {
+                    NormalizedReply {
                         observed_generation: c["observed"]["protectedGeneration"].as_u64(),
                         backend_error: None,
                         method: f.method.clone(),

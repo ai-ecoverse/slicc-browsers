@@ -121,6 +121,14 @@ fn released_page_and_reply_literals_remain_source_compatible() {
     .into();
 }
 
+mod released_measured_layout {
+    include!("testdata/released-layout/consumer.rs");
+    #[test]
+    fn exact_external_literal_and_pattern() {
+        main();
+    }
+}
+
 #[test]
 fn released_observation_literal_and_interval_projection() {
     use slicc_browsers::engine::{MeasuredPage, MeasuredReply, Observation, PageFrame};
@@ -149,6 +157,73 @@ fn released_observation_literal_and_interval_projection() {
             .project_interval_reply(reply.map_observation(|o| o.with_failed_child(true)))
             .unwrap())["action"],
         "refuse"
+    );
+}
+
+#[test]
+fn mapped_facts_round_trip_without_changing_legacy_decisions() {
+    use slicc_browsers::engine::{DispatchFacts, MappedDispatchFacts, MappedReply, MeasuredReply};
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let wire = json!({"method":"Target.attachToTarget","params":{"targetId":"sibling","flatten":true},"page":v["pages"]["attach-identity"],"addressed":v["proofs"]["attach-identity-page-same-spelling"]});
+    let mapped: MappedDispatchFacts = serde_json::from_value(wire.clone()).unwrap();
+    let round: MappedDispatchFacts = serde_json::from_value(json!(&mapped)).unwrap();
+    assert_eq!(json!(&round)["page"]["frames"][3]["targetId"], "sibling");
+    assert_eq!(
+        json!(e.mapped_command(&round).unwrap()),
+        json!({"action":"allow","replyFilter":"guardedAttachment"})
+    );
+    let mut legacy_wire = wire.clone();
+    for f in legacy_wire["page"]["frames"].as_array_mut().unwrap() {
+        f.as_object_mut().unwrap().remove("targetId");
+    }
+    let legacy: DispatchFacts = serde_json::from_value(legacy_wire).unwrap();
+    assert_eq!(json!(e.command(&legacy).unwrap())["action"], "refuse");
+    let normalized = MappedDispatchFacts::from(legacy.clone());
+    assert_eq!(
+        e.command(&legacy).unwrap(),
+        e.mapped_command(&normalized).unwrap()
+    );
+    assert_eq!(
+        json!(e.measured_page(&legacy.page).unwrap()),
+        json!(e.mapped_page(&normalized.page).unwrap())
+    );
+    let event = DispatchFacts {
+        method: "Page.loadEventFired".into(),
+        params: json!({"timestamp":1}),
+        ..legacy
+    };
+    assert_eq!(
+        json!(e.event(&event).unwrap()),
+        json!(e.mapped_event(&event.clone().into()).unwrap())
+    );
+    for invalid in ["", "oopif"] {
+        let mut bad = wire.clone();
+        bad["page"]["frames"][3]["targetId"] = json!(invalid);
+        assert!(e
+            .mapped_command(&serde_json::from_value(bad).unwrap())
+            .is_err());
+    }
+    let reply = json!({"method":"Page.captureScreenshot","params":{},"page":v["pages"]["failedChildRecovered"],"result":{"data":"fixture"},"observed":{"revision":"r1","mixed":false,"failedChild":true}});
+    let rich: MappedReply = serde_json::from_value(reply.clone()).unwrap();
+    assert_eq!(json!(&rich)["observed"]["failedChild"], true);
+    assert_eq!(
+        json!(e
+            .project_mapped_reply(serde_json::from_value(json!(rich)).unwrap())
+            .unwrap())["action"],
+        "refuse"
+    );
+    let mut old = reply;
+    old["observed"]
+        .as_object_mut()
+        .unwrap()
+        .remove("failedChild");
+    let f: MeasuredReply = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(
+        json!(e.project_reply(f).unwrap()),
+        json!(e
+            .project_mapped_reply(serde_json::from_value(old).unwrap())
+            .unwrap())
     );
 }
 
@@ -233,10 +308,10 @@ fn mixed_page_vectors_run_through_native_decisions() {
     for row in v["invalidPages"].as_array().unwrap() {
         let page = serde_json::from_value(row["page"].clone()).unwrap();
         let msg = row["error"].as_str().unwrap();
-        assert_eq!(e.measured_page(&page).unwrap_err(), msg, "{}", row["id"]);
+        assert_eq!(e.mapped_page(&page).unwrap_err(), msg, "{}", row["id"]);
         let f = json!({"page":page,"method":"Page.getFrameTree","result":{}});
         assert_eq!(
-            e.project_reply(serde_json::from_value(f).unwrap())
+            e.project_mapped_reply(serde_json::from_value(f).unwrap())
                 .unwrap_err(),
             msg,
             "{}",
@@ -254,7 +329,7 @@ fn mixed_page_vectors_run_through_native_decisions() {
                 json!(e.capture_read(&serde_json::from_value(row["frame"].clone()).unwrap()))
             }
             "page" => json!(e
-                .measured_page(&serde_json::from_value(page.unwrap()).unwrap())
+                .mapped_page(&serde_json::from_value(page.unwrap()).unwrap())
                 .unwrap()),
             op @ ("reply" | "event" | "command") => {
                 let mut facts = row.clone();
@@ -266,10 +341,14 @@ fn mixed_page_vectors_run_through_native_decisions() {
                 }
                 match op {
                     "reply" => json!(e
-                        .project_interval_reply(serde_json::from_value(facts).unwrap())
+                        .project_mapped_reply(serde_json::from_value(facts).unwrap())
                         .unwrap()),
-                    "command" => json!(e.command(&serde_json::from_value(facts).unwrap()).unwrap()),
-                    _ => json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap()),
+                    "command" => json!(e
+                        .mapped_command(&serde_json::from_value(facts).unwrap())
+                        .unwrap()),
+                    _ => json!(e
+                        .mapped_event(&serde_json::from_value(facts).unwrap())
+                        .unwrap()),
                 }
             }
             op => panic!("unknown op {op}"),
@@ -351,7 +430,9 @@ fn every_deliverable_event_loses_its_grant_on_a_foreign_route() {
             .map(|name| v["proofs"][name].clone())
             .unwrap_or_default();
         facts["context"]["eventRoute"]["sessionId"] = json!("another-attachment");
-        let got = json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap());
+        let got = json!(e
+            .mapped_event(&serde_json::from_value(facts).unwrap())
+            .unwrap());
         assert!(
             matches!(got["action"].as_str(), Some("drop" | "internal")),
             "{}",

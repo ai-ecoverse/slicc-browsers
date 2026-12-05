@@ -79,11 +79,28 @@ pub struct MeasuredFrame {
     #[serde(flatten)]
     pub frame: PageFrame,
     pub document_box: Option<Rect>,
-    pub target_id: Option<String>,
     #[serde(default)]
     pub origin_read: OriginRead,
     #[serde(default)]
     pub initial_document: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappedFrame {
+    #[serde(flatten)]
+    pub measured: MeasuredFrame,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+}
+
+impl From<MeasuredFrame> for MappedFrame {
+    fn from(measured: MeasuredFrame) -> Self {
+        Self {
+            measured,
+            target_id: None,
+        }
+    }
 }
 
 impl From<PageFrame> for MeasuredFrame {
@@ -91,7 +108,6 @@ impl From<PageFrame> for MeasuredFrame {
         Self {
             frame,
             document_box: None,
-            target_id: None,
             origin_read: OriginRead::None,
             initial_document: false,
         }
@@ -145,14 +161,29 @@ impl From<PageFacts> for ReadPageFacts {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct MeasuredPage {
+pub struct PageEnvelope<F> {
     #[serde(default)]
     pub evidence: Vec<DocumentEvidence>,
     #[serde(rename = "protectedGeneration")]
     pub protected_generation: Option<u64>,
     pub viewport: Option<Viewport>,
-    pub frames: Vec<MeasuredFrame>,
+    pub frames: Vec<F>,
     pub revision: Option<String>,
+}
+
+pub type MeasuredPage = PageEnvelope<MeasuredFrame>;
+pub type MappedPage = PageEnvelope<MappedFrame>;
+
+impl From<MeasuredPage> for MappedPage {
+    fn from(p: MeasuredPage) -> Self {
+        Self {
+            evidence: p.evidence,
+            protected_generation: p.protected_generation,
+            viewport: p.viewport,
+            frames: p.frames.into_iter().map(Into::into).collect(),
+            revision: p.revision,
+        }
+    }
 }
 
 impl From<PageFacts> for MeasuredPage {
@@ -489,11 +520,12 @@ impl Engine {
 
     pub(super) fn partition<'a>(
         &self,
-        page: &'a MeasuredPage,
+        page: &'a MappedPage,
         locked: bool,
     ) -> Result<Partition<'a>, String> {
         let mut view = self.partition_frames(
-            page.frames.iter().map(|m| {
+            page.frames.iter().map(|mapped| {
+                let m = &mapped.measured;
                 (
                     &m.frame,
                     m.origin_read,
@@ -509,11 +541,11 @@ impl Engine {
             if let Some(id) = f.target_id.as_deref() {
                 if id.is_empty()
                     || !targets.insert(id)
-                    || (id != f.frame.id && view.frames.contains_key(id))
+                    || (id != f.measured.frame.id && view.frames.contains_key(id))
                 {
                     return Err("ambiguous target placement".into());
                 }
-                if let Some(p) = view.frames.get_mut(f.frame.id.as_str()) {
+                if let Some(p) = view.frames.get_mut(f.measured.frame.id.as_str()) {
                     p.target_id = Some(id);
                 }
             }
@@ -608,6 +640,9 @@ impl Engine {
     }
 
     pub fn measured_page(&self, facts: &MeasuredPage) -> Result<DocumentPageDecision, String> {
+        self.mapped_page(&facts.clone().into())
+    }
+    pub fn mapped_page(&self, facts: &MappedPage) -> Result<DocumentPageDecision, String> {
         Ok(Self::page_decision(self.partition(facts, false)?))
     }
 

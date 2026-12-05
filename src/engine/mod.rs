@@ -18,7 +18,7 @@ mod scope;
 mod sealed;
 pub use sealed::{project_sealed_payload, FailedNavigation};
 mod snapshot;
-pub use dispatch::{Command, DispatchFacts};
+pub use dispatch::{Command, DispatchFacts, MappedDispatchFacts};
 pub use event::Event;
 mod recovery;
 mod reply;
@@ -26,13 +26,13 @@ mod rules;
 mod storage;
 use crate::ProtectedOrigins;
 pub use page::{
-    Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision,
-    MeasuredFrame, MeasuredPage, PageDecision, PageFacts, PageFrame, ReadPageFacts, ReadPageFrame,
-    Rect, Viewport,
+    Capture, DocumentFrameDecision, DocumentPageDecision, FrameContext, FrameDecision, MappedFrame,
+    MappedPage, MeasuredFrame, MeasuredPage, PageDecision, PageFacts, PageFrame, ReadPageFacts,
+    ReadPageFrame, Rect, Viewport,
 };
 pub use reply::{
-    IntervalObservation, IntervalReply, MeasuredReply, Observation, Projection, ReadReplyFacts,
-    Refuse, Reply, ReplyEnvelope, ReplyFacts,
+    IntervalObservation, IntervalReply, MappedReply, MeasuredReply, Observation, Projection,
+    ReadReplyFacts, Refuse, Reply, ReplyEnvelope, ReplyFacts,
 };
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};

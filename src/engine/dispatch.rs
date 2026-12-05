@@ -1,4 +1,4 @@
-use super::page::{MeasuredPage, Partition, Placed};
+use super::page::{MappedPage, MeasuredPage, Partition, Placed};
 use super::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -7,14 +7,28 @@ pub(super) const COMMANDS: &str = include_str!("command.table");
 pub(super) const EVENTS: &str = include_str!("event.table");
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct DispatchFacts {
+pub struct DispatchEnvelope<P> {
     pub method: String,
     pub params: Value,
-    pub page: MeasuredPage,
+    pub page: P,
     #[serde(default)]
     pub addressed: Value,
     #[serde(default)]
     pub context: Value,
+}
+
+pub type DispatchFacts = DispatchEnvelope<MeasuredPage>;
+pub type MappedDispatchFacts = DispatchEnvelope<MappedPage>;
+impl From<DispatchFacts> for MappedDispatchFacts {
+    fn from(f: DispatchFacts) -> Self {
+        Self {
+            method: f.method,
+            params: f.params,
+            page: f.page.into(),
+            addressed: f.addressed,
+            context: f.context,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -609,6 +623,9 @@ impl Engine {
     }
 
     pub fn command(&self, f: &DispatchFacts) -> Result<Command, String> {
+        self.mapped_command(&f.clone().into())
+    }
+    pub fn mapped_command(&self, f: &MappedDispatchFacts) -> Result<Command, String> {
         let mut page = self.partition(&f.page, bool_at(&f.addressed, "documentLocked"))?;
         page.unplaced_child = bool_at(&f.addressed, "unplacedChild");
         if f.method.is_empty() || !f.params.is_object() {
@@ -630,7 +647,7 @@ impl Engine {
                     reason: "surface.protected",
                 });
             }
-            return self.command(&DispatchFacts {
+            return self.mapped_command(&MappedDispatchFacts {
                 page: scoped,
                 addressed,
                 ..f.clone()
@@ -649,7 +666,7 @@ impl Engine {
                     reason: "surface.protected",
                 });
             }
-            return self.command(&DispatchFacts {
+            return self.mapped_command(&MappedDispatchFacts {
                 page: scoped,
                 ..f.clone()
             });

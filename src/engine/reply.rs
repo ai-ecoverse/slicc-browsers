@@ -1,4 +1,4 @@
-use super::page::{MeasuredPage, PageFacts, PageFrame, Partition, ReadPageFacts};
+use super::page::{MappedPage, MeasuredPage, PageFacts, PageFrame, Partition, ReadPageFacts};
 use super::Engine;
 use super::OriginRead;
 use serde::{Deserialize, Serialize};
@@ -70,7 +70,7 @@ impl From<ReplyFacts> for ReadReplyFacts {
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct ReplyEnvelope<O> {
+pub struct ReplyEnvelope<O, P = MeasuredPage> {
     #[serde(rename = "observedGeneration")]
     pub observed_generation: Option<u64>,
     #[serde(rename = "backendError")]
@@ -80,7 +80,7 @@ pub struct ReplyEnvelope<O> {
     pub params: Value,
     #[serde(default)]
     pub result: Value,
-    pub page: MeasuredPage,
+    pub page: P,
     pub observed: Option<O>,
     #[serde(default)]
     pub addressed: Value,
@@ -88,9 +88,26 @@ pub struct ReplyEnvelope<O> {
 
 pub type MeasuredReply = ReplyEnvelope<Observation>;
 pub type IntervalReply = ReplyEnvelope<IntervalObservation>;
+pub type MappedReply = ReplyEnvelope<IntervalObservation, MappedPage>;
+pub(super) type NormalizedReply = ReplyEnvelope<Observation, MappedPage>;
 
-impl<O> ReplyEnvelope<O> {
-    pub fn map_observation<T>(self, f: impl FnOnce(O) -> T) -> ReplyEnvelope<T> {
+impl<O> ReplyEnvelope<O, MeasuredPage> {
+    pub fn with_mapped_page(self) -> ReplyEnvelope<O, MappedPage> {
+        ReplyEnvelope {
+            observed_generation: self.observed_generation,
+            backend_error: self.backend_error,
+            method: self.method,
+            params: self.params,
+            result: self.result,
+            page: self.page.into(),
+            observed: self.observed,
+            addressed: self.addressed,
+        }
+    }
+}
+
+impl<O, P> ReplyEnvelope<O, P> {
+    pub fn map_observation<T>(self, f: impl FnOnce(O) -> T) -> ReplyEnvelope<T, P> {
         ReplyEnvelope {
             observed_generation: self.observed_generation,
             backend_error: self.backend_error,
@@ -518,15 +535,18 @@ impl Engine {
     }
 
     pub fn project_reply(&self, facts: MeasuredReply) -> Result<Projection, String> {
-        self.project_observed(facts, false)
+        self.project_observed(facts.with_mapped_page(), false)
     }
     pub fn project_interval_reply(&self, facts: IntervalReply) -> Result<Projection, String> {
+        self.project_mapped_reply(facts.with_mapped_page())
+    }
+    pub fn project_mapped_reply(&self, facts: MappedReply) -> Result<Projection, String> {
         let failed = facts.observed.as_ref().is_some_and(|o| o.failed_child);
         self.project_observed(facts.map_observation(|o| o.observation), failed)
     }
     fn project_observed(
         &self,
-        mut facts: MeasuredReply,
+        mut facts: NormalizedReply,
         failed: bool,
     ) -> Result<Projection, String> {
         let Some(error) = facts.backend_error.take() else {
@@ -548,7 +568,7 @@ impl Engine {
                 return Ok(Projection::Reply(refuse("reply.unprojectable")));
             }
             return self.project_observed(
-                MeasuredReply {
+                NormalizedReply {
                     page: scoped,
                     addressed,
                     backend_error: Some(error),
@@ -586,11 +606,11 @@ impl Engine {
         })
     }
     pub fn measured_reply(&self, facts: MeasuredReply) -> Result<Reply, String> {
-        self.measured_observed(facts, false)
+        self.measured_observed(facts.with_mapped_page(), false)
     }
     pub(super) fn measured_observed(
         &self,
-        facts: MeasuredReply,
+        facts: NormalizedReply,
         failed: bool,
     ) -> Result<Reply, String> {
         if facts.method.is_empty()
@@ -617,7 +637,7 @@ impl Engine {
                 return Ok(refuse("surface.protected"));
             }
             return self.measured_observed(
-                MeasuredReply {
+                NormalizedReply {
                     page: scoped,
                     addressed,
                     ..facts
@@ -637,7 +657,7 @@ impl Engine {
                 let Some(frame) = tree.get_mut("frame").and_then(Value::as_object_mut) else {
                     return Ok(refuse("reply.unprojectable"));
                 };
-                let placed = &page.frames[scoped.frames[0].frame.id.as_str()];
+                let placed = &page.frames[scoped.frames[0].measured.frame.id.as_str()];
                 if frame
                     .get("parentId")
                     .is_some_and(|v| v.as_str() != placed.facts.parent_id.as_deref())
@@ -651,7 +671,7 @@ impl Engine {
                 }
             }
             let projected = self.measured_observed(
-                MeasuredReply {
+                NormalizedReply {
                     page: scoped,
                     result: raw,
                     ..facts.clone()

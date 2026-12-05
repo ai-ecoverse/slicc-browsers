@@ -1,4 +1,4 @@
-use super::dispatch::{same, text, DispatchFacts};
+use super::dispatch::{same, text, MappedDispatchFacts};
 use super::Engine;
 use crate::CommandScope;
 use serde::Deserialize;
@@ -48,7 +48,7 @@ pub(super) fn policy(custom: Option<CommandScope>) -> Result<CommandScope, Strin
     Ok(scope)
 }
 
-fn current(f: &DispatchFacts) -> bool {
+fn current(f: &MappedDispatchFacts) -> bool {
     let a = &f.addressed;
     a["visibility"] == "public"
         && text(a, "connectionId").is_some()
@@ -64,7 +64,7 @@ fn bound(a: &serde_json::Value, r: &serde_json::Value) -> bool {
         && (same(a, r, "sessionId")
             || (a.get("sessionId").is_none() && r.get("sessionId").is_none()))
 }
-fn browser(f: &DispatchFacts) -> bool {
+fn browser(f: &MappedDispatchFacts) -> bool {
     let a = &f.addressed;
     let r = &a["browserRoute"];
     current(f)
@@ -81,7 +81,7 @@ impl Engine {
             !m.is_empty() && self.command_scope.known_domains.iter().any(|x| x == d)
         })
     }
-    fn scoped_attach(&self, f: &DispatchFacts) -> bool {
+    fn scoped_attach(&self, f: &MappedDispatchFacts) -> bool {
         let a = &f.addressed;
         let r = &a["attachTarget"];
         let root = browser(f);
@@ -119,7 +119,7 @@ impl Engine {
             && text(r, "targetId")
                 .is_some_and(|id| self.verify_error_root(id, &r["errorFrame"], &expected))
     }
-    pub(super) fn scope_refusal(&self, f: &DispatchFacts) -> Option<&'static str> {
+    pub(super) fn scope_refusal(&self, f: &MappedDispatchFacts) -> Option<&'static str> {
         let m = f.method.as_str();
         let d = m.split_once('.').map(|v| v.0);
         let denied = self

@@ -1,4 +1,4 @@
-use super::page::{MeasuredPage, Partition};
+use super::page::{MappedPage, Partition};
 use super::{Engine, Role, UrlClass};
 use serde::{Deserialize, Serialize};
 
@@ -38,7 +38,7 @@ const fn rank(class: &UrlClass) -> u8 {
 impl Engine {
     pub(super) fn apply_evidence(
         &self,
-        page: &MeasuredPage,
+        page: &MappedPage,
         view: &mut Partition<'_>,
     ) -> Result<(), String> {
         let high_water = page.protected_generation.unwrap_or_default();

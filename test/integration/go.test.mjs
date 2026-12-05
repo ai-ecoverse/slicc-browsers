@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+
+test('released positional observation and measured frame compile in an external Go consumer', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'released-layout-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'consumer.go');
+  copyFileSync(join(root, 'test/integration/testdata/released-layout/consumer.go.in'), file);
+  const run = spawnSync('go', ['run', file], { cwd: root, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+});
 
 test('the Go module builds without cgo and its tests pass under the race detector', () => {
   const build = spawnSync('go', ['build', './...'], {

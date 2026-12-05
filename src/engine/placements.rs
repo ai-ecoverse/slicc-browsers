@@ -1,5 +1,5 @@
 use super::dispatch::{same, text, Proof};
-use super::page::{MeasuredPage, Partition, Placed};
+use super::page::{MappedPage, Partition, Placed};
 use serde_json::Value;
 
 impl Partition<'_> {
@@ -82,7 +82,7 @@ impl Proof<'_, '_> {
         {
             return false;
         }
-        let Ok(snapshot) = serde_json::from_value::<MeasuredPage>(entry["page"].clone()) else {
+        let Ok(snapshot) = serde_json::from_value::<MappedPage>(entry["page"].clone()) else {
             return false;
         };
         if snapshot.revision != *self.revision

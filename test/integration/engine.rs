@@ -353,6 +353,14 @@ fn settlement_rechecks_the_route_and_the_outstanding_incarnation() {
                 assert_eq!(decision(changed, sent)["action"], "refuse", "{slot}.{key}");
             }
         }
+        if sent {
+            let mut unobserved = f.clone();
+            assert_eq!(decision(unobserved.clone(), true), json!({"result":{}}));
+            unobserved.as_object_mut().unwrap().remove("observed");
+            assert_eq!(decision(unobserved.clone(), true)["action"], "refuse");
+            unobserved["observed"] = json!({"revision":"","mixed":false});
+            assert_eq!(decision(unobserved, true)["action"], "refuse");
+        }
         let mut wrong_phase = f.clone();
         wrong_phase["addressed"]["request"]["state"] = json!(if sent { "pending" } else { "sent" });
         assert_eq!(decision(wrong_phase, sent)["action"], "refuse");
@@ -457,6 +465,13 @@ fn a_delivered_pause_rechecks_placement_journal_and_override_boundaries() {
                 .get("result")
                 .is_some()
         };
+        assert!(allows(f.clone()));
+        let mut failed_root = f.clone();
+        failed_root["page"]["frames"][0]["originRead"] = json!("failed");
+        let page = serde_json::from_value(failed_root["page"].clone()).unwrap();
+        let root = &e.measured_page(&page).unwrap().frames["top"];
+        assert!(!root.frame.protected && !root.sealed);
+        assert!(!allows(failed_root));
         let mut original = f.clone();
         let child = &mut original["page"]["frames"][1];
         child["loaderId"] = json!("previous-child");
@@ -539,6 +554,16 @@ fn a_delivered_pause_rechecks_placement_journal_and_override_boundaries() {
             sealed["addressed"][k] = v["proofs"]["settlement-seal"][k].clone();
         }
         assert!(allows(sealed.clone()));
+        let mut non_error = sealed.clone();
+        non_error["addressed"]["documentLocked"] = json!(true);
+        non_error["page"]["frames"][0]["url"] = json!("https://example.test/non-error");
+        let page = serde_json::from_value(non_error["page"].clone()).unwrap();
+        assert!(
+            e.measured_page(&page).unwrap().frames["top"]
+                .frame
+                .protected
+        );
+        assert!(!allows(non_error));
         for (field, value) in [
             ("url", json!("https://example.test")),
             ("unreachableUrl", json!("https://example.test")),

@@ -62,7 +62,7 @@ type Observation struct {
 
 type IntervalObservation struct {
 	Observation
-	FailedChild bool `json:"failedChild,omitempty"`
+	FailedChild *bool `json:"failedChild,omitempty"`
 }
 
 type ReplyFacts struct {

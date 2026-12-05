@@ -93,6 +93,12 @@ func (e *Engine) ReplyMeasured(facts MeasuredReply) (ReplyDecision, error) {
 func (e *Engine) ReplyMapped(facts MappedReply) (ReplyDecision, error) {
 	return measuredReply(e, replyEnvelope[MappedPage, IntervalObservation](facts))
 }
+func (e *Engine) ReplyInterval(facts MappedReply) (ReplyDecision, error) {
+	if facts.Observed == nil || facts.Observed.FailedChild == nil {
+		return ReplyDecision{Action: "refuse", Reason: "engine.failure"}, errors.New("missing interval observation")
+	}
+	return e.ReplyMapped(facts)
+}
 func measuredReply[P, O any](e *Engine, facts replyEnvelope[P, O]) (ReplyDecision, error) {
 	v, err := callJSON(e, struct {
 		Op string `json:"op"`

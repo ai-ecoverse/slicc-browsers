@@ -219,6 +219,24 @@ fn mapped_facts_round_trip_without_changing_legacy_decisions() {
         .unwrap()
         .remove("failedChild");
     let f: MeasuredReply = serde_json::from_value(old.clone()).unwrap();
+    use slicc_browsers::engine::IntervalReply;
+    let unmeasured: MappedReply = serde_json::from_value(old.clone()).unwrap();
+    assert!(json!(unmeasured)["observed"].get("failedChild").is_none());
+    assert!(serde_json::from_value::<IntervalReply>(old.clone()).is_err());
+    let mut measured = old.clone();
+    measured["observed"]["failedChild"] = json!(false);
+    let negative: MappedReply = serde_json::from_value(measured.clone()).unwrap();
+    assert_eq!(json!(&negative)["observed"]["failedChild"], false);
+    assert_eq!(
+        json!(e.project_mapped_reply(negative).unwrap()),
+        json!(e.project_reply(f.clone()).unwrap())
+    );
+    measured["observed"]["failedChild"] = json!(null);
+    assert!(serde_json::from_value::<MappedReply>(measured.clone()).is_err());
+    measured.as_object_mut().unwrap().remove("observed");
+    assert!(e
+        .project_interval_reply(serde_json::from_value(measured).unwrap())
+        .is_err());
     assert_eq!(
         json!(e.project_reply(f).unwrap()),
         json!(e

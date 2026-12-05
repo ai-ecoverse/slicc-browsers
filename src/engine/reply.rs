@@ -15,8 +15,34 @@ pub struct Observation {
 pub struct IntervalObservation {
     #[serde(flatten)]
     pub observation: Observation,
-    #[serde(default, rename = "failedChild")]
+    #[serde(rename = "failedChild")]
     pub failed_child: bool,
+}
+
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
+pub struct MappedObservation {
+    #[serde(flatten)]
+    pub observation: Observation,
+    #[serde(
+        default,
+        rename = "failedChild",
+        deserialize_with = "present_bool",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub failed_child: Option<bool>,
+}
+
+fn present_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
+}
+
+impl From<IntervalObservation> for MappedObservation {
+    fn from(o: IntervalObservation) -> Self {
+        Self {
+            observation: o.observation,
+            failed_child: Some(o.failed_child),
+        }
+    }
 }
 
 impl Observation {
@@ -88,7 +114,7 @@ pub struct ReplyEnvelope<O, P = MeasuredPage> {
 
 pub type MeasuredReply = ReplyEnvelope<Observation>;
 pub type IntervalReply = ReplyEnvelope<IntervalObservation>;
-pub type MappedReply = ReplyEnvelope<IntervalObservation, MappedPage>;
+pub type MappedReply = ReplyEnvelope<MappedObservation, MappedPage>;
 pub(super) type NormalizedReply = ReplyEnvelope<Observation, MappedPage>;
 
 impl<O> ReplyEnvelope<O, MeasuredPage> {
@@ -535,19 +561,22 @@ impl Engine {
     }
 
     pub fn project_reply(&self, facts: MeasuredReply) -> Result<Projection, String> {
-        self.project_observed(facts.with_mapped_page(), false)
+        self.project_observed(facts.with_mapped_page(), None)
     }
     pub fn project_interval_reply(&self, facts: IntervalReply) -> Result<Projection, String> {
-        self.project_mapped_reply(facts.with_mapped_page())
+        if facts.observed.is_none() {
+            return Err("missing interval observation".into());
+        }
+        self.project_mapped_reply(facts.with_mapped_page().map_observation(Into::into))
     }
     pub fn project_mapped_reply(&self, facts: MappedReply) -> Result<Projection, String> {
-        let failed = facts.observed.as_ref().is_some_and(|o| o.failed_child);
+        let failed = facts.observed.as_ref().and_then(|o| o.failed_child);
         self.project_observed(facts.map_observation(|o| o.observation), failed)
     }
     fn project_observed(
         &self,
         mut facts: NormalizedReply,
-        failed: bool,
+        failed: Option<bool>,
     ) -> Result<Projection, String> {
         let Some(error) = facts.backend_error.take() else {
             return self.measured_observed(facts, failed).map(Projection::Reply);
@@ -586,7 +615,8 @@ impl Engine {
             || page.root_sealed()
             || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.needs_projection()
-            || (super::failed_child::interval_sensitive(&facts.method, &facts.params) && failed)
+            || (super::failed_child::interval_sensitive(&facts.method, &facts.params)
+                && failed == Some(true))
             || page.stale_positive(facts.observed_generation)
             || page.missing_placement()
             || facts.observed.as_ref().is_none_or(|o| {
@@ -606,12 +636,12 @@ impl Engine {
         })
     }
     pub fn measured_reply(&self, facts: MeasuredReply) -> Result<Reply, String> {
-        self.measured_observed(facts.with_mapped_page(), false)
+        self.measured_observed(facts.with_mapped_page(), None)
     }
     pub(super) fn measured_observed(
         &self,
         facts: NormalizedReply,
-        failed: bool,
+        failed: Option<bool>,
     ) -> Result<Reply, String> {
         if facts.method.is_empty()
             || !facts.result.is_object()
@@ -699,7 +729,7 @@ impl Engine {
             }
             return Ok(projected);
         }
-        if failed
+        if failed == Some(true)
             && super::failed_child::interval_sensitive(&facts.method, &facts.params)
             && !page.failed_child_present()
             && !(page.root_sealed() && super::sealed::metadata_filter(&facts.method).is_some())
@@ -778,7 +808,7 @@ impl Engine {
                 || o.mixed
                 || mixed
                 || (super::failed_child::interval_sensitive(&facts.method, &facts.params)
-                    && (failed || page.failed_child_present())))
+                    && (failed == Some(true) || page.failed_child_present())))
                 && (o.mixed != mixed
                     || o.revision.is_empty()
                     || Some(&o.revision) != facts.page.revision.as_ref())

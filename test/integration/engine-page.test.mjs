@@ -76,6 +76,25 @@ test('mixed-page decisions agree in the standalone matcher, wasm and batch ABI',
   );
 });
 
+test('the raw bindings retain mapped placements and distinguish a measured child interval', () => {
+  const row = (id) => facts(vectors.rows.find((r) => r.id === id));
+  const mapped = row('failed-child.attach.same-spelling.page');
+  const unmapped = structuredClone(mapped);
+  for (const frame of unmapped.page.frames) delete frame.targetId;
+  const positive = row('failed-child.departed.Page.captureScreenshot');
+  const negative = structuredClone(positive);
+  negative.observed.failedChild = false;
+  const legacy = structuredClone(negative);
+  delete legacy.observed.failedChild;
+  for (const binding of [engine(), jsEngine(), protectedOrigins(catalog.protectedOrigins)]) {
+    assert.equal(binding.command(mapped).action, 'allow');
+    assert.equal(binding.command(unmapped).action, 'refuse');
+    assert.equal(binding.reply(positive).action, 'refuse');
+    assert.deepEqual(binding.reply(negative), { result: positive.result });
+    assert.deepEqual(binding.reply(legacy), binding.reply(negative));
+  }
+});
+
 test('sealed payload projection has no delivery fallback', () => {
   const params = {
     frameId: 'f',

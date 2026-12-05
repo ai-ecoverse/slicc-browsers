@@ -865,7 +865,7 @@ impl Engine {
                         }),
                         addressed: c.clone(),
                     },
-                    bool_at(&c["observed"], "failedChild"),
+                    c["observed"]["failedChild"].as_bool(),
                 )?;
                 return Ok(match projected {
                     Reply::Result { result } => Event::Rewrite { params: result },

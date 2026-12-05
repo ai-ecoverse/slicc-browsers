@@ -87,24 +87,41 @@ func TestMappedWireAndReleasedFacts(t *testing.T) {
 	}
 	var recovered engine.MappedPage
 	decode(v.Pages["failedChildRecovered"], &recovered)
-	r := engine.MappedReply{Method: "Page.captureScreenshot", Params: json.RawMessage("{}"), Result: json.RawMessage(`{"data":"fixture"}`), Page: recovered, Observed: &engine.IntervalObservation{Observation: engine.Observation{Revision: "r1"}, FailedChild: true}}
+	failed := true
+	r := engine.MappedReply{Method: "Page.captureScreenshot", Params: json.RawMessage("{}"), Result: json.RawMessage(`{"data":"fixture"}`), Page: recovered, Observed: &engine.IntervalObservation{Observation: engine.Observation{Revision: "r1"}, FailedChild: &failed}}
 	var rr engine.MappedReply
 	decode(encode(r), &rr)
-	if !rr.Observed.FailedChild || !reflect.DeepEqual(encode(rr), encode(r)) {
+	if rr.Observed.FailedChild == nil || !*rr.Observed.FailedChild || !reflect.DeepEqual(encode(rr), encode(r)) {
 		t.Fatal("lost interval evidence")
 	}
-	reject, err := e.ReplyMapped(rr)
+	reject, err := e.ReplyInterval(rr)
 	if err != nil || reject.Action != "refuse" {
 		t.Fatal(reject, err)
 	}
-	rr.Observed.FailedChild = false
+	rr.Observed.FailedChild = nil
+	if strings.Contains(string(encode(rr)), "failedChild") {
+		t.Fatal("invented interval observation")
+	}
+	if missing, err := e.ReplyInterval(rr); err == nil || missing.Action != "refuse" {
+		t.Fatal(missing, err)
+	}
+	missing := rr
+	missing.Observed = nil
+	if d, err := e.ReplyInterval(missing); err == nil || d.Action != "refuse" {
+		t.Fatal(d, err)
+	}
+	failed = false
+	rr.Observed.FailedChild = &failed
+	if !strings.Contains(string(encode(rr)), `"failedChild":false`) {
+		t.Fatal("lost measured negative")
+	}
 	var legacy engine.MeasuredReply
 	decode(encode(rr), &legacy)
 	p, err := e.ReplyMeasured(legacy)
 	if err != nil || len(p.Result) == 0 {
 		t.Fatal(p, err)
 	}
-	pr, err := e.ReplyMapped(rr)
+	pr, err := e.ReplyInterval(rr)
 	if err != nil || !reflect.DeepEqual(pr, p) {
 		t.Fatal(pr, err)
 	}

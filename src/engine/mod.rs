@@ -31,8 +31,8 @@ pub use page::{
     ReadPageFrame, Rect, Viewport,
 };
 pub use reply::{
-    IntervalObservation, IntervalReply, MappedReply, MeasuredReply, Observation, Projection,
-    ReadReplyFacts, Refuse, Reply, ReplyEnvelope, ReplyFacts,
+    IntervalObservation, IntervalReply, MappedObservation, MappedReply, MeasuredReply, Observation,
+    Projection, ReadReplyFacts, Refuse, Reply, ReplyEnvelope, ReplyFacts,
 };
 use rules::CatalogRules;
 use serde::{Deserialize, Serialize};

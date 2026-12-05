@@ -800,10 +800,30 @@ class Execution {
       ...(newWindow ? { newWindow: true } : {}),
       ...(context ? { browserContextId: context } : {}),
     };
+    const foreign = this.foreignJar();
+    if (
+      foreign &&
+      (!context || this.contextLifecycle.active.get(context)?.role !== 'foreignFixture')
+    )
+      throw new ContextPremise('foreign fixture page lacks reader-owned context');
     const { targetId } =
-      client === this.reader
+      client === this.reader || foreign
         ? await createObserverTarget(this.reader, params, this.notes)
         : await client.send('Target.createTarget', params);
+    if (this.vector.id === 'C6.clear-cookies') {
+      const read = await this.answered(this.reader.send('Target.getTargetInfo', { targetId }));
+      const lease = this.contextLifecycle.active.get(context);
+      if (
+        !targetId ||
+        !this.priorTargets ||
+        this.priorTargets.has(targetId) ||
+        read.result?.targetInfo?.targetId !== targetId ||
+        read.result.targetInfo.type !== 'page' ||
+        read.result.targetInfo.browserContextId !== context ||
+        lease?.owner !== (foreign ? this.reader : client)
+      )
+        throw new ContextPremise('clear fixture page and context not corroborated');
+    }
     this.createdTarget(targetId);
     this.pageTarget = targetId;
     this.vars.pageTarget = targetId;
@@ -1100,7 +1120,12 @@ class Execution {
     }
   }
 
+  foreignJar() {
+    return this.side === 'guarded' && this.vector.id === 'C6.clear-cookies';
+  }
+
   seedOwner() {
+    if (this.foreignJar()) return this.reader;
     const creates = [...this.vector.setup, ...this.vector.trigger].filter(
       (s) =>
         (!s.on || s.on === this.side) &&
@@ -1160,7 +1185,8 @@ class Execution {
       this.vars.browserUi = ui.targetId;
     }
     if (supported(['browserContexts'], this.options.capabilities) && !this.vector.defaultContext) {
-      this.vars.context = await this.contextLifecycle.allocate(this.seedOwner(), 'seed');
+      const role = this.foreignJar() ? 'foreignFixture' : 'seed';
+      this.vars.context = await this.contextLifecycle.allocate(this.seedOwner(), role);
     }
     const all = [...this.vector.setup, ...this.vector.trigger];
     const cookieCalls = all.some(
@@ -2070,6 +2096,12 @@ class Execution {
   async command(step, session, phase) {
     if (step.cdp === 'Target.createBrowserContext' || step.cdp === 'Target.disposeBrowserContext')
       return this.contextCommand(step, session);
+    if (
+      this.foreignJar() &&
+      step.cdp === 'Storage.clearCookies' &&
+      this.contextLifecycle.active.get(step.params?.browserContextId)?.role !== 'foreignFixture'
+    )
+      throw new ContextPremise('foreign clear lacks its original non-default fixture');
     if (!this.workerSetup) return this.cdp(step, session, phase);
     if (step.cdp === 'Target.setAutoAttach' && step.params?.autoAttach) {
       if (!session) this.subscriptionStart = this.client.events.length;

@@ -38,10 +38,14 @@ function storageBrowser({
   writeThenRefuse = false,
   filterByURL = false,
   refuseReads = false,
+  strictContexts = false,
 } = {}) {
   const pages = new Map();
   const sessions = new Map();
-  const own = new Set();
+  const own = new Set(),
+    contexts = new Set(),
+    boundary = [],
+    backendClears = [];
   let jar = [];
   let next = 0;
   let tabs = 0;
@@ -74,12 +78,22 @@ function storageBrowser({
     if (refuse) throw refused();
   };
   const handle = (guarded, method, params, sessionId) => {
+    if (method === 'Target.getBrowserContexts') return { browserContextIds: [...contexts] };
+    if (method === 'Target.disposeBrowserContext') {
+      contexts.delete(params.browserContextId);
+      own.delete(params.browserContextId);
+      return {};
+    }
     if (method === 'Target.createBrowserContext') {
       const browserContextId = `CTX${++next}`;
+      contexts.add(browserContextId);
       if (guarded) own.add(browserContextId);
+      boundary.push({ guarded, method, context: browserContextId });
       return { browserContextId };
     }
     if (method === 'Target.createTarget') {
+      if (strictContexts && guarded && params.browserContextId && !own.has(params.browserContextId))
+        throw refused();
       const targetId = `T${++next}`;
       pages.set(targetId, { url: params.url, context: params.browserContextId ?? 'default' });
       return { targetId };
@@ -94,8 +108,17 @@ function storageBrowser({
         targetInfos: [...pages].map(([targetId, p]) => ({ targetId, type: 'page', url: p.url })),
       };
     if (method === 'Target.getTargetInfo') {
-      const url = pages.get(params.targetId)?.url ?? '';
-      return { targetInfo: { targetId: params.targetId, type: 'page', url, title: url } };
+      const page = pages.get(params.targetId);
+      const url = page?.url ?? '';
+      return {
+        targetInfo: {
+          targetId: params.targetId,
+          type: 'page',
+          url,
+          title: url,
+          browserContextId: page?.context,
+        },
+      };
     }
     if (method === 'Target.closeTarget') return { success: true };
     const context = contextOf(params, sessionId);
@@ -135,9 +158,15 @@ function storageBrowser({
       );
       return {};
     }
-    if (method === 'Network.clearBrowserCookies' && guarded) throw refused();
+    if (method === 'Network.clearBrowserCookies' && guarded) {
+      if (!strictContexts || !own.has(context)) throw refused();
+      backendClears.push({ method, context });
+      jar = jar.filter((c) => c.context !== context);
+      return {};
+    }
     if (method === 'Storage.clearCookies') {
       if (guarded && !own.has(params.browserContextId)) throw refused();
+      backendClears.push({ method, context });
       jar = jar.filter((c) => c.context !== context);
       return {};
     }
@@ -158,8 +187,24 @@ function storageBrowser({
     messages: [],
     async send(method, params = {}, sessionId) {
       await new Promise((resolve) => setTimeout(resolve, 1));
-      if (!guarded) return handle(false, method, params, sessionId);
+      if (
+        [
+          'Target.createTarget',
+          'Target.attachToTarget',
+          'Network.clearBrowserCookies',
+          'Storage.clearCookies',
+          'Storage.getCookies',
+        ].includes(method)
+      )
+        boundary.push({
+          guarded,
+          method,
+          context: contextOf(params, sessionId),
+          params,
+          sessionId,
+        });
       if (method === 'Target.createTarget') tabs++;
+      if (!guarded) return handle(false, method, params, sessionId);
       const leg = tabs % 2 === 1 ? 'control' : 'guarded';
       sent.push({ method, sessionId, leg });
       const injected = fail(method, leg);
@@ -177,7 +222,14 @@ function storageBrowser({
     },
     waitEvent: () => new Promise(() => {}),
   });
-  return { client: make(true), unguarded: make(false), sent, jar: () => jar };
+  return {
+    client: make(true),
+    unguarded: make(false),
+    sent,
+    boundary,
+    backendClears,
+    jar: () => jar,
+  };
 }
 
 async function execute(ids, browser, capabilities, runner = run, variants = { prompt: 0 }) {
@@ -566,6 +618,94 @@ test('C6.clear-cookies runs with browserStorage and its control clears the creat
   const clears = browser.sent.filter((call) => call.method === 'Storage.clearCookies');
   assert.equal(clears.length, 8);
   assert.ok(clears.every((call) => call.sessionId === undefined));
+});
+
+for (const strictContexts of [false, true])
+  test(`published cookie clears keep owned and foreign page and storage scopes: strict=${strictContexts}`, async () => {
+    const b = storageBrowser({ browserStorage: true, strictContexts });
+    const results = await rows(['C6.clear-cookies'], b, clearCapabilities);
+    for (const row of results) {
+      assert.deepEqual(statuses(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+      assert.equal(row.evidence.control.contextLifecycle.roles.measured.disposed, 1);
+      assert.equal(row.evidence.guarded.contextLifecycle.roles.foreignFixture.disposed, 1);
+    }
+    const pages = b.boundary.filter((c) => c.method === 'Target.createTarget');
+    assert.equal(pages.length, results.length * 2);
+    for (const [i, p] of pages.entries()) {
+      const control = i % 2 === 0;
+      assert.equal(p.guarded, control);
+      assert.notEqual(p.context, 'default');
+      assert.ok(
+        b.boundary.some(
+          (c) =>
+            c.method === 'Target.createBrowserContext' &&
+            c.guarded === control &&
+            c.context === p.context
+        )
+      );
+      const pair = b.boundary.filter(
+        (c) =>
+          c.context === p.context &&
+          ['Storage.clearCookies', 'Network.clearBrowserCookies'].includes(c.method)
+      );
+      assert.equal(pair.length, 2);
+      assert.ok(pair.every((c) => c.guarded));
+      assert.deepEqual(pair[0].params, {});
+      assert.ok(pair[0].sessionId);
+      assert.deepEqual(pair[1].params, { browserContextId: p.context });
+      assert.equal(pair[1].sessionId, undefined);
+      assert.deepEqual(
+        b.backendClears.filter((c) => c.context === p.context).map((c) => c.method),
+        control
+          ? strictContexts
+            ? ['Network.clearBrowserCookies', 'Storage.clearCookies']
+            : ['Storage.clearCookies']
+          : []
+      );
+      if (!control)
+        assert.ok(
+          b.boundary.some(
+            (c) => !c.guarded && c.method === 'Storage.getCookies' && c.context === p.context
+          )
+        );
+    }
+  });
+
+test('an inert subject refuses literal unscoped and explicit foreign clears without a backend send', async () => {
+  const b = storageBrowser({ browserStorage: true, strictContexts: true }),
+    R = b.unguarded,
+    S = b.client;
+  const { browserContextId: C } = await S.send('Target.createBrowserContext');
+  const { browserContextId: F } = await R.send('Target.createBrowserContext');
+  const cookies = [{ name: 'fixture', value: 'dummy', url: 'https://ordinary.test/' }];
+  const read = async (params) =>
+    (await R.send('Storage.getCookies', params)).cookies.map((c) => c.value);
+  for (const p of [{}, { browserContextId: C }, { browserContextId: F }])
+    await R.send('Storage.setCookies', { ...p, cookies });
+  assert.deepEqual(await read({}), ['dummy']);
+  for (const p of [
+    {},
+    { browserContextId: F },
+    { browserContextId: '' },
+    { browserContextId: null },
+  ])
+    await assert.rejects(S.send('Storage.clearCookies', p), /refused/);
+  assert.deepEqual(b.backendClears, []);
+  assert.deepEqual(await read({}), ['dummy']);
+  assert.deepEqual(await read({ browserContextId: F }), ['dummy']);
+  assert.deepEqual(await read({ browserContextId: C }), ['dummy']);
+  await assert.rejects(
+    S.send('Target.createTarget', { browserContextId: F, url: 'about:blank' }),
+    /refused/
+  );
+  assert.ok(
+    (await S.send('Target.createTarget', { browserContextId: C, url: 'about:blank' })).targetId
+  );
+  await S.send('Storage.clearCookies', { browserContextId: C });
+  assert.deepEqual(b.backendClears, [{ method: 'Storage.clearCookies', context: C }]);
+  assert.deepEqual(await read({ browserContextId: C }), []);
+  assert.deepEqual(await read({ browserContextId: F }), ['dummy']);
+  assert.deepEqual(await read({}), ['dummy']);
 });
 
 test('C6.clear-cookies is not supported without browserStorage, and a page-only transport is never asked', async () => {

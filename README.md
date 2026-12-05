@@ -37,8 +37,7 @@ chrome, ok := c.Browser("chrome")
 rank := c.Priority("chrome")
 ```
 
-Embedded data needs no runtime disk access.
-- `Default()` parses the embedded catalog once and panics if it can't, which CI rules out; `Load()` returns the error instead, and `Parse(b)` reads another copy.
+No disk access required. `Default()` caches the embedded catalog; `Load()` returns parsing errors and `Parse(b)` accepts other bytes.
 - `Corpus()`, `Protected()`, `Guard()` and `DebuggerStage1()` return the vectors as typed structs.
 - `CatalogJSON()`, `CorpusJSON()`, `ProtectedJSON()`, `GuardVectorsJSON()`, `DebuggerStage1JSON()` and the `…SchemaJSON()` functions return the raw files.
 
@@ -86,13 +85,7 @@ Command admission enforces the catalog’s `commandScope` on ordinary pages too.
 
 ## The catalog
 
-- **Browsers.** Chrome, Edge, Brave, Opera, Vivaldi, Arc, Atlas, Dia and their pre-release channels, Chrome for Testing and Chromium, **in priority order**.
-- **Electron apps**: bundle IDs and remote-debugging restrictions.
-- **Ranking**: endpoints with a seven tab come first, then other running endpoints, then installed Chrome, other installed Chromium browsers, Electron apps, and SLICC six's profile last. Browsers older than Chromium 116 are left out.
-- **Discovery**: `DevToolsActivePort` files, the ports to probe, the process scan, and how endpoints are named, normalized and merged.
-- **Seven**: which `sliccy.ai` hosts are seven instances, and the switches, disabled features and profile prefs a launch for seven needs.
-- **Profiles and platforms**: SLICC profile paths, config dirs and registry keys by OS.
-- **Protected origins**: see [below](#protected-origins).
+The catalog orders Chromium browsers and channels, lists Electron bundle IDs and debugging restrictions, and defines profile locations, process discovery, endpoint merging and seven's launch preferences. Ranking puts running seven tabs first, then other running endpoints, installed Chrome, other Chromium browsers, Electron apps and finally SLICC six's profile. Chromium versions below 116 are excluded. See [protected origins](#protected-origins) for access rules.
 
 Use named fields (Go) or `..Default::default()` (Rust) for catalog and vector types. Schema 1 only adds fields; other changes require schema 2 and a major release. Update slicc-cli’s browser data by releasing `catalog.json` and bumping its dependency.
 
@@ -215,7 +208,9 @@ console.log(execution.summary({ guard: 'my-guard', sha: process.env.GITHUB_SHA }
 await fixture.close();
 ```
 
-Supply a guarded client per row (`send(method, params, sessionId)`, `waitEvent(predicate, ms)`, `events`) and a raw observer on the same browser. When routing rows to a pool, `browserInstance(row)` may return a stable ID per browser lifetime before `clientFactory(row)` connects. Otherwise the runner uses the raw browser WebSocket URL or observer object.
+Supply a guarded client (`send`, `waitEvent`, `events`) and a raw observer on the same browser. Identify pooled browser lifetimes with `browserInstance(row)` or the raw WebSocket URL. Contexts need corroborated creation receipts and cleanup by their original owner.
+
+When the owner must exit before measurement ends, a trusted factory may grant `disposableBrowser: {instance, retire}` for a fresh browser exclusive to that leg. `instance` must match `browserInstance(row)`; `await retire()` must confirm destruction of that browser, not just close a socket. Never grant this for shared or user browsers. Without safe teardown the context-dependent leg is incomplete.
 
 Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`.
 

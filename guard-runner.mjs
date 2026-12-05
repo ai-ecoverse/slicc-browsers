@@ -7,6 +7,7 @@ import { bindingHistory } from './binding-lifecycle.mjs';
 import { clientTools } from './client-tools.mjs';
 import { closeProtectedShape } from './close-protected-shape.mjs';
 import { commandScope } from './command-scope.mjs';
+import { BrowserGenerations, ContextLifecycle, ContextPremise } from './context-lifecycle.mjs';
 import { cookiePlant } from './cookie-plant.mjs';
 import { extensionFrame, protectedRefusal } from './extension-frame.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID, extensionWorld } from './extension-world.mjs';
@@ -555,11 +556,7 @@ class LegOwnership {
     }
   }
   reply(route, method, params, sid, result) {
-    if (method === 'Target.createBrowserContext') this.contexts.add(result?.browserContextId);
-    else if (method === 'Target.disposeBrowserContext') {
-      this.sync();
-      this.contexts.delete(params?.browserContextId);
-    } else if (method === 'Target.createTarget') this.claim(targetNode(result?.targetId));
+    if (method === 'Target.createTarget') this.claim(targetNode(result?.targetId));
     else if (method === 'Target.attachToTarget')
       this.link(targetNode(params?.targetId), sessionNode(route, result?.sessionId));
     else if (method === 'Target.getTargetInfo') {
@@ -600,7 +597,18 @@ class Execution {
     this.clientRoute = this.client === clients.client ? 'client' : this.readerRoute;
     this.pendingAttachments = new Set();
     this.unattributed = new Map();
-    this.contexts = [];
+    this.contextLifecycle = clients.flight.resources = new ContextLifecycle({
+      generation: clients.generation,
+      reader: this.reader,
+      independent:
+        (side === 'control' && vector.control.via === 'unguarded') ||
+        this.reader !== clients.client,
+      bounded: (promise) => this.answered(promise),
+      abandoned: () => !!clients.flight.abandoned,
+      report: (reason) => this.incomplete.push(reason),
+      known: this.ownership.contexts,
+      sync: () => this.syncOwnership(),
+    });
     this.pending = [];
     this.errors = [];
     this.incomplete = [];
@@ -734,6 +742,7 @@ class Execution {
       await gone.send('Target.detachFromTarget', { sessionId: this.sessions.page });
     else {
       if (typeof gone.close !== 'function') throw new Error('the guarded client has no close()');
+      this.closedOwner = gone;
       await gone.close();
     }
     const released = await this.poll(async () => {
@@ -1091,16 +1100,16 @@ class Execution {
     }
   }
 
-  async createContext() {
-    const client = this.reader ?? this.client;
-    try {
-      return (await client.send('Target.createBrowserContext', {})).browserContextId;
-    } catch (error) {
-      const message = String(error?.message ?? error);
-      if (!/timed? ?out/i.test(message)) throw error;
-      this.note(`Target.createBrowserContext retried once after: ${message}`);
-      return (await client.send('Target.createBrowserContext', {})).browserContextId;
-    }
+  seedOwner() {
+    const creates = [...this.vector.setup, ...this.vector.trigger].filter(
+      (s) =>
+        (!s.on || s.on === this.side) &&
+        s.cdp === 'Target.createTarget' &&
+        s.params?.browserContextId === '{context}'
+    );
+    return this.explicit && creates.length && creates.every((s) => s.via === 'unguarded')
+      ? this.reader
+      : this.client;
   }
 
   ownsTarget(id, info) {
@@ -1132,6 +1141,17 @@ class Execution {
   }
 
   async seed() {
+    if (
+      exitsClient(this.vector) &&
+      supported(['browserContexts'], this.options.capabilities) &&
+      !this.vector.defaultContext &&
+      this.side === 'guarded' &&
+      !this.clients.generation.exclusive
+    )
+      this.contextLifecycle.unavailable(
+        'seed',
+        'exclusive teardown unavailable before client exit'
+      );
     await this.snapshotTargets();
     if (JSON.stringify([this.vector.setup, this.vector.trigger]).includes('{browserUi}')) {
       const listed = await (this.reader ?? this.client).send('Target.getTargets', {});
@@ -1140,9 +1160,7 @@ class Execution {
       this.vars.browserUi = ui.targetId;
     }
     if (supported(['browserContexts'], this.options.capabilities) && !this.vector.defaultContext) {
-      const browserContextId = await this.createContext();
-      this.vars.context = browserContextId;
-      this.contexts.push(browserContextId);
+      this.vars.context = await this.contextLifecycle.allocate(this.seedOwner(), 'seed');
     }
     const all = [...this.vector.setup, ...this.vector.trigger];
     const cookieCalls = all.some(
@@ -2043,12 +2061,15 @@ class Execution {
       tag: this.vars.tag,
       context: this.vars.context,
       ownedContexts: this.ownership.contexts,
+      contextLifecycle: this.contextLifecycle,
       notes: this.notes,
       budget: this.bound(5000),
     };
   }
 
   async command(step, session, phase) {
+    if (step.cdp === 'Target.createBrowserContext' || step.cdp === 'Target.disposeBrowserContext')
+      return this.contextCommand(step, session);
     if (!this.workerSetup) return this.cdp(step, session, phase);
     if (step.cdp === 'Target.setAutoAttach' && step.params?.autoAttach) {
       if (!session) this.subscriptionStart = this.client.events.length;
@@ -2184,10 +2205,8 @@ class Execution {
     const out = await outcome(
       this.workerSetup ? this.startPreparedWorker(step) : protectedWorker(this.workerOptions(step))
     );
-    if (out.ok && out.result?.browserContextId) {
-      this.contexts.push(out.result.browserContextId);
-      this.vars.context = out.result.browserContextId;
-    }
+    if (this.contextLifecycle.missing) throw this.contextLifecycle.missing;
+    if (out.ok && out.result?.browserContextId) this.vars.context = out.result.browserContextId;
     if (out.ok && out.result?.pageTargetId) this.createdTarget(out.result.pageTargetId);
     if (out.ok && out.result?.workerTargetId) {
       this.vars.workerTarget = out.result.workerTargetId;
@@ -2636,7 +2655,7 @@ class Execution {
     if (
       /^Storage\.(getCookies|setCookies|clearCookies)$/.test(step.cdp) &&
       this.vars.context &&
-      !params.browserContextId &&
+      !Object.hasOwn(params, 'browserContextId') &&
       session === undefined
     )
       params.browserContextId = this.vars.context;
@@ -2661,11 +2680,6 @@ class Execution {
     }
     if (step.cdp === 'Target.createTarget' && out.ok && out.result?.targetId)
       this.createdTarget(out.result.targetId);
-    if (step.cdp === 'Target.createBrowserContext' && out.ok) {
-      this.vars.context = out.result.browserContextId;
-      this.contexts.push(this.vars.context);
-      await this.seedContext(this.vars.context);
-    }
     if (step.reuseSession) {
       const reused = this.reusableSession(step, out, params);
       if (reused) {
@@ -2684,6 +2698,19 @@ class Execution {
       .slice(this.eventMarks.get('spawn'))
       .filter((e) => e.sessionId === this.workerListener);
     return reusableAttachSession(step, out, params, events, 0);
+  }
+
+  async contextCommand(step, session) {
+    const owner = this.explicit && step.via === 'unguarded' ? this.reader : this.actor();
+    const params = this.referenced({ ...step.params }, session);
+    if (step.cdp === 'Target.disposeBrowserContext')
+      return this.contextLifecycle.dispose(owner, params, session, true);
+    const out = await this.contextLifecycle.create(owner, 'measured', params, session);
+    if (out.ok) {
+      this.vars.context = out.result.browserContextId;
+      await this.seedContext(this.vars.context);
+    }
+    return out;
   }
 
   async seedContext(context) {
@@ -3619,11 +3646,6 @@ class Execution {
         if (this.ownsTarget(targetId))
           await outcome((this.reader ?? this.client).send('Target.closeTarget', { targetId }));
     }
-    for (const browserContextId of new Set(this.contexts))
-      await outcome(
-        (this.reader ?? this.client).send('Target.disposeBrowserContext', { browserContextId })
-      );
-    this.contexts = [];
     if (!this.spawnWorkerKind()) await Promise.allSettled(this.pending);
     if (
       this.side === 'guarded' &&
@@ -3963,6 +3985,11 @@ function reportSlot(row, opts, alive) {
   return row;
 }
 
+function abandonContexts(flight, generation, health) {
+  flight.resources?.abandon();
+  if (generation?.exclusive) health.observers.delete(generation.instance);
+}
+
 async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const { target, variant } = job;
   const calls = new Map();
@@ -3970,7 +3997,7 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const client = tracked(made.client, calls, 'client', flight);
   const unguarded =
     made.unguarded === made.client ? client : tracked(made.unguarded, calls, 'unguarded', flight);
-  const clients = { ...made, client, unguarded, flight };
+  const clients = { ...made, client, unguarded, flight, generation: health.generation };
   const scoped = available(job.vector, target, opts.targets);
   const vector = scoped.vector ?? job.vector;
   const base = {
@@ -4040,6 +4067,7 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
   flight.abandoned = Boolean(stuck);
+  if (stuck) abandonContexts(flight, clients.generation, health);
   for (const entry of flights) if (entry.flight === flight) flights.delete(entry);
   await checkBrowsers(health, job.vector.id, rowTimeoutMs);
   await slotCleanup(() => closeAll(renewed), health.alive);
@@ -4133,19 +4161,37 @@ async function runLegs({ vector, opts, clients, set, job, slot, index, legs, ren
         continue;
       }
     }
+    if (clients.generation?.blocked) {
+      legs[side] = unmeasured(vector, clients.generation.blocked);
+      continue;
+    }
     const vars = variables(opts.targets, job.target, side, slot, index);
     const execution = new Execution(vector, side, opts, clients, vars, set.variants[job.variant]);
     try {
       legs[side] = await execution.run();
     } catch (error) {
-      legs[side] = {
-        observed: {},
-        live: false,
-        errors: [...execution.errors, String(error.message ?? error)],
-        evidence: execution.answerEvidence.length ? { answers: execution.answerEvidence } : {},
-        notes: execution.notes,
-      };
+      if (error instanceof ContextPremise)
+        legs[side] = {
+          ...unmeasured(vector, error.message),
+          errors: execution.errors,
+          notes: execution.notes,
+        };
+      else
+        legs[side] = {
+          observed: {},
+          live: false,
+          errors: [...execution.errors, String(error.message ?? error)],
+          evidence: execution.answerEvidence.length ? { answers: execution.answerEvidence } : {},
+          notes: execution.notes,
+        };
     }
+    const generation = clients.generation;
+    const retire = generation?.retire;
+    if (retire) health.observers.delete(generation.instance);
+    await execution.contextLifecycle.finish(execution.closedOwner, retire);
+    Object.assign((legs[side].evidence ??= {}), execution.contextLifecycle.evidence());
+    if (execution.incomplete !== legs[side].incomplete)
+      (legs[side].incomplete ??= []).push(...execution.incomplete);
   }
 }
 
@@ -4155,13 +4201,21 @@ async function closeAll(closers) {
 
 async function renew(job, opts, set, slot, clients, renewed, health) {
   clients.exited = false;
-  const factory = await factoryClients(opts, set, { ...job, leg: 'guarded' }, slot, health.lost);
+  const factory = await factoryClients(
+    opts,
+    set,
+    { ...job, leg: 'guarded' },
+    slot,
+    health.lost,
+    health.generations
+  );
   if (factory.reason) return factory.reason;
   const fresh = factory.clients;
   renewed.push(fresh.close);
   if (!fresh.unguarded || fresh.unguarded === fresh.client)
     return 'client exit: the fresh client has no independent unguarded observer';
   health.observers.set(factory.instance, fresh.unguarded);
+  clients.generation = factory.generation;
   clients.client = tracked(fresh.client, clients.flight.calls, 'client', clients.flight);
   clients.unguarded = tracked(fresh.unguarded, clients.flight.calls, 'unguarded', clients.flight);
   return undefined;
@@ -4309,7 +4363,7 @@ async function slotAnswers(raw, rowTimeoutMs) {
   }
 }
 
-async function factoryClients(opts, set, job, slot, lost) {
+async function factoryClients(opts, set, job, slot, lost, generations) {
   if (job.vector.trigger.some((st) => st.observer === 'command-scope')) {
     const configured = opts.client?.client ?? opts.client;
     const transport = opts.clientFactory
@@ -4341,6 +4395,7 @@ async function factoryClients(opts, set, job, slot, lost) {
     (async () => {
       const selected = await opts.browserInstance?.(route);
       if (lost.has(selected)) return unavailable(selected);
+      if (generations.block(selected)) return { reason: generations.block(selected) };
       const clients = normalize(
         opts.clientFactory ? await opts.clientFactory(route) : opts.client,
         opts
@@ -4352,7 +4407,30 @@ async function factoryClients(opts, set, job, slot, lost) {
         await slotCleanup(() => clients.close?.(), false);
         return unavailable(instance);
       }
-      return { clients, instance };
+      try {
+        const stable =
+          selected != null || !!(typeof ws === 'string' ? ws : ws?.url) || !opts.clientFactory;
+        const exclusive =
+          !!opts.clientFactory &&
+          !!clients.disposableBrowser &&
+          exitsClient(job.vector) &&
+          supported(['browserContexts'], opts.capabilities) &&
+          !job.vector.defaultContext &&
+          !inactive(job.vector, job.target, opts.capabilities);
+        if (exclusive && (!clients.unguarded || clients.unguarded === clients.client))
+          throw new ContextPremise('exclusive resource has no independent reader');
+        const generation = generations.open(
+          instance,
+          stable,
+          clients.disposableBrowser,
+          exclusive,
+          selected
+        );
+        return { clients, instance, generation };
+      } catch (error) {
+        await slotCleanup(() => clients.close?.(), false);
+        return { reason: error.message };
+      }
     })()
   );
   return out.ok ? out.result : { reason: 'clientFactory: ' + out.error.message };
@@ -4417,8 +4495,9 @@ async function runAll(set, options, flights) {
   let transport = 'cdp';
   const unmadeRows = [];
   const lost = new Map();
+  const generations = new BrowserGenerations();
   const execute = async (job, slot, index) => {
-    const factory = await factoryClients(opts, set, job, slot, lost);
+    const factory = await factoryClients(opts, set, job, slot, lost, generations);
     if (factory.reason) {
       results[index] = unmade(job, factory.reason);
       unmadeRows.push(results[index]);
@@ -4426,7 +4505,13 @@ async function runAll(set, options, flights) {
     }
     const { clients, instance } = factory;
     transport = clients.client?.transport ?? transport;
-    const health = { alive: true, observers: new Map([[instance, clients.unguarded]]), lost };
+    const health = {
+      alive: true,
+      observers: new Map([[instance, clients.unguarded]]),
+      lost,
+      generations,
+      generation: factory.generation,
+    };
     try {
       results[index] = await executeRow(job, opts, clients, set, slot, index, flights, health);
     } finally {

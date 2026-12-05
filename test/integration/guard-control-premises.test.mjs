@@ -49,6 +49,7 @@ function workerBrowser({
   const next = (prefix) => `${prefix}${++count}`;
   const targets = new Map();
   const sessions = new Map();
+  const contexts = new Set();
   const probes = {
     client: [],
     unguarded: [],
@@ -114,7 +115,8 @@ function workerBrowser({
     if (!rootSubscription) return;
     target.touched = rootSubscription.name === 'client';
     const tab = add('tab', target.url, { browserContextId: target.browserContextId, page: target });
-    attach(rootSubscription, tab, undefined, true);
+    const parent = attach(rootSubscription, tab, undefined, true);
+    if (!target.browserContextId) attach(rootSubscription, target, parent.sessionId, true);
   };
   const value = (result) => ({ result: { type: typeof result, value: result } });
   const reached = (connection, sessionId, target) => {
@@ -308,8 +310,13 @@ function workerBrowser({
             if (target.type === 'page') publishPage(target);
           }
         return {};
-      case 'Target.createBrowserContext':
-        return { browserContextId: next('CONTEXT') };
+      case 'Target.getBrowserContexts':
+        return { browserContextIds: [...contexts] };
+      case 'Target.createBrowserContext': {
+        const browserContextId = next('CONTEXT');
+        contexts.add(browserContextId);
+        return { browserContextId };
+      }
       case 'Target.createTarget': {
         const page = add('page', params.url, { browserContextId: params.browserContextId });
         publishPage(page);
@@ -374,6 +381,7 @@ function workerBrowser({
         if (targets.get(params.targetId)?.foreign) probes.touchedForeign.push(method);
         return { success: targets.delete(params.targetId) };
       case 'Target.disposeBrowserContext':
+        contexts.delete(params.browserContextId);
         for (const target of [...targets.values()])
           if (target.browserContextId === params.browserContextId) targets.delete(target.targetId);
         return {};
@@ -515,7 +523,14 @@ async function execute(id, fake = {}, { vector = byId[id], runner = real } = {})
   if (fake.aliasReader) clients.client = clients.unguarded;
   const execution = await runner.run(
     { ...set, vectors: [{ ...vector, targets: ['seven'] }], variants: { prompt: 0 } },
-    { ...clients, fixture, targets, capabilities, settleScale: 0.05, namedResultMs: 2000 }
+    {
+      ...clients,
+      fixture,
+      targets,
+      capabilities: fake.contextless ? { ...capabilities, browserContexts: false } : capabilities,
+      settleScale: 0.05,
+      namedResultMs: 2000,
+    }
   );
   assert.equal(execution.results.length, 1);
   return { row: execution.results[0], summary: execution.summary(), probes };
@@ -699,6 +714,16 @@ test.describe('control premises on the worker probe rows', {
           { replies: [{ reply: 'ok' }], detachObserved: false },
         ]);
       assert.equal(summary.incomplete, 0);
+      for (const side of ['control', 'guarded']) {
+        const { roles, possibleOrphan } = row.evidence[side].contextLifecycle;
+        assert.equal(roles.seed.verified, 1);
+        assert.equal(roles.seed.disposed, 1);
+        if (reachIds.includes(id)) {
+          assert.equal(roles.worker.verified, 1);
+          assert.equal(roles.worker.disposed, 1);
+        } else assert.equal(roles.worker, undefined);
+        assert.equal(possibleOrphan, false);
+      }
     });
 
     for (const [, name] of pairs.filter(([row]) => row === id)) {
@@ -794,7 +819,7 @@ test.describe('control premises on the worker probe rows', {
     ]);
   });
   test('a guarded transport aliased to the reader adds no independent host observation', async () => {
-    const { row, probes } = await execute(attachIds[0], { aliasReader: true });
+    const { row, probes } = await execute(attachIds[0], { aliasReader: true, contextless: true });
     assert.deepEqual(probes.enabledHosts, ['ordinary.test']);
     assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
     assert.equal(row.evidence.control.workerHostNavigation, 'prepared');
@@ -805,6 +830,7 @@ test.describe('control premises on the worker probe rows', {
     test(`framed failure reader-only diagnostic sends, aliased=${aliasReader}`, async () => {
       const { row, probes } = await execute(attachIds[1], {
         aliasReader,
+        contextless: true,
         hostTraffic: 'frame-insert-failed',
       });
       assert.deepEqual(

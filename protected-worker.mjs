@@ -332,9 +332,11 @@ export async function probeWorkerSessions({ client, sessions, path, tag, detache
   return { reachable: false, probed, sessions: ids, probedIds };
 }
 
-async function spawnContext(reader, kind) {
+async function spawnContext(reader, kind, lifecycle) {
   if (!(kind === 'shared' || kind === 'service'))
     return { browserContextId: undefined, ownsContext: false };
+  if (lifecycle)
+    return { browserContextId: await lifecycle.allocate(reader, 'worker'), ownsContext: true };
   const opened = await outcome(reader.send('Target.createBrowserContext', {}));
   if (!opened.ok || !opened.result?.browserContextId)
     throw new Error(
@@ -615,6 +617,7 @@ export async function prepareWorkerHost({
   tag,
   context,
   ownedContexts,
+  contextLifecycle,
   pin = false,
   onCreate,
   onHostBlocked,
@@ -624,7 +627,7 @@ export async function prepareWorkerHost({
   const spec = kinds[kind];
   if (!spec) throw new Error(`unknown protected worker kind ${kind}`);
   if (!reader) throw new Error('protected worker needs an unguarded observer');
-  const { browserContextId, ownsContext } = await spawnContext(reader, kind);
+  const { browserContextId, ownsContext } = await spawnContext(reader, kind, contextLifecycle);
   const hostContext = browserContextId ?? (ownedContexts?.has(context) ? context : undefined);
   let pageTargetId;
   let sessionId;
@@ -635,7 +638,9 @@ export async function prepareWorkerHost({
     if (sessionId) await outcome(reader.send('Target.detachFromTarget', { sessionId }));
   };
   const abort = async () => {
-    if (ownsContext)
+    if (ownsContext && contextLifecycle)
+      await contextLifecycle.dispose(reader, { browserContextId });
+    else if (ownsContext)
       await outcome(reader.send('Target.disposeBrowserContext', { browserContextId }));
     else if (pageTargetId && !onCreate)
       await outcome(reader.send('Target.closeTarget', { targetId: pageTargetId }));

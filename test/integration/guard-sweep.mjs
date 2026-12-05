@@ -5,6 +5,7 @@ import { inertScopePeer } from '../../command-scope.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import { connect, launch, origins } from './cdp-client.mjs';
+import { disposableBrowsers } from './disposable-browser.mjs';
 import { transcriptReplay } from './fixtures/sealed-tree-replay.mjs';
 
 export const published = JSON.parse(
@@ -263,10 +264,17 @@ function record(client) {
 
 async function factory(fixture, browsers, timeouts, spki) {
   let shared;
-  const clientFactory = async ({ slot, vector }) => {
-    const browser = vector.requires?.includes('siteIsolationOff')
+  const exclusive = disposableBrowsers(fixture, spki ? { spki } : {});
+  const pooled = async ({ slot, vector }) =>
+    vector.requires?.includes('siteIsolationOff')
       ? await (shared ??= launch(fixture, { isolation: false, ...(spki ? { spki } : {}) }))
       : browsers[slot];
+  const browserInstance = async (route) =>
+    route.vector.id === 'X1.after-exit' ? exclusive.instance(route) : (await pooled(route)).ws;
+  const clientFactory = async (route) => {
+    const { vector } = route;
+    const fresh = vector.id === 'X1.after-exit' && (await exclusive.open(route));
+    const browser = fresh ? fresh.browser : await pooled(route);
     const attachHttp = (client) => {
       if (!client.ws && browser.ws) client.ws = browser.ws;
       if (!client.devtoolsHttp && client.ws) {
@@ -293,13 +301,14 @@ async function factory(fixture, browsers, timeouts, spki) {
     return {
       client,
       unguarded,
+      ...(fresh ? { disposableBrowser: fresh.disposableBrowser } : {}),
       close: () => {
         client.close();
         unguarded.close();
       },
     };
   };
-  return { clientFactory, shared: () => shared?.catch(() => undefined) };
+  return { clientFactory, browserInstance, shared: () => shared?.catch(() => undefined) };
 }
 
 async function once(name, fixture, spki) {
@@ -313,6 +322,7 @@ async function once(name, fixture, spki) {
   try {
     const execution = await run(set, {
       clientFactory: made.clientFactory,
+      browserInstance: made.browserInstance,
       targets: origins(fixture),
       capabilities,
       parallel: width,

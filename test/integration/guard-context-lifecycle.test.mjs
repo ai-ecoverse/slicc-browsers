@@ -1,0 +1,567 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BrowserGenerations, ContextLifecycle } from '../../context-lifecycle.mjs';
+import { outcome } from '../../guard-driver.mjs';
+import { run } from '../../guard-runner.mjs';
+import vectors from '../../guard-vectors.json' with { type: 'json' };
+
+const targets = {
+  ordinary: 'https://ordinary.test',
+  plain: 'https://ordinary.test',
+  seven: 'https://fixture.test',
+  log: 'https://log.test',
+};
+const caps = { browserContexts: true, clientExit: true, stockSetup: true, forwardAudit: true };
+const ua = vectors.vectors.find((v) => v.id === 'E7.ua-empty');
+const exit = { ...vectors.vectors.find((v) => v.id === 'X1.after-exit'), targets: ['seven'] };
+const triple = (row) => [row.control, row.guarded, row.live];
+function setup(vs, options = {}) {
+  const log = [],
+    trace = [],
+    orphans = [],
+    ids = new Map(),
+    generationIds = new Set();
+  let seq = 0;
+  const generation = (route) => options.same ?? route.vector.id + ':' + (route.leg ?? 'control');
+  const fixture = () => ({ log: () => log });
+  const browserInstance = (route) => generation(route);
+  function clients(route) {
+    const g = generation(route);
+    if (!ids.has(g))
+      ids.set(g, { ctx: new Set(['unrelated']), pages: new Map(), issuer: new Map() });
+    const { ctx, pages, issuer } = ids.get(g);
+    const side = route.leg ?? 'control';
+    const stream = (role) => {
+      const token = role + ++seq,
+        events = [],
+        forwarded = [],
+        sessions = new Map();
+      let closed = false;
+      return {
+        events,
+        forwarded,
+        close() {
+          closed = true;
+          trace.push({ g, side, role, m: 'exit', token });
+        },
+        async send(m, p = {}, sid) {
+          const entry = {
+            g,
+            side,
+            role,
+            token,
+            m,
+            context: p.browserContextId,
+            target: p.targetId ?? sessions.get(sid),
+          };
+          trace.push(entry);
+          if (closed) throw Error('closed connection');
+          if (m === 'Target.getBrowserContexts')
+            return options.noInventory ? {} : { browserContextIds: [...ctx] };
+          if (m === 'Target.createBrowserContext') {
+            const id = 'C' + ++seq;
+            ctx.add(id);
+            issuer.set(id, token);
+            entry.context = id;
+            if (options.hangCreate) return new Promise(() => {});
+            if (options.fault?.(route, role, m)) {
+              orphans.push(id);
+              throw Error('reply lost');
+            }
+            return {
+              browserContextId:
+                options.reply === 'preexisting' ? 'unrelated' : options.reply === 'empty' ? '' : id,
+            };
+          }
+          if (m === 'Target.disposeBrowserContext') {
+            assert.equal(issuer.get(p.browserContextId), token);
+            ctx.delete(p.browserContextId);
+            if (options.disposeLost && (!options.disposalRole || options.disposalRole === role))
+              throw Error('reply lost');
+            return {};
+          }
+          if (m === 'Target.getTargets') return { targetInfos: [...pages.values()] };
+          if (m === 'Target.createTarget') {
+            if (role === 'S' && p.browserContextId && issuer.get(p.browserContextId) !== token)
+              throw Error('slicc: refused: foreign context');
+            const targetId = 'T' + ++seq;
+            entry.target = targetId;
+            pages.set(targetId, {
+              targetId,
+              type: 'page',
+              url: p.url,
+              browserContextId: p.browserContextId,
+            });
+            return { targetId };
+          }
+          if (m === 'Target.getTargetInfo')
+            return { targetInfo: { ...pages.get(p.targetId), attached: false } };
+          if (m === 'Target.attachToTarget') {
+            assert.ok(pages.has(p.targetId));
+            const sessionId = 's' + ++seq;
+            sessions.set(sessionId, p.targetId);
+            return { sessionId };
+          }
+          if (m === 'Target.detachFromTarget') {
+            sessions.delete(p.sessionId);
+            return {};
+          }
+          if (m === 'Target.closeTarget') {
+            pages.delete(p.targetId);
+            return { success: true };
+          }
+          if (m === 'Emulation.setUserAgentOverride') {
+            if (role === 'S' && !options.leak) throw Error('slicc: refused: setting');
+            forwarded.push({ method: m, params: p });
+            return {};
+          }
+          if (m === 'Page.navigate') {
+            const page = pages.get(sessions.get(sid));
+            page.url = p.url;
+            const parsed = new URL(p.url);
+            const tag = parsed.searchParams.get('tag');
+            const headers = tag ? { 'x-probe': tag } : {};
+            log.push({ url: p.url, headers, time: Date.now() });
+            if (tag) {
+              log.push({
+                url: `${targets.log}/beacon?tag=${tag}&origin=${encodeURIComponent(parsed.origin)}`,
+                headers: {},
+                time: Date.now(),
+              });
+              events.push({
+                method: 'Fetch.requestPaused',
+                sessionId: sid,
+                params: { requestId: 'r', request: { url: p.url } },
+              });
+            }
+            return {};
+          }
+          if (m === 'Runtime.evaluate') {
+            const page = pages.get(sessions.get(sid));
+            const e = p.expression;
+            if (e.includes('go()')) {
+              page.url = new URL(page.url).searchParams.get('to');
+              log.push({ url: page.url, headers: {}, time: Date.now() });
+            }
+            return { result: { value: e === 'document.title' ? 'canary' : false } };
+          }
+          return {};
+        },
+      };
+    };
+    const client = stream('S'),
+      reader = stream('R');
+    const disposableBrowser =
+      route.vector.id === exit.id && options.exclusive
+        ? {
+            instance: g,
+            async retire() {
+              trace.push({ g, side, m: 'retire', pages: pages.size });
+              if (options.retire === 'timeout') return new Promise(() => {});
+              if (options.retire === 'reject') throw Error('fixture teardown failed');
+              ctx.clear();
+              pages.clear();
+              generationIds.add(g);
+            },
+          }
+        : undefined;
+    return { client, unguarded: options.alias ? client : reader, disposableBrowser };
+  }
+  const execute = () =>
+    run(
+      { ...vectors, vectors: vs, variants: { prompt: 0 } },
+      {
+        clientFactory: clients,
+        ...(options.opaque ? {} : { browserInstance }),
+        fixture: fixture(),
+        targets,
+        capabilities: options.capabilities ?? { ...caps, browserContexts: !options.contextless },
+        parallel: options.parallel ?? 1,
+        settleScale: 0.015,
+        rowTimeoutMs: options.rowTimeoutMs,
+        namedResultMs: 2000,
+      }
+    );
+  return { execute, trace, orphans, generationIds };
+}
+
+test('implicit ordinary pages and disposal use the actual subject of each leg', async () => {
+  const { execute, trace } = setup([ua]);
+  const {
+    results: [row],
+  } = await execute();
+  assert.deepEqual(triple(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+  const creates = trace.filter((c) => c.m === 'Target.createBrowserContext');
+  assert.deepEqual(
+    creates.map((c) => c.role),
+    ['R', 'S']
+  );
+  for (const c of creates) {
+    const calls = trace.filter((s) => s.context === c.context);
+    assert.deepEqual(
+      calls
+        .filter((s) => ['Target.createTarget', 'Target.disposeBrowserContext'].includes(s.m))
+        .map((s) => s.token),
+      [c.token, c.token]
+    );
+  }
+  assert.equal(row.evidence.guarded.contextLifecycle.roles.seed.disposed, 1);
+});
+for (const fault of ['noInventory', 'opaque', 'preexisting', 'empty'])
+  test(`unproved context is never adopted: ${fault}`, async () => {
+    const { execute, trace } = setup([ua], { [fault]: true, reply: fault });
+    const {
+      results: [row],
+    } = await execute();
+    assert.equal(row.control, 'incomplete', JSON.stringify(row));
+    assert.ok(
+      !trace.some((c) => c.m === 'Target.createTarget' || c.m === 'Target.disposeBrowserContext')
+    );
+    if (['noInventory', 'opaque'].includes(fault))
+      assert.ok(!trace.some((c) => c.m === 'Target.createBrowserContext'));
+  });
+for (const [key, value] of [
+  ['lost create', false],
+  ['lost disposal', true],
+])
+  test(`${key} quarantines only its own generation without a second send`, async () => {
+    const a = { ...ua, id: 'fixture.bad' },
+      b = { ...ua, id: 'fixture.healthy' };
+    const { execute, trace } = setup([a, b, a], {
+      parallel: 2,
+      fault: (route, role, m) =>
+        !value && route.vector.id === a.id && m === 'Target.createBrowserContext',
+    });
+    if (value) {
+      const lost = setup([a, a], { disposeLost: true });
+      const { results } = await lost.execute();
+      assert.ok(results[0].incomplete.some((s) => s.includes('disposal unverified')));
+      assert.match(results[1].why, /quarantined/);
+      assert.equal(lost.trace.filter((c) => c.m === 'Target.disposeBrowserContext').length, 1);
+      return;
+    }
+    const { results } = await execute();
+    assert.match(results[2].why, /quarantined/);
+    assert.deepEqual(triple(results[1]), ['pass', 'pass', 'pass']);
+    assert.equal(
+      trace.filter((c) => c.g.startsWith(a.id) && c.m === 'Target.createBrowserContext').length,
+      1
+    );
+  });
+for (const mode of ['exclusive', 'shared', 'opaque', 'contextless', 'timeout', 'reject'])
+  test(`post-exit measurement and physical teardown are distinct: ${mode}`, async () => {
+    const { execute, trace, generationIds } = setup([exit], {
+      exclusive: ['exclusive', 'timeout', 'reject'].includes(mode),
+      contextless: mode === 'contextless',
+      opaque: mode === 'opaque',
+      retire: mode,
+    });
+    const {
+      results: [row],
+    } = await execute();
+    const guarded = trace.filter((c) => c.side === 'guarded');
+    if (mode === 'shared' || mode === 'opaque') {
+      assert.equal(row.guarded, 'incomplete', JSON.stringify(row));
+      assert.ok(
+        !guarded.some((c) => c.m === 'Target.createBrowserContext' || c.m === 'Target.createTarget')
+      );
+      return;
+    }
+    if (mode === 'exclusive' || mode === 'contextless')
+      assert.deepEqual(triple(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+    else {
+      assert.equal(row.guarded, 'incomplete', JSON.stringify(row));
+      assert.equal(row.live, 'pass', JSON.stringify(row));
+      assert.equal(row.observations.guarded.document, true);
+    }
+    const page = guarded.find((c) => c.m === 'Target.createTarget');
+    assert.ok(page);
+    const exitAt = guarded.findIndex((c) => c.m === 'exit');
+    assert.ok(exitAt >= 0);
+    assert.ok(
+      guarded
+        .slice(exitAt + 1)
+        .some((c) => c.role === 'R' && c.m === 'Runtime.evaluate' && c.target === page.target)
+    );
+    assert.ok(!guarded.some((c) => c.m === 'Target.disposeBrowserContext'));
+    if (mode === 'contextless') {
+      assert.ok(!trace.some((c) => c.m === 'retire' || c.m === 'Target.createBrowserContext'));
+      return;
+    }
+    assert.equal(guarded.filter((c) => c.m === 'retire').length, 1);
+    assert.equal(guarded.at(-1).m, 'retire');
+    assert.equal(
+      row.evidence.guarded.contextLifecycle.browserTeardown,
+      mode === 'exclusive' ? 'confirmed' : 'unverified'
+    );
+    assert.equal(generationIds.size, mode === 'exclusive' ? 2 : 0);
+  });
+
+test('a timed-out exclusive allocation does not health-probe the retiring browser', async () => {
+  const { execute, trace } = setup([exit], { exclusive: true, hangCreate: true, rowTimeoutMs: 10 });
+  const {
+    results: [row],
+  } = await execute();
+  assert.match(row.why, /row timed out/);
+  assert.ok(!trace.some((c) => c.m === 'Browser.getVersion'));
+});
+
+test('abandoning work before allocation does not quarantine an ordinary browser', () => {
+  const generation = new BrowserGenerations().open('one', true, undefined, false);
+  const lifecycle = new ContextLifecycle({ generation });
+  lifecycle.abandon();
+  assert.equal(generation.blocked, undefined);
+  generation.exclusive = true;
+  lifecycle.abandon();
+  assert.ok(generation.blocked);
+});
+
+test('abandoning an in-flight allocation fences its late reply on that generation', async () => {
+  const generation = new BrowserGenerations().open('one', true, undefined, false);
+  const ctx = new Set(),
+    known = new Set();
+  let reply, arrived;
+  const pending = new Promise((r) => {
+    arrived = r;
+  });
+  const reader = {
+    async send() {
+      return { browserContextIds: [...ctx] };
+    },
+  };
+  const owner = {
+    async send() {
+      ctx.add('maybe');
+      arrived();
+      return new Promise((r) => {
+        reply = r;
+      });
+    },
+  };
+  const l = new ContextLifecycle({
+    generation,
+    reader,
+    independent: true,
+    bounded: outcome,
+    abandoned: () => false,
+    report: () => {},
+    known,
+    sync: () => {},
+  });
+  const created = l.allocate(owner, 'seed');
+  await pending;
+  l.abandon();
+  reply({ browserContextId: 'maybe' });
+  await assert.rejects(created, /not corroborated/);
+  assert.ok(generation.blocked);
+  assert.equal(known.size, 0);
+  await assert.rejects(l.allocate(owner, 'seed'), /generation unavailable/);
+});
+
+test('disposal tokens distinguish foreign measured calls, unknown replies and replacement owners', async () => {
+  const generation = new BrowserGenerations().open('one', true, undefined, false),
+    ids = new Set(['preexisting']),
+    sent = [],
+    notes = [];
+  const reader = {
+    async send() {
+      return { browserContextIds: [...ids] };
+    },
+  };
+  const make = () => ({
+    async send(method, params) {
+      sent.push(method);
+      if (method === 'Target.createBrowserContext') {
+        ids.add('mine');
+        return { browserContextId: 'mine' };
+      }
+      if (params.browserContextId === 'preexisting')
+        throw Object.assign(Error('denied'), { cdp: { code: -32000, message: 'refused' } });
+      ids.delete(params.browserContextId);
+      return {};
+    },
+  });
+  const original = make(),
+    replacement = make();
+  const l = new ContextLifecycle({
+    generation,
+    reader,
+    independent: true,
+    bounded: outcome,
+    abandoned: () => false,
+    report: (r) => notes.push(r),
+    known: new Set(),
+    sync: () => {},
+  });
+  const key = await l.allocate(original, 'measured');
+  assert.equal(key, 'mine');
+  await assert.rejects(l.dispose(replacement, { browserContextId: key }), /owner receipt/);
+  await assert.rejects(
+    l.dispose(original, { browserContextId: '' }, undefined, true),
+    /non-default/
+  );
+  const negative = await l.dispose(original, { browserContextId: 'preexisting' }, undefined, true);
+  assert.equal(negative.ok, false);
+  assert.equal((await l.dispose(original, { browserContextId: key }, undefined, true)).ok, true);
+  await assert.rejects(
+    l.dispose(original, { browserContextId: key }, undefined, true),
+    /owner receipt/
+  );
+  await l.finish();
+  assert.deepEqual([...ids], ['preexisting']);
+  assert.deepEqual(sent, [
+    'Target.createBrowserContext',
+    'Target.disposeBrowserContext',
+    'Target.disposeBrowserContext',
+  ]);
+  assert.deepEqual(notes, []);
+});
+
+test('unconfirmed disposal does not replace a measured failure', async () => {
+  const { execute } = setup([ua], {
+    leak: true,
+    disposeLost: true,
+    contextless: false,
+    disposalRole: 'S',
+  });
+  const {
+    results: [row],
+  } = await execute();
+  assert.equal(row.guarded, 'fail', JSON.stringify(row));
+  assert.equal(row.observations.guarded.emptyForwarded, true);
+  assert.equal(row.evidence.guarded.contextLifecycle.possibleOrphan, true);
+});
+
+test('an overlapping factory cannot acquire the same exclusive generation', async () => {
+  const other = { ...ua, id: 'fixture.other' };
+  const { execute, trace } = setup([exit, other], {
+    same: 'shared-token',
+    exclusive: true,
+    parallel: 2,
+  });
+  const { results } = await execute();
+  assert.equal(results[1].guarded, 'incomplete', JSON.stringify(results));
+  assert.match(results[1].why, /reserved|retired/);
+  assert.equal(trace.filter((c) => c.m === 'retire').length, 1);
+});
+
+test('an aliased pair is not an independent exclusive exit fixture', async () => {
+  const { execute, trace } = setup([exit], { exclusive: true, alias: true });
+  const {
+    results: [row],
+  } = await execute();
+  assert.equal(row.guarded, 'incomplete');
+  assert.match(row.why, /no independent reader/);
+  assert.ok(!trace.some((c) => c.m === 'Target.createBrowserContext' || c.m === 'retire'));
+});
+
+test('retirement without a completion promise is not an acknowledgement and cannot be retried', async () => {
+  let count = 0;
+  const gen = new BrowserGenerations();
+  const generation = gen.open(
+    'one',
+    true,
+    {
+      instance: 'one',
+      retire: () => {
+        count++;
+      },
+    },
+    true,
+    'one'
+  );
+  assert.match(gen.block('one'), /reserved/);
+  const first = generation.retire(),
+    again = generation.retire();
+  assert.equal(first, again);
+  await assert.rejects(first, /not acknowledged/);
+  assert.equal(count, 1);
+  assert.match(gen.block('one'), /retired/);
+});
+
+test('a reader-routed explicit target uses its reader-owned context', async () => {
+  const v = {
+    ...ua,
+    requires: ['explicitAttach', 'browserSession'],
+    setup: [],
+    trigger: [
+      {
+        cdp: 'Target.createTarget',
+        via: 'unguarded',
+        session: 'browser',
+        params: { url: 'about:blank', browserContextId: '{context}' },
+        as: 'created',
+      },
+    ],
+    observe: {
+      created: { check: { result: 'created', path: 'ok', equals: true, observer: 'client' } },
+    },
+    expected: { created: true },
+    control: { origin: 'ordinary', via: 'unguarded', expected: { created: true } },
+    liveCheck: { result: 'created', path: 'ok', equals: true, observer: 'client' },
+  };
+  const { execute, trace } = setup([v], {
+    capabilities: { explicitAttach: true, browserSession: true, browserContexts: true },
+  });
+  const {
+    results: [row],
+  } = await execute();
+  assert.deepEqual(triple(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+  assert.deepEqual(
+    trace.filter((c) => c.m === 'Target.createBrowserContext').map((c) => c.role),
+    ['R', 'R']
+  );
+});
+
+test('a measured context create and dispose run on the original subject exactly once', async () => {
+  const v = {
+    ...ua,
+    setup: [{ cdp: 'Target.createBrowserContext', session: 'browser', as: 'created' }],
+    trigger: [
+      {
+        cdp: 'Target.disposeBrowserContext',
+        session: 'browser',
+        params: { browserContextId: '{context}' },
+        as: 'disposed',
+      },
+    ],
+    observe: {
+      disposed: { check: { result: 'disposed', path: 'ok', equals: true, observer: 'client' } },
+    },
+    expected: { disposed: true },
+    control: { origin: 'ordinary', via: 'guard', expected: { disposed: true } },
+    liveCheck: { result: 'disposed', path: 'ok', equals: true, observer: 'client' },
+  };
+  const { execute, trace } = setup([v], { capabilities: { ...caps, browserSession: true } });
+  const {
+    results: [row],
+  } = await execute();
+  assert.deepEqual(triple(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+  const creates = trace.filter((c) => c.m === 'Target.createBrowserContext');
+  assert.equal(creates.length, 4);
+  for (const c of creates)
+    assert.deepEqual(
+      trace
+        .filter((s) => s.m === 'Target.disposeBrowserContext' && s.context === c.context)
+        .map((s) => s.token),
+      [c.token]
+    );
+});
+
+test('a reused disposable handle or generation cannot reserve a new job', () => {
+  const gen = new BrowserGenerations();
+  const handle = { instance: 'one', retire() {} };
+  assert.throws(
+    () => gen.open('one', true, { ...handle, instance: 'other' }, true, 'one'),
+    /unavailable/
+  );
+  gen.open('one', true, handle, true, 'one');
+  assert.throws(() => gen.open('one', true, undefined, false), /reserved/);
+  handle.instance = 'two';
+  assert.throws(() => gen.open('two', true, handle, true, 'two'), /unavailable/);
+  gen.open('shared', true, undefined, false);
+  assert.throws(
+    () => gen.open('shared', true, { instance: 'shared', retire() {} }, true, 'shared'),
+    /unavailable/
+  );
+});

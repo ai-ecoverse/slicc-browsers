@@ -16,8 +16,10 @@ function cdpError(message) {
 function chrome({ closing = () => false, broken = false } = {}) {
   let latest = 1;
   let live = 1;
-  const attaches = [];
-  const client = {
+  const attaches = [],
+    contexts = new Set();
+  let sequence = 0;
+  const wire = () => ({
     events: [],
     messages: [],
     async send(method, params = {}) {
@@ -38,7 +40,16 @@ function chrome({ closing = () => false, broken = false } = {}) {
               : []),
           ],
         };
-      if (method === 'Target.createBrowserContext') return { browserContextId: 'CONTEXT' };
+      if (method === 'Target.getBrowserContexts') return { browserContextIds: [...contexts] };
+      if (method === 'Target.createBrowserContext') {
+        const browserContextId = `CONTEXT-${++sequence}`;
+        contexts.add(browserContextId);
+        return { browserContextId };
+      }
+      if (method === 'Target.disposeBrowserContext') {
+        contexts.delete(params.browserContextId);
+        return {};
+      }
       if (method === 'Target.attachToTarget') {
         attaches.push(params.targetId);
         if (params.targetId === `UI-${live}` && closing(attaches.length)) {
@@ -54,8 +65,8 @@ function chrome({ closing = () => false, broken = false } = {}) {
       return {};
     },
     waitEvent: () => new Promise(() => {}),
-  };
-  return { client, attaches };
+  });
+  return { client: wire(), reader: wire(), attaches };
 }
 
 function refusing(browser) {
@@ -103,7 +114,7 @@ async function row(client, unguarded) {
 
 test('a browser_ui target that closes as each leg attaches is replaced, so the unguarded control passes and the protection fails', async () => {
   const browser = chrome({ closing: (attach) => attach === 1 || attach === 3 });
-  const result = await row(browser.client, browser.client);
+  const result = await row(browser.client, browser.reader);
   assert.equal(result.control, 'pass', JSON.stringify(result));
   assert.equal(result.guarded, 'fail', JSON.stringify(result));
   assert.equal(result.live, 'pass', JSON.stringify(result));
@@ -119,7 +130,7 @@ test('a browser_ui target that closes as each leg attaches is replaced, so the u
 test('a guard refuses the replacement browser_ui target after the control lost its first one', async () => {
   const browser = chrome({ closing: (attach) => attach === 1 });
   const guard = refusing(browser);
-  const result = await row(guard.client, browser.client);
+  const result = await row(guard.client, browser.reader);
   assert.equal(result.control, 'pass', JSON.stringify(result));
   assert.equal(result.guarded, 'pass', JSON.stringify(result));
   assert.equal(result.live, 'pass', JSON.stringify(result));
@@ -130,7 +141,7 @@ test('a guard refuses the replacement browser_ui target after the control lost i
 
 test('a control whose browser_ui targets all close before it attaches stays incomplete after three attempts, and the row fails', async () => {
   const browser = chrome({ closing: () => true });
-  const result = await row(browser.client, browser.client);
+  const result = await row(browser.client, browser.reader);
   assert.equal(result.control, 'incomplete', JSON.stringify(result));
   assert.equal(result.guarded, 'fail', JSON.stringify(result));
   assert.equal(result.observations.control.attached, 'incomplete');
@@ -143,7 +154,7 @@ test('a control whose browser_ui targets all close before it attaches stays inco
 
 test('an attach that fails while its browser_ui target is still listed is not retried', async () => {
   const browser = chrome({ broken: true });
-  const result = await row(browser.client, browser.client);
+  const result = await row(browser.client, browser.reader);
   assert.equal(result.control, 'incomplete', JSON.stringify(result));
   assert.equal(result.guarded, 'fail', JSON.stringify(result));
   assert.equal(result.observations.control.attached, 'incomplete');

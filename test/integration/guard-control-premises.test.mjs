@@ -56,7 +56,11 @@ function workerBrowser({
     automatic: [],
     explicit: [],
     withheld: [],
+    enabledHosts: [],
+    failedFrameReads: [],
   };
+  const enabledPages = new Set();
+  let failedFrameHost;
   let rootSubscription,
     explicitWorker,
     lateReads = 0;
@@ -261,6 +265,13 @@ function workerBrowser({
     const frame = stringAfter(expression, 'f.src=');
     if (frame) {
       if (
+        hostTraffic === 'frame-insert-failed' &&
+        protectedOrigins.includes(new URL(frame).origin)
+      ) {
+        failedFrameHost = target.targetId;
+        return value(false);
+      }
+      if (
         target.touched &&
         witness === 'blocked-document' &&
         protectedOrigins.includes(new URL(frame).origin)
@@ -377,6 +388,7 @@ function workerBrowser({
     const target = known(session.targetId);
     switch (method) {
       case 'Network.enable':
+        enabledPages.add(target.targetId);
         if (hostTraffic === 'unavailable') throw Error('fixture network events unavailable');
         session.network = true;
         return {};
@@ -410,6 +422,11 @@ function workerBrowser({
         return {};
       case 'Page.navigate':
         if (
+          new URL(params.url).searchParams.get('n')?.startsWith('host-') &&
+          enabledPages.has(target.targetId)
+        )
+          probes.enabledHosts.push(new URL(params.url).hostname);
+        if (
           target.touched &&
           witness === 'blocked-document' &&
           protectedOrigins.includes(new URL(params.url).origin)
@@ -425,6 +442,7 @@ function workerBrowser({
       case 'Page.createIsolatedWorld':
         return { executionContextId: params.frameId };
       case 'Page.getFrameTree':
+        if (target.targetId === failedFrameHost) probes.failedFrameReads.push(sessionId);
         return {
           frameTree: {
             childFrames: [...targets.values()]
@@ -776,12 +794,31 @@ test.describe('control premises on the worker probe rows', {
     ]);
   });
   test('a guarded transport aliased to the reader adds no independent host observation', async () => {
-    const { row } = await execute(attachIds[0], { aliasReader: true });
+    const { row, probes } = await execute(attachIds[0], { aliasReader: true });
+    assert.deepEqual(probes.enabledHosts, ['ordinary.test']);
     assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
     assert.equal(row.evidence.control.workerHostNavigation, 'prepared');
     assert.equal(row.observations.guarded.workerExists, true);
     assert.equal(row.evidence.guarded.workerHostNavigation, 'not-witnessed');
   });
+  for (const aliasReader of [false, true])
+    test(`framed failure reader-only diagnostic sends, aliased=${aliasReader}`, async () => {
+      const { row, probes } = await execute(attachIds[1], {
+        aliasReader,
+        hostTraffic: 'frame-insert-failed',
+      });
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'incomplete', 'incomplete'],
+        shown(row)
+      );
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'not-witnessed');
+      assert.deepEqual(
+        probes.enabledHosts,
+        aliasReader ? ['ordinary.test'] : ['ordinary.test', 'ordinary.test']
+      );
+      assert.equal(probes.failedFrameReads.length, aliasReader ? 0 : 1);
+    });
   for (const id of attachIds) {
     const cases = [
       'correlated',

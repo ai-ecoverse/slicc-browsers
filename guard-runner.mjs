@@ -2083,10 +2083,13 @@ class Execution {
     if (out.ok || (await this.workerPresent())) return out;
   }
 
+  canObserveWorkerHost() {
+    return this.side === 'control' || this.reader !== this.client;
+  }
+
   workerHostNavigationEvidence() {
     if (!this.workerSetup) return {};
-    if (this.side === 'guarded' && this.reader === this.client)
-      return { workerHostNavigation: 'not-witnessed' };
+    if (!this.canObserveWorkerHost()) return { workerHostNavigation: 'not-witnessed' };
     return {
       workerHostNavigation: this.workerHost
         ? 'prepared'
@@ -2132,9 +2135,11 @@ class Execution {
     const host = (this.workerHost = await prepareWorkerHost({
       ...this.workerOptions(step),
       pin: true,
-      onHostBlocked: () => {
-        this.workerHostBlocked = true;
-      },
+      onHostBlocked: this.canObserveWorkerHost()
+        ? () => {
+            this.workerHostBlocked = true;
+          }
+        : undefined,
       onCreate: (id) => {
         this.createdTarget(id);
         if (!step.frame) this.workerHostTarget = id;

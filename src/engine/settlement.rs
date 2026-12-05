@@ -19,31 +19,14 @@ impl Proof<'_, '_> {
         {
             return false;
         }
-        if root.class.sealed {
-            return root.facts.url == self.engine.rules().error_page.url
+        !root.class.sealed
+            || (root.facts.url == self.engine.rules().error_page.url
                 && root.facts.loader_id.as_deref() != Some(original)
                 && root
                     .facts
                     .unreachable_url
                     .as_deref()
-                    .is_some_and(|url| self.engine.url(url));
-        }
-        root.facts.loader_id.as_deref() == Some(original)
-            && text(receipt, "frameId")
-                .and_then(|id| self.page.frames.get(id))
-                .is_some_and(|frame| {
-                    !frame.failed_read
-                        && !frame.class.sealed
-                        && frame.facts.loader_id.as_deref().is_some_and(|loader| {
-                            !loader.is_empty()
-                                && if frame.class.protected {
-                                    frame.facts.parent_id.is_some()
-                                        && Some(loader) != text(receipt, "loaderId")
-                                } else {
-                                    Some(loader) == text(receipt, "loaderId")
-                                }
-                        })
-                })
+                    .is_some_and(|url| self.engine.url(url)))
     }
 
     pub(super) fn settlement(&self, method: &str, p: &Value, sent: bool) -> Option<bool> {

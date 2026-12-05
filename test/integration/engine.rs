@@ -328,10 +328,25 @@ fn settlement_rechecks_the_route_and_the_outstanding_incarnation() {
             changed["addressed"]["request"][k] = json!("other");
             assert_eq!(decision(changed, sent)["action"], "refuse", "{k}");
         }
+        for (url, locked) in [("about:srcdoc", false), ("https://example.test", true)] {
+            let mut changed = f.clone();
+            changed["page"]["frames"][0]["url"] = json!(url);
+            if locked {
+                changed["addressed"]["documentLocked"] = json!(true);
+            } else {
+                changed["page"]["frames"][0]["originRead"] = json!("failed");
+            }
+            assert_eq!(decision(changed, sent)["action"], "refuse");
+        }
+        let mut network = f.clone();
+        for key in ["request", "deliveredRequest"] {
+            network["addressed"][key]["kind"] = json!("network");
+        }
+        assert_eq!(decision(network, sent)["action"], "refuse");
         let mut changed = f.clone();
         changed["page"]["frames"][0]["loaderId"] = json!("replacement");
         changed["addressed"]["frame"]["loaderId"] = json!("replacement");
-        assert_eq!(decision(changed, sent)["action"], "refuse");
+        assert_eq!(decision(changed, sent), decision(f.clone(), sent));
         let mut unsupported = f.clone();
         unsupported["method"] = json!("Fetch.getResponseBody");
         assert_eq!(decision(unsupported, sent)["action"], "refuse");

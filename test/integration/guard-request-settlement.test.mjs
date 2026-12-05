@@ -70,24 +70,8 @@ function fixture() {
   };
   const commit = (...frames) => {
     pending = undefined;
-    const previous = page;
     page = { revision: stamp(), frames };
-    const view = e.page(page).frames,
-      root = frames[0];
-    if (!view[root.id].protected) {
-      if (!view[root.id].sealed) {
-        for (const [handle, d] of delivered) {
-          const owner = frames.find((f) => f.id === d.frameId);
-          if (
-            previous.frames[0].loaderId !== root.loaderId ||
-            !owner ||
-            (owner.loaderId !== d.loaderId && !view[owner.id].protected)
-          )
-            delivered.delete(handle);
-        }
-      }
-      return;
-    }
+    if (!e.page(page).frames[frames[0].id].protected) return;
     const { sessionId } = route;
     route = undefined;
     delivered.clear();
@@ -183,7 +167,7 @@ function fixture() {
       return handle;
     };
   };
-  const send = async (caller, method, { requestId: handle, ...rest }) => {
+  const settle = async (ticket, caller, method, { requestId: handle, ...rest }) => {
     if (!caller || caller !== route) refuse();
     const receipt = delivered.get(handle),
       requestId = receipt?.requestId ?? handle;
@@ -208,6 +192,7 @@ function fixture() {
     const request = pauses.get(requestId),
       observed = { revision: page.revision, mixed: e.page(page).mixed };
     request.state = 'sent';
+    request.ticket = ticket;
     request.command = { method, params };
     const reply = Promise.withResolvers();
     const apply = () => {
@@ -219,22 +204,28 @@ function fixture() {
     wire.push({ method, params, sessionId: caller.sessionId, apply, reply });
     try {
       const envelope = await reply.promise;
-      if (caller !== route || envelope === undefined) refuse();
+      if (caller !== route || pauses.get(requestId)?.ticket !== ticket || envelope === undefined)
+        refuse();
       const { result, backendError } = envelope;
       const projected = e.reply({ ...facts(), observed, result, backendError });
       if (projected.action === 'refuse') refuse();
-      outbox.push(projected);
+      outbox.push({ id: ticket, ...projected });
       return projected;
     } finally {
       delivered.delete(handle);
       if (pauses.get(requestId) === request) pauses.delete(requestId);
     }
   };
+  const submit = (caller, method, params) => {
+    const ticket = stamp();
+    return { ticket, result: settle(ticket, caller, method, params) };
+  };
   return {
     attach,
     arrival,
     commit,
-    send,
+    submit,
+    send: (caller, method, params) => submit(caller, method, params).result,
     wire,
     outbox,
     effects,
@@ -273,8 +264,10 @@ for (const [transition, method, extra] of [
     const fence =
       transition === 'pending' ? h.navigate(destination).then(() => h.commit(seal)) : undefined;
     const initial = h.outbox.length;
-    const service = h.send(route, method, { requestId, ...extra });
-    await assert.rejects(h.send(route, method, { requestId, ...extra }), /unavailable/);
+    const service = h.submit(route, method, { requestId, ...extra });
+    const duplicate = h.submit(route, method, { requestId, ...extra });
+    assert.notEqual(service.ticket, duplicate.ticket);
+    await assert.rejects(duplicate.result, /unavailable/);
     assert.equal(h.wire.length, 1);
     assert.deepEqual(h.wire[0].params, { requestId: 'beacon', ...extra });
     assert.equal(h.wire[0].sessionId, route.sessionId);
@@ -285,8 +278,8 @@ for (const [transition, method, extra] of [
     await fence;
     assert.equal(h.outbox.length, initial);
     h.wire[0].reply.resolve({ result: {} });
-    await service;
-    assert.deepEqual(h.outbox.slice(initial), [{ result: {} }]);
+    await service.result;
+    assert.deepEqual(h.outbox.slice(initial), [{ id: service.ticket, result: {} }]);
     assert.equal(h.arrival('beacon')(), undefined);
     await assert.rejects(h.send(route, method, { requestId, ...extra }), /unavailable/);
     assert.equal(h.wire.length, 1);
@@ -334,20 +327,22 @@ test('withheld and lost deliveries do not mint a receipt; malformed unsent input
   assert.deepEqual(await ok, { result: {} });
 });
 
-test('an ordinary root replacement retires the receipt, not just its current eligibility', async () => {
+test('a document replacement does not retire an outstanding delivered pause or publish a queued one', async () => {
   const h = fixture(),
     route = h.attach(),
-    handle = h.arrival('prior')();
+    handle = h.arrival('prior', { frameId: 'child' })();
   const queued = h.arrival('queued');
   h.commit(frame('top', 'unrelated', ordinary));
-  h.commit(seal);
+  const call = (requestId) => h.send(route, 'Fetch.continueRequest', { requestId });
   assert.equal(queued(), undefined);
-  await assert.rejects(
-    h.send(route, 'Fetch.continueRequest', { requestId: handle }),
-    /unavailable/
-  );
-  assert.equal(h.wire.length, 0);
-  assert.equal(h.outbox.length, 2);
+  await assert.rejects(call('queued'), /unavailable/);
+  const service = call(handle);
+  assert.equal(h.wire.length, 1);
+  h.wire[0].apply();
+  h.commit(seal);
+  h.wire[0].reply.resolve({ result: {} });
+  assert.deepEqual(await service, { result: {} });
+  assert.equal(h.outbox.length, 3);
 });
 
 test('new pauses do not inherit old public handles, even with the same wire identifier', async () => {
@@ -370,6 +365,29 @@ test('new pauses do not inherit old public handles, even with the same wire iden
   await assert.rejects(settle(next), /unavailable/);
   assert.equal(h.wire.length, 1);
   assert.equal(h.outbox.filter((p) => p.params?.request.url === destination).length, 0);
+});
+
+test('a late reply cannot settle the identical backend command of a newer incarnation', async () => {
+  const h = fixture(),
+    route = h.attach();
+  const submit = () =>
+    h.submit(route, 'Fetch.continueRequest', { requestId: h.arrival('reused')() });
+  const first = submit();
+  h.endHop('reused');
+  const second = submit();
+  assert.notEqual(first.ticket, second.ticket);
+  assert.deepEqual(
+    h.wire.map(({ method, params }) => ({ method, params })),
+    Array(2).fill({ method: 'Fetch.continueRequest', params: { requestId: 'reused' } })
+  );
+  const before = h.outbox.length;
+  h.wire[0].reply.resolve({ result: {} });
+  await assert.rejects(first.result, /unavailable/);
+  assert.equal(h.outbox.length, before);
+  h.wire[1].apply();
+  h.wire[1].reply.resolve({ result: {} });
+  await second.result;
+  assert.deepEqual(h.outbox.slice(before), [{ id: second.ticket, result: {} }]);
 });
 
 test('protected root commit revokes before detach acknowledgement; browser release is not a client settlement', async () => {

@@ -4637,6 +4637,8 @@ async function runAll(set, options, flights) {
   let serial = Promise.resolve();
   let transport = 'cdp';
   const unmadeRows = [];
+  const preflightRows = [];
+  const transportByVariant = new Map();
   const lost = new Map();
   const generations = new BrowserGenerations();
   const execute = async (job, slot, index) => {
@@ -4649,6 +4651,7 @@ async function runAll(set, options, flights) {
       );
       if (early) {
         results[index] = early;
+        preflightRows.push(early);
         return;
       }
     }
@@ -4659,7 +4662,6 @@ async function runAll(set, options, flights) {
       return;
     }
     const { clients, instance } = factory;
-    transport = clients.client?.transport ?? transport;
     const health = {
       alive: true,
       observers: new Map([[instance, clients.unguarded]]),
@@ -4668,7 +4670,13 @@ async function runAll(set, options, flights) {
       generation: factory.generation,
     };
     try {
-      results[index] = await executeRow(job, opts, clients, set, slot, index, flights, health);
+      transport = clients.client?.transport ?? transport;
+      const row = await executeRow(job, opts, clients, set, slot, index, flights, health);
+      results[index] = row;
+      transportByVariant.set(job.variant, {
+        transport: row.transport,
+        transportVariant: row.transportVariant,
+      });
     } catch (error) {
       const cleanup = await retireBrowser(
         health.generation,
@@ -4706,6 +4714,8 @@ async function runAll(set, options, flights) {
     }
   };
   await Promise.all(Array.from({ length: width }, (_, slot) => worker(slot)));
+  for (const row of preflightRows)
+    Object.assign(row, transportByVariant.get(row.variant) ?? { transport });
   for (const row of unmadeRows) {
     row.transport = transport;
     opts.log?.(row);

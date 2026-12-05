@@ -264,17 +264,14 @@ function record(client) {
 
 async function factory(fixture, browsers, timeouts, spki) {
   let shared;
-  const exclusive = disposableBrowsers(fixture, spki ? { spki } : {});
+  const exclusive = disposableBrowsers(() => launch(fixture, spki ? { spki } : {}));
   const pooled = async ({ slot, vector }) =>
     vector.requires?.includes('siteIsolationOff')
       ? await (shared ??= launch(fixture, { isolation: false, ...(spki ? { spki } : {}) }))
       : browsers[slot];
   const browserInstance = async (route) =>
     route.vector.id === 'X1.after-exit' ? exclusive.instance(route) : (await pooled(route)).ws;
-  const clientFactory = async (route) => {
-    const { vector } = route;
-    const fresh = vector.id === 'X1.after-exit' && (await exclusive.open(route));
-    const browser = fresh ? fresh.browser : await pooled(route);
+  const connections = async (vector, browser) => {
     const attachHttp = (client) => {
       if (!client.ws && browser.ws) client.ws = browser.ws;
       if (!client.devtoolsHttp && client.ws) {
@@ -301,13 +298,16 @@ async function factory(fixture, browsers, timeouts, spki) {
     return {
       client,
       unguarded,
-      ...(fresh ? { disposableBrowser: fresh.disposableBrowser } : {}),
       close: () => {
         client.close();
         unguarded.close();
       },
     };
   };
+  const clientFactory = async (route) =>
+    route.vector.id === 'X1.after-exit'
+      ? exclusive.open(route, (browser) => connections(route.vector, browser))
+      : connections(route.vector, await pooled(route));
   return { clientFactory, browserInstance, shared: () => shared?.catch(() => undefined) };
 }
 

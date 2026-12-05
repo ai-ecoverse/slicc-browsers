@@ -4,6 +4,7 @@ import { BrowserGenerations, ContextLifecycle, retireBrowser } from '../../conte
 import { outcome } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
+import { disposableBrowsers } from './disposable-browser.mjs';
 
 const targets = {
   ordinary: 'https://ordinary.test',
@@ -23,7 +24,11 @@ function setup(vs, options = {}) {
     ids = new Map(),
     generationIds = new Set();
   let seq = 0;
-  const generation = (route) => options.same ?? route.vector.id + ':' + (route.leg ?? 'control');
+  const generation = (route) =>
+    options.same ??
+    [route.vector.id, route.leg ?? 'control', ...(options.variants ? [route.variant] : [])].join(
+      ':'
+    );
   const fixture = () => ({ log: () => log, ...options.fixture });
   const browserInstance = async (route) => {
     trace.push({ g: generation(route), m: 'select', side: route.leg ?? 'control' });
@@ -46,6 +51,7 @@ function setup(vs, options = {}) {
       return {
         events,
         forwarded,
+        transport: options.transport,
         close() {
           closed = true;
           trace.push({ g, side, role, m: 'exit', token });
@@ -177,6 +183,7 @@ function setup(vs, options = {}) {
         : undefined;
     return {
       client,
+      transportVariant: options.transportVariant?.(route),
       unguarded: options.alias ? client : reader,
       disposableBrowser,
       close: () => trace.push({ g, side, m: 'bundle-close' }),
@@ -184,7 +191,7 @@ function setup(vs, options = {}) {
   }
   const execute = () =>
     run(
-      { ...vectors, vectors: vs, variants: { prompt: 0 } },
+      { ...vectors, vectors: vs, variants: options.variants ?? { prompt: 0 } },
       {
         clientFactory: async (route) => {
           const bundle = clients(route);
@@ -192,6 +199,7 @@ function setup(vs, options = {}) {
           return bundle;
         },
         onStart: options.onStart,
+        log: options.log,
         ...(options.opaque ? {} : { browserInstance }),
         fixture: fixture(),
         targets: { ...targets, ...options.targets },
@@ -871,6 +879,36 @@ for (const [label, options, reason] of [
     assert.equal(row.reason, reason);
     assert.deepEqual(trace, []);
   });
+for (const [parallel, selection, options, reason] of [
+  [1, [exit, ua], { capabilities: { ...caps, clientExit: false } }, 'not-supported:clientExit'],
+  [2, [exit, ua], { targets: { seven: null } }, 'not-applicable:no-seven-origin'],
+  [2, [ua, exit], { targets: { seven: null } }, 'not-applicable:no-seven-origin'],
+])
+  test(`preflight uses the run transport without provisioning: ${parallel}, ${selection[0].id}, ${reason}`, async () => {
+    const logs = [];
+    const { execute, trace } = setup(selection, {
+      ...options,
+      parallel,
+      exclusive: true,
+      transport: 'cli',
+      variants: { prompt: 0, lagging: 1 },
+      transportVariant: (route) => route.variant === 'lagging',
+      log: (row) => logs.push(row.id),
+    });
+    const { results, summary } = await execute();
+    const report = summary();
+    assert.deepEqual(report.transports, ['cli']);
+    assert.deepEqual(report.missing, []);
+    assert.equal(report.pass, true, report.line);
+    for (const row of results.filter((row) => row.id === exit.id)) {
+      assert.deepEqual(triple(row), ['skip', 'skip', 'skip']);
+      assert.equal(row.reason, reason);
+      assert.equal(row.transportVariant, row.variant === 'lagging');
+    }
+    assert.ok(trace.every((e) => !e.g.startsWith(exit.id)));
+    assert.ok(!logs.includes(exit.id));
+  });
+
 for (const retire of ['ok', 'reject', 'timeout'])
   test(`a transport-dependent skip awaits exclusive teardown: ${retire}`, async () => {
     const row = { ...exit, requires: [...exit.requires, 'inboundDelay'] };
@@ -990,6 +1028,52 @@ test('a late teardown success never replaces an already unverified acknowledgeme
   assert.equal(await retireBrowser(gen, 100), 'unverified');
   assert.equal(count, 1);
 });
+
+for (const state of ['ready', 'failed', 'unverified'])
+  test(`the fixture factory owns abort cleanup before handover: ${state}`, async () => {
+    const trace = [],
+      setupError = Error('second socket failed'),
+      cleanupError = Error('shutdown failed');
+    const pool = disposableBrowsers(async () => {
+      trace.push('launch');
+      return {
+        async close() {
+          trace.push('retire');
+          if (state === 'unverified') throw cleanupError;
+        },
+      };
+    });
+    const route = { slot: 0, vector: exit, target: 'seven', variant: 'prompt' };
+    const connect = async () => {
+      trace.push('connect');
+      if (state !== 'ready') throw setupError;
+      return { close: () => trace.push('socket') };
+    };
+    await assert.rejects(pool.open(route, connect), /missing fixture browser reservation/);
+    const instance = pool.instance(route);
+    if (state === 'ready') {
+      const bundle = await pool.open(route, connect);
+      assert.equal(bundle.disposableBrowser.instance, instance);
+      bundle.close();
+      assert.deepEqual(trace, ['launch', 'connect', 'socket']);
+      await bundle.disposableBrowser.retire();
+    } else {
+      await assert.rejects(pool.open(route, connect), (error) =>
+        state === 'failed'
+          ? error === setupError
+          : error instanceof AggregateError &&
+            error.errors[0] === setupError &&
+            error.errors[1] === cleanupError
+      );
+    }
+    assert.deepEqual(trace, [
+      'launch',
+      'connect',
+      ...(state === 'ready' ? ['socket'] : []),
+      'retire',
+    ]);
+    await assert.rejects(pool.open(route, connect), /missing fixture browser reservation/);
+  });
 
 test('a reused disposable handle or generation cannot reserve a new job', () => {
   const gen = new BrowserGenerations();

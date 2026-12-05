@@ -23,6 +23,7 @@ import {
   resourceOwner,
   verifiedResource,
 } from './failed-child-placement.mjs';
+import { publicReplies } from './failed-child-publication.mjs';
 import { rootTrace } from './failed-child-root-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import {
@@ -140,6 +141,191 @@ for (const mode of ['stock-playwright', 'stock-puppeteer'])
       closeMixedPage(f.browser.client);
     }
   );
+
+test('only the live published ordinary document realm can normalize an implicit or numeric read', async () => {
+  const root = { id: 'root', loaderId: 'L1', url: top + '/doc', securityOrigin: top };
+  const created = (id = 7, uniqueId = 'u', frameId = 'root', origin = top, isDefault = true) => ({
+    sessionId: 'client',
+    method: 'Runtime.executionContextCreated',
+    params: { context: { id, uniqueId, origin, auxData: { frameId, isDefault } } },
+  });
+  const commit = (frame = root) => ({
+    sessionId: 'client',
+    method: 'Page.frameNavigated',
+    params: { frame },
+  });
+  for (const [scenario, selector] of [
+    ['implicit', {}],
+    ['numeric', { contextId: 7 }],
+    ['unique', { uniqueContextId: 'u' }],
+    ['zero', { contextId: 0 }],
+    ['null', { contextId: null }],
+    ['false', { contextId: false }],
+    ['undefined', { contextId: undefined }],
+    ['fraction', { contextId: 1.2 }],
+    ['mismatch', { contextId: 8 }],
+    ['wrong-unique', { uniqueContextId: 'bad' }],
+    ['both', { contextId: 7, uniqueContextId: 'u' }],
+    ['extra', { unused: true }],
+    ['other-JS', {}],
+    ...[
+      'private',
+      'missing',
+      'missing-event',
+      'old-loader',
+      'foreign-session',
+      'own-subframe',
+      'two',
+      'private-second',
+      'same-number',
+      'same-unique',
+      'isolated',
+      'wrong-origin',
+      'destroyed',
+      'after-result',
+      'during-publication',
+      'replaced-route',
+      'stable-ordinary',
+      'failed-child',
+    ].map((s) => [s, {}]),
+  ]) {
+    const mixed = !['stable-ordinary', 'failed-child'].includes(scenario),
+      publication = publicReplies(),
+      f = fixtureAdapter(mixed ? vault : top, { publicReplies: publication }),
+      wire = f.browser.client,
+      route = f.publishedClient,
+      events = (wire.events = []),
+      sid = 'client';
+    let writes = 0;
+    const sent = [],
+      result = { result: { type: 'object', subtype: 'node', objectId: 'same-handle' } };
+    const note = (e, shown = true) => {
+      events.push(e);
+      if (shown) route.events.push(e);
+    };
+    const reader = f.browser.unguarded.send.bind(f.browser.unguarded);
+    if (mixed)
+      f.browser.unguarded.send = async (m, ...a) => {
+        const r = await reader(m, ...a);
+        if (m === 'Page.getFrameTree') {
+          r.frameTree.childFrames[0].frame.url = vault + '/doc';
+          r.frameTree.childFrames[0].frame.securityOrigin = vault;
+        }
+        return r;
+      };
+    wire.send = async (m, p) =>
+      m === 'DOM.describeNode'
+        ? { node: { backendNodeId: 10, nodeType: 9, nodeName: '#document' } }
+        : reader(m, p, 'private');
+    if (scenario === 'failed-child') f.setFault(true);
+    if (scenario !== 'missing-event')
+      note(commit(scenario === 'old-loader' ? { ...root, loaderId: 'old' } : root));
+    if (scenario !== 'missing')
+      note(
+        {
+          ...created(
+            7,
+            'u',
+            scenario === 'own-subframe' ? 'child' : 'root',
+            scenario === 'wrong-origin' ? vault : top,
+            scenario !== 'isolated'
+          ),
+          sessionId: scenario === 'foreign-session' ? 'other' : sid,
+        },
+        scenario !== 'private'
+      );
+    if (['two', 'private-second', 'same-number', 'same-unique'].includes(scenario))
+      note(
+        created(scenario === 'same-number' ? 7 : 8, scenario === 'same-unique' ? 'u' : 'two'),
+        scenario !== 'private-second'
+      );
+    if (scenario === 'destroyed')
+      note({
+        sessionId: sid,
+        method: 'Runtime.executionContextDestroyed',
+        params: { executionContextId: 7, executionContextUniqueId: 'u' },
+      });
+    const params = {
+      expression: scenario === 'other-JS' ? 'location.href' : 'document',
+      ...selector,
+    };
+    const publicResults = [];
+    const read = () =>
+      publication.run(
+        'Runtime.evaluate',
+        params,
+        sid,
+        async () => {
+          const r = await f.adapter.command('Runtime.evaluate', params, sid, async (p) => {
+            sent.push(p);
+            if (scenario === 'after-result') note(created(9, 'later'));
+            return result;
+          });
+          if (scenario === 'during-publication') {
+            note(created(9, 'later'));
+            note({
+              sessionId: sid,
+              method: 'Runtime.executionContextDestroyed',
+              params: { executionContextId: 9 },
+            });
+          }
+          if (scenario === 'replaced-route') {
+            await route.send('Target.detachFromTarget', { sessionId: sid });
+            await route.send('Target.attachToTarget', { targetId: 'target' });
+          }
+          return r;
+        },
+        (r) => publicResults.push(r)
+      );
+    try {
+      const admitted = [
+        'implicit',
+        'numeric',
+        'unique',
+        'stable-ordinary',
+        'failed-child',
+      ].includes(scenario);
+      if (admitted) {
+        assert.deepEqual(await read(), result, scenario);
+        assert.deepEqual(
+          sent,
+          [mixed ? { expression: 'document', uniqueContextId: 'u' } : params],
+          scenario
+        );
+        assert.deepEqual(publicResults, [result]);
+        const desc = await f.adapter.command(
+          'DOM.describeNode',
+          { objectId: 'same-handle' },
+          sid,
+          () => wire.send('DOM.describeNode', {})
+        );
+        assert.equal(desc.node.backendNodeId, 10);
+      } else {
+        await assert.rejects(read(), /slicc: refused/, scenario);
+        assert.equal(
+          sent.length,
+          ['after-result', 'during-publication', 'replaced-route'].includes(scenario) ? 1 : 0,
+          scenario
+        );
+        assert.deepEqual(publicResults, [], scenario);
+      }
+      const files = { objectId: 'same-handle', backendNodeId: 10, files: [] };
+      await assert.rejects(
+        publication.run('DOM.setFileInputFiles', files, sid, () =>
+          f.adapter.command('DOM.setFileInputFiles', files, sid, () => {
+            writes++;
+            return {};
+          })
+        ),
+        /slicc: refused/,
+        scenario
+      );
+      assert.equal(writes, 0, scenario);
+    } finally {
+      closeMixedPage(wire);
+    }
+  }
+});
 
 test('root stock protocol selectors bind to the current realm and independently measured input node', async () => {
   const f = fixtureAdapter(top, {});

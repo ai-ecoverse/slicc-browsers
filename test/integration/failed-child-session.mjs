@@ -87,6 +87,98 @@ export function realmFence(client, session, root, realm, start) {
   };
 }
 
+export function documentRealm(events, start, session, root) {
+  const live = new Map();
+  let frame,
+    conflict = false;
+  const byId = new Map(),
+    byUnique = new Map();
+  for (let i = start; i < events.length; i++) {
+    const { sessionId, method, params } = events[i];
+    if (sessionId !== session) continue;
+    if (
+      ['Page.frameNavigated', 'Page.documentOpened'].includes(method) &&
+      params.frame?.id === root.id
+    ) {
+      frame = params.frame;
+      live.clear();
+      byId.clear();
+      byUnique.clear();
+      conflict = false;
+    } else if (method === 'Runtime.executionContextsCleared') {
+      live.clear();
+      byId.clear();
+      byUnique.clear();
+      conflict = false;
+    } else if (method === 'Runtime.executionContextDestroyed') {
+      const matches = [...live].filter(
+        ([, c]) =>
+          (params.executionContextId === undefined || c.id === params.executionContextId) &&
+          (params.executionContextUniqueId === undefined ||
+            c.uniqueId === params.executionContextUniqueId)
+      );
+      if (
+        matches.length === 1 &&
+        (params.executionContextId !== undefined || params.executionContextUniqueId !== undefined)
+      )
+        live.delete(matches[0][0]);
+      else if (
+        [...live.values()].some(
+          (c) =>
+            c.id === params.executionContextId || c.uniqueId === params.executionContextUniqueId
+        )
+      )
+        conflict = true;
+    } else if (method === 'Runtime.executionContextCreated') {
+      const c = params.context;
+      const candidate = c?.auxData?.isDefault === true && c.auxData.frameId === root.id;
+      if (c) {
+        const tuple = JSON.stringify([
+          c.id,
+          c.uniqueId,
+          c.origin,
+          c.auxData?.frameId,
+          c.auxData?.isDefault,
+        ]);
+        if (
+          (byId.has(c.id) && byId.get(c.id) !== tuple) ||
+          (byUnique.has(c.uniqueId) && byUnique.get(c.uniqueId) !== tuple)
+        )
+          conflict = true;
+        byId.set(c.id, tuple);
+        byUnique.set(c.uniqueId, tuple);
+      }
+      if (candidate) {
+        if (
+          !frame ||
+          !Number.isSafeInteger(c.id) ||
+          c.id <= 0 ||
+          typeof c.uniqueId !== 'string' ||
+          !c.uniqueId
+        )
+          conflict = true;
+        else if (
+          live.has(c.uniqueId) &&
+          (live.get(c.uniqueId).id !== c.id || live.get(c.uniqueId).origin !== c.origin)
+        )
+          conflict = true;
+        else live.set(c.uniqueId, c);
+      } else if ([...live.values()].some((v) => v.id === c?.id || v.uniqueId === c?.uniqueId))
+        conflict = true;
+    }
+  }
+  const c = live.size === 1 && live.values().next().value;
+  return !conflict &&
+    frame?.loaderId === root.loaderId &&
+    frame?.url === root.url &&
+    frame?.parentId === root.parentId &&
+    !frame?.unreachableUrl &&
+    frame?.securityOrigin === root.securityOrigin &&
+    c?.origin === URL.parse(root.url)?.origin
+    ? c
+    : undefined;
+}
+
 export function sessionReceipts(browser, read) {
   const handles = new Map(),
     worlds = new Map(),
@@ -109,6 +201,7 @@ export function sessionReceipts(browser, read) {
     const candidate =
       h?.published === true &&
       h.subtype === 'node' &&
+      !h.noPairedFiles &&
       h.objectId === p.objectId &&
       Number.isSafeInteger(p.backendNodeId) &&
       p.backendNodeId > 0 &&
@@ -206,7 +299,16 @@ export function sessionReceipts(browser, read) {
       if (frame) a.frame = state.receipt(frame);
     }
   };
-  const save = async (state, m, p, result, session, before, producerTicket) => {
+  const save = async (
+    state,
+    m,
+    p,
+    result,
+    session,
+    before,
+    producerTicket,
+    noPairedFiles = false
+  ) => {
     const a = state.addressed,
       root = state.page.frames[0];
     if (m === 'DOM.getDocument' && result.root)
@@ -256,6 +358,7 @@ export function sessionReceipts(browser, read) {
       ...placement,
       objectId: obj.objectId,
       subtype: obj.subtype,
+      ...(noPairedFiles ? { noPairedFiles: true } : {}),
       backendNodeId,
     };
     a.objects[obj.objectId] = stored;

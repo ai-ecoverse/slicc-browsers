@@ -8,6 +8,8 @@ export async function namedSession(endpoint, rows, expected) {
     const target = browser.target();
     assert.equal(target.type(), 'browser');
     const since = rows().length;
+    let method = null,
+      detached = null;
     if (expected === 'refuse')
       await assert.rejects(target.createCDPSession(), /stock engine decision: surface\.protected/);
     else {
@@ -18,18 +20,20 @@ export async function namedSession(endpoint, rows, expected) {
         const delivery = seen.filter((r) => r.publication && r.session === session.id());
         assert.equal(delivery.filter((r) => r.publication === 'reply').length, 1);
         assert.ok(delivery.every((r) => r.bound === true));
-        assert.ok(
-          seen.some(
-            (r) =>
-              r.method === 'Browser.getVersion' &&
-              r.level === 'browser' &&
-              r.session === session.id() &&
-              r.action === 'allow'
-          )
+        const metadata = seen.find(
+          (r) =>
+            r.method === 'Browser.getVersion' &&
+            r.level === 'browser' &&
+            r.session === session.id() &&
+            r.action === 'allow'
         );
+        assert.ok(metadata);
+        method = metadata.method;
       } finally {
         await session.detach();
       }
+      detached = session.detached;
+      assert.equal(detached, true);
     }
     const trace = rows().slice(since),
       calls = trace.filter((r) => r.method === 'Target.attachToTarget' && r.namedBrowser);
@@ -42,12 +46,12 @@ export async function namedSession(endpoint, rows, expected) {
     assert.ok(call.params.targetId);
     assert.deepEqual(Object.keys(call.params).sort(), ['flatten', 'targetId']);
     const events = trace.filter((r) => r.publication);
-    if (expected === 'allow')
-      assert.ok(
-        events.length && events.every((r) => r.bound && r.targetId === call.params.targetId)
-      );
+    const browserBound =
+      events.length > 0 &&
+      events.every((r) => r.bound === true && r.targetId === call.params.targetId);
+    if (expected === 'allow') assert.ok(browserBound);
     else assert.deepEqual(events, []);
-    console.log('named browser decision:', expected);
+    return { decision: call.action, publications: events.length, browserBound, method, detached };
   } finally {
     await browser.disconnect();
   }

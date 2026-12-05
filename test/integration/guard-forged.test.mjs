@@ -168,6 +168,43 @@ test('named browser receipts forward only the verified flattened destination', (
   );
 });
 
+test('unexpected browser receipt fields refuse while legacy ordinary facts still work', () => {
+  const e = engine();
+  for (const [id, slot] of [
+    ['named-browser.direct', 'route'],
+    ['named-browser.direct', 'destination'],
+    ['named-browser.session', 'route'],
+    ['named-browser.session', 'destination'],
+  ]) {
+    const r = vectorFacts.rows.find((row) => row.id === id);
+    const addressed = structuredClone(vectorFacts.proofs[r.addressed]);
+    const request = {
+      method: r.method,
+      params: r.params,
+      page: vectorFacts.pages[r.page],
+      addressed,
+    };
+    assert.deepEqual(e.command(request), { action: 'allow' });
+    const receipt = slot === 'route' ? addressed.browserRoute.identity : addressed.browserTarget;
+    receipt.unexpected = true;
+    assert.deepEqual(
+      e.command(request),
+      { action: 'refuse', reason: 'surface.protected' },
+      id + ' ' + slot
+    );
+  }
+  for (const id of ['retained-target.page', 'retained-target.iframe']) {
+    const r = vectorFacts.rows.find((row) => row.id === id);
+    const addressed = structuredClone(vectorFacts.proofs[r.addressed]);
+    delete addressed.browserRoute.identity;
+    assert.deepEqual(
+      e.command({ method: r.method, params: r.params, page: vectorFacts.pages[r.page], addressed }),
+      { action: 'allow' },
+      id
+    );
+  }
+});
+
 test('offline scope decisions separate policy refusals from backend outcomes', async () => {
   const selected = {
     ...full,

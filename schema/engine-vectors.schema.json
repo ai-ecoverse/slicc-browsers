@@ -534,7 +534,7 @@
             "sessionId": { "type": "string", "minLength": 1 },
             "kind": { "enum": ["root", "session"] },
             "identity": {
-              "description": "Authenticated backend browser identity established by the adapter on its own browser connection, not from the requested target. Retained browser routes inherit only that connection’s live identity. Pin a non-reusable incarnation; invalidate on backend replacement, reconnect, target retirement or reclassification, including same-ID reuse.",
+              "description": "Authenticated backend browser identity established by the adapter on its own browser connection, not from the requested target. Retained browser routes inherit only that connection’s live identity. Omit identity when calling an engine without browserTarget support: older engines reject extra route fields, even for an ordinary page or iframe destination. Pin a non-reusable incarnation; invalidate on backend replacement, reconnect, target retirement or reclassification, including same-ID reuse.",
               "type": "object",
               "additionalProperties": false,
               "required": ["backendId", "targetId", "incarnation"],

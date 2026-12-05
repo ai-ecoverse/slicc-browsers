@@ -38,6 +38,7 @@ jobs:
         export PATH="$RUNNER_TEMP/golangci-lint:$HOME/.cargo/bin:$PATH"
         export RUSTUP_PERMIT_COPY_RENAME=1
         rustup show active-toolchain
+        timeout -k 10s 15m node scripts/guard-coverage-ci.mjs '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'
         npm run lint
       test-glob: test/integration/*.test.mjs
       shards: 4

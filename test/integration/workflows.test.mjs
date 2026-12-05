@@ -213,6 +213,10 @@ test('the pipeline runs on its own runners with the repo lint, keeps every job b
     /# renovate: datasource=github-releases depName=golangci\/golangci-lint\n {8}GOLANGCI_LINT=v\d+\.\d+\.\d+\n/
   );
   assert.match(lint, /rustup show active-toolchain/);
+  const guardCoverage =
+    "timeout -k 10s 15m node scripts/guard-coverage-ci.mjs '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'";
+  assert.ok(lint.split('\n').some((line) => line.trim() === guardCoverage));
+  assert.ok(lint.indexOf(guardCoverage) < lint.lastIndexOf('npm run lint'));
   assert.match(pkg.scripts.lint, /npm run engine && git diff --exit-code -- \$artifacts/);
   assert.ok(
     pkg.scripts.lint.includes(

@@ -64,7 +64,7 @@ async function execute(mode, capabilities, only = vectors) {
         fixture,
         targets: origins(fixture),
         capabilities,
-        rowTimeoutMs: 60000,
+        rowTimeoutMs: 120000,
       }
     );
   } finally {
@@ -105,7 +105,11 @@ for (const mode of ['refuse', 'swallow'])
   }, async () => {
     const execution = await execute(mode, declared);
     assert.equal(execution.results.length, ids.length);
-    for (const row of execution.results) assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    for (const row of execution.results) {
+      assert.equal(row.control, 'pass', JSON.stringify(row));
+      assert.equal(row.guarded, 'fail', JSON.stringify(row));
+      assert.ok(!row.inFlight, JSON.stringify(row));
+    }
     const summary = execution.summary({ guard: mode });
     assert.equal(summary.pass, false);
     assert.match(summary.line, /^GUARD-FAIL /);

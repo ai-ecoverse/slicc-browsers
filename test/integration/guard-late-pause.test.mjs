@@ -35,7 +35,7 @@ test('a guess waits for the held pause, so a late pause still leaves the control
       { ...set, vectors, variants: { prompt: set.variants.prompt } },
       {
         client,
-        unguarded: client,
+        unguarded: browser.unguarded,
         targets: origins(fixture),
         fixture,
         capabilities: { autoAttach: true, browserSession: true, browserContexts: true },
@@ -73,7 +73,7 @@ test('a pause that never comes fails the control row by name', { timeout: 120000
       { ...set, vectors: [{ ...vector, targets: ['seven'] }], variants: { prompt: 0 } },
       {
         client,
-        unguarded: client,
+        unguarded: browser.unguarded,
         targets: origins(fixture),
         fixture,
         capabilities: { autoAttach: true, browserSession: true, browserContexts: true },

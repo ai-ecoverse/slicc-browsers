@@ -1,6 +1,52 @@
 import { engine } from './engine/engine-js.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
 
+function listedConflict(records, target, context) {
+  const combine = (classify) => {
+    const values = new Set(records.map(classify));
+    return values.size === 1 ? values.values().next().value : 'mixed';
+  };
+  const kind = combine((i) => {
+    if (typeof i.type !== 'string' || !i.type) return 'unreported';
+    return i.type === 'page' || i.type === 'tab' ? i.type : 'other';
+  });
+  const scope = combine((i) =>
+    typeof i.browserContextId !== 'string' || !i.browserContextId
+      ? 'unreported'
+      : i.browserContextId === context
+        ? 'same'
+        : 'different'
+  );
+  const parent = combine((i) =>
+    typeof i.parentId !== 'string' || !i.parentId
+      ? 'unreported'
+      : i.parentId === target
+        ? 'names-subject'
+        : 'names-other'
+  );
+  return (
+    'same-url-records count=' +
+    (records.length === 1 ? 'one' : 'multiple') +
+    ' listed-kind=' +
+    kind +
+    ' listed-context=' +
+    scope +
+    ' listed-parent=' +
+    parent +
+    ' ownership=unmeasured'
+  );
+}
+
+function listedSubject(targetInfos, targetId, context, url, infoOK) {
+  const named = targetInfos.filter((i) => i.targetId === targetId);
+  if (named.length !== 1) return { unmet: named.length ? 'named-multiple' : 'named-missing' };
+  if (!infoOK(named[0])) return { unmet: 'named-info' };
+  const sameURL = (i) => i.url === url && i.targetId !== targetId;
+  if (targetInfos.some(sameURL))
+    return { unmet: listedConflict(targetInfos.filter(sameURL), targetId, context) };
+  return { info: named[0] };
+}
+
 export async function ordinaryFixturePage({
   client,
   reader,
@@ -13,7 +59,8 @@ export async function ordinaryFixturePage({
   mark,
   budget,
 }) {
-  let phase = 'create';
+  let phase = 'create',
+    unmet = 'create-context';
   const check = (ok) => {
     if (!ok) throw Error('unverified');
   };
@@ -22,6 +69,7 @@ export async function ordinaryFixturePage({
     complete = false;
   try {
     check(reader && prior && typeof context === 'string' && context.length);
+    unmet = 'fixture-url';
     const address = new URL(url),
       origin = address.origin,
       policy = engine({ extraOrigins });
@@ -31,6 +79,7 @@ export async function ordinaryFixturePage({
         !address.password &&
         policy.urlClass(url).role === 'ordinary'
     );
+    unmet = 'create-receipt';
     const { targetId } = await client.send('Target.createTarget', {
       url,
       browserContextId: context,
@@ -55,25 +104,30 @@ export async function ordinaryFixturePage({
         Object.hasOwn(i, k)
       );
     const listed = async () => {
+      unmet = 'target-list';
       const { targetInfos } = await reader.send('Target.getTargets', { filter: [{}] });
-      const named = targetInfos.filter((i) => i.targetId === targetId);
-      check(
-        named.length === 1 &&
-          infoOK(named[0]) &&
-          !targetInfos.some((i) => i.url === url && i.targetId !== targetId)
-      );
+      const named = listedSubject(targetInfos, targetId, context, url, infoOK);
+      if (!named.info) {
+        unmet = named.unmet;
+        throw Error('unverified');
+      }
+      unmet = 'direct-info';
       const { targetInfo } = await reader.send('Target.getTargetInfo', { targetId });
       check(current() && infoOK(targetInfo));
-      for (const i of [named[0], targetInfo])
+      unmet = 'committed-url';
+      for (const i of [named.info, targetInfo])
         check(i.url === url || i.url === 'about:blank' || i.url === '');
-      return named[0].url === url && targetInfo.url === url;
+      return named.info.url === url && targetInfo.url === url;
     };
     check(await waitFor(listed, budget));
+    unmet = 'observer-attach';
     observer = (await reader.send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
     check(typeof observer === 'string' && observer.length);
     const verify = async (c, s, expected) => {
+      unmet = 'session-info';
       const { targetInfo } = await c.send('Target.getTargetInfo', {}, s);
       check(infoOK(targetInfo) && targetInfo.url === url);
+      unmet = 'frame-loader-origin';
       const { frameTree } = await c.send('Page.getFrameTree', {}, s),
         f = frameTree?.frame;
       check(
@@ -87,11 +141,13 @@ export async function ordinaryFixturePage({
           !policy.frameClass(f).sealed &&
           !frameTree.childFrames?.length
       );
+      unmet = 'stable-snapshot';
       if (expected) check(expected.id === f.id && expected.loaderId === f.loaderId);
       check(current());
       return { id: f.id, loaderId: f.loaderId };
     };
     const documentReady = async () => {
+      unmet = 'document-marker';
       const { result, exceptionDetails } = await reader.send(
         'Runtime.evaluate',
         {
@@ -115,14 +171,16 @@ export async function ordinaryFixturePage({
       return verify(reader, observer, f);
     };
     check(
-      await waitFor(
-        async () =>
-          (await log()).some((e) => e.method === 'GET' && e.url === url) && (await documentReady()),
-        budget
-      )
+      await waitFor(async () => {
+        unmet = 'served-request';
+        return (
+          (await log()).some((e) => e.method === 'GET' && e.url === url) && (await documentReady())
+        );
+      }, budget)
     );
     const first = await witness();
     phase = 'attach';
+    unmet = 'subject-attach';
     const attached = (await client.send('Target.attachToTarget', { targetId, flatten: true }))
       .sessionId;
     check(
@@ -134,11 +192,13 @@ export async function ordinaryFixturePage({
     await witness(first);
     await verify(client, subject, first);
     phase = 'enable';
+    unmet = 'subject-enable';
     await client.send('Page.enable', {}, subject);
     await outcome(client.send('Network.enable', {}, subject));
     await verify(client, subject, first);
     await witness(first);
     phase = 'navigate';
+    unmet = 'navigation-commit';
     const out = await navigate(client, subject, url);
     check(
       out.ok && !out.result?.errorText && out.result?.frameId === first.id && out.result.loaderId
@@ -146,6 +206,7 @@ export async function ordinaryFixturePage({
     const navigated = { id: first.id, loaderId: out.result.loaderId };
     await witness(navigated);
     await verify(client, subject, navigated);
+    unmet = 'observer-detach';
     await reader.send('Target.detachFromTarget', { sessionId: observer });
     observer = undefined;
     await verify(client, subject, navigated);
@@ -153,6 +214,7 @@ export async function ordinaryFixturePage({
     mark('verified');
     return { targetId, sessionId: subject };
   } catch {
+    mark('first-unmet=' + unmet + ' following-checks=not-reached');
     mark(phase + '-unverified');
     throw Error('ordinary-fixture setup: ' + phase + ' unverified');
   } finally {

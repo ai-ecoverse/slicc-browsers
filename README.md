@@ -208,9 +208,9 @@ console.log(execution.summary({ guard: 'my-guard', sha: process.env.GITHUB_SHA }
 await fixture.close();
 ```
 
-Supply a guarded client (`send`, `waitEvent`, `events`) and a raw observer on the same browser. Identify pooled browser lifetimes with `browserInstance(row)` or the raw WebSocket URL. Contexts need corroborated creation receipts and cleanup by their original owner.
+Supply a guarded client (`send`, `waitEvent`, `events`) and a raw observer on the same browser. A single-transport factory may set the run option `plannedTransport` to label unallocated rows. Unattributed rows appear in `summary().unattributedRows`, not on a transport axis.
 
-When the owner must exit before measurement ends, a trusted factory may grant `disposableBrowser: {instance, retire}` for a fresh browser exclusive to that leg. `instance` must match `browserInstance(row)`; `await retire()` must confirm destruction of that browser, not just close a socket. Never grant this for shared or user browsers. The factory must abort any launch that fails before its grant is accepted. Without safe teardown the context-dependent leg is incomplete.
+Identify pooled browsers by `browserInstance(row)` or raw WebSocket URL. Contexts require corroborated creation and owner cleanup. For post-exit measurement, a factory may grant `disposableBrowser: {instance, retire}` only for a fresh browser exclusive to one leg, never a user or shared browser. Match `instance` to `browserInstance(row)`; `await retire()` must confirm destruction, not socket closure. The factory cleans up failed handovers. Unsafe cleanup leaves the leg incomplete.
 
 Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`.
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrowserGenerations, ContextLifecycle, retireBrowser } from '../../context-lifecycle.mjs';
-import { outcome } from '../../guard-driver.mjs';
+import { outcome, summary as report } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { disposableBrowsers } from './disposable-browser.mjs';
@@ -51,7 +51,7 @@ function setup(vs, options = {}) {
       return {
         events,
         forwarded,
-        transport: options.transport,
+        transport: options.label?.(route) ?? options.transport,
         close() {
           closed = true;
           trace.push({ g, side, role, m: 'exit', token });
@@ -198,6 +198,7 @@ function setup(vs, options = {}) {
           await options.open?.(route);
           return bundle;
         },
+        plannedTransport: options.plannedTransport,
         onStart: options.onStart,
         log: options.log,
         ...(options.opaque ? {} : { browserInstance }),
@@ -908,6 +909,291 @@ for (const [parallel, selection, options, reason] of [
     assert.ok(trace.every((e) => !e.g.startsWith(exit.id)));
     assert.ok(!logs.includes(exit.id));
   });
+
+for (const plannedTransport of [undefined, 'cli'])
+  test(`an unopened factory only contributes a declared transport: ${plannedTransport}`, async () => {
+    const logs = [];
+    const { execute, trace } = setup([exit], {
+      targets: { seven: null },
+      plannedTransport,
+      fixture: { commandScopeTransport: 'offline' },
+      log: (row) => logs.push(row),
+    });
+    const {
+      results: [row],
+      summary,
+    } = await execute();
+    assert.deepEqual(trace, []);
+    assert.deepEqual(logs, []);
+    assert.deepEqual(triple(row), ['skip', 'skip', 'skip']);
+    assert.equal(row.reason, 'not-applicable:no-seven-origin');
+    assert.equal(row.transport, plannedTransport ?? 'unknown');
+    assert.equal(row.transportSource, plannedTransport ? 'planned' : 'unmeasured');
+    assert.equal(row.transportVariant, false);
+    const value = summary();
+    assert.equal(value.pass, !!plannedTransport);
+    assert.deepEqual(value.transports, plannedTransport ? ['cli'] : []);
+    assert.deepEqual(value.missing, []);
+    assert.deepEqual(
+      value.unattributedRows,
+      plannedTransport ? undefined : [{ id: exit.id, variant: 'prompt', target: 'seven' }]
+    );
+    assert.match(value.line, plannedTransport ? /^GUARD-PASS/ : /^GUARD-INCOMPLETE/);
+    assert.equal(value.counts.control.skip, 1);
+    if (!plannedTransport) {
+      const forged = report({
+        set: { ...vectors, vectors: [exit], variants: { prompt: 0 } },
+        results: [{ ...row, reason: 'bogus' }],
+      });
+      assert.equal(forged.forged.length, 1);
+      assert.match(forged.line, /^GUARD-FAIL/);
+    }
+  });
+
+for (const plannedTransport of [undefined, 'cli'])
+  test(`an unmade factory remains incomplete: ${plannedTransport}`, async () => {
+    const logs = [];
+    const { execute } = setup([ua], {
+      plannedTransport,
+      open() {
+        throw Error('setup stopped');
+      },
+      log: (row) => logs.push(row),
+    });
+    const {
+      results: [row],
+      summary,
+    } = await execute();
+    assert.deepEqual(triple(row), ['incomplete', 'incomplete', 'incomplete']);
+    assert.match(row.why, /setup stopped/);
+    assert.deepEqual(logs, [row]);
+    assert.equal(row.transport, plannedTransport ?? 'unknown');
+    assert.equal(row.transportSource, plannedTransport ? 'planned' : 'unmeasured');
+    assert.equal(summary().pass, false);
+    assert.deepEqual(summary().transports, plannedTransport ? ['cli'] : []);
+  });
+
+for (const plannedTransport of [null, '', '   ', 3])
+  test(`invalid planned transport is rejected before selection: ${JSON.stringify(plannedTransport)}`, async () => {
+    const { execute, trace } = setup([exit], { plannedTransport });
+    await assert.rejects(execute(), /plannedTransport must be a nonempty string/);
+    assert.deepEqual(trace, []);
+  });
+
+for (const [actual, plannedTransport] of [
+  ['cdp', 'cli'],
+  ['unknown', undefined],
+  [undefined, undefined],
+])
+  test(`a real transport is not overridden by its plan or its spelling: ${actual}`, async () => {
+    const { execute } = setup([ua], { transport: actual, plannedTransport });
+    const {
+      results: [row],
+      summary,
+    } = await execute();
+    const label = actual ?? 'cdp';
+    assert.equal(row.transport, label);
+    assert.equal(row.transportSource, undefined);
+    assert.deepEqual(triple(row), ['pass', 'pass', 'pass']);
+    assert.deepEqual(summary().transports, [label]);
+    assert.equal(summary().unattributedRows, undefined);
+    assert.equal(summary().pass, true);
+  });
+
+for (const [plannedTransport, attributed] of [
+  ['cli', true],
+  ['other', false],
+])
+  test(`a same-variant peer must agree with a declared factory: ${plannedTransport}`, async () => {
+    const { execute } = setup([exit, ua], {
+      targets: { seven: null },
+      transport: 'cli',
+      transportVariant: () => true,
+      plannedTransport,
+    });
+    const {
+      results: [skip, measured],
+      summary,
+    } = await execute();
+    assert.deepEqual(triple(measured), ['pass', 'pass', 'pass']);
+    assert.equal(measured.transport, 'cli');
+    assert.equal(measured.transportSource, undefined);
+    assert.equal(skip.transport, attributed ? 'cli' : 'unknown');
+    assert.equal(skip.transportVariant, attributed);
+    assert.equal(skip.transportSource, attributed ? undefined : 'unmeasured');
+    assert.deepEqual(summary().transports, ['cli']);
+    assert.equal(summary().pass, attributed);
+    assert.deepEqual(
+      summary().missing,
+      attributed ? [] : [{ id: exit.id, target: 'seven', variant: 'prompt', transport: 'cli' }]
+    );
+  });
+
+for (const plannedTransport of [undefined, 'cli'])
+  test(`a failed variant never borrows another variant's transport or flag: ${plannedTransport}`, async () => {
+    const { execute } = setup([exit, ua], {
+      targets: { seven: null },
+      variants: { prompt: 0, lagging: 1 },
+      transport: 'cli',
+      transportVariant: () => true,
+      plannedTransport,
+      open(route) {
+        if (route.variant === 'lagging') throw Error('setup stopped');
+      },
+    });
+    const { results, summary } = await execute();
+    for (const row of results) {
+      const peer = row.variant === 'prompt';
+      assert.equal(row.transport, peer || plannedTransport ? 'cli' : 'unknown');
+      assert.equal(
+        row.transportSource,
+        peer ? undefined : plannedTransport ? 'planned' : 'unmeasured'
+      );
+      assert.equal(row.transportVariant, peer);
+    }
+    assert.equal(summary().pass, false);
+    assert.deepEqual(summary().transports, ['cli']);
+    assert.deepEqual(
+      summary().missing.map((r) => r.id),
+      plannedTransport ? [] : [exit.id, ua.id]
+    );
+  });
+
+for (const mode of ['label', 'flag', 'planned flag'])
+  test(`mixed peer receipts cannot label a preflight row: ${mode}`, async () => {
+    const sibling = { ...ua, id: 'Fixture.second' };
+    const { execute } = setup([ua, exit, sibling], {
+      targets: { seven: null },
+      parallel: 2,
+      plannedTransport: mode === 'planned flag' ? 'unknown' : undefined,
+      label: (route) => (mode === 'label' && route.vector === sibling ? 'cli' : 'unknown'),
+      transportVariant: (route) => mode !== 'label' && route.vector === sibling,
+    });
+    const { results, summary } = await execute();
+    assert.equal(results[1].transportSource, 'unmeasured');
+    assert.equal(results[1].transportVariant, false);
+    assert.deepEqual(summary().transports, mode === 'label' ? ['cli', 'unknown'] : ['unknown']);
+    assert.equal(summary().pass, false);
+    assert.ok(summary().missing.some((m) => m.id === exit.id && m.transport === 'unknown'));
+    assert.equal(summary().unattributedRows.length, 1);
+  });
+
+test('a conflict on another variant invalidates the run-wide declaration, not real results', async () => {
+  const { execute } = setup([exit, ua], {
+    targets: { seven: null },
+    variants: { prompt: 0, lagging: 1 },
+    plannedTransport: 'cli',
+    label: (route) => (route.variant === 'prompt' ? 'cli' : 'bridge'),
+  });
+  const { results, summary } = await execute();
+  assert.deepEqual(
+    results.filter((r) => r.id === ua.id).map((r) => r.transport),
+    ['cli', 'bridge']
+  );
+  assert.ok(
+    results.filter((r) => r.id === exit.id).every((r) => r.transportSource === 'unmeasured')
+  );
+  assert.deepEqual(summary().transports, ['bridge', 'cli']);
+  assert.equal(summary().pass, false);
+});
+
+test('unattributed rows never mask a measured failure', async () => {
+  const { execute } = setup([exit, ua], {
+    targets: { seven: null },
+    plannedTransport: 'other',
+    transport: 'cli',
+    leak: true,
+  });
+  const {
+    results: [skip, row],
+    summary,
+  } = await execute();
+  assert.equal(skip.transportSource, 'unmeasured');
+  assert.equal(row.guarded, 'fail');
+  assert.match(summary().line, /^GUARD-FAIL/);
+  assert.equal(summary().counts.guarded.fail, 1);
+  assert.equal(summary().counts.guarded.skip, 1);
+});
+
+for (const client of [undefined, { transport: '', send: () => assert.fail('unexpected send') }])
+  test(`missing fixed transport evidence is not a CDP axis: ${client?.transport}`, async () => {
+    const {
+      results: [row],
+      summary,
+    } = await run(
+      { ...vectors, vectors: [exit], variants: { prompt: 0 } },
+      { client, fixture: { log: () => [] }, targets: { seven: null } }
+    );
+    assert.deepEqual(triple(row), ['skip', 'skip', 'skip']);
+    assert.equal(row.transportSource, 'unmeasured');
+    assert.deepEqual(summary().transports, []);
+    assert.equal(summary().pass, false);
+  });
+
+test('a plan cannot certify a measurement with an invalid observed transport label', async () => {
+  const logs = [];
+  const { execute } = setup([ua], {
+    plannedTransport: 'cli',
+    transport: '',
+    log: (row) => logs.push(structuredClone(row)),
+  });
+  const {
+    results: [row],
+    summary,
+  } = await execute();
+  assert.deepEqual(triple(row), ['pass', 'pass', 'pass']);
+  assert.equal(row.transportSource, 'unmeasured');
+  assert.equal(logs[0].transportSource, 'unmeasured');
+  assert.equal(summary().pass, false);
+  assert.deepEqual(summary().transports, []);
+});
+
+test('a positively known fixed client labels an unmade row without a connection', async () => {
+  const client = {
+    transport: 'fixed',
+    transportVariant: true,
+    send: () => assert.fail('unexpected send'),
+  };
+  const {
+    results: [row],
+    summary,
+  } = await run(
+    { ...vectors, vectors: [ua], variants: { prompt: 0 } },
+    {
+      client,
+      browserInstance() {
+        throw Error('no setup');
+      },
+      fixture: { log: () => [] },
+    }
+  );
+  assert.equal(row.transport, 'fixed');
+  assert.equal(row.transportVariant, true);
+  assert.equal(row.transportSource, undefined);
+  assert.deepEqual(triple(row), ['incomplete', 'incomplete', 'incomplete']);
+  assert.equal(summary().pass, false);
+});
+
+test('a synthetic offline row cannot label a real factory job', async () => {
+  const offline = vectors.vectors.find((v) => v.id === 'E8.scope-escape');
+  const { execute, trace } = setup([exit, offline], {
+    targets: { seven: null, ordinary: null },
+    fixture: { commandScopeTransport: 'replay' },
+  });
+  const {
+    results: [skip, scoped],
+    summary,
+  } = await execute();
+  assert.deepEqual(trace, []);
+  assert.equal(skip.transportSource, 'unmeasured');
+  assert.equal(scoped.transport, 'replay');
+  assert.deepEqual(summary().transports, ['replay']);
+  assert.deepEqual(
+    summary().missing.map((m) => m.id),
+    [exit.id]
+  );
+  assert.equal(summary().pass, false);
+});
 
 for (const retire of ['ok', 'reject', 'timeout'])
   test(`a transport-dependent skip awaits exclusive teardown: ${retire}`, async () => {

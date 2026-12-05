@@ -4072,8 +4072,17 @@ async function abandonContexts(flight, generation, health, stuck, ms) {
   }
 }
 
-function rowBase({ vector, target, variant }, transport = 'cdp', transportVariant = false) {
-  return { id: vector.id, target, variant, transport, via: vector.control.via, transportVariant };
+const unmeasuredTransport = { transport: 'unknown', transportSource: 'unmeasured' };
+
+function rowBase({ vector, target, variant }, receipt) {
+  return {
+    id: vector.id,
+    target,
+    variant,
+    via: vector.control.via,
+    transportVariant: false,
+    ...receipt,
+  };
 }
 
 function staticRow(job, opts, base, scoped) {
@@ -4162,7 +4171,7 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const clients = { ...made, client, unguarded, flight, generation: health.generation };
   const scoped = available(job.vector, target, opts.targets);
   const vector = scoped.vector ?? job.vector;
-  const base = rowBase(job, clients.client?.transport, clients.transportVariant === true);
+  const base = rowBase(job, health.receipt ?? unmeasuredTransport);
   const early = staticRow(job, opts, base, scoped);
   if (early) return unusedBundle(early, health.generation, opts);
   const observerReason = observerSkip(vector, opts, made, clients);
@@ -4216,6 +4225,7 @@ function finishRow(vector, base, legs, opts) {
       liveWhy: legs.guarded.liveWhy,
     }),
     transportVariant: base.transportVariant,
+    ...(base.transportSource ? { transportSource: base.transportSource } : {}),
     observations: { control: legs.control.observed, guarded: legs.guarded.observed },
     errors: [...legs.control.errors, ...legs.guarded.errors],
     ...(errorLegs.length ? { errorLegs } : {}),
@@ -4505,6 +4515,48 @@ async function slotAnswers(raw, rowTimeoutMs) {
   }
 }
 
+function transportReceipt(bundle) {
+  const client = bundle?.client ?? bundle;
+  if (typeof client?.send !== 'function') return;
+  const { transport = 'cdp' } = client;
+  if (typeof transport === 'string' && transport.trim())
+    return { transport, transportVariant: bundle.transportVariant === true };
+}
+
+function transportAttribution(opts) {
+  const { plannedTransport } = opts;
+  if (
+    plannedTransport !== undefined &&
+    (typeof plannedTransport !== 'string' || !plannedTransport.trim())
+  )
+    throw new TypeError('plannedTransport must be a nonempty string');
+  const plan = opts.clientFactory && plannedTransport;
+  const fixed = opts.clientFactory ? undefined : transportReceipt(opts.client);
+  const peers = new Map();
+  let conflict = false;
+  return {
+    observe(variant, receipt) {
+      if (!receipt) return;
+      if (plan && receipt.transport !== plan) conflict = true;
+      const prior = peers.get(variant);
+      if (prior === undefined) peers.set(variant, receipt);
+      else if (
+        prior &&
+        (prior.transport !== receipt.transport ||
+          prior.transportVariant !== receipt.transportVariant)
+      )
+        peers.set(variant, null);
+    },
+    attribute(row) {
+      const peer = fixed ?? peers.get(row.variant);
+      if (!conflict && peer) Object.assign(row, peer);
+      else if (!conflict && peer === undefined && plan)
+        Object.assign(row, { transport: plan, transportSource: 'planned' });
+      else Object.assign(row, unmeasuredTransport);
+    },
+  };
+}
+
 async function factoryClients(opts, set, job, slot, lost, generations, cancelled) {
   if (job.vector.trigger.some((st) => st.observer === 'command-scope')) {
     const configured = opts.client?.client ?? opts.client;
@@ -4520,7 +4572,11 @@ async function factoryClients(opts, set, job, slot, lost, generations, cancelled
         throw new Error('offline route has no browser');
       },
     };
-    return { clients: { client: wire, unguarded: wire }, instance: wire };
+    return {
+      clients: { client: wire, unguarded: wire },
+      instance: wire,
+      receipt: transportReceipt(wire),
+    };
   }
   const route = {
     slot,
@@ -4562,6 +4618,7 @@ async function factoryClients(opts, set, job, slot, lost, generations, cancelled
           !inactive(job.vector, job.target, opts.capabilities);
         if (exclusive && (!clients.unguarded || clients.unguarded === clients.client))
           throw new ContextPremise('exclusive resource has no independent reader');
+        const receipt = transportReceipt(clients);
         const generation = generations.open(
           instance,
           stable,
@@ -4569,7 +4626,8 @@ async function factoryClients(opts, set, job, slot, lost, generations, cancelled
           exclusive,
           selected
         );
-        return { clients, instance, generation };
+        if (!cancelled?.()) opts.rowTransports.observe(job.variant, receipt);
+        return { clients, instance, generation, receipt };
       } catch (error) {
         await slotCleanup(() => clients.close?.(), false);
         return { reason: error.message };
@@ -4635,10 +4693,9 @@ async function runAll(set, options, flights) {
   const results = new Array(jobs.length);
   const width = opts.clientFactory ? opts.parallel : 1;
   let serial = Promise.resolve();
-  let transport = 'cdp';
+  opts.rowTransports = transportAttribution(opts);
   const unmadeRows = [];
   const preflightRows = [];
-  const transportByVariant = new Map();
   const lost = new Map();
   const generations = new BrowserGenerations();
   const execute = async (job, slot, index) => {
@@ -4646,7 +4703,7 @@ async function runAll(set, options, flights) {
       const early = staticRow(
         job,
         opts,
-        rowBase(job, transport),
+        rowBase(job),
         available(job.vector, job.target, opts.targets)
       );
       if (early) {
@@ -4668,15 +4725,10 @@ async function runAll(set, options, flights) {
       lost,
       generations,
       generation: factory.generation,
+      receipt: factory.receipt,
     };
     try {
-      transport = clients.client?.transport ?? transport;
-      const row = await executeRow(job, opts, clients, set, slot, index, flights, health);
-      results[index] = row;
-      transportByVariant.set(job.variant, {
-        transport: row.transport,
-        transportVariant: row.transportVariant,
-      });
+      results[index] = await executeRow(job, opts, clients, set, slot, index, flights, health);
     } catch (error) {
       const cleanup = await retireBrowser(
         health.generation,
@@ -4714,12 +4766,8 @@ async function runAll(set, options, flights) {
     }
   };
   await Promise.all(Array.from({ length: width }, (_, slot) => worker(slot)));
-  for (const row of preflightRows)
-    Object.assign(row, transportByVariant.get(row.variant) ?? { transport });
-  for (const row of unmadeRows) {
-    row.transport = transport;
-    opts.log?.(row);
-  }
+  for (const row of [...preflightRows, ...unmadeRows]) opts.rowTransports.attribute(row);
+  for (const row of unmadeRows) opts.log?.(row);
   return {
     results,
     summary: (metadata = {}) =>

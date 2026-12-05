@@ -611,7 +611,9 @@ class Execution {
         this.reader !== clients.client,
       bounded: (promise) => this.answered(promise),
       abandoned: () => !!clients.flight.abandoned,
-      report: (reason) => this.incomplete.push(reason),
+      report: (reason) => {
+        if (!this.incomplete.includes(reason)) this.incomplete.push(reason);
+      },
       known: this.ownership.contexts,
       sync: () => this.syncOwnership(),
     });
@@ -1554,6 +1556,7 @@ class Execution {
       if (!childSession && step.session === 'child') await this.childrenSettled();
       const session = childSession ?? this.stepSession(step);
       const first = await this.operation(step, session, phase);
+      this.contextLifecycle.checkPremise();
       if (!first) continue;
       const out = await this.browserUiRetry(step, first, session, phase);
       this.record(
@@ -2243,7 +2246,6 @@ class Execution {
     const out = await outcome(
       this.workerSetup ? this.startPreparedWorker(step) : protectedWorker(this.workerOptions(step))
     );
-    if (this.contextLifecycle.missing) throw this.contextLifecycle.missing;
     if (out.ok && out.result?.browserContextId) this.vars.context = out.result.browserContextId;
     if (out.ok && out.result?.pageTargetId) this.createdTarget(out.result.pageTargetId);
     if (out.ok && out.result?.workerTargetId) {
@@ -3977,7 +3979,7 @@ function tracked(client, calls, name, flight) {
       return typeof value === 'function' ? value.bind(base) : value;
     },
   });
-  return bindContextTransport(proxy, transmit);
+  return bindContextTransport(proxy, transmit, client);
 }
 
 function view(flight, base, clients) {
@@ -4178,7 +4180,7 @@ function finishRow(vector, base, legs, opts) {
       capabilities: caps,
       control: legs.control.observed,
       guarded: legs.guarded.observed,
-      live: legs.control.live && legs.guarded.live,
+      live: legs.control.live === true && legs.guarded.live === true,
       liveWhy: legs.guarded.liveWhy,
     }),
     transportVariant: base.transportVariant,
@@ -4265,7 +4267,9 @@ async function runLegs({ vector, opts, clients, set, job, slot, index, legs, ren
     await execution.contextLifecycle.finish(execution.closedOwner, retire);
     Object.assign((legs[side].evidence ??= {}), execution.contextLifecycle.evidence());
     if (execution.incomplete !== legs[side].incomplete)
-      (legs[side].incomplete ??= []).push(...execution.incomplete);
+      (legs[side].incomplete ??= []).push(
+        ...execution.incomplete.filter((reason) => !legs[side].incomplete.includes(reason))
+      );
   }
 }
 
@@ -4327,7 +4331,9 @@ function settleIncomplete(row, vector, base, legs) {
     ...base,
     control: fill('control'),
     guarded: fill('guarded'),
-    live: legs.control.live === true && [true, 'incomplete'].includes(legs.guarded.live),
+    live: [legs.control.live, legs.guarded.live].every(
+      (value) => value === true || value === 'incomplete'
+    ),
     liveWhy: legs.guarded.liveWhy,
   });
   for (const side of ['control', 'guarded'])
@@ -4335,7 +4341,8 @@ function settleIncomplete(row, vector, base, legs) {
   if (legs.guarded.errors.length) return;
   if (legs.control.incomplete?.length && row.guarded === 'fail' && filled.guarded === 'pass')
     row.guarded = 'incomplete';
-  if (legs.guarded.live === 'incomplete' && filled.live === 'pass') row.live = 'incomplete';
+  if ([legs.control.live, legs.guarded.live].includes('incomplete') && filled.live === 'pass')
+    row.live = 'incomplete';
   row.why = [filled.why, `incomplete: ${incomplete.join('; ')}`].filter(Boolean).join('; ');
 }
 

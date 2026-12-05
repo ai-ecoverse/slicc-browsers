@@ -1,9 +1,12 @@
 const transports = new WeakMap();
+const connections = new WeakMap();
 const closedConnections = new WeakSet();
+const connection = (owner) => connections.get(owner) ?? owner;
 export function closeContextOwner(owner) {
-  closedConnections.add(owner);
+  closedConnections.add(connection(owner));
 }
-export function bindContextTransport(owner, transmit) {
+export function bindContextTransport(owner, transmit, original) {
+  connections.set(owner, connection(original));
   transports.set(owner, transmit);
   return owner;
 }
@@ -75,12 +78,16 @@ export class ContextLifecycle {
     });
   }
 
+  checkPremise() {
+    if (this.missing) throw this.missing;
+  }
+
   count(role) {
     return (this.counts[role] ??= roleCounts());
   }
 
   evidence() {
-    return Object.keys(this.counts).length || this.retirement
+    return Object.keys(this.counts).length || this.retirement || this.possibleOrphan
       ? {
           contextLifecycle: {
             roles: this.counts,
@@ -95,6 +102,7 @@ export class ContextLifecycle {
     this.count(role).unavailable++;
     if (orphan) this.quarantine();
     this.missing = new ContextPremise(`${role} context: ${reason}`);
+    this.report(this.missing.message);
     throw this.missing;
   }
 
@@ -124,12 +132,20 @@ export class ContextLifecycle {
       this.quarantine();
   }
 
+  current(owner) {
+    return (
+      !this.finished &&
+      !closedConnections.has(connection(owner)) &&
+      !this.abandoned() &&
+      !this.generation.blocked
+    );
+  }
+
   async create(owner, role, params = {}, session) {
     if (!owner || !this.reader || !this.independent)
       this.unavailable(role, 'independent reader unavailable');
     if (!this.generation.stable) this.unavailable(role, 'stable physical generation unavailable');
-    if (this.generation.blocked || this.abandoned())
-      this.unavailable(role, 'generation unavailable');
+    if (!this.current(owner)) this.unavailable(role, 'generation unavailable');
     const prior = this.generation.allocating;
     let release;
     this.generation.allocating = new Promise((resolve) => {
@@ -137,8 +153,7 @@ export class ContextLifecycle {
     });
     try {
       await prior;
-      if (this.generation.blocked || this.abandoned())
-        this.unavailable(role, 'generation unavailable');
+      if (!this.current(owner)) this.unavailable(role, 'generation unavailable');
       return await this.allocateOnce(owner, role, params, session);
     } finally {
       release();
@@ -148,29 +163,33 @@ export class ContextLifecycle {
   async allocateOnce(owner, role, params, session) {
     const prior = await this.inventory();
     if (!prior) this.unavailable(role, 'pre-allocation inventory unavailable');
-    if (this.generation.blocked || this.abandoned())
-      this.unavailable(role, 'generation unavailable');
+    if (!this.current(owner)) this.unavailable(role, 'generation unavailable');
     this.creating = true;
     const out = await this.bounded(
       Promise.resolve().then(() => send(owner, 'Target.createBrowserContext', params, session))
     );
     this.creating = false;
-    if (!out.ok) {
-      if (Number.isInteger(out.error?.code)) return out;
-      this.unavailable(role, 'allocation unconfirmed', true);
-    }
     const key = out.result?.browserContextId;
     this.verifying = true;
     const after = await this.inventory();
     this.verifying = false;
+    if (!out.ok) {
+      if (!Number.isInteger(out.error?.code))
+        this.unavailable(role, 'allocation unconfirmed', true);
+      if (!after || [...after].some((other) => !prior.has(other))) {
+        this.count(role).unverified++;
+        this.quarantine();
+        this.report(`${role} context: error reply with unverified backend allocation`);
+      }
+      return out;
+    }
     if (
       !id(key) ||
       prior.has(key) ||
       !after?.has(key) ||
       [...after].some((other) => other !== key && !prior.has(other)) ||
       this.generation.claims.has(key) ||
-      this.abandoned() ||
-      this.generation.blocked
+      !this.current(owner)
     )
       this.unavailable(role, 'allocation receipt not corroborated', true);
     const lease = { owner, role, key, session };
@@ -222,9 +241,17 @@ export class ContextLifecycle {
 
   async finish(closedOwner, retire) {
     this.finished = true;
+    if (this.creating || this.verifying) {
+      this.quarantine();
+      this.report('context allocation unresolved at leg end');
+    }
     const orphaned = [];
     for (const lease of [...this.active.values()]) {
-      if (lease.owner !== closedOwner && !closedConnections.has(lease.owner) && !this.abandoned())
+      if (
+        lease.owner !== closedOwner &&
+        !closedConnections.has(connection(lease.owner)) &&
+        !this.abandoned()
+      )
         await this.dispose(lease.owner, { browserContextId: lease.key }, lease.session);
       else {
         this.consume(lease);

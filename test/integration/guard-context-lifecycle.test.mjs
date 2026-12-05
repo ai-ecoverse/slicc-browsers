@@ -64,6 +64,7 @@ function setup(vs, options = {}) {
             ctx.add(id);
             issuer.set(id, token);
             entry.context = id;
+            if (options.stockReply && role === 'S') return options.stockReply({ id, ctx });
             if (options.hangCreate) return new Promise(() => {});
             if (options.fault?.(route, role, m)) {
               orphans.push(id);
@@ -307,6 +308,45 @@ test('a timed-out exclusive allocation does not health-probe the retiring browse
   assert.ok(!trace.some((c) => c.m === 'Browser.getVersion'));
 });
 
+test('finishing a leg with an allocation still in flight records a possible orphan without waiting for a late grant', async () => {
+  const generation = new BrowserGenerations().open('test', true, undefined, false),
+    notes = [],
+    known = new Set(),
+    inventory = new Set();
+  const started = Promise.withResolvers(),
+    returned = Promise.withResolvers();
+  const owner = {
+    async send() {
+      inventory.add('unconfirmed');
+      started.resolve();
+      return returned.promise;
+    },
+  };
+  const lifecycle = new ContextLifecycle({
+    generation,
+    reader: {
+      async send() {
+        return { browserContextIds: [...inventory] };
+      },
+    },
+    independent: true,
+    abandoned: () => false,
+    bounded: outcome,
+    report: (r) => notes.push(r),
+    known,
+    sync() {},
+  });
+  const create = lifecycle.allocate(owner, 'stock');
+  await started.promise;
+  await lifecycle.finish();
+  assert.equal(lifecycle.evidence().contextLifecycle.possibleOrphan, true);
+  assert.ok(generation.blocked);
+  assert.deepEqual(notes, ['context allocation unresolved at leg end']);
+  returned.resolve({ browserContextId: 'unconfirmed' });
+  await assert.rejects(create, /not corroborated/);
+  assert.equal(known.size, 0);
+});
+
 test('abandoning work before allocation does not quarantine an ordinary browser', () => {
   const generation = new BrowserGenerations().open('one', true, undefined, false);
   const lifecycle = new ContextLifecycle({ generation });
@@ -459,7 +499,7 @@ test('an aliased pair is not an independent exclusive exit fixture', async () =>
 test('a stock Puppeteer page adapter uses the corroborated owner even without an implicit seed', async () => {
   const v = vectors.vectors.find((v) => v.id === 'E7.binding-expose');
   const saved = [];
-  const { execute } = setup([v], {
+  const { execute, trace } = setup([v], {
     contextless: true,
     capabilities: { clientStartupScripts: true, stockPuppeteer: true },
     fixture: {
@@ -484,10 +524,153 @@ test('a stock Puppeteer page adapter uses the corroborated owner even without an
     results: [row],
   } = await execute();
   assert.deepEqual(triple(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
-  for (const side of ['control', 'guarded'])
+  for (const side of ['control', 'guarded']) {
+    assert.equal(row.evidence[side].contextLifecycle.roles.stock.verified, 1);
     assert.equal(row.evidence[side].contextLifecycle.roles.stock.disposed, 1);
+  }
+  assert.deepEqual(
+    trace.filter((c) => c.m === 'Target.createBrowserContext').map((c) => c.token),
+    trace.filter((c) => c.m === 'Target.disposeBrowserContext').map((c) => c.token)
+  );
   for (const client of saved)
     await assert.rejects(client.send('Target.createBrowserContext', {}), /stock context leg ended/);
+});
+
+for (const fault of ['late', 'foreign', 'disconnected'])
+  test(`an uncorroborated stock ${fault} reply never grants cleanup ownership`, async () => {
+    let release, issued, response;
+    const sent = new Promise((r) => {
+      issued = r;
+    });
+    const v = vectors.vectors.find((v) => v.id === 'E7.binding-expose');
+    const { execute, trace } = setup([v], {
+      contextless: true,
+      capabilities: { clientStartupScripts: true, stockPuppeteer: true },
+      stockReply: ({ id }) => {
+        issued();
+        if (fault === 'foreign') return { browserContextId: 'unrelated' };
+        return new Promise((r) => {
+          release = () => r({ browserContextId: id });
+        });
+      },
+      fixture: {
+        async connectPuppeteer({ client, leg }) {
+          if (leg === 'guarded') {
+            response = client.send('Target.createBrowserContext', {}).then(
+              () => false,
+              () => true
+            );
+            await sent;
+            if (fault === 'disconnected') {
+              client.close();
+              release();
+              await response;
+            }
+            if (fault === 'foreign') await response;
+          }
+          return {
+            page: {
+              async exposeFunction() {},
+              async goto() {},
+              evaluate: async (_f, _name, arg) => (arg ? arg + '-received' : true),
+            },
+            clean: async () => true,
+            close: async () => {},
+          };
+        },
+      },
+    });
+    const {
+      results: [row],
+    } = await execute();
+    if (fault === 'late') release();
+    assert.equal(await response, true);
+    assert.deepEqual(
+      triple(row),
+      ['pass', 'incomplete', fault === 'late' ? 'pass' : 'incomplete'],
+      JSON.stringify(row)
+    );
+    assert.deepEqual(row.errors, []);
+    const report = row.evidence.guarded.contextLifecycle;
+    assert.equal(report.possibleOrphan, true);
+    assert.equal(report.roles.stock.verified, 0);
+    assert.equal(trace.filter((c) => c.m === 'Target.disposeBrowserContext').length, 0);
+  });
+
+for (const role of ['opaque', 'alias'])
+  test(`stock library setup without corroboration is incomplete, not a guard failure: ${role}`, async () => {
+    const v = vectors.vectors.find((v) => v.id === 'E7.binding-expose');
+    const { execute, trace } = setup([v], {
+      [role]: true,
+      contextless: true,
+      capabilities: { clientStartupScripts: true, stockPuppeteer: true },
+      fixture: {
+        async connectPuppeteer({ client }) {
+          const { browserContextId } = await client.send('Target.createBrowserContext', {});
+          return {
+            page: {
+              async exposeFunction() {},
+              async goto() {},
+              evaluate: async (_f, _k, arg) => (arg ? arg + '-received' : true),
+            },
+            clean: async () => true,
+            close: () => client.send('Target.disposeBrowserContext', { browserContextId }),
+          };
+        },
+      },
+    });
+    const {
+      results: [row],
+    } = await execute();
+    assert.deepEqual(
+      triple(row),
+      [role === 'opaque' ? 'incomplete' : 'pass', 'incomplete', 'incomplete'],
+      JSON.stringify(row)
+    );
+    assert.deepEqual(row.errors, []);
+    assert.equal(
+      trace.filter((c) => c.m === 'Target.createBrowserContext').length,
+      role === 'opaque' ? 0 : 1
+    );
+  });
+
+test('typed allocation refusal after backend creation quarantines without inferring disposal authority', async () => {
+  const gen = new BrowserGenerations().open('one', true, undefined, false),
+    ids = new Set(),
+    notes = [],
+    sent = [];
+  const reader = {
+    async send() {
+      return { browserContextIds: [...ids] };
+    },
+  };
+  const owner = {
+    async send(method) {
+      sent.push(method);
+      ids.add('not-in-reply');
+      throw Object.assign(Error('fixture denied'), {
+        cdp: { code: -32000, message: 'fixture denied' },
+      });
+    },
+  };
+  const l = new ContextLifecycle({
+    generation: gen,
+    reader,
+    independent: true,
+    bounded: outcome,
+    abandoned: () => false,
+    report: (r) => notes.push(r),
+    known: new Set(),
+    sync: () => {},
+  });
+  const reply = await l.create(owner, 'measured');
+  assert.deepEqual(reply, { ok: false, error: { code: -32000, message: 'fixture denied' } });
+  await l.finish();
+  assert.ok(gen.blocked);
+  assert.equal(l.evidence().contextLifecycle.possibleOrphan, true);
+  assert.equal(l.evidence().contextLifecycle.roles.measured.verified, 0);
+  assert.deepEqual(sent, ['Target.createBrowserContext']);
+  assert.equal(notes.length, 1);
 });
 
 test('retirement without a completion promise is not an acknowledgement and cannot be retried', async () => {

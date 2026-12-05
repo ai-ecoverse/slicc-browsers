@@ -151,11 +151,13 @@ jobs:
             fi
             binding="$GITHUB_WORKSPACE"
           fi
+          export STOCK_BINDING_DIR="$binding"
           export BINDING_SHA="$(git -C "$binding" rev-parse HEAD)"
           export DIGEST="$(sha256sum "$binding/engine/engine.wasm" | cut -d' ' -f1)"
           node test/integration/testdata/stock-link/prepare.mjs consumer
           cd consumer
           go mod edit -replace "github.com/ai-ecoverse/slicc-browsers=$binding"
+          go test -count=1 -run '^TestStockBrowser(OwnerDiscovery|DestinationFacts)$' ./internal/caps/cdp
           go test -count=1 -json -timeout 15m -run '^TestStockLinkContract$' ./test/integration | node "$GITHUB_WORKSPACE/test/integration/testdata/stock-link/results.mjs"
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}

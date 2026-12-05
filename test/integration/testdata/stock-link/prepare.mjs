@@ -12,6 +12,9 @@ for (const [name, v] of [
 const cdp = 'internal/caps/cdp/';
 for (const [source, dest] of [
   ['decisions.go.in', cdp + 'stock_contract.go'],
+  ['named.go.in', cdp + 'stock_named.go'],
+  ['named_test.go.in', cdp + 'stock_named_test.go'],
+  ['named.mjs', 'test/integration/testdata/named.mjs'],
   ['contract_test.go.in', 'test/integration/stock_contract_test.go'],
   ['client.mjs', 'test/integration/testdata/stock-download-controls.mjs'],
 ])
@@ -22,6 +25,22 @@ function insert(file, anchor, addition) {
   assert.equal(s.split(anchor).length, 2);
   writeFileSync(path, s.replace(anchor, anchor + addition));
 }
+insert('guard.go', 'type guard struct {', '\n stockOwner *stockBrowserOwner');
+insert(
+  'bootstrap.go',
+  'rl.g.observeAll(list.TargetInfos)',
+  '\n if err:=rl.g.stockIdentifyBrowser(ctx,rl.syncCall); err!=nil{return err}'
+);
+insert(
+  'guard.go',
+  'func (g *guard) destroyedLocked(id string) (page, send [][]byte) {',
+  '\n if o:=g.stockOwner; o!=nil && o.id==id{g.stockOwner=nil}'
+);
+insert(
+  'guard.go',
+  'func (g *guard) record(info targetInfo) (*target, [][]byte) {',
+  '\n if o:=g.stockOwner; o!=nil && o.id==info.TargetID && info.Type!="browser"{g.stockOwner=nil}'
+);
 insert(
   'guard_page.go',
   'func (g *guard) admitBrowserCommandLocked(c *command) pageVerdict {',
@@ -30,5 +49,5 @@ insert(
 insert(
   'guard_browser.go',
   '\tg.docIdentitySeq++',
-  `\n\tif m.Method == "Browser.downloadWillBegin" || m.Method == "Browser.downloadProgress" || stockWindowReply(m) { defer func() { stockDelivered(verdict, m.ID != nil) }() }`
+  `\n\tif g.stockOwner!=nil {defer func(){g.stockDeliveredBrowser(verdict)}()}\n\tif m.Method == "Browser.downloadWillBegin" || m.Method == "Browser.downloadProgress" || stockWindowReply(m) { defer func() { stockDelivered(verdict, m.ID != nil) }() }`
 );

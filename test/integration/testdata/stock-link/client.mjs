@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -107,6 +107,17 @@ async function download(page) {
       )
     );
   if (deny) assert.equal(existsSync(join(setting.downloadPath, guid)), false);
+}
+
+if (which === 'named-browser-session') {
+  const { namedSession } = await import('./named.mjs');
+  const observed = await namedSession(endpoint, rows, process.env.STOCK_NAMED_EXPECT);
+  writeFileSync(process.env.STOCK_NAMED_RESULT, JSON.stringify(observed), {
+    flag: 'wx',
+    mode: 0o600,
+  });
+  console.log(which + ' ok');
+  process.exit(0);
 }
 
 const pptr = which === 'puppeteer-permissions';

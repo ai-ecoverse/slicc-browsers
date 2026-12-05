@@ -1,14 +1,61 @@
 import { basename, relative, resolve, sep } from 'node:path';
 
-export function addedLines(diff, source) {
+export function coverageOptions(sources, names) {
+  const pattern = names.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return [
+    ...(pattern ? ['--test-name-pattern=^(?:' + pattern + ')$'] : []),
+    '--experimental-test-coverage',
+    '--test-coverage-exclude=**/*.test.mjs',
+    ...[...sources].map((s) => '--test-coverage-include=' + s),
+  ];
+}
+
+export function comparisonBase(event, supplied, head, checkout, parents, overridden) {
+  const sha = (s) => /^[a-f0-9]{40}$/.test(s ?? '');
+  if (!sha(supplied) || !sha(head) || head !== checkout || supplied === head || overridden)
+    throw Error('invalid guard coverage checkout or source override');
+  if (!['pull_request', 'merge_group', 'push'].includes(event))
+    throw Error('unknown coverage event');
+  if (event !== 'pull_request') return supplied;
+  if (parents.length !== 2 || !sha(parents[0]) || parents[0] === head)
+    throw Error('expected a pull request merge checkout');
+  return parents[0];
+}
+
+export function changePaths(status, prior, current) {
+  const fields = status.split('\0');
+  if (fields.pop() !== '') throw Error('incomplete git status');
+  const files = [];
+  const renames = new Map();
+  for (let i = 0; i < fields.length; ) {
+    const kind = fields[i++];
+    const from = fields[i++];
+    if (!from || !/^(?:[ADMT]|R\d+)$/.test(kind)) throw Error('invalid git status');
+    files.push(from);
+    if (kind.startsWith('R')) {
+      const to = fields[i++];
+      if (!to || (prior.includes(from) && !current.includes(to)))
+        throw Error(`unmeasured renamed guard source: ${from}`);
+      files.push(to);
+      if (prior.includes(from)) renames.set(to, from);
+    }
+  }
+  return { files, renames };
+}
+
+export function addedLines(diff, source, additions) {
   const lines = source.split('\n');
   const added = new Set();
+  let parsed = 0;
   for (const [, start, count = '1'] of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+    parsed += Number(count);
     for (let n = Number(start); n < Number(start) + Number(count); n++) {
       if (n < 1 || n > lines.length) throw Error('diff does not match source');
       if (lines[n - 1].trim()) added.add(n);
     }
   }
+  if (!Number.isSafeInteger(additions) || additions !== parsed)
+    throw Error('incomplete guard source diff');
   return added;
 }
 
@@ -66,9 +113,12 @@ export function verifyGuardCoverage({ root, sources, changed, reports }) {
   const hit = new Map();
   for (const part of ['browserFree', 'hosted', 'selected'])
     addReport(root, sources, part, reports[part], hit);
+  for (const file of sources) {
+    if (!hit.has(file) || ![...hit.get(file).values()].some(Boolean))
+      throw Error(`missing or unexercised guard source: ${file}`);
+  }
   const missed = [];
   for (const [file, lines] of changed) {
-    if (!hit.has(file)) throw Error(`missing changed guard source: ${file}`);
     for (const line of lines) if (!hit.get(file)?.get(line)) missed.push(`${file}:${line}`);
   }
   if (missed.length) throw Error(`uncovered guard lines: ${missed.join(', ')}`);

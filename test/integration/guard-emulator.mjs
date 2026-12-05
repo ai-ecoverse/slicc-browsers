@@ -4,7 +4,7 @@ import { protectedOrigins } from '../../protected.mjs';
 import { redactProtectedURLs } from '../../redirect-redaction.mjs';
 import { applyCookiePlant } from './cookie-plant-emulator.mjs';
 import { explicitAttachGuard } from './explicit-attach-emulator.mjs';
-import { closeMixedPage, mixedPageAdapter } from './mixed-page-emulator.mjs';
+import { closeMixedPage, mixedPageAdapter, mixedRouteBook } from './mixed-page-emulator.mjs';
 import { projectTargetInfo, redactPageEvent, sealedEventFilter } from './page-event-redaction.mjs';
 import { recoveryFetch } from './sealed-fetch.mjs';
 import { originReadEvidence, sealedTraffic } from './sealed-traffic.mjs';
@@ -978,6 +978,7 @@ function emulatedGuardPlain(browser, options = {}) {
     }
   };
   const mixed = mixedPageAdapter(browser, options, sessions);
+  const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
@@ -1155,7 +1156,7 @@ function emulatedGuardPlain(browser, options = {}) {
       learnFrames();
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
-        if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Fetch.requestPaused') await settlePause(event);
         if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
@@ -2214,6 +2215,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     }
   };
   const mixed = mixedPageAdapter(browser, options, sessions);
+  const settlePause = mixed?.privatePauses(decide) ?? decide;
   const watch = (async () => {
     while (!stopped) {
       for (const raw of client.events.slice(cursor)) {
@@ -2431,7 +2433,7 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
       learnFrames();
       for (const event of unguarded.events.slice(guardCursor)) {
         guardCursor++;
-        if (event.method === 'Fetch.requestPaused') await decide(event);
+        if (event.method === 'Fetch.requestPaused') await settlePause(event);
         if (event.method === 'Page.frameNavigated') await recovery.committed(event);
       }
       await pause(5);
@@ -3081,9 +3083,11 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
 
 export function emulatedGuard(browser, options = {}) {
   if (options.explicitAttach) return explicitAttachGuard(browser, options);
+  const eventRoutes = options.protectedFrameDrivable ? mixedRouteBook() : undefined;
   const holdState = options.signInHold ? createSignInHoldState(options) : undefined;
   options = {
     ...options,
+    eventRoutes,
     holdState,
     signInHeld: (id) => isSignInHeld(holdState, id),
     originReads: originReadEvidence(browser.originReadFor),
@@ -3094,13 +3098,17 @@ export function emulatedGuard(browser, options = {}) {
   let client = guard.client;
   if (options.signInHold) client = applySignInHold(client, browser, options);
   if (options.cookiePlant) client = applyCookiePlant(client, options);
+  if (eventRoutes) client = eventRoutes.wrap(client);
   if (!options.protectedFrameDrivable && client === guard.client) return guard;
   return {
     ...guard,
     client,
     stop: async () => {
-      closeMixedPage(browser.client);
-      await guard.stop();
+      try {
+        await guard.stop();
+      } finally {
+        closeMixedPage(browser.client);
+      }
     },
   };
 }

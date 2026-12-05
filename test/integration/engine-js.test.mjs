@@ -126,6 +126,12 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     reply: mixed('reply'),
     command: mixed('command'),
     event: mixed('event'),
+    projectSealedPayload: [
+      ...pages.rows
+        .filter((row) => row.op === 'event')
+        .map(({ method, params }) => [method, params]),
+      ...[null, [], 'x', 0, false].map((params) => ['Network.requestWillBeSent', params]),
+    ],
     batch: [[vectors.urls.map(({ url }) => ({ op: 'urlClass', url }))]],
   };
   const custom = structuredClone(catalog);

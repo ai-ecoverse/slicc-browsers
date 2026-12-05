@@ -182,6 +182,7 @@
             "properties": {
               "id": { "type": "string", "minLength": 1 },
               "op": { "const": "event" },
+              "addressed": { "type": "string", "minLength": 1 },
               "page": { "type": "string", "minLength": 1 },
               "method": { "type": "string", "minLength": 1 },
               "params": { "type": "object" },
@@ -629,7 +630,97 @@
         },
         "sessionId": { "type": "string", "minLength": 1 },
         "revision": { "type": "string", "minLength": 1 },
-        "boundFrames": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "eventRoutes": {
+          "type": "boolean",
+          "description": "Set true on every event in a guard implementing the eventRoutes capability, including when a receipt is missing. Either route fact also selects routed mode. If neither receipt is present and eventRoutes is not true, the caller retains legacy route treatment. A present but incomplete route never falls back to legacy. The pure project_sealed_payload (JS projectSealedPayload, Go ProjectSealedPayload) projects dialog and Network parameters without deciding delivery; unsupported methods have no projection. Released unmeasured projector shapes use that same projection, never raw delivery: the CLI synthetic failed-read root, the CDP client's single parentless failed-read sealed frame with optional securityOrigin and exactly one request fact (empty for dialogs, or sealed:true with requestId or interceptionId for Network events), or its empty page with a retained sealed request. A revision, loader, session, route or placement fact disqualifies these compatibility cases."
+        },
+        "eventArrival": {
+          "type": "object",
+          "properties": {
+            "published": { "type": "boolean" },
+            "generation": { "type": "string", "minLength": 1 },
+            "targetId": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string", "minLength": 1 },
+            "method": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "frame": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "parentId": { "type": "string" },
+                "loaderId": { "type": "string" },
+                "url": { "type": "string" },
+                "initialDocument": { "type": "boolean" },
+                "attachPublished": { "type": "boolean" },
+                "verifiedOrdinary": { "type": "boolean" }
+              }
+            }
+          },
+          "description": "Immutable arrival stamp for every event, even immediate delivery. Snapshot the already published route's generation and targetId, published:true and the actual wire envelope sessionId (omit for a sessionless event). Never stamp at delivery, copy a replacement's receipt or use params.sessionId. An event arriving before publication cannot acquire a receipt later."
+        },
+        "eventRoute": {
+          "type": "object",
+          "properties": {
+            "kind": { "enum": ["attached", "pageRoot", "browserRoot"] },
+            "published": { "type": "boolean" },
+            "generation": { "type": "string", "minLength": 1 },
+            "sessionId": { "type": "string", "minLength": 1 },
+            "targetId": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "frameId": { "type": "string", "minLength": 1 }
+          },
+          "description": "Required for every routed delivery, including executionContextsCleared and events without a realm. context.sessionId identifies the incoming wire route, not params.sessionId; context.targetId is the intended client target. Independently look up their live attachment in the guard's accepted public routing table. Record explicit attachments from the acknowledged attach and notified auto-attachments only after verifying their parent, target and client visibility. A route seen only by the harness or private observer, an unrecorded third session, a retired route or a mere event on a new session is not an attachment. Publication means the attach reply or verified auto-attach notification was actually delivered to this client, not merely accepted internally. Allocate a fresh generation per published live route and retire it at detach, transport loss or replacement. A directly owned root connection uses a guard-issued connection identity, published only when handed to the client. Sessionless Runtime or Page events need the page's own direct pageRoot connection, never a flattened session or browserRoot. Bind the receipt to the current page revision and the attached frame in the accepted tree (omit frameId only for a frameless view). Invalidate the revision and outstanding deliveries on detach, replacement or reconnect, even if a session identifier is reused. Never infer a route from the event payload or same-origin status, or substitute a page, sibling or harness route on lookup failure. For a child session the measured tree may start at the attached OOPIF frame with an external parentId. For a worker session the verified worker target replaces a frame. The attached target's accepted frame tree is authoritative; a replacement loader seen only on a private connection never advances this client's committed document or realm receipts."
+        },
+        "boundFrames": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Only frames whose placement on this session and in the measured page tree the guard has accepted. A contextCreated, claimed frameId, or observation on another session does not place a frame. Resolve frame claims, including nested auxData.frameId, against accepted frame and target identities across sessions; never add a frame on a conflicting, protected or unclassified target association. Sealed lifecycleEvent and frameStarted/StoppedLoading can emit only frameId, loaderId, name and timestamp. Within-document and requested navigation project the URL to the sealed frame's verified origin and retain navigation reason, disposition or type. A download from a sealed document is withheld. On the sealed root's route a placed ordinary same-process child may deliver only frameId and optional timestamp in these loading and lifecycle notices; its own document and URL-bearing navigation events are withheld. The sealed envelope exception requires the same independently placed sealed frame and, in routed mode, the same published route; nested frameId fields do not inherit an exception. No context event has a sealed envelope. Supply the current committed frame and loader in page.frames. A navigation start is not a commit: the old placement may remain valid until commit, or the adapter may withdraw it sooner. Never relabel an old realm with the replacement loader."
+        },
+        "ownFrames": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Current frames of the receiving target before splicing any other target's tree. boundFrames authorizes tree projection, not attribution from another target. In routed mode only the attached frame or its explicitly owned descendants can claim content. A parent may announce a direct child attach or detach; its own same-process child's first commit and Document request require a placed ordinary creator. A fresh initial blank authorizes lifecycle, not early realm content. For an attach before measurement, eventArrival.method and eventArrival.frame must bind the initial id and parentId; for detach retain the ordinary frame snapshot with id, parentId, loaderId and verifiedOrdinary:true at arrival on the same published route. For a loaderless initial blank, retain initialDocument:true, the initial URL and attachPublished:true only if its attach was delivered on this very route. The detach is judged against that arrival snapshot; do not transfer publication to a reused frame ID. Initial-document loading notices do not authorize content. Judge scripted attaches as if stack were absent. Preserve an acceptable stack only with an ordinary placed parent on the same route and no private references or protected URLs; otherwise remove just the stack from an otherwise deliverable attach. For a queued detach bind eventArrival.revision to the original observed revision. Never reconstruct that snapshot from later metadata."
+        },
+        "framesComplete": {
+          "type": "boolean",
+          "description": "Positive evidence that every frame is placed with no pending, missing or unknown child on this session. Required for routed anonymous Console/Log messages; a known ordinary root alone is insufficient. Invalidate at the first unplaced context or pending child, including a child not yet visible in the accepted tree."
+        },
+        "worker": {
+          "type": "object",
+          "properties": {
+            "sessionId": { "type": "string" },
+            "revision": { "type": "string" },
+            "targetId": { "type": "string" },
+            "type": { "type": "string" },
+            "url": { "type": "string" },
+            "verifiedOrdinary": { "type": "boolean" },
+            "owner": { "type": "object" }
+          },
+          "description": "Guard-verified live worker identity: sessionId and revision of the observing client, targetId, type, actual script url and verifiedOrdinary:true. A dedicated worker additionally needs its independently verified current ordinary creator (measured frame facts, id, loaderId and verifiedOrdinary:true). Service and shared workers can outlive their clients: classify their own verified script URL and origin; no owner is required. Never attest after lock, failed read, seal or protected evidence. On a frameless worker route its targetId must be the session target. Only its observed ordinary default global establishes the realm that clients need for worker.evaluate. On a Log entry with workerId, bind the receipt to that exact worker and owning document instead of borrowing page origin."
+        },
+        "contentSource": {
+          "type": "object",
+          "properties": {
+            "sessionId": { "type": "string" },
+            "revision": { "type": "string" },
+            "uniqueId": { "type": "string" },
+            "frameId": { "type": "string" },
+            "loaderId": { "type": "string" },
+            "targetId": { "type": "string" },
+            "method": { "type": "string" },
+            "exceptionId": { "type": "integer" },
+            "id": { "type": ["string", "integer"] }
+          },
+          "description": "For exceptionRevoked and consoleProfileStarted/Finished, correlate the exceptionId or profile id with its independently observed source realm and method. Bind sessionId, revision, uniqueId and frameId plus loaderId (or worker targetId). No receipt means no content."
+        },
+        "rootDocument": {
+          "type": "object",
+          "description": "Trusted provenance for the receiving top-level default about:blank or data: realm only when the root has no classified origin. A popup whose blank document has a known ordinary origin follows normal committed frame/loader placement, including its non-context events; it needs no substitute origin receipt. Bind targetId, sessionId, revision, frameId, uniqueId and the current committed loaderId. Only for the proved initial blank with no named loader: initialDocument:true on frame, realm and receipt. source is initial, client or browser from guard-observed navigation, not a claimed URL. opener:none means positively no opener, ordinary means its current document independently verified ordinary and unsealed. Missing, unknown, protected and sealed openers never grant. For blank require initial or observed client navigation; for data require no opener or an observed client/browser navigation with an ordinary opener."
+        },
+        "realm": {
+          "type": "object",
+          "description": "For a context-attributed event on any page, resolve its numeric ID on the receiving public session to one live uniqueId, bound to that sessionId, revision, frameId, loaderId, origin and isDefault. Verify the current document is ordinary. A non-default realm also needs its matching confinedWorld receipt. published:true means the guard actually delivered that unique executionContextCreated to this client on this session; private discovery or publication on a sibling session is not publication here. The created event itself checks placement before publication. Pin an observed event to the original frameId, loaderId and uniqueId. For queued content from an already published realm also retain observed.published:true from that moment. Never promote an event from an unpublished or unplaced realm when placement later arrives; a placement or publication change invalidates the old revision. Retire publication on destruction, clear, detach and document replacement, including when the numeric ID is reused. Binding registration or startup release does not substitute for placement."
+        },
         "observed": { "type": "object" },
         "child": {
           "type": "object",
@@ -645,11 +736,11 @@
         },
         "request": {
           "type": "object",
-          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. For every continued URL override, retain overrideUrl on its correlated Network receipt, including on mixed and ordinary pages. Only record responseUrl from the actual response; a redirect starts a new hop and clears it. Record privateResponse when any response or redirect is protected or unparseable. Withhold unmatched extra-info headers and keep that private classification through the remaining hop. An override does not authorize response reads before independent classification. Supply the receipt on dispatch, reply and event delivery; never use client-supplied provenance."
+          "description": "A guard-owned request receipt. Retain sealed:true and its requestId or interceptionId for traffic from a sealed document, scoped to the owning target across recovery and reattach. For every continued URL override, retain overrideUrl on its correlated Network receipt, including on mixed and ordinary pages. Only record responseUrl from the actual response; a redirect starts a new hop and clears it. Record privateResponse when any response or redirect is protected or unparseable. Withhold unmatched extra-info headers and keep that private classification through the remaining hop. An override does not authorize response reads before independent classification. Supply the receipt on dispatch, reply and event delivery; never use client-supplied provenance. Rebind retained sealed event envelopes to the verified receiving sessionId, targetId and frameId before delivery on a recovered route."
         },
         "queued": {
           "type": "boolean",
-          "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. At nonzero protectedGeneration even an immediate event must carry context.observed.protectedGeneration equal to the current mark, along with the observed mixed flag, sessionId and revision. Only an immediate event on a never-mixed, generation-zero page needs no receipt. A withheld Fetch pause is settled privately (internal), not dropped."
+          "description": "True when releasing a queued event. Supply the original context.observed session, composition revision and mixed flag (plus realm or hop receipts where applicable) and the current release revision on both context and page. Missing or changed evidence withholds the item. At nonzero protectedGeneration even an immediate event must carry context.observed.protectedGeneration equal to the current mark, along with the observed mixed flag, sessionId and revision. Only an immediate event on a never-mixed, generation-zero page may omit the observation stamp; it still needs any method-specific current realm, document and resource receipts. A withheld Fetch pause is settled privately (internal), not dropped."
         }
       },
       "additionalProperties": true

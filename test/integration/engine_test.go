@@ -16,6 +16,18 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
+func TestProjectSealedPayload(t *testing.T) {
+	e := engine.Default()
+	params := json.RawMessage(`{"frameId":"f","requestId":"q","request":{"url":"https://example.test/private","headers":{"Cookie":"fixture"}}}`)
+	projected, err := e.ProjectSealedPayload("Network.requestWillBeSent", params)
+	if err != nil || string(projected) != `{"frameId":"f","request":{"headers":{},"url":"https://example.test"},"requestId":"q"}` {
+		t.Fatal(string(projected), err)
+	}
+	if p, err := e.ProjectSealedPayload("Runtime.bindingCalled", params); err != nil || p != nil {
+		t.Fatal(string(p), err)
+	}
+}
+
 func TestStartupScript(t *testing.T) {
 	var v struct {
 		Startup struct {

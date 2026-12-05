@@ -1,6 +1,83 @@
 package cdp
 
-import "testing"
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"github.com/ai-ecoverse/slicc-cli/internal/protect"
+)
+
+func TestStockBrowserOwnerDiscovery(t *testing.T) {
+	t.Setenv("STOCK_NAMED", "1")
+	root := targetInfo{TargetID: "root", Type: "browser"}
+	relayOwner := targetInfo{TargetID: "relay-owner", Type: "browser"}
+	const relaySession = "retained-control"
+	origins, err := protect.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		infos   []targetInfo
+		retired bool
+		want    string
+	}{
+		{"root-first", []targetInfo{root, relayOwner}, false, ""},
+		{"relay-first", []targetInfo{relayOwner, root}, false, ""},
+		{"root-absent", []targetInfo{relayOwner}, false, "stock fixture: root missing from registry"},
+		{"root-retired", []targetInfo{root, relayOwner}, true, "stock fixture: root registry record retired"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newGuard(origins, nil)
+			g.setRelaySession(relaySession)
+			g.observeAll(tc.infos)
+			if tc.retired {
+				g.targets[root.TargetID].gone = true
+			}
+			var sessions []string
+			peer := func(_ context.Context, session, method string, params any) (message, error) {
+				sessions = append(sessions, session)
+				args, ok := params.(map[string]any)
+				if method != "Target.getTargetInfo" || !ok || len(args) != 0 {
+					t.Fatal("expected untargeted metadata discovery")
+				}
+				owner, found := map[string]targetInfo{"": root, relaySession: relayOwner}[session]
+				if !found {
+					return message{}, fmt.Errorf("unknown test session")
+				}
+				return message{Result: encode(map[string]any{"targetInfo": owner})}, nil
+			}
+			err := g.stockIdentifyBrowser(context.Background(), peer)
+			if len(sessions) != 1 || sessions[0] != "" {
+				t.Fatal("discovery did not use the root transport exactly once")
+			}
+			if tc.want != "" {
+				if err == nil || err.Error() != tc.want || g.stockOwner != nil {
+					t.Fatalf("owner discovery: %v", err)
+				}
+				return
+			}
+			if err != nil || g.stockOwner == nil || g.stockOwner.record != g.targets[root.TargetID] || g.stockOwner.record == g.targets[relayOwner.TargetID] {
+				t.Fatalf("wrong live root: %v", err)
+			}
+			attempt := func(id string) (string, map[string]any) {
+				addr := map[string]any{"browserRoute": map[string]any{}, "connectionId": "same-connection", "revision": "current", "generation": 1}
+				why := g.stockNamedFacts(&command{params: map[string]any{"targetId": id, "flatten": true}}, addr)
+				return why, addr
+			}
+			why, addr := attempt(root.TargetID)
+			receipt, ok := addr["browserTarget"].(map[string]any)
+			if why != "" || !ok || receipt["targetId"] != root.TargetID {
+				t.Fatal("verified root destination has no receipt")
+			}
+			why, addr = attempt(relayOwner.TargetID)
+			if why != "stock fixture: named browser is not the verified connection root" || addr["browserTarget"] != nil {
+				t.Fatal("a different selected browser target received a root receipt")
+			}
+		})
+	}
+}
 
 func TestStockBrowserDestinationFacts(t *testing.T) {
 	root := &target{id: "root", typ: "browser"}

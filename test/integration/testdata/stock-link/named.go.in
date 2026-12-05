@@ -25,11 +25,11 @@ func stockIdentity() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (rl *relay) stockIdentifyBrowser(ctx context.Context) error {
+func (g *guard) stockIdentifyBrowser(ctx context.Context, call func(context.Context, string, string, any) (message, error)) error {
 	if os.Getenv("STOCK_NAMED") != "1" {
 		return nil
 	}
-	res, err := rl.syncCall(ctx, "", "Target.getTargetInfo", map[string]any{})
+	res, err := call(ctx, "", "Target.getTargetInfo", map[string]any{})
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,6 @@ func (rl *relay) stockIdentifyBrowser(ctx context.Context) error {
 	if err := json.Unmarshal(res.Result, &reply); err != nil {
 		return err
 	}
-	g := rl.g
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	t := g.targets[reply.Info.TargetID]

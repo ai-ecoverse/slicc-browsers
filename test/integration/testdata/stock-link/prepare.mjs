@@ -29,7 +29,7 @@ insert('guard.go', 'type guard struct {', '\n stockOwner *stockBrowserOwner');
 insert(
   'bootstrap.go',
   'rl.g.observeAll(list.TargetInfos)',
-  '\n if err:=rl.stockIdentifyBrowser(ctx); err!=nil{return err}'
+  '\n if err:=rl.g.stockIdentifyBrowser(ctx,rl.syncCall); err!=nil{return err}'
 );
 insert(
   'guard.go',

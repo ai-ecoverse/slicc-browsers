@@ -214,6 +214,27 @@ test('implicit ordinary pages and disposal use the actual subject of each leg', 
   assert.ok(trace.some((c) => c.m === 'Target.getBrowserContexts' && c.token === creates[0].token));
 });
 
+test('an opaque context factory cannot turn missing C6 evidence into a measured control refusal', async () => {
+  const v = { ...vectors.vectors.find((v) => v.id === 'C6.clear-cookies'), targets: ['seven'] };
+  const { execute, trace } = setup([v], {
+    opaque: true,
+    capabilities: { browserSession: true, browserContexts: true, browserStorage: true },
+  });
+  const {
+    results: [row],
+  } = await execute();
+  assert.deepEqual(triple(row), ['incomplete', 'incomplete', 'incomplete'], JSON.stringify(row));
+  assert.doesNotMatch(row.why, /refused only on the control/);
+  assert.ok(
+    !trace.some(
+      (c) =>
+        c.m === 'Target.createBrowserContext' ||
+        c.m === 'Storage.clearCookies' ||
+        c.m === 'Network.clearBrowserCookies'
+    )
+  );
+});
+
 test('a raw subject negative twin fails on the measured ordinary forward, not on provisioning', async () => {
   const { execute, trace } = setup([ua], { leak: true });
   const {

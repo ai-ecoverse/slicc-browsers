@@ -4303,6 +4303,7 @@ async function renew(job, opts, set, slot, clients, renewed, health) {
 
 function unmeasured(vector, reason) {
   return {
+    unmeasured: true,
     observed: Object.fromEntries(Object.keys(vector.expected).map((name) => [name, 'incomplete'])),
     live: 'incomplete',
     errors: [],
@@ -4339,13 +4340,19 @@ function settleIncomplete(row, vector, base, legs) {
     liveWhy: legs.guarded.liveWhy,
   });
   for (const side of ['control', 'guarded'])
-    if (legs[side].incomplete?.length && filled[side] === 'pass') row[side] = 'incomplete';
+    if (legs[side].unmeasured || (legs[side].incomplete?.length && filled[side] === 'pass'))
+      row[side] = 'incomplete';
   if (legs.guarded.errors.length) return;
   if (legs.control.incomplete?.length && row.guarded === 'fail' && filled.guarded === 'pass')
     row.guarded = 'incomplete';
   if ([legs.control.live, legs.guarded.live].includes('incomplete') && filled.live === 'pass')
     row.live = 'incomplete';
-  row.why = [filled.why, `incomplete: ${incomplete.join('; ')}`].filter(Boolean).join('; ');
+  row.why = [
+    legs.control.unmeasured && legs.guarded.unmeasured ? undefined : filled.why,
+    `incomplete: ${incomplete.join('; ')}`,
+  ]
+    .filter(Boolean)
+    .join('; ');
 }
 
 const invalidBlocked = (check) =>

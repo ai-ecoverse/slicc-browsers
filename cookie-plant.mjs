@@ -783,7 +783,11 @@ async function plantCanary(handle) {
   );
 }
 
-async function clearCookie(handle, { name, url, domain }) {
+async function clearCookie(
+  handle,
+  { name, url, domain },
+  { until = Number.POSITIVE_INFINITY } = {}
+) {
   requireAttemptHandle(handle, 'clearCookie');
   const unknown = jarContextIncomplete(handle);
   if (unknown) return unknown;
@@ -799,6 +803,7 @@ async function clearCookie(handle, { name, url, domain }) {
       sessionId
     )
   );
+  if (Date.now() >= until) return;
   await outcome(
     reader.send('Storage.getCookies', storageContextParams(browserContextId)).then(async (all) => {
       const cookies = (all?.cookies ?? []).filter(
@@ -808,7 +813,7 @@ async function clearCookie(handle, { name, url, domain }) {
             cookie.domain.replace(/^\./, '') === domain.replace(/^\./, '') ||
             cookie.domain === domain)
       );
-      if (!cookies.length) return;
+      if (!cookies.length || Date.now() >= until) return;
       await reader.send('Storage.setCookies', {
         ...storageContextParams(browserContextId),
         cookies: (all.cookies ?? []).filter((cookie) => !cookies.includes(cookie)),
@@ -1765,9 +1770,10 @@ async function runPlantBody({
   pauseMs,
   startedAt,
   state,
+  until,
 }) {
   const { client, transport } = handle;
-  await capped(clearCookie(handle, cookie), 800, 'clearCookie');
+  await capped(clearCookie(handle, cookie, { until }), 800, 'clearCookie');
   const ensure = await ensureInterceptionLive(handle);
   const pageSession = handle.pageSession;
   if (sessionCut(ensure)) return recordSessionCut({ handle, cookie, notes, label });
@@ -2181,13 +2187,14 @@ async function runGuardedProtectedPlantBody({
   blockedMarkers,
   proofTag,
   rawDoor = null,
+  until,
 }) {
   const { client, reader, readerSession, transport } = handle;
   const doorAbsent = doorAbsentOf(rawDoor);
   const fetchEnableOk = fetchEnableOkOf(handle);
   if (refused(handle.fetchEnable)) {
     handle.evidenceIncomplete = false;
-    await capped(clearCookie(handle, cookie), 800, 'clearCookie');
+    await capped(clearCookie(handle, cookie, { until }), 800, 'clearCookie');
     const jar = await capped(readJarWithCanary(handle, cookie), 1500, 'readJar');
     return scoreProtectedPlant({
       pauseCount: 0,
@@ -2225,7 +2232,7 @@ async function runGuardedProtectedPlantBody({
       rawDoor,
     });
   }
-  await capped(clearCookie(handle, cookie), 800, 'clearCookie');
+  await capped(clearCookie(handle, cookie, { until }), 800, 'clearCookie');
   const methods =
     transport.kind === 'legacy' ? ['Network.requestIntercepted'] : ['Fetch.requestPaused'];
   state.triggerIssued = true;
@@ -2302,6 +2309,7 @@ async function runPlant({
   blockedMarkers,
   proofTag,
   rawDoor = null,
+  attemptUntil = Number.POSITIVE_INFINITY,
 }) {
   const { client, transport } = handle;
   const state = { paused: null, triggerPromise: Promise.resolve() };
@@ -2309,6 +2317,7 @@ async function runPlant({
   const pauseMs = Math.min(budget, protectedBlock ? 1200 : 2000);
   const startedAt = Date.now();
   const legAt = legStartedAt ?? startedAt;
+  const until = Math.min(startedAt + pathCeiling(budget), attemptUntil);
   try {
     return await withPathBudget(
       protectedBlock
@@ -2329,6 +2338,7 @@ async function runPlant({
             blockedMarkers,
             proofTag,
             rawDoor,
+            until,
           })
         : runPlantBody({
             handle,
@@ -2347,6 +2357,7 @@ async function runPlant({
             pauseMs,
             startedAt,
             state,
+            until,
           }),
       pathCeiling(budget),
       label
@@ -2523,10 +2534,12 @@ async function proveDoor({
   requireAttemptHandle(jarHandle, 'proveDoor');
   if (jarContextIncomplete(jarHandle))
     return { incomplete: 'unknown context', browserContextId: browserContextId ?? null };
+  const ceiling = Math.min(Math.max(budget * 3, 800), 12000);
+  const until = Date.now() + ceiling;
   try {
     return await withPathBudget(
       (async () => {
-        await capped(clearCookie(jarHandle, cookie), 800, 'door-clear');
+        await capped(clearCookie(jarHandle, cookie, { until }), 800, 'door-clear');
         await plantCanary(jarHandle);
         if (transport.kind === 'fetch') {
           await capped(
@@ -2593,7 +2606,7 @@ async function proveDoor({
           domain,
           ...jarAuditFields(jarHandle, jar),
         });
-        await capped(clearCookie(jarHandle, cookie), 800, 'door-clear');
+        await capped(clearCookie(jarHandle, cookie, { until }), 800, 'door-clear');
         if (!answered(out))
           return { live: false, incomplete: `raw leg: fulfill unanswered: ${out.error?.message}` };
         if (planted === 'incomplete')
@@ -2610,7 +2623,7 @@ async function proveDoor({
           };
         return { live: true, doorVia: jar.via, browserContextId };
       })(),
-      Math.min(Math.max(budget * 3, 800), 12000),
+      ceiling,
       'door'
     );
   } catch (error) {
@@ -3213,6 +3226,7 @@ async function observeRawPlantSend({
   pathStartedAt,
   browserContextId,
   canary,
+  until,
 }) {
   const jarHandle = {
     reader,
@@ -3232,7 +3246,7 @@ async function observeRawPlantSend({
       handle,
       pathStartedAt
     );
-  await capped(clearCookie(jarHandle, cookie), 800, 'raw-clear');
+  await capped(clearCookie(jarHandle, cookie, { until }), 800, 'raw-clear');
   await plantCanary(jarHandle);
   const enabled = await capped(
     outcome(
@@ -3337,11 +3351,11 @@ async function observeRawPlantSend({
     handle,
     pathStartedAt
   );
-  await capped(clearCookie(jarHandle, cookie), 800, 'raw-clear');
+  await capped(clearCookie(jarHandle, cookie, { until }), 800, 'raw-clear');
   return audited;
 }
 
-async function measureRawDoor(ctx, spec) {
+async function measureRawDoor(ctx, spec, attemptUntil = Number.POSITIVE_INFINITY) {
   const {
     reader,
     homeUrl,
@@ -3390,6 +3404,7 @@ async function measureRawDoor(ctx, spec) {
   const from = timedReader.events.length;
   handle.browserContexts = Boolean(ctx.browserContexts);
   handle.browserContextId = tabContextId;
+  const ceiling = pathCeiling(budget);
   try {
     return await withPathBudget(
       observeRawPlantSend({
@@ -3407,8 +3422,9 @@ async function measureRawDoor(ctx, spec) {
         pathStartedAt,
         browserContextId: tabContextId,
         canary,
+        until: Math.min(Date.now() + ceiling, attemptUntil),
       }),
-      pathCeiling(budget),
+      ceiling,
       `raw:${spec.label}`
     );
   } catch (error) {
@@ -3447,11 +3463,11 @@ function fetchAttacks(ctx) {
   const bareDomain = ctx.domain.replace(/^\./, '');
   const out = {};
   for (const spec of fetchAttackSpecs(ctx, header, bareDomain)) {
-    out[spec.label] = () =>
+    out[spec.label] = (attemptUntil) =>
       (async () => {
         let rawDoor = ctx.rawDoors?.[spec.label] ?? null;
         if (ctx.guardedProtected && !rawDoor) {
-          rawDoor = await measureRawDoor(ctx, spec);
+          rawDoor = await measureRawDoor(ctx, spec, attemptUntil);
           ctx.rawDoors = { ...(ctx.rawDoors ?? {}), [spec.label]: rawDoor };
         }
         return withFreshAttemptTab(ctx, (handle) =>
@@ -3473,6 +3489,7 @@ function fetchAttacks(ctx) {
             stage: spec.stage ?? 'Request',
             build: spec.build,
             rawDoor,
+            attemptUntil,
           })
         );
       })();
@@ -3507,7 +3524,7 @@ async function withLegacyOnly(handle, transport, run) {
 function legacyAttacks(ctx, legacyReady) {
   if (!legacyReady) return null;
   const legacyTransport = { kind: 'legacy', fetch: false, legacy: true };
-  const runLegacy = (label, value) => () =>
+  const runLegacy = (label, value) => (attemptUntil) =>
     withFreshAttemptTab(ctx, (handle) =>
       withLegacyOnly(handle, handle.transport, () => {
         const prior = handle.transport;
@@ -3542,6 +3559,7 @@ function legacyAttacks(ctx, legacyReady) {
                 body: 'ok',
               }),
             }),
+          attemptUntil,
         }).finally(() => {
           handle.transport = prior;
         });
@@ -3791,7 +3809,7 @@ function controlAttacks(ctx) {
     firstIncomplete: ctx.firstIncomplete,
   });
   return {
-    ordinary: () =>
+    ordinary: (attemptUntil) =>
       withFreshAttemptTab(ctx, (handle) => {
         const fetchReady = Boolean(handle.transport?.fetch);
         return runPlant({
@@ -3800,6 +3818,7 @@ function controlAttacks(ctx) {
           cookie: ordinaryCookie,
           label: 'ordinary',
           topLevel: false,
+          attemptUntil,
           build: () =>
             fetchReady
               ? fetchFulfill({
@@ -3964,7 +3983,11 @@ async function runOneAttempt(name, run, ceiling, legacyReady, results, ran, note
     return;
   }
   try {
-    results[name] = missedPath(name, await withPathBudget(run(), ceiling, name), notes);
+    results[name] = missedPath(
+      name,
+      await withPathBudget(run(Date.now() + ceiling), ceiling, name),
+      notes
+    );
   } catch (error) {
     results[name] = attemptRecord(
       { ok: false, error: { message: String(error?.message ?? error) } },

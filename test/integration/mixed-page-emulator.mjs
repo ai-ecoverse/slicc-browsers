@@ -83,6 +83,14 @@ export function closeMixedPage(client) {
 }
 
 export function mixedPageAdapter(browser, options, sessions, redactor = maskRaster) {
+  const trackProducer = (m, p, s) =>
+    objectProducer(m) &&
+    !p.returnByValue &&
+    sessions.has(s) &&
+    !options.sealedChildren?.has(sessions.get(s)) &&
+    browser.client.events?.some(
+      (ev) => ev.sessionId === s && ev.method === 'Runtime.executionContextCreated'
+    );
   if (!options.protectedFrameDrivable && !options.originReadFault) {
     if (!options.sealedChildren) return null;
     let measured;
@@ -98,13 +106,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       command: async (m, p, s, forward) => {
         if (
           pairedFiles(m, p) ||
-          (objectProducer(m) &&
-            !p.returnByValue &&
-            sessions.has(s) &&
-            !options.sealedChildren.has(sessions.get(s)) &&
-            browser.client.events?.some(
-              (ev) => ev.sessionId === s && ev.method === 'Runtime.executionContextCreated'
-            )) ||
+          trackProducer(m, p, s) ||
           (active() &&
             (m === 'Target.attachToTarget' || !options.sealedChildren.has(sessions.get(s))))
         )
@@ -523,7 +525,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         intent
       );
     }
-    const guarded = !!filePair || !!intent || guardedRoutes(options);
+    const guarded =
+      !!filePair || !!intent || guardedRoutes(options) || trackProducer(method, p, session);
     const document =
       guarded &&
       [

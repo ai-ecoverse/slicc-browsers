@@ -592,16 +592,20 @@ for (const name of ['refuseIframeReads', 'overblockOrdinaryFrames', 'ancestorRul
   });
 }
 
-for (const [workerRules, originReadFault] of [
-  [false, false],
-  [false, true],
-  [true, false],
-  [true, true],
+for (const [workerRules, originReadFault, protectedFrameDrivable] of [
+  [false, false, false],
+  [false, true, false],
+  [false, false, true],
+  [true, false, false],
+  [true, true, false],
+  [true, false, true],
 ])
   test('public file acknowledgment and object publication use the final realm, worker rules=' +
     workerRules +
     ', armed=' +
-    originReadFault, { timeout: 10000 }, async () => {
+    originReadFault +
+    ', frame drivable=' +
+    protectedFrameDrivable, { timeout: 10000 }, async () => {
     const b = nestedFake({ rootLoader: 'L', srcdocTarget: false }),
       reader = b.unguarded,
       actor = b.client,
@@ -663,6 +667,7 @@ for (const [workerRules, originReadFault] of [
       {
         protectedOrigins: catalog.protectedOrigins,
         originReadFault,
+        protectedFrameDrivable,
         workerRules,
         replyLatency: (m) => {
           if (hold?.method === m && !hold.seen) {

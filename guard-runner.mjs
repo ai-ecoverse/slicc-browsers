@@ -4068,24 +4068,13 @@ function abandonContexts(flight, generation, health, stuck) {
   if (generation?.exclusive) health.observers.delete(generation.instance);
 }
 
-async function executeRow(job, opts, made, set, slot, index, flights, health) {
-  const { target, variant } = job;
-  const calls = new Map();
-  const flight = { calls, leg: undefined, phase: undefined, step: undefined };
-  const client = tracked(made.client, calls, 'client', flight);
-  const unguarded =
-    made.unguarded === made.client ? client : tracked(made.unguarded, calls, 'unguarded', flight);
-  const clients = { ...made, client, unguarded, flight, generation: health.generation };
-  const scoped = available(job.vector, target, opts.targets);
+function rowBase({ vector, target, variant }, transport = 'cdp', transportVariant = false) {
+  return { id: vector.id, target, variant, transport, via: vector.control.via, transportVariant };
+}
+
+function staticRow(job, opts, base, scoped) {
   const vector = scoped.vector ?? job.vector;
-  const base = {
-    id: vector.id,
-    target,
-    variant,
-    transport: clients.client?.transport ?? 'cdp',
-    via: vector.control.via,
-    transportVariant: clients.transportVariant === true,
-  };
+  const { target } = job;
   const removed = removedStepReason(job.vector);
   if (removed) return skipRow(base, removed);
   const unavailable = scoped.missing;
@@ -4135,8 +4124,45 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   )
     return skipRow(base, 'not-supported:browserStorage');
   if (lacksRawCdp(vector, opts.capabilities)) return skipRow(base, 'not-supported:rawCdp');
+}
+
+async function unusedBundle(row, generation, opts) {
+  if (!generation?.retire) return row;
+  const retire = generation.retire;
+  generation.retire = undefined;
+  const done = outcome(Promise.resolve().then(retire));
+  const expired = await watch(done, Math.min(opts.rowTimeoutMs || 10000, 10000), () => true);
+  if (!expired && (await done).ok) return { ...row, evidence: { browserTeardown: 'confirmed' } };
+  const { reason, ...base } = row;
+  const why = 'unused exclusive browser retirement unverified';
+  return {
+    ...base,
+    control: 'incomplete',
+    guarded: 'incomplete',
+    live: 'incomplete',
+    why: `incomplete: ${why}`,
+    incomplete: [why],
+    errors: [],
+    evidence: { browserTeardown: 'unverified' },
+    notes: [reason],
+  };
+}
+
+async function executeRow(job, opts, made, set, slot, index, flights, health) {
+  const { target } = job;
+  const calls = new Map();
+  const flight = { calls, leg: undefined, phase: undefined, step: undefined };
+  const client = tracked(made.client, calls, 'client', flight);
+  const unguarded =
+    made.unguarded === made.client ? client : tracked(made.unguarded, calls, 'unguarded', flight);
+  const clients = { ...made, client, unguarded, flight, generation: health.generation };
+  const scoped = available(job.vector, target, opts.targets);
+  const vector = scoped.vector ?? job.vector;
+  const base = rowBase(job, clients.client?.transport, clients.transportVariant === true);
+  const early = staticRow(job, opts, base, scoped);
+  if (early) return unusedBundle(early, health.generation, opts);
   const observerReason = observerSkip(vector, opts, made, clients);
-  if (observerReason) return skipRow(base, observerReason);
+  if (observerReason) return unusedBundle(skipRow(base, observerReason), health.generation, opts);
   const legs = {};
   const renewed = [];
   flights.add({ flight, base, clients });
@@ -4591,6 +4617,18 @@ async function runAll(set, options, flights) {
   const lost = new Map();
   const generations = new BrowserGenerations();
   const execute = async (job, slot, index) => {
+    if (opts.clientFactory && exitsClient(job.vector)) {
+      const early = staticRow(
+        job,
+        opts,
+        rowBase(job, transport),
+        available(job.vector, job.target, opts.targets)
+      );
+      if (early) {
+        results[index] = early;
+        return;
+      }
+    }
     const factory = await factoryClients(opts, set, job, slot, lost, generations);
     if (factory.reason) {
       results[index] = unmade(job, factory.reason);

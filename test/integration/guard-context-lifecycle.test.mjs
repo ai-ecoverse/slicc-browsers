@@ -25,9 +25,13 @@ function setup(vs, options = {}) {
   let seq = 0;
   const generation = (route) => options.same ?? route.vector.id + ':' + (route.leg ?? 'control');
   const fixture = () => ({ log: () => log, ...options.fixture });
-  const browserInstance = (route) => generation(route);
+  const browserInstance = (route) => {
+    trace.push({ g: generation(route), m: 'select', side: route.leg ?? 'control' });
+    return generation(route);
+  };
   function clients(route) {
     const g = generation(route);
+    trace.push({ g, m: 'provision', side: route.leg ?? 'control' });
     if (!ids.has(g))
       ids.set(g, { ctx: new Set(['unrelated']), pages: new Map(), issuer: new Map() });
     const { ctx, pages, issuer } = ids.get(g);
@@ -168,7 +172,12 @@ function setup(vs, options = {}) {
             },
           }
         : undefined;
-    return { client, unguarded: options.alias ? client : reader, disposableBrowser };
+    return {
+      client,
+      unguarded: options.alias ? client : reader,
+      disposableBrowser,
+      close: () => trace.push({ g, side, m: 'bundle-close' }),
+    };
   }
   const execute = () =>
     run(
@@ -177,7 +186,7 @@ function setup(vs, options = {}) {
         clientFactory: clients,
         ...(options.opaque ? {} : { browserInstance }),
         fixture: fixture(),
-        targets,
+        targets: { ...targets, ...options.targets },
         capabilities: options.capabilities ?? { ...caps, browserContexts: !options.contextless },
         parallel: options.parallel ?? 1,
         settleScale: 0.015,
@@ -362,7 +371,7 @@ for (const mode of ['exclusive', 'shared', 'opaque', 'contextless', 'timeout', '
       return;
     }
     assert.equal(guarded.filter((c) => c.m === 'retire').length, 1);
-    assert.equal(guarded.at(-1).m, 'retire');
+    assert.equal(guarded.filter((c) => c.m !== 'bundle-close').at(-1).m, 'retire');
     assert.equal(
       row.evidence.guarded.contextLifecycle.browserTeardown,
       mode === 'exclusive' ? 'confirmed' : 'unverified'
@@ -840,6 +849,46 @@ test('a measured context create and dispose run on the original subject exactly 
       [c.token]
     );
 });
+
+for (const [label, options, reason] of [
+  ['absent origin', { targets: { seven: null } }, 'not-applicable:no-seven-origin'],
+  ['undeclared exit', { capabilities: { browserContexts: true } }, 'not-supported:clientExit'],
+])
+  test(`a statically inapplicable exit row does not provision a disposable browser: ${label}`, async () => {
+    const { execute, trace } = setup([exit], { exclusive: true, ...options });
+    const {
+      results: [row],
+    } = await execute();
+    assert.deepEqual(triple(row), ['skip', 'skip', 'skip']);
+    assert.equal(row.reason, reason);
+    assert.deepEqual(trace, []);
+  });
+for (const retire of ['ok', 'reject', 'timeout'])
+  test(`a transport-dependent skip awaits exclusive teardown: ${retire}`, async () => {
+    const row = { ...exit, requires: [...exit.requires, 'inboundDelay'] };
+    const { execute, trace } = setup([row], {
+      exclusive: true,
+      capabilities: { ...caps, inboundDelay: true },
+      retire,
+      rowTimeoutMs: 60,
+    });
+    const {
+      results: [result],
+    } = await execute();
+    assert.deepEqual(
+      trace.map((c) => c.m),
+      ['select', 'provision', 'retire', 'bundle-close']
+    );
+    if (retire === 'ok') {
+      assert.deepEqual(triple(result), ['skip', 'skip', 'skip']);
+      assert.equal(result.reason, 'not-supported:inboundDelay');
+      assert.equal(result.evidence.browserTeardown, 'confirmed');
+    } else {
+      assert.deepEqual(triple(result), ['incomplete', 'incomplete', 'incomplete']);
+      assert.equal(result.evidence.browserTeardown, 'unverified');
+      assert.match(result.why, /unused exclusive browser retirement unverified/);
+    }
+  });
 
 test('a reused disposable handle or generation cannot reserve a new job', () => {
   const gen = new BrowserGenerations();

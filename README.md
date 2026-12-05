@@ -154,9 +154,9 @@ Never navigate to, open, attach to, or read cookies or storage of:
 - **the browser's own privileged pages**: `chrome://` and other Chromium browsers' equivalents, `devtools://`, `chrome-extension://` (home to password managers and wallets), `file://` and Chrome's UI targets, bar the new tab page;
 - **a program's extra seven origins**.
 
-Each target uses its own URL and origin, even if inherited. Unknown origins alone are ordinary; unparseable URLs are protected. Protected or unparseable failures and failed inherited-origin reads seal content, not listing, attach or navigation. Error trees keep root and loader IDs, Chrome’s error URL and opaque origin, and only the failed origin. `verifyErrorRoot(targetId, frame, expected)` checks the guard’s own `{targetId, frameId, loaderId, failedUrl}` record. It proves only the root, not descendants or a history unlock; verify again after every commit. Locks allow stock subscriptions and emulation writes, not content or replay. Verified error pages honor offline mode, throttling and ordinary routes; protected Fetch pauses stay private. Failed URL metadata and Page/Network events keep only origins. On failed origin reads, dialogs dismiss without text; Network hides headers and bodies.
+Classify targets by their own URL and origin, including inherited origins. An unknown origin alone is ordinary; an unparseable URL is protected. A top-level protected or unparseable navigation failure seals content, not listing, attach or navigation. Error trees retain the root and loader IDs, Chrome’s error URL, opaque origin and failed origin only. After every commit, check the guard’s own `{targetId, frameId, loaderId, failedUrl}` with `verifyErrorRoot(targetId, frame, expected)`. This proves neither descendants nor a history unlock. Locks allow stock subscriptions and emulation writes, not content or replay. Verified error pages honor offline mode, throttling and ordinary routes; protected Fetch pauses stay private. Failed URL metadata and Page/Network events retain only origins. Failed reads dismiss dialogs without text and hide Network headers and bodies.
 
-A failed child-origin read seals its subtree, not the parent or siblings. Its target stays listed and attachable without content. From capture through release, show Seven, mask failed or protected boxes in screenshots and screencasts, and refuse PDFs needing masking.
+A failed child-origin read seals existing child sessions and cuts the subtree to a placeholder. The ordinary root and siblings remain available. New raw attaches to the failed subtree are refused; no virtual session is issued. From capture to release, keep Seven visible, mask failed or protected boxes in screenshots and screencasts, and refuse PDFs that need masking.
 
 Foreign extension frames cannot be attached or read. Discovery, snapshots, accessibility trees and evaluate results hide their URLs; the tab remains readable and snapshottable. Screenshots and input require all extension frames to be hidden (no layout box or `visibility: hidden`) and unfocused, even in nested documents or shadow roots. Opacity and position don’t count. Drop screenshots if a frame becomes visible; the check can race the CDP reply. While a frame is present, refuse whole-page captures and new screencasts; stop active casts or drop their frames. Refusals name the extension frame, not seven. `protectedOrigins.extensionFrames` lists schemes, methods and refusals; `protected.mjs` offers `extensionFrame(url)`.
 
@@ -178,9 +178,7 @@ Sign-in hosts are ordinary. `credentialOrigins.origins` is empty for compatibili
 
 ## Guard vectors
 
-A guard sits between a CDP client and the browser and keeps the client away from protected origins. `guard-vectors.json` holds the attacks every guard must pass.
-
-Each vector runs twice. The **control** runs against an ordinary origin and must work. The **guarded** leg runs through the guard against a protected target and must be refused or have no effect. A **liveness** check outside the guard proves the target was really there. All three must pass.
+Each case in `guard-vectors.json` requires three results: the ordinary **control** works, the **guarded** action against the protected target is refused or has no effect, and independent **liveness** confirms the target was present.
 
 A guard may refuse every client navigation to an `about:` URL that inherits an origin. Refusing an ordinary navigation away from a protected page still fails.
 
@@ -215,7 +213,7 @@ console.log(execution.summary({ guard: 'my-guard', sha: process.env.GITHUB_SHA }
 await fixture.close();
 ```
 
-Supply a guarded client per row (`send(method, params, sessionId)`, `waitEvent(predicate, ms)`, `events`) and a raw observer on the same browser. When routing rows to a pool, `browserInstance(row)` may return a stable ID per browser lifetime before `clientFactory(row)` connects. Otherwise the runner uses the raw browser WebSocket URL or observer object.
+Supply a guarded client (`send(method, params, sessionId)`, `waitEvent(predicate, ms)`, `events`) and a raw observer on the same browser per row. For a pool, `browserInstance(row)` can identify the browser lifetime before `clientFactory(row)` connects. Otherwise the runner uses the raw WebSocket URL or observer object.
 
 Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`.
 
@@ -258,7 +256,7 @@ GUARD-PASS my-guard@1a2b3c4 (vectors @ai-ecoverse/slicc-browsers@1.18.5)
 
 Every row must pass or have a valid skip. Missing rows fail; impossible skip reasons are forged. The summary counts skipped and incomplete rows.
 
-To find out what a vector checks, read it in `guard-vectors.json`: each one lists its steps, each observation's `means`, its `live` condition and its expected outcome. [`schema/guard-vectors.schema.json`](schema/guard-vectors.schema.json) defines the format.
+Each vector lists its steps, observations (`means`), liveness condition and expected outcome. See the [guard vector schema](schema/guard-vectors.schema.json).
 
 ## Development
 

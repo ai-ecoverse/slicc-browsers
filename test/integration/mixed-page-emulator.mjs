@@ -471,6 +471,25 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
     if (method === 'Fetch.disable') subscriptions.delete(session);
     if (method === 'Page.stopScreencast') casts.delete(session);
     const filePair = pairedFiles(method, p) ? p : undefined;
+    if (method === 'Browser.setDownloadBehavior') {
+      const route = { connectionId, generation: 1, revision: connectionId };
+      reject(
+        e.command({
+          method,
+          params: p,
+          page: { revision: route.revision, frames: [] },
+          addressed: {
+            ...route,
+            level: session ? 'page' : 'browser',
+            visibility: 'public',
+            ...(session
+              ? { sessionId: session }
+              : { browserRoute: { ...route, kind: 'root', live: true } }),
+          },
+        })
+      );
+      return forward();
+    }
     if (!session || !sessions.has(session)) {
       if (filePair) throw Error(e.refusal('session.changed'));
       if (!intent) return forward();
@@ -663,8 +682,13 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       };
       if (
         intent &&
+        before.page.frames.some((f) => f.id === p.targetId && f.targetId !== p.targetId)
+      )
+        throw Error(e.refusal('surface.protected'));
+      if (
+        intent &&
         ['page', 'iframe'].includes(before.addressed.targetInfo?.type) &&
-        !before.page.frames.some((f) => (f.targetId ?? f.id) === p.targetId)
+        !before.page.frames.some((f) => f.targetId === p.targetId)
       ) {
         if (before.addressed.targetInfo.type === 'iframe')
           intent.lineage = await foreignLineage(before);
@@ -900,7 +924,7 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             )
               throw Error(e.refusal('reply.unprojectable'));
             const destination =
-              before.page.frames.find((f) => (f.targetId ?? f.id) === p.targetId) ??
+              before.page.frames.find((f) => f.targetId === p.targetId) ??
               before.addressed.dispatchedTarget;
             if (
               ['page', 'iframe'].includes(c.targetInfo.type) &&

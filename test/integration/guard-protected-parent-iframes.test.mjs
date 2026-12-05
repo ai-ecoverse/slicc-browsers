@@ -839,13 +839,47 @@ for (const workerRules of [false, true])
         const shown = list.targetInfos.find((t) => t.targetId === id);
         assert.equal(shown?.url, ordinary);
         assert.equal(shown?.title, ordinary);
+        const { sessionId: rootSession } = await guard.client.send('Target.attachToTarget', {
+          targetId: root,
+          flatten: true,
+        });
+        const rawTree = await browser.client.send('Page.getFrameTree', {}, rootSession);
+        const childFrame = rawTree.frameTree.childFrames[0].frame;
+        childFrame.parentId = rawTree.frameTree.frame.id;
+        const frameOnly = childFrame.id;
+        assert.notEqual(frameOnly, id);
         const sent = guard.client.forwarded.filter(
           (x) => x.method === 'Target.attachToTarget'
         ).length;
+        for (const caller of [undefined, rootSession])
+          for (const targetId of [id, frameOnly])
+            await assert.rejects(
+              guard.client.send('Target.attachToTarget', { targetId, flatten: true }, caller),
+              /slicc: refused|No target with given id/
+            );
+        const controls = guard.client.forwarded.length;
         await assert.rejects(
-          guard.client.send('Target.attachToTarget', { targetId: id, flatten: true }),
+          guard.client.send('Page.setDownloadBehavior', { behavior: 'deny' }, rootSession),
           /slicc: refused/
         );
+        await assert.rejects(
+          guard.client.send(
+            'Browser.setDownloadBehavior',
+            { behavior: 'deny', browserContextId: 'B1' },
+            rootSession
+          ),
+          /slicc: refused/
+        );
+        assert.equal(guard.client.forwarded.length, controls);
+        assert.deepEqual(
+          await guard.client.send('Browser.setDownloadBehavior', {
+            behavior: 'deny',
+            browserContextId: 'B1',
+            eventsEnabled: true,
+          }),
+          {}
+        );
+        assert.equal(guard.client.forwarded.length, controls + 1);
         assert.equal(
           guard.client.forwarded.filter((x) => x.method === 'Target.attachToTarget').length,
           sent

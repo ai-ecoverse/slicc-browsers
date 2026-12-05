@@ -609,6 +609,11 @@ impl Engine {
         if let Some(reason) = self.scope_refusal(f) {
             return Ok(Command::Refuse { reason });
         }
+        if page.conflicting_attach(&f.method, &f.params, &f.addressed["attachTarget"]) {
+            return Ok(Command::Refuse {
+                reason: "surface.protected",
+            });
+        }
         if let Some((scoped, addressed)) =
             page.ordinary_sibling_page(&f.page, &f.addressed, &f.method)
         {

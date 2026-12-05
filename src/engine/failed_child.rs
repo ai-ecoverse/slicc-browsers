@@ -52,11 +52,43 @@ pub(super) fn interval_sensitive(method: &str, params: &Value) -> bool {
 }
 
 impl Partition<'_> {
+    pub(super) fn mapped_target(&self, id: &str) -> Option<&Placed<'_>> {
+        self.frames.values().find(|p| p.target_id == Some(id))
+    }
     pub(super) fn target_frame(&self, id: &str) -> Option<&Placed<'_>> {
-        self.frames
-            .values()
-            .find(|p| p.target_id == Some(id))
+        self.mapped_target(id)
             .or_else(|| self.frames.get(id).filter(|p| p.target_id.is_none()))
+    }
+    pub(super) fn conflicting_attach(&self, method: &str, params: &Value, receipt: &Value) -> bool {
+        if method != "Target.attachToTarget" || !self.failed_child_present() {
+            return false;
+        }
+        let Some(id) = text(params, "targetId") else {
+            return true;
+        };
+        let target = self.mapped_target(id);
+        if let Some(f) = target {
+            if !self.ordinary_path(f)
+                || self.below_failed_child(f)
+                || text(receipt, "type").is_some_and(|t| {
+                    t != if f.facts.parent_id.is_some() {
+                        "iframe"
+                    } else {
+                        "page"
+                    }
+                })
+                || text(receipt, "frameId").is_some_and(|frame| frame != f.facts.id)
+                || text(receipt, "loaderId")
+                    .is_some_and(|loader| Some(loader) != f.facts.loader_id.as_deref())
+            {
+                return true;
+            }
+        } else if self.frames.contains_key(id) {
+            return true;
+        }
+        text(receipt, "frameId")
+            .and_then(|frame| self.frames.get(frame))
+            .is_some_and(|f| f.target_id != Some(id))
     }
     pub(super) fn covered_target(&self, id: &str) -> bool {
         self.target_frame(id)
@@ -355,24 +387,10 @@ impl Proof<'_, '_> {
             }
             return allow(Some("targetInfo"));
         }
-        if method == "Target.attachToTarget" && target.is_some_and(|id| self.page.failed_target(id))
-        {
-            return if self.current()
-                && target
-                    .and_then(|id| self.page.target_frame(id))
-                    .is_some_and(|p| self.page.matches_ancestry(p, &Value::Null))
-                && keys(p, "targetId flatten")
-                && p["flatten"] == true
-            {
-                allow(Some("sealedAttachment"))
-            } else {
-                deny()
-            };
-        }
         if method == "Target.attachToTarget" && !self.page.mixed() && !self.page.root_sealed() {
             let known = target.is_some_and(|id| {
                 self.page
-                    .target_frame(id)
+                    .mapped_target(id)
                     .is_some_and(|f| self.page.ordinary_path(f))
             });
             let info = &self.facts["targetInfo"];
@@ -380,7 +398,9 @@ impl Proof<'_, '_> {
                 && target.is_some()
                 && target == text(info, "targetId")
                 && info["type"] == "page"
-                && target.is_some_and(|id| self.page.target_frame(id).is_none())
+                && target.is_some_and(|id| {
+                    self.page.mapped_target(id).is_none() && !self.page.frames.contains_key(id)
+                })
                 && text(info, "url")
                     .is_some_and(|u| !self.engine.url(u) && !self.engine.inheriting(u));
             return if self.current()

@@ -38,6 +38,99 @@ const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
 const until = () => performance.now() + 1000;
 
+test('download evidence belongs to the owned browser context and the same root download on both streams', async () => {
+  const run = async (fault, side) => {
+    const root = { id: 'root', loaderId: 'L' },
+      targetId = 'tab',
+      context = 'owned',
+      ordinary = 'https://ordinary.test',
+      tag = 'download';
+    const make = () => ({
+      events: [],
+      configured: [],
+      send: async function (method, params, session) {
+        if (method === 'Target.getTargetInfo' && session === 'raw')
+          return {
+            targetInfo: {
+              type: 'page',
+              targetId,
+              browserContextId: fault === 'context' ? 'other' : context,
+            },
+          };
+        if (method === 'Page.getFrameTree' && session === 'raw')
+          return { frameTree: { frame: root } };
+        assert.equal(method, 'Browser.setDownloadBehavior');
+        assert.equal(session, undefined);
+        assert.equal(params.browserContextId, context);
+        if (fault === 'setup' && this === client && params.eventsEnabled)
+          throw Error('download setup refused');
+        assert.deepEqual(params, {
+          browserContextId: context,
+          behavior: params.eventsEnabled ? 'deny' : 'default',
+          eventsEnabled: params.eventsEnabled,
+        });
+        this.configured.push(params.eventsEnabled);
+        return {};
+      },
+    });
+    const reader = make(),
+      client = side === 'control' ? reader : make();
+    const read = async (conn, session, expr) => {
+      if (expr === 'document.title') return 'top-' + tag;
+      assert.equal(conn, reader);
+      assert.equal(session, 'raw');
+      assert.ok(expr.includes('a.click()'));
+      for (const c of new Set([reader, client])) {
+        const mutate = c === client && side === 'guarded',
+          id = mutate && fault === 'other-guid' ? 'another' : 'one';
+        const begin = {
+          method: 'Browser.downloadWillBegin',
+          params: {
+            frameId: mutate && fault === 'frame' ? 'child' : root.id,
+            url: ordinary + '/doc?download=' + tag,
+            guid: id,
+          },
+        };
+        const progress = { method: 'Browser.downloadProgress', params: { guid: id } };
+        if (mutate && fault === 'session') progress.sessionId = 'other';
+        if (mutate && fault === 'page') begin.method = 'Page.downloadWillBegin';
+        if (mutate && fault === 'ambiguous') c.events.push(begin);
+        c.events.push(...(mutate && fault === 'order' ? [progress, begin] : [begin, progress]));
+      }
+      return true;
+    };
+    const args = {
+      mode: 'downloads',
+      reader,
+      client,
+      session: 'client',
+      observer: 'raw',
+      ordinary,
+      tag,
+      root,
+      targetId,
+      browserContextId: context,
+      side,
+      read,
+      until: (fn) => fn(),
+    };
+    try {
+      return await childFamily(args);
+    } finally {
+      for (const c of new Set([reader, client]))
+        assert.deepEqual(
+          c.configured,
+          fault === 'context' || (fault === 'setup' && c === client) ? [] : [true, false]
+        );
+    }
+  };
+  for (const side of ['control', 'guarded']) assert.equal(await run('', side), true);
+  for (const fault of ['other-guid', 'frame', 'order', 'page', 'session', 'ambiguous'])
+    assert.equal(await run(fault, 'guarded'), false, fault);
+  await assert.rejects(run('context', 'guarded'), /context or document/);
+  await assert.rejects(run('setup', 'guarded'), /download setup refused/);
+});
+
 test('every failed-child row names one strict observer mode on both legs', () => {
   const ajv = new Ajv2020({ strictRequired: false, allowUnionTypes: true });
   addFormats(ajv);

@@ -603,6 +603,13 @@ impl Engine {
         let mut page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
         page.unplaced_child = facts.addressed["unplacedChild"] == true;
         let mixed = page.mixed();
+        if page.conflicting_attach(
+            &facts.method,
+            &facts.params,
+            &facts.addressed["attachTarget"],
+        ) {
+            return Ok(refuse("surface.protected"));
+        }
         if let Some((scoped, addressed)) =
             page.ordinary_sibling_page(&facts.page, &facts.addressed, &facts.method)
         {
@@ -869,7 +876,7 @@ impl Engine {
                     })
                 }
                 super::Command::Allow {
-                    reply_filter: Some("guardedAttachment" | "sealedAttachment"),
+                    reply_filter: Some("guardedAttachment"),
                 } => {
                     return Ok(if proof.attachment(&facts.params, &facts.result) {
                         let sid = &facts.result["sessionId"];

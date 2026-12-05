@@ -153,8 +153,9 @@ impl Proof<'_, '_> {
         let Some(id) = text(p, "targetId") else {
             return false;
         };
-        if let Some(f) = self.page.target_frame(id) {
-            return text(c, "frameId") == Some(&f.facts.id)
+        if let Some(f) = self.page.mapped_target(id) {
+            return self.page.ordinary_path(f)
+                && text(c, "frameId") == Some(&f.facts.id)
                 && text(c, "loaderId") == f.facts.loader_id.as_deref()
                 && (if f.facts.parent_id.is_some() {
                     info["type"] == "iframe" && self.visible_iframe(info)

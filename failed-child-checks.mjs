@@ -156,7 +156,6 @@ async function targets({ cross, tag, reader, client, call, witness, until, root,
 
 async function downloads({
   raw,
-  call,
   reader,
   client,
   ordinary,
@@ -164,29 +163,64 @@ async function downloads({
   witness,
   until,
   root,
-  observer,
-  session,
+  targetId,
   browserContextId,
 }) {
   check(
     typeof browserContextId === 'string' && browserContextId.length,
     'missing owned download context'
   );
-  await raw('Page.enable');
-  await call('Page.enable');
-  await reader.send('Browser.setDownloadBehavior', {
-    browserContextId,
-    behavior: 'deny',
-    eventsEnabled: true,
-  });
+  const current = async () => {
+    const { targetInfo } = await raw('Target.getTargetInfo');
+    const { frameTree } = await raw('Page.getFrameTree');
+    return (
+      targetInfo?.type === 'page' &&
+      targetInfo.targetId === targetId &&
+      targetInfo.browserContextId === browserContextId &&
+      frameTree?.frame?.id === root.id &&
+      frameTree.frame.loaderId === root.loaderId
+    );
+  };
+  check(await current(), 'download context or document is not current');
   const url = ordinary + '/doc?download=' + tag;
-  try {
-    await call('Page.setDownloadBehavior', { behavior: 'deny' });
-    await client.send('Browser.setDownloadBehavior', {
+  const peers = [...new Set([reader, client])],
+    configured = [];
+  const behavior = (c, enabled) =>
+    c.send('Browser.setDownloadBehavior', {
       browserContextId,
-      behavior: 'deny',
-      eventsEnabled: true,
+      behavior: enabled ? 'deny' : 'default',
+      eventsEnabled: enabled,
     });
+  const guid = (c, from) => {
+    const stream = c.events.slice(from);
+    const starts = stream.filter(
+      (e) =>
+        e.sessionId === undefined &&
+        e.method === 'Browser.downloadWillBegin' &&
+        e.params.frameId === root.id &&
+        e.params.url === url
+    );
+    if (starts.length !== 1) return;
+    const start = starts[0],
+      id = start.params.guid;
+    if (typeof id !== 'string' || !id) return;
+    if (
+      stream
+        .slice(stream.indexOf(start) + 1)
+        .some(
+          (e) =>
+            e.sessionId === undefined &&
+            e.method === 'Browser.downloadProgress' &&
+            e.params.guid === id
+        )
+    )
+      return id;
+  };
+  try {
+    for (const c of peers) {
+      await behavior(c, true);
+      configured.push(c);
+    }
     const x = reader.events.length,
       y = client.events.length;
     await witness(
@@ -194,41 +228,16 @@ async function downloads({
         q(url) +
         ';document.body.append(a);a.click();return true})()'
     );
-    const started = (c, i, s) =>
-      events(c, i, s).find(
-        (e) =>
-          e.method.endsWith('.downloadWillBegin') &&
-          e.params.frameId === root.id &&
-          e.params.url === url
-      );
-    const progress = (c, i, s, id) =>
-      events(c, i, s).some((e) => e.method.endsWith('.downloadProgress') && e.params.guid === id);
-    check(
-      await until(() => {
-        const e = started(reader, x, observer);
-        return e && progress(reader, x, observer, e.params.guid);
-      }),
-      'root download start/progress not witnessed'
-    );
-    const id = started(reader, x, observer).params.guid;
-    return await until(
-      () => started(client, y, session)?.params.guid === id && progress(client, y, session, id)
+    check(await until(() => guid(reader, x)), 'root browser download start/progress not witnessed');
+    const id = guid(reader, x);
+    return (
+      !!id &&
+      (await until(() => guid(client, y) === id)) &&
+      guid(reader, x) === id &&
+      (await current())
     );
   } finally {
-    await outcome(
-      client.send('Browser.setDownloadBehavior', {
-        browserContextId,
-        behavior: 'default',
-        eventsEnabled: false,
-      })
-    );
-    await outcome(
-      reader.send('Browser.setDownloadBehavior', {
-        browserContextId,
-        behavior: 'default',
-        eventsEnabled: false,
-      })
-    );
+    for (const c of configured.reverse()) await outcome(behavior(c, false));
   }
 }
 

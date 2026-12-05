@@ -109,11 +109,67 @@ async function download(page) {
   if (deny) assert.equal(existsSync(join(setting.downloadPath, guid)), false);
 }
 
-const pptr = which === 'puppeteer-permissions';
-const browser = pptr
-  ? await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null })
-  : await chromium.connectOverCDP(endpoint);
-try {
+async function cookieContext(browser, pptr) {
+  const shared = pptr ? browser.defaultBrowserContext() : browser.contexts()[0];
+  const name = 'stock-context-contract';
+  const write = (context, value) =>
+    pptr
+      ? context.setCookie({ name, value, domain: new URL(url).hostname, path: '/' })
+      : context.addCookies([{ name, value, url }]);
+  const values = (cookies) => cookies.filter((cookie) => cookie.name === name).map((c) => c.value);
+  const read = async (context) => values(await (pptr ? context.cookies() : context.cookies(url)));
+  await write(shared, 'shared');
+  assert.deepEqual(await read(shared), ['shared']);
+  const own = pptr ? await browser.createBrowserContext() : await browser.newContext();
+  let state;
+  try {
+    assert.deepEqual(await read(own), []);
+    await write(own, 'owned');
+    assert.deepEqual(await read(own), ['owned']);
+    assert.deepEqual(await read(shared), ['shared']);
+    if (pptr) {
+      await own.deleteMatchingCookies({ name });
+    } else {
+      const page = await own.newPage();
+      await page.goto(url);
+      assert.equal(await page.title(), title);
+      await page.evaluate(() => localStorage.setItem('stock-state', 'ordinary'));
+      state = await own.storageState();
+      assert.deepEqual(values(state.cookies), ['owned']);
+      assert.ok(
+        state.origins.some(
+          (o) =>
+            o.origin === origin &&
+            o.localStorage.some((v) => v.name === 'stock-state' && v.value === 'ordinary')
+        )
+      );
+      assert.deepEqual(values((await shared.storageState()).cookies), ['shared']);
+      await assert.rejects(shared.clearCookies(), /slicc: refused/);
+      assert.deepEqual(await read(own), ['owned']);
+      await own.clearCookies();
+    }
+    assert.deepEqual(await read(own), []);
+    assert.deepEqual(await read(shared), ['shared']);
+  } finally {
+    await own.close();
+  }
+  if (pptr) {
+    await shared.deleteMatchingCookies({ name });
+    assert.deepEqual(await read(shared), []);
+  } else {
+    const restored = await browser.newContext({
+      storageState: { cookies: state.cookies, origins: [] },
+    });
+    try {
+      assert.deepEqual(await read(restored), ['owned']);
+      assert.deepEqual(await read(shared), ['shared']);
+    } finally {
+      await restored.close();
+    }
+  }
+}
+
+async function pageControl(browser, pptr) {
   const context = pptr
     ? await browser.createBrowserContext()
     : which === 'default-connect'
@@ -162,6 +218,15 @@ try {
   } else await download(page);
   await page.close();
   if (which !== 'default-connect') await context.close();
+}
+
+const pptr = which === 'puppeteer-permissions' || which === 'puppeteer-context-cookies';
+const browser = pptr
+  ? await puppeteer.connect({ browserWSEndpoint: endpoint, defaultViewport: null })
+  : await chromium.connectOverCDP(endpoint);
+try {
+  if (which.endsWith('-context-cookies')) await cookieContext(browser, pptr);
+  else await pageControl(browser, pptr);
 } finally {
   if (pptr) await browser.disconnect();
   else await browser.close();

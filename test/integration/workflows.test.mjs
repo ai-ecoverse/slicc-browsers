@@ -94,6 +94,8 @@ test('stock receipts require both complete case sets from this run and these eng
     'playwright-permissions',
     'puppeteer-permissions',
     'page-geometry',
+    'playwright-context-cookies',
+    'puppeteer-context-cookies',
   ];
   const suite = 'TestStockLinkContract',
     Package = 'github.com/ai-ecoverse/slicc-cli/test/integration';
@@ -105,7 +107,7 @@ test('stock receipts require both complete case sets from this run and these eng
   const ok = await verifyStockResults(lines(leaf));
   for (const arr of [
     [],
-    leaf.slice(1),
+    ...leaf.map((_, i) => leaf.filter((__, j) => j !== i)),
     [...leaf, leaf[0]],
     ...['fail', 'skip'].map((Action) => [{ ...leaf[0], Action }, ...leaf.slice(1)]),
   ])

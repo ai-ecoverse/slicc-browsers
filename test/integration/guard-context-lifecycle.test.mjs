@@ -208,6 +208,27 @@ test('implicit ordinary pages and disposal use the actual subject of each leg', 
     );
   }
   assert.equal(row.evidence.guarded.contextLifecycle.roles.seed.disposed, 1);
+  assert.equal(row.observations.control.emptyForwarded, true);
+  assert.equal(row.observations.guarded.emptyForwarded, false);
+  assert.ok(trace.filter((c) => c.m === 'Target.getBrowserContexts').every((c) => c.role === 'R'));
+  assert.ok(trace.some((c) => c.m === 'Target.getBrowserContexts' && c.token === creates[0].token));
+});
+
+test('a raw subject negative twin fails on the measured ordinary forward, not on provisioning', async () => {
+  const { execute, trace } = setup([ua], { leak: true });
+  const {
+    results: [row],
+  } = await execute();
+  assert.deepEqual(triple(row), ['pass', 'fail', 'pass'], JSON.stringify(row));
+  assert.equal(row.observations.control.emptyForwarded, true);
+  assert.equal(row.observations.guarded.emptyForwarded, true);
+  assert.deepEqual(row.errors, []);
+  assert.deepEqual(
+    trace.filter((c) => c.m === 'Emulation.setUserAgentOverride').map((c) => c.role),
+    ['R', 'S']
+  );
+  for (const side of ['control', 'guarded'])
+    assert.equal(row.evidence[side].contextLifecycle.roles.seed.disposed, 1);
 });
 for (const fault of ['noInventory', 'opaque', 'preexisting', 'empty'])
   test(`unproved context is never adopted: ${fault}`, async () => {
@@ -245,6 +266,11 @@ for (const [key, value] of [
     const { results } = await execute();
     assert.match(results[2].why, /quarantined/);
     assert.deepEqual(triple(results[1]), ['pass', 'pass', 'pass']);
+    assert.equal(
+      results[0].evidence.control.contextLifecycle.firstUnverified,
+      'seed context: allocation unconfirmed'
+    );
+    assert.match(results[2].why, /seed context: allocation unconfirmed/);
     assert.equal(
       trace.filter((c) => c.g.startsWith(a.id) && c.m === 'Target.createBrowserContext').length,
       1
@@ -305,6 +331,10 @@ test('a timed-out exclusive allocation does not health-probe the retiring browse
     results: [row],
   } = await execute();
   assert.match(row.why, /row timed out/);
+  assert.equal(
+    row.inFlight.contextLifecycle.firstUnverified,
+    'seed context: allocation unresolved at row timeout'
+  );
   assert.ok(!trace.some((c) => c.m === 'Browser.getVersion'));
 });
 

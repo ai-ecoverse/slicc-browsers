@@ -109,6 +109,22 @@ for (const mode of ['refuse', 'swallow'])
       assert.equal(row.control, 'pass', JSON.stringify(row));
       assert.equal(row.guarded, 'fail', JSON.stringify(row));
       assert.ok(!row.inFlight, JSON.stringify(row));
+      const expected = vectors.find((v) => v.id === row.id).expected;
+      assert.ok(
+        Object.entries(row.observations.guarded).some(
+          ([name, value]) =>
+            typeof expected[name] === 'boolean' &&
+            typeof value === 'boolean' &&
+            value !== expected[name]
+        ),
+        JSON.stringify(row)
+      );
+      for (const side of ['control', 'guarded'])
+        assert.equal(
+          row.evidence[side].contextLifecycle.roles.seed.disposed,
+          1,
+          JSON.stringify(row)
+        );
     }
     const summary = execution.summary({ guard: mode });
     assert.equal(summary.pass, false);

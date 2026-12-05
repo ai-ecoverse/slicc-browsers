@@ -92,6 +92,7 @@ export class ContextLifecycle {
           contextLifecycle: {
             roles: this.counts,
             possibleOrphan: this.possibleOrphan,
+            ...(this.possibleOrphan ? { firstUnverified: this.generation.firstUnverified } : {}),
             ...(this.retirement ? { browserTeardown: this.retirement } : {}),
           },
         }
@@ -100,15 +101,16 @@ export class ContextLifecycle {
 
   unavailable(role, reason, orphan = false) {
     this.count(role).unavailable++;
-    if (orphan) this.quarantine();
+    if (orphan) this.quarantine(`${role} context: ${reason}`);
     this.missing = new ContextPremise(`${role} context: ${reason}`);
     this.report(this.missing.message);
     throw this.missing;
   }
 
-  quarantine() {
+  quarantine(reason) {
     this.possibleOrphan = true;
-    this.generation.blocked = 'browser generation quarantined after unverified context lifecycle';
+    this.generation.firstUnverified ??= reason;
+    this.generation.blocked ??= `browser generation quarantined: ${reason}`;
   }
 
   async inventory() {
@@ -122,14 +124,13 @@ export class ContextLifecycle {
   }
 
   abandon() {
-    if (
-      this.creating ||
-      this.active.size ||
-      this.disposing ||
-      this.verifying ||
-      this.generation?.exclusive
-    )
-      this.quarantine();
+    const pending = this.creating ?? this.verifying;
+    if (pending) this.quarantine(`${pending} context: allocation unresolved at row timeout`);
+    else if (this.disposing)
+      this.quarantine(`${this.disposing} context: disposal unresolved at row timeout`);
+    else if (this.active.size) this.quarantine('row timeout with owned context still active');
+    else if (this.generation?.exclusive)
+      this.quarantine('row timeout with exclusive browser still active');
   }
 
   current(owner) {
@@ -164,21 +165,21 @@ export class ContextLifecycle {
     const prior = await this.inventory();
     if (!prior) this.unavailable(role, 'pre-allocation inventory unavailable');
     if (!this.current(owner)) this.unavailable(role, 'generation unavailable');
-    this.creating = true;
+    this.creating = role;
     const out = await this.bounded(
       Promise.resolve().then(() => send(owner, 'Target.createBrowserContext', params, session))
     );
-    this.creating = false;
+    this.creating = undefined;
     const key = out.result?.browserContextId;
-    this.verifying = true;
+    this.verifying = role;
     const after = await this.inventory();
-    this.verifying = false;
+    this.verifying = undefined;
     if (!out.ok) {
       if (!Number.isInteger(out.error?.code))
         this.unavailable(role, 'allocation unconfirmed', true);
       if (!after || [...after].some((other) => !prior.has(other))) {
         this.count(role).unverified++;
-        this.quarantine();
+        this.quarantine(`${role} context: error reply with unverified backend allocation`);
         this.report(`${role} context: error reply with unverified backend allocation`);
       }
       return out;
@@ -226,14 +227,14 @@ export class ContextLifecycle {
       throw new ContextPremise('context disposal has no current owner receipt');
     }
     this.consume(lease);
-    this.disposing = true;
+    this.disposing = lease.role;
     const out = await attempt();
     const after = out.ok && (await this.inventory());
-    this.disposing = false;
+    this.disposing = undefined;
     if (after && !after.has(key)) this.count(lease.role).disposed++;
     else {
       this.count(lease.role).unverified++;
-      this.quarantine();
+      this.quarantine(`${lease.role} context: disposal unverified`);
       this.report(`${lease.role} context: disposal unverified`);
     }
     return out;
@@ -242,7 +243,7 @@ export class ContextLifecycle {
   async finish(closedOwner, retire) {
     this.finished = true;
     if (this.creating || this.verifying) {
-      this.quarantine();
+      this.quarantine('context allocation unresolved at leg end');
       this.report('context allocation unresolved at leg end');
     }
     const orphaned = [];
@@ -269,7 +270,7 @@ export class ContextLifecycle {
       if (this.retirement === 'confirmed') this.count(lease.role).retired++;
       else {
         this.count(lease.role).unverified++;
-        this.quarantine();
+        this.quarantine(`${lease.role} context: owner unavailable for cleanup`);
         this.report(`${lease.role} context: owner unavailable for cleanup`);
       }
     }

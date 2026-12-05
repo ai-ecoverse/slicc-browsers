@@ -4061,8 +4061,10 @@ function reportSlot(row, opts, alive) {
   return row;
 }
 
-function abandonContexts(flight, generation, health) {
+function abandonContexts(flight, generation, health, stuck) {
   flight.resources?.abandon();
+  const first = generation?.firstUnverified;
+  if (first) stuck.contextLifecycle = { possibleOrphan: true, firstUnverified: first };
   if (generation?.exclusive) health.observers.delete(generation.instance);
 }
 
@@ -4143,7 +4145,7 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
   flight.abandoned = Boolean(stuck);
-  if (stuck) abandonContexts(flight, clients.generation, health);
+  if (stuck) abandonContexts(flight, clients.generation, health, stuck);
   for (const entry of flights) if (entry.flight === flight) flights.delete(entry);
   await checkBrowsers(health, job.vector.id, rowTimeoutMs);
   await slotCleanup(() => closeAll(renewed), health.alive);

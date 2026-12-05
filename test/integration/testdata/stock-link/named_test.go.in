@@ -1,0 +1,43 @@
+package cdp
+
+import "testing"
+
+func TestStockBrowserDestinationFacts(t *testing.T) {
+	root := &target{id: "root", typ: "browser"}
+	sibling := &target{id: "sibling", typ: "browser"}
+	owner := &stockBrowserOwner{backend: "backend", birth: "birth", id: root.id, record: root}
+	g := &guard{stockOwner: owner, targets: map[string]*target{root.id: root, sibling.id: sibling}}
+	attempt := func(dest string, browser bool, want string) {
+		t.Helper()
+		c := &command{params: map[string]any{"targetId": dest, "flatten": true}}
+		addr := map[string]any{"connectionId": "connection", "revision": "revision", "generation": 1}
+		if browser {
+			addr["browserRoute"] = map[string]any{}
+		}
+		if got := g.stockNamedFacts(c, addr); got != want {
+			t.Fatalf("decision %q, want %q", got, want)
+		}
+		if (addr["browserTarget"] != nil) != (want == "") {
+			t.Fatal("unexpected destination evidence")
+		}
+	}
+	attempt(root.id, true, "")
+	attempt(sibling.id, true, "stock fixture: named browser is not the verified connection root")
+	attempt(root.id, false, "stock fixture: named browser caller has no browser route")
+	g.targets[root.id] = &target{id: root.id, typ: "browser"}
+	attempt(root.id, true, "stock fixture: named browser record replaced")
+	g.targets[root.id] = root
+	root.typ = "page"
+	attempt(root.id, true, "stock fixture: named browser type changed")
+	root.typ = "browser"
+	root.gone = true
+	attempt(root.id, true, "stock fixture: named target retired")
+	root.gone = false
+	root.protected = true
+	attempt(root.id, true, "stock fixture: named target protected")
+	root.protected = false
+	attempt("", true, "stock fixture: named target missing")
+	attempt("unknown", true, "stock fixture: named target absent from registry")
+	g.stockOwner = nil
+	attempt(root.id, true, "stock fixture: browser owner invalidated")
+}

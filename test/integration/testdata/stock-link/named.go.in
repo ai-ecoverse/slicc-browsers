@@ -29,7 +29,7 @@ func (rl *relay) stockIdentifyBrowser(ctx context.Context) error {
 	if os.Getenv("STOCK_NAMED") != "1" {
 		return nil
 	}
-	res, err := rl.syncCall(ctx, rl.g.relaySession, "Target.getTargetInfo", map[string]any{})
+	res, err := rl.syncCall(ctx, "", "Target.getTargetInfo", map[string]any{})
 	if err != nil {
 		return err
 	}
@@ -43,8 +43,19 @@ func (rl *relay) stockIdentifyBrowser(ctx context.Context) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	t := g.targets[reply.Info.TargetID]
-	if reply.Info.Type != "browser" || t == nil || t.typ != "browser" || t.gone || t.protected {
-		return fmt.Errorf("stock fixture: no verified browser identity")
+	switch {
+	case reply.Info.Type != "browser":
+		return fmt.Errorf("stock fixture: root metadata is not browser type")
+	case reply.Info.TargetID == "":
+		return fmt.Errorf("stock fixture: root metadata has no target")
+	case t == nil:
+		return fmt.Errorf("stock fixture: root missing from registry")
+	case t.typ != "browser":
+		return fmt.Errorf("stock fixture: root registry type mismatch")
+	case t.gone:
+		return fmt.Errorf("stock fixture: root registry record retired")
+	case t.protected:
+		return fmt.Errorf("stock fixture: root registry record protected")
 	}
 	g.stockOwner = &stockBrowserOwner{id: t.id, record: t, backend: stockIdentity(), birth: stockIdentity(), pending: map[callKey]bool{}}
 	return nil
@@ -54,8 +65,17 @@ func (g *guard) stockNamedFacts(c *command, addr map[string]any) string {
 	o := g.stockOwner
 	id := c.str("targetId")
 	t := g.targets[id]
-	if o == nil || id == "" || t == nil || t.gone || t.protected {
-		return "stock fixture: no current target"
+	switch {
+	case o == nil:
+		return "stock fixture: browser owner invalidated"
+	case id == "":
+		return "stock fixture: named target missing"
+	case t == nil:
+		return "stock fixture: named target absent from registry"
+	case t.gone:
+		return "stock fixture: named target retired"
+	case t.protected:
+		return "stock fixture: named target protected"
 	}
 	r := map[string]any{"connectionId": addr["connectionId"], "revision": addr["revision"], "generation": addr["generation"], "targetId": t.id, "type": t.typ}
 	if c.session != "" {
@@ -67,8 +87,15 @@ func (g *guard) stockNamedFacts(c *command, addr map[string]any) string {
 		return ""
 	}
 	route, ok := addr["browserRoute"].(map[string]any)
-	if !ok || t != o.record || o.id != t.id || t.typ != "browser" {
-		return "stock fixture: inconsistent browser identity"
+	switch {
+	case !ok:
+		return "stock fixture: named browser caller has no browser route"
+	case o.id != t.id:
+		return "stock fixture: named browser is not the verified connection root"
+	case t != o.record:
+		return "stock fixture: named browser record replaced"
+	case t.typ != "browser":
+		return "stock fixture: named browser type changed"
 	}
 	route["identity"] = map[string]any{"backendId": o.backend, "targetId": o.id, "incarnation": o.birth}
 	r["backendId"] = o.backend

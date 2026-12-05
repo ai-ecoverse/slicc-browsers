@@ -13,6 +13,7 @@ const cdp = 'internal/caps/cdp/';
 for (const [source, dest] of [
   ['decisions.go.in', cdp + 'stock_contract.go'],
   ['named.go.in', cdp + 'stock_named.go'],
+  ['named_test.go.in', cdp + 'stock_named_test.go'],
   ['named.mjs', 'test/integration/testdata/named.mjs'],
   ['contract_test.go.in', 'test/integration/stock_contract_test.go'],
   ['client.mjs', 'test/integration/testdata/stock-download-controls.mjs'],

@@ -452,11 +452,23 @@ export function rootTrace() {
     placed,
     routeAudit,
     step: (leg, name, state) => {
+      const stage = legs[leg];
       if (
-        Object.hasOwn(legs[leg].operations, name) &&
-        ['started', 'observed', 'mismatch', 'incomplete'].includes(state)
+        !Object.hasOwn(stage.operations, name) ||
+        !['started', 'observed', 'mismatch', 'incomplete'].includes(state)
       )
-        legs[leg].operations[name] = state;
+        return;
+      const selected =
+        stage.selection.includes('published-page-selected') ||
+        stage.selection.includes('page-acquired');
+      if (
+        state === 'observed' &&
+        (stage.factory !== 'connected' || !selected || stage.operations[name] !== 'started')
+      ) {
+        stage.operations[name] = 'not-run';
+        return;
+      }
+      stage.operations[name] = state;
     },
     audit,
     preflight,

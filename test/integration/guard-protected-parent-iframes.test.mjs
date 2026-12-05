@@ -448,13 +448,22 @@ for (const workerRules of [false, true])
         };
         const row = structuredClone(set.vectors.find((v) => v.id === 'C8.failed-child.' + mode));
         if (scenario === 'blank') row.setup = [{ page: 'tab', url: '{ordinary}/blank' }];
-        const factory = async ({ leg, client: connection, targetId, fixturePage }) => {
+        const open = async ({ leg, client: connection, targetId, fixturePage, rootSelection }) => {
           factories.push(leg);
           assert.ok(await fixturePage.verify());
           const { sessionId } = await connection.send('Target.attachToTarget', {
             targetId,
             flatten: true,
           });
+          assert.equal(
+            (await connection.send('Target.getTargetInfo', {}, sessionId)).targetInfo.targetId,
+            targetId
+          );
+          assert.equal(
+            (await connection.send('Page.getFrameTree', {}, sessionId)).frameTree.frame.loaderId,
+            fixturePage.loaderId
+          );
+          rootSelection(mode === 'stock-playwright' ? 'published-page-selected' : 'page-acquired');
           const evalOnPage = async (expression) =>
             (
               await connection.send(
@@ -514,8 +523,10 @@ for (const workerRules of [false, true])
                   return { ...req, originRead: 'failed' };
                 },
                 stockUploadFile: 'stock-upload.txt',
-                connectPlaywright: factory,
-                connectPuppeteer: factory,
+                connectPlaywright: (args) =>
+                  trace.stock(args, args.leg === 'control' ? b.unguarded : b.client, open),
+                connectPuppeteer: (args) =>
+                  trace.stock(args, args.leg === 'control' ? b.unguarded : b.client, open),
               },
               targets: {
                 ordinary,
@@ -535,6 +546,10 @@ for (const workerRules of [false, true])
           );
           const report = rootStageReport(mode, row, result, trace);
           assert.equal(report.setup, scenario === 'blank' ? 'tab' : 'ordinary-fixture');
+          assert.equal(
+            report.stages.guarded.factory,
+            scenario === 'normal' && mode !== 'properties' ? 'connected' : 'not-entered'
+          );
           assert.equal(
             report.stages.guarded.preflight,
             scenario === 'normal' ? 'matched' : 'not-run'

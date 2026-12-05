@@ -925,6 +925,33 @@ for (const mode of ['stock-playwright', 'stock-puppeteer'])
     assert.equal(t.snapshot().guarded.preflight, 'wrong-marker');
   });
 
+test('operation markers alone do not witness stock factory entry or selection', async () => {
+  const t = rootTrace(),
+    client = { events: [], send: async () => ({}) };
+  const mark = () => {
+    t.step('guarded', 'upload', 'started');
+    t.step('guarded', 'upload', 'observed');
+  };
+  mark();
+  assert.equal(t.snapshot().guarded.operations.upload, 'not-run');
+  await t.stock({ client, leg: 'guarded', targetId: 'target' }, client, async () => ({ page: {} }));
+  mark();
+  assert.equal(t.snapshot().guarded.factory, 'connected');
+  assert.equal(t.snapshot().guarded.operations.upload, 'not-run');
+  await t.stock(
+    { client, leg: 'guarded', targetId: 'target' },
+    client,
+    async ({ rootSelection }) => {
+      rootSelection('page-acquired');
+      return { page: {} };
+    }
+  );
+  t.step('guarded', 'upload', 'observed');
+  assert.equal(t.snapshot().guarded.operations.upload, 'not-run');
+  mark();
+  assert.equal(t.snapshot().guarded.operations.upload, 'observed');
+});
+
 test('stock stage evidence distinguishes creation, public event, transport and use of a current ordinary context', async () => {
   for (const phase of ['backend', 'published', 'offered', 'destroyed', 'used']) {
     const trace = rootTrace(),

@@ -72,29 +72,25 @@ test('auth refusal patterns are declared and malformed observation patterns fail
   const root = new URL('../../', import.meta.url);
   const directory = await mkdtemp(join(tmpdir(), 'guard-validation-'));
   try {
-    await cp(new URL('scripts/', root), join(directory, 'scripts'), { recursive: true });
-    for (const name of [
-      'schema',
-      'corpus',
-      'node_modules',
-      'catalog.json',
-      'corpus.json',
-      'protected.json',
-      'engine-vectors.json',
-      'debugger-stage1.json',
-      'protected.mjs',
-      'seven.mjs',
-      'extension-frames-rules.mjs',
-      'extension-frame.mjs',
-    ])
-      await symlink(new URL(name, root).pathname, join(directory, name));
+    const { files } = JSON.parse(await readFile(new URL('package.json', root), 'utf8'));
+    for (const name of ['scripts', 'corpus', ...files])
+      await cp(new URL(name, root), join(directory, name), { recursive: true });
+    await symlink(new URL('node_modules', root).pathname, join(directory, 'node_modules'));
+    const vectorPath = join(directory, 'guard-vectors.json');
+    const runValidator = () =>
+      promisify(execFile)(process.execPath, [join(directory, 'scripts/validate.mjs')]);
+    assert.match((await runValidator()).stdout, /^validate: PASS catalog[.]json/m);
     const malformed = structuredClone(vectors);
     malformed.vectors.find((v) => v.id === auth.id).observe.refused.check.refusal.match = '[';
-    await writeFile(join(directory, 'guard-vectors.json'), JSON.stringify(malformed));
-    await assert.rejects(
-      promisify(execFile)(process.execPath, [join(directory, 'scripts/validate.mjs')]),
-      (error) => error.stderr.includes('C5.auth: observation refusal.match does not compile')
-    );
+    await writeFile(vectorPath, JSON.stringify(malformed));
+    await assert.rejects(runValidator(), (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(
+        error.stderr.trim(),
+        'guard-vectors.json: C5.auth: observation refusal.match does not compile'
+      );
+      return true;
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { validateOrdinaryFixture } from '../../failed-child.mjs';
+import { validateOrdinaryFixture } from '../../ordinary-fixture-rules.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const node = (...args) => spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });

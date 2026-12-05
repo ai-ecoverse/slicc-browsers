@@ -133,6 +133,17 @@ function errorKind(e) {
   if (/timed out|timeout/i.test(m)) return 'timeout';
   return e?.cdp?.code === -32601 ? 'unsupported' : 'error';
 }
+export function rootStageReport(mode, vector, row, trace) {
+  return {
+    mode,
+    control: row.control,
+    live: row.live,
+    guarded: row.guarded,
+    setup: vector.setup[0].page,
+    setupStages: (row.notes ?? []).filter((note) => note.includes('ordinary-fixture setup:')),
+    stages: trace.snapshot(),
+  };
+}
 export function rootTrace() {
   const legs = { control: fresh(), guarded: fresh() },
     placements = new Map(),

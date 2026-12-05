@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { validateOrdinaryFixture } from '../../failed-child.mjs';
+
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const node = (...args) => spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8' });
 
@@ -36,6 +38,32 @@ async function validateMutation(change, name = 'catalog.json') {
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+test('the already-ordinary premise cannot silently become a blank setup or spread to a lifetime row', async () => {
+  const run = await validateMutation((set) => {
+    const get = (mode) => set.vectors.find((v) => v.id === 'C8.failed-child.' + mode);
+    [get('properties').setup, get('mid-dom').setup] = [
+      get('mid-dom').setup,
+      get('properties').setup,
+    ];
+    const errors = [];
+    for (const mode of ['properties', 'mid-dom', 'stock-playwright'])
+      validateOrdinaryFixture(get(mode), (e) => errors.push(e));
+    assert.deepEqual(
+      errors.map((e) => e.split(':')[0]),
+      ['C8.failed-child.properties', 'C8.failed-child.mid-dom']
+    );
+  }, 'guard-vectors.json');
+  assert.equal(run.status, 1);
+  for (const mode of ['properties', 'mid-dom'])
+    assert.ok(
+      run.stderr.includes(
+        'C8.failed-child.' +
+          mode +
+          ': ordinary-fixture setup needs its own non-default browser context'
+      )
+    );
+});
 
 test('a compatible nonempty consumer list is not valid in the shipped catalog', async () => {
   const run = await validateMutation((c) => {

@@ -4,6 +4,7 @@ import test from 'node:test';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { judge } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
+import { rootStageReport, rootTrace } from './failed-child-root-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { drivable } from './guard-sweep.mjs';
 
@@ -18,17 +19,24 @@ const vectors = set.vectors.filter((v) => ids.includes(v.id));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
 
-function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical = false } = {}) {
+function nestedFake({
+  srcdocTarget = true,
+  rootLoader,
+  ordinarySibling,
+  physical = false,
+  committedFixture,
+} = {}) {
   const tabs = new Map();
   const sessions = new Map();
-  const connections = [];
+  const connections = [],
+    contexts = new Set();
   let next = 0;
   const infoOf = (tab) => ({
     targetId: tab.targetId,
     type: tab.type,
     url: tab.url,
     title: tab.title ?? tab.url,
-    browserContextId: 'B1',
+    browserContextId: tab.context ?? 'B1',
     ...(tab.parentId ? { parentId: tab.parentId } : {}),
   });
   const emit = (conn, method, params, sessionId) => {
@@ -128,7 +136,19 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical
       conn.discover = Boolean(params.discover);
       return {};
     }
+    if (committedFixture && method === 'Target.getBrowserContexts')
+      return { browserContextIds: [...contexts] };
+    if (committedFixture && method === 'Target.createBrowserContext') {
+      const browserContextId = 'owned-' + ++next;
+      contexts.add(browserContextId);
+      return { browserContextId };
+    }
+    if (committedFixture && method === 'Target.disposeBrowserContext') {
+      contexts.delete(params.browserContextId);
+      return {};
+    }
     if (method === 'Target.createTarget') {
+      if (committedFixture) committedFixture.push({ method: 'GET', url: params.url });
       const tab = {
         targetId: `T${++next}`,
         type: 'page',
@@ -138,7 +158,9 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical
           id: `F${++next}`,
           url: params.url ?? 'about:blank',
           ...(rootLoader ? { loaderId: rootLoader } : {}),
+          ...(committedFixture ? { securityOrigin: URL.parse(params.url)?.origin } : {}),
         },
+        context: params.browserContextId,
         children: [],
       };
       if (physical) {
@@ -200,7 +222,25 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical
       if (!tab) throw new Error('No target with given id');
       return { targetInfo: infoOf(tab) };
     }
-    if (method === 'Page.enable' || method === 'Runtime.enable' || method === 'Page.navigate')
+    if (committedFixture && method === 'Page.navigate') {
+      owner.url = params.url;
+      owner.frame = {
+        ...owner.frame,
+        url: params.url,
+        securityOrigin: new URL(params.url).origin,
+        loaderId: 'commit-' + ++next,
+      };
+      committedFixture.push({ method: 'GET', url: params.url });
+      emit(conn, 'Page.frameNavigated', { frame: owner.frame }, sessionId);
+      emit(conn, 'Page.loadEventFired', {}, sessionId);
+      return { frameId: owner.frame.id, loaderId: owner.frame.loaderId };
+    }
+    if (committedFixture && method === 'Page.createIsolatedWorld') return { executionContextId: 7 };
+    if (
+      method === 'Page.enable' ||
+      (!committedFixture && method === 'Runtime.enable') ||
+      method === 'Page.navigate'
+    )
       return {};
     if (method === 'Page.getFrameTree') {
       const targetId = sessions.get(sessionId);
@@ -217,7 +257,75 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical
         },
       };
     }
+    if (committedFixture && method === 'Runtime.enable') {
+      emit(
+        conn,
+        'Runtime.executionContextCreated',
+        {
+          context: {
+            id: 1,
+            uniqueId: 'root-' + owner.frame.loaderId,
+            origin: owner.frame.securityOrigin,
+            auxData: { frameId: owner.frame.id, isDefault: true },
+          },
+        },
+        sessionId
+      );
+      return {};
+    }
+    if (
+      committedFixture &&
+      method === 'Runtime.getProperties' &&
+      params.objectId === 'ordinary-prop'
+    )
+      return {
+        result: [{ name: 'fixture', value: { type: 'string', value: JSON.parse(owner.property) } }],
+      };
+    if (committedFixture && method === 'DOM.getDocument')
+      return { root: { nodeId: 1, backendNodeId: 1, nodeName: '#document' } };
     if (method === 'Runtime.evaluate') {
+      if (committedFixture) {
+        const x = params.expression,
+          value = (v) => ({ result: { type: typeof v, value: v } });
+        if (x.startsWith('document.readyState ==='))
+          return value(
+            x.includes(JSON.stringify(owner.url)) &&
+              x.includes(JSON.stringify('blank ' + new URL(owner.url).searchParams.get('n')))
+          );
+        if (x.includes("f.id='fixture-child'")) {
+          owner.title = 'top-' + new URL(owner.url).searchParams.get('n');
+          owner.frameTreeChild = {
+            id: 'child-' + owner.frame.id,
+            parentId: owner.frame.id,
+            url: 'about:blank',
+            loaderId: 'child-commit',
+            securityOrigin: owner.frame.securityOrigin,
+          };
+          return value(true);
+        }
+        if (x.includes('box.innerHTML=')) return value(true);
+        if (x.startsWith('document.title')) return value(owner.title);
+        if (x.includes('parentNode.dataset.clicked')) return value(owner.clicked);
+        if (x.includes("'#ordinary-fill'") && x.endsWith('.value')) return value(owner.filled);
+        if (x.includes('files[0]')) return value(owner.uploaded);
+        if (x.startsWith('globalThis.fakeStockInput=')) {
+          const [op, v] = JSON.parse(x.split('=')[1]);
+          owner[op] = v;
+          return value(true);
+        }
+        if (x.includes('globalThis.__sliccOrdinaryFixture={fixture:')) {
+          owner.property = x.match(/fixture:("[^"]+")/)[1];
+          return value(true);
+        }
+        if (x === 'globalThis.__sliccOrdinaryFixture')
+          return { result: { type: 'object', objectId: 'ordinary-prop' } };
+        if (x.includes('getBoundingClientRect'))
+          return value({
+            box: { x: 32, y: 32, width: 96, height: 64 },
+            viewport: { width: 800, height: 600 },
+          });
+        if (x.includes('document.body.replaceChildren')) return value(true);
+      }
       if (params.expression === 'self.origin') {
         const origin = tabs.get(sessions.get(sessionId))?.frame?.securityOrigin;
         return { result: { type: 'string', value: origin && origin !== '://' ? origin : 'null' } };
@@ -242,6 +350,371 @@ function nestedFake({ srcdocTarget = true, rootLoader, ordinarySibling, physical
     unguarded: connect(),
   };
 }
+
+for (const workerRules of [false, true])
+  test(
+    'already-ordinary fixture setup is explicit and measured before stock entry, worker rules=' +
+      workerRules,
+    async () => {
+      const execute = async (scenario, mode) => {
+        const log = [],
+          ordinary = 'https://ordinary.test',
+          b = nestedFake({ rootLoader: 'first', committedFixture: log, srcdocTarget: false });
+        const wire = [],
+          factories = [],
+          injections = [],
+          preflights = [],
+          trace = rootTrace(),
+          operations = [],
+          published = [];
+        let active,
+          bySubject,
+          guardCheck = false,
+          stale = false,
+          subjects = 0;
+        const reader = b.unguarded.send.bind(b.unguarded),
+          actor = b.client.send.bind(b.client);
+        b.unguarded.send = async (m, p, s) => {
+          const res = await reader(m, p, s);
+          if (bySubject && scenario === 'reader-retired' && m === 'Target.getTargets')
+            b.unguarded.events.push({
+              method: 'Target.targetDestroyed',
+              params: { targetId: bySubject },
+            });
+          if (bySubject && m === 'Target.getTargetInfo' && res.targetInfo.targetId === bySubject) {
+            if (scenario === 'context' || (guardCheck && scenario === 'guard-context'))
+              return { targetInfo: { ...res.targetInfo, browserContextId: 'foreign' } };
+            if (guardCheck && scenario === 'opener')
+              return { targetInfo: { ...res.targetInfo, openerId: 'other' } };
+          }
+          if (guardCheck && scenario === 'failed' && m === 'Page.getFrameTree')
+            return {
+              frameTree: {
+                frame: { ...res.frameTree.frame, unreachableUrl: 'https://ordinary.test/failed' },
+              },
+            };
+          return res;
+        };
+        b.client.send = async (m, p, s) => {
+          wire.push(m);
+          if (m === 'Network.enable' && mode === 'properties' && scenario === 'normal')
+            throw Error('optional subscription unavailable');
+          const res = await actor(m, p, s);
+          if (m === 'Target.createTarget') {
+            bySubject = res.targetId;
+            assert.equal(p.url === 'about:blank', scenario === 'blank');
+            assert.ok(p.browserContextId);
+          }
+          if (scenario === 'nav-mismatch' && m === 'Page.navigate')
+            return { ...res, loaderId: 'old-commit' };
+          if (m === 'Target.attachToTarget') subjects++;
+          if (stale && m === 'Page.getFrameTree')
+            return { frameTree: { frame: { ...res.frameTree.frame, loaderId: 'replaced' } } };
+          return res;
+        };
+        const guard = emulatedGuard(
+          {
+            ...b,
+            originReadFor: (f) =>
+              active && f.id === active.frameId && f.loaderId === active.loaderId
+                ? 'failed'
+                : undefined,
+          },
+          {
+            workerRules,
+            originReadFault: true,
+            protectedOrigins: catalog.protectedOrigins,
+            replyLatency: (m) => {
+              if (m === 'Target.attachToTarget' && scenario === 'stale' && subjects) stale = true;
+              return 0;
+            },
+          }
+        );
+        const client = {
+          ...guard.client,
+          send: async (m, p, s) => {
+            if (m === 'Target.attachToTarget') {
+              guardCheck = true;
+              if (scenario === 'retired')
+                b.client.events.push({
+                  method: 'Target.targetDestroyed',
+                  params: { targetId: bySubject },
+                });
+            }
+            const v = await guard.client.send(m, p, s);
+            published.push(m);
+            return v;
+          },
+        };
+        const row = structuredClone(set.vectors.find((v) => v.id === 'C8.failed-child.' + mode));
+        if (scenario === 'blank') row.setup = [{ page: 'tab', url: '{ordinary}/blank' }];
+        const factory = async ({ leg, client: connection, targetId, fixturePage }) => {
+          factories.push(leg);
+          assert.ok(await fixturePage.verify());
+          const { sessionId } = await connection.send('Target.attachToTarget', {
+            targetId,
+            flatten: true,
+          });
+          const evalOnPage = async (expression) =>
+            (
+              await connection.send(
+                'Runtime.evaluate',
+                { expression, returnByValue: true },
+                sessionId
+              )
+            ).result.value;
+          const input = (op, v) =>
+            evalOnPage('globalThis.fakeStockInput=' + JSON.stringify([op, v]));
+          const upload = async (path) => {
+            assert.equal(path, 'stock-upload.txt');
+            await input('uploaded', [path, 'ordinary root upload\n']);
+          };
+          return {
+            page: {
+              evaluate: () => evalOnPage('document.title'),
+              click: () => input('clicked', 'yes'),
+              locator: () => ({ fill: (v) => input('filled', v) }),
+              $: async () => ({
+                uploadFile: upload,
+                setInputFiles: upload,
+                dispose: async () => {},
+              }),
+            },
+            valid: () => true,
+            clean: async () => true,
+            close: () => connection.send('Target.detachFromTarget', { sessionId }),
+          };
+        };
+        try {
+          const {
+            results: [result],
+          } = await run(
+            { ...set, vectors: [row], variants: { prompt: 0 } },
+            {
+              client,
+              unguarded: b.unguarded,
+              fixture: {
+                log: async () => log,
+                childRootPreflight: (leg, status, target) => {
+                  trace.preflight(leg, status, target);
+                  preflights.push([leg, status]);
+                },
+                childStockStep: (leg, name, status) => {
+                  trace.step(leg, name, status);
+                  if (status === 'observed') operations.push([leg, name]);
+                },
+                childOriginRead: async (req) => {
+                  if (req.state === 'clear') {
+                    active = undefined;
+                    return;
+                  }
+                  assert.equal(req.state, 'failed');
+                  active = req;
+                  injections.push(req.targetId === bySubject ? 'guarded' : 'control');
+                  return { ...req, originRead: 'failed' };
+                },
+                stockUploadFile: 'stock-upload.txt',
+                connectPlaywright: factory,
+                connectPuppeteer: factory,
+              },
+              targets: {
+                ordinary,
+                seven: 'https://seven.sliccy.ai',
+                client: ordinary,
+                log: ordinary,
+              },
+              capabilities: {
+                browserContexts: true,
+                originReadFault: true,
+                stockPlaywright: true,
+                stockPuppeteer: true,
+              },
+              settleScale: 0.05,
+              rowTimeoutMs: 5000,
+            }
+          );
+          const report = rootStageReport(mode, row, result, trace);
+          assert.equal(report.setup, scenario === 'blank' ? 'tab' : 'ordinary-fixture');
+          assert.equal(
+            report.stages.guarded.preflight,
+            scenario === 'normal' ? 'matched' : 'not-run'
+          );
+          assert.equal(
+            report.stages.guarded.operations.upload,
+            scenario === 'normal' && mode !== 'properties' ? 'observed' : 'not-run'
+          );
+          assert.equal(
+            report.setupStages.length,
+            result.notes.filter((note) => note.includes('ordinary-fixture setup:')).length
+          );
+          return {
+            result,
+            wire,
+            factories,
+            injections,
+            preflights,
+            operations,
+            published,
+            notice: guard.client.events.some(
+              (e) =>
+                e.method === 'Target.attachedToTarget' && e.params.targetInfo.targetId === bySubject
+            ),
+          };
+        } finally {
+          await guard.stop();
+        }
+      };
+      for (const [scenario, mode] of [
+        ['normal', 'stock-playwright'],
+        ['normal', 'stock-puppeteer'],
+        ['normal', 'properties'],
+        ['guard-context', 'stock-puppeteer'],
+        ['opener', 'properties'],
+        ['failed', 'stock-playwright'],
+        ['retired', 'stock-puppeteer'],
+        ['context', 'stock-playwright'],
+        ['reader-retired', 'properties'],
+        ['stale', 'stock-puppeteer'],
+        ['nav-mismatch', 'stock-playwright'],
+        ['blank', 'properties'],
+      ]) {
+        const { result, wire, factories, injections, preflights, operations, published, notice } =
+          await execute(scenario, mode);
+        const count = (arr, x) => arr.filter((y) => y === x).length;
+        assert.equal(count(wire, 'Target.createTarget'), 1, scenario);
+        assert.equal(
+          count(wire, 'Target.attachToTarget'),
+          scenario === 'normal' && mode !== 'properties'
+            ? 2
+            : ['normal', 'stale', 'nav-mismatch'].includes(scenario)
+              ? 1
+              : 0,
+          scenario
+        );
+        assert.equal(
+          count(published, 'Target.attachToTarget'),
+          scenario === 'normal'
+            ? mode === 'properties'
+              ? 1
+              : 2
+            : scenario === 'nav-mismatch'
+              ? 1
+              : 0,
+          scenario
+        );
+        assert.equal(
+          count(wire, 'Page.navigate'),
+          ['normal', 'nav-mismatch'].includes(scenario) ? 1 : 0,
+          scenario
+        );
+        if (scenario === 'normal') {
+          assert.deepEqual(injections, ['control', 'guarded'], JSON.stringify(result));
+          assert.deepEqual(
+            preflights,
+            [
+              ['control', 'matched'],
+              ['guarded', 'matched'],
+            ],
+            JSON.stringify(result)
+          );
+          assert.deepEqual(
+            factories,
+            mode === 'properties' ? [] : ['control', 'guarded'],
+            JSON.stringify(result)
+          );
+          assert.equal(
+            result.notes.filter((n) => n.includes('ordinary-fixture setup: verified')).length,
+            2
+          );
+          assert.deepEqual(
+            [result.control, result.live, result.guarded],
+            ['pass', 'pass', 'pass'],
+            JSON.stringify(result)
+          );
+          assert.deepEqual(
+            operations,
+            mode === 'properties'
+              ? []
+              : ['control', 'guarded'].flatMap((leg) =>
+                  ['evaluate', 'click', 'fill', 'upload'].map((name) => [leg, name])
+                )
+          );
+        } else {
+          if (scenario !== 'nav-mismatch') assert.equal(notice, false, scenario);
+          assert.ok(!factories.includes('guarded') && !injections.includes('guarded'));
+          if (scenario !== 'blank')
+            assert.ok(
+              result.notes.some((n) =>
+                n.includes(
+                  'ordinary-fixture setup: ' +
+                    (['context', 'reader-retired'].includes(scenario)
+                      ? 'commit'
+                      : scenario === 'nav-mismatch'
+                        ? 'navigate'
+                        : 'attach') +
+                    '-unverified'
+                )
+              ),
+              JSON.stringify(result.notes)
+            );
+        }
+      }
+    }
+  );
+
+for (const workerRules of [false, true])
+  test(
+    'first acquisition does not pin subsequent ordinary attachments to the birth URL, worker=' +
+      workerRules,
+    async () => {
+      const b = nestedFake({ committedFixture: [], rootLoader: 'first' }),
+        guard = emulatedGuard(b, {
+          workerRules,
+          originReadFault: true,
+          protectedOrigins: catalog.protectedOrigins,
+        });
+      const send = (m, p, s) => guard.client.send(m, p, s);
+      try {
+        const { browserContextId } = await send('Target.createBrowserContext', {});
+        const { targetId } = await send('Target.createTarget', {
+          url: 'https://ordinary.test/one',
+          browserContextId,
+        });
+        const attach = () => send('Target.attachToTarget', { targetId, flatten: true });
+        const { sessionId } = await attach();
+        const dest = 'https://different.test/two';
+        const nav = await send('Page.navigate', { url: dest }, sessionId);
+        await send('Target.detachFromTarget', { sessionId });
+        const next = await attach();
+        assert.notEqual(next.sessionId, sessionId);
+        const { frameTree } = await send('Page.getFrameTree', {}, next.sessionId);
+        assert.equal(frameTree.frame.url, dest);
+        assert.equal(frameTree.frame.loaderId, nav.loaderId);
+        await send('Target.detachFromTarget', next);
+        const raw = b.unguarded.send.bind(b.unguarded),
+          wire = b.client.send.bind(b.client);
+        let sends = 0;
+        b.client.send = async (m, ...args) => {
+          if (m === 'Target.attachToTarget') sends++;
+          return wire(m, ...args);
+        };
+        b.unguarded.send = async (m, ...args) => {
+          const out = await raw(m, ...args);
+          if (m === 'Target.getTargets')
+            out.targetInfos.push({
+              ...out.targetInfos.find((i) => i.targetId === targetId),
+              url: 'https://other.test/replacement',
+            });
+          return out;
+        };
+        await assert.rejects(attach(), /slicc: refused/);
+        assert.equal(sends, 0);
+        await send('Target.disposeBrowserContext', { browserContextId });
+      } finally {
+        await guard.stop();
+      }
+    }
+  );
 
 for (const workerRules of [false, true])
   test('ordinary stock tab startup measures the tab route, not a renderer, and keeps private page notices withheld, worker rules=' +

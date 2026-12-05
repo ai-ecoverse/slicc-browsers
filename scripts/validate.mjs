@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import { presentRefusal, shownRefusal, whenShownInput } from '../extension-frames-rules.mjs';
+import { validateOrdinaryFixture } from '../failed-child.mjs';
 import { protectedOrigins } from '../protected.mjs';
 import { isSevenLabel } from '../seven.mjs';
 import { bundle } from './corpus.mjs';
@@ -845,6 +846,7 @@ for (const v of guard.vectors ?? []) {
     for (const c of st.requires ?? []) needs.add(c);
   }
   const requires = new Set(v.requires ?? []);
+  validateOrdinaryFixture(v, gv);
   const recovery = 'C8.sealed-recovery.';
   if (
     v.id.startsWith(recovery) &&

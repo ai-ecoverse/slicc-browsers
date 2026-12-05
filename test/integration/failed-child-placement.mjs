@@ -179,7 +179,7 @@ export function bindReply(sessions, options, targetId, result) {
 }
 export function firstAttachNotice(sessions, event) {
   const route = books.get(sessions)?.routes.get(event.params.sessionId);
-  if (!route || route.noticed) return false;
+  if (!route || route.noticed || (route.intent?.eligible && !route.intent.eligible())) return false;
   route.noticed = true;
   noticePins.set(event, route);
   return true;
@@ -189,7 +189,12 @@ export function noteSession(sessions, event) {
     id = event.params.targetInfo.targetId,
     b = books.get(sessions),
     r = noticePins.get(event);
-  if (r) return b?.routes.get(sid) === r && sessions.get(sid) === id;
+  if (r)
+    return (
+      b?.routes.get(sid) === r &&
+      sessions.get(sid) === id &&
+      (!r.intent?.eligible || r.intent.eligible())
+    );
   if (b?.retired.has(sid) && !b.routes.has(sid)) return false;
   sessions.set(sid, id);
   return true;
@@ -231,7 +236,7 @@ export function endAttach(sessions, intent) {
   b.intents.delete(intent);
   for (const [sid, h] of b.held) {
     h.intents.delete(intent);
-    if (!h.intents.size) {
+    if (!h.intents.size && !b.routes.get(sid)?.awaitingRelease) {
       b.held.delete(sid);
       if (!b.routes.has(sid)) b.retired.set(sid, ++b.serial);
     }
@@ -254,7 +259,7 @@ export function deferAttachNotice(sessions, event) {
         t.serial >= (b.retired.get(sid) ?? 0)
     )
   );
-  if (!b.routes.has(sid) && intents.size) {
+  if ((!b.routes.has(sid) && intents.size) || b.routes.get(sid)?.awaitingRelease) {
     const h = b.held.get(sid);
     if (!h) b.held.set(sid, { event, intents });
     else if (
@@ -278,9 +283,17 @@ function sameInfo(a, b) {
   return (
     a &&
     b &&
-    ['targetId', 'type', 'url', 'parentId', 'parentFrameId', 'browserContextId'].every(
-      (k) => a[k] === b[k]
-    )
+    [
+      'targetId',
+      'type',
+      'url',
+      'parentId',
+      'parentFrameId',
+      'browserContextId',
+      'openerId',
+      'openerFrameId',
+      'subtype',
+    ].every((k) => a[k] === b[k])
   );
 }
 async function readRoute(client, sid, targetId, deadline, current, expected) {
@@ -298,9 +311,13 @@ async function readRoute(client, sid, targetId, deadline, current, expected) {
   if (document && (!frame?.id || !frame.loaderId)) throw refused();
   if (!sameInfo(info, (await get('Target.getTargetInfo')).targetInfo)) throw refused();
   const last = document ? (await get('Page.getFrameTree')).frameTree?.frame : null;
-  if (last?.id !== frame?.id || last?.loaderId !== frame?.loaderId || last?.url !== frame?.url)
+  if (
+    ['id', 'loaderId', 'url', 'parentId', 'unreachableUrl', 'securityOrigin'].some(
+      (k) => last?.[k] !== frame?.[k]
+    )
+  )
     throw refused();
-  return { info: { ...info }, frame };
+  return { info: { ...info }, frame: last };
 }
 export function attachmentFence(client, sessions, sid) {
   const owner = sessions.get(sid),
@@ -372,9 +389,11 @@ export async function recordRoute(
         intent.parentTarget !== parentTarget))
   )
     throw refused();
-  const currentEvidence = detachFence(client, intent?.cursor ?? previous?.cursor, sid, parent);
+  const proof = intent ?? previous?.intent;
+  const currentEvidence = detachFence(client, proof?.cursor ?? previous?.cursor, sid, parent);
   const current = () =>
     currentEvidence() &&
+    (!proof?.eligible || proof.eligible()) &&
     currentParent(sessions, b, parent, parentTarget, parentRoute, parentEpoch) &&
     (!intent || (b.intents.has(intent) && performance.now() < intent.deadline)) &&
     (b.retired.get(sid) ?? 0) <= serial &&
@@ -392,6 +411,7 @@ export async function recordRoute(
     throw refused();
   if (
     !current() ||
+    (proof?.acceptFrame && !proof.acceptFrame(m.frame)) ||
     (prior &&
       ((intent && prior.intent !== intent) ||
         prior.parent !== parent ||
@@ -411,6 +431,7 @@ export async function recordRoute(
     cursor: client.events?.length,
     frameId: m.frame?.id,
     loaderId: m.frame?.loaderId,
+    awaitingRelease: !!intent?.acceptFrame,
   };
   if (!prior) {
     b.routes.set(sid, route);
@@ -433,7 +454,7 @@ export async function recordRoute(
     if (intent) {
       replyPins.set(out, route);
       const h = b.held.get(sid);
-      if (h?.intents.has(intent)) {
+      if (!route.awaitingRelease && h?.intents.has(intent)) {
         b.held.delete(sid);
         b.ready.push({ event: h.event, route });
       }
@@ -463,7 +484,15 @@ function detachFence(client, start, sid, parent) {
     return valid;
   };
 }
-export async function releaseRoute(client, sessions, targetId, parent, result, requirePin = false) {
+export async function releaseRoute(
+  client,
+  sessions,
+  targetId,
+  parent,
+  result,
+  requirePin = false,
+  publication
+) {
   const sid = result.sessionId,
     b = books.get(sessions),
     route = b?.routes.get(sid);
@@ -477,12 +506,69 @@ export async function releaseRoute(client, sessions, targetId, parent, result, r
   const currentEvidence = detachFence(client, route.cursor, sid, parent);
   const current = () =>
     currentEvidence() &&
+    (!route.intent?.eligible || route.intent.eligible()) &&
     b.routes.get(sid) === route &&
     sessions.get(sid) === targetId &&
     currentParent(sessions, b, parent, route.parentTarget, route.parentRoute, route.parentEpoch);
-  const m = await readRoute(client, sid, targetId, performance.now() + 1500, current, route.info);
-  if (!current() || !matchesRoute(route, m)) throw refused();
-  return { sessionId: sid };
+  const discard = () => {
+    if (route.awaitingRelease && b.routes.get(sid) === route) {
+      retireRoute(sessions, sid);
+      void detach((...args) => client.send(...args), sid);
+    }
+  };
+  try {
+    const measure = () =>
+      readRoute(client, sid, targetId, performance.now() + 1500, current, route.info);
+    const verify = (m) => {
+      const h = b.held.get(sid);
+      if (
+        !current() ||
+        !matchesRoute(route, m) ||
+        (route.intent?.acceptFrame && !route.intent.acceptFrame(m.frame)) ||
+        (route.awaitingRelease &&
+          h &&
+          (h.conflict ||
+            h.event.sessionId !== parent ||
+            !sameInfo(h.event.params.targetInfo, m.info)))
+      )
+        throw refused();
+    };
+    const measured = await measure();
+    verify(measured);
+    const out = { sessionId: sid };
+    if (!route.awaitingRelease) return out;
+    const finish = (m, delivered) => {
+      try {
+        verify(m);
+        if (delivered?.sessionId !== sid || Object.keys(delivered).length !== 1) throw refused();
+        const h = b.held.get(sid);
+        route.awaitingRelease = false;
+        route.intent?.acquired?.(route);
+        if (h) {
+          b.held.delete(sid);
+          b.ready.push({ event: h.event, route });
+        }
+      } catch (error) {
+        discard();
+        throw error;
+      }
+    };
+    if (publication) {
+      publication.stage('Target.attachToTarget', parent, async () => {
+        try {
+          const last = await measure();
+          return (delivered) => finish(last, delivered);
+        } catch (error) {
+          discard();
+          throw error;
+        }
+      });
+    } else finish(measured, out);
+    return out;
+  } catch (error) {
+    discard();
+    throw error;
+  }
 }
 
 function indexFrames(tree) {

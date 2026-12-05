@@ -1117,6 +1117,60 @@ test('current and lazy ordinary replies cannot cross a detected composition chan
   }
 });
 
+test('pending create capacity reserves before sending and reclaims only retired targets', async () => {
+  const f = fixtureAdapter(top, {}),
+    client = f.browser.client,
+    url = top + '/doc',
+    context = 'owned';
+  client.events = [];
+  const call = (m, p, work) => f.adapter.command(m, p, undefined, work);
+  const create = (work) => call('Target.createTarget', { url, browserContextId: context }, work);
+  let sends = 0;
+  const issue = async () => ({ targetId: 't' + ++sends });
+  try {
+    await call('Target.createBrowserContext', {}, async () => ({ browserContextId: context }));
+    for (let i = 0; i < 255; i++) assert.equal((await create(issue)).targetId, 't' + (i + 1));
+    const entered = Promise.withResolvers(),
+      release = Promise.withResolvers();
+    const pending = create(async () => {
+      const out = await issue();
+      entered.resolve();
+      await release.promise;
+      return out;
+    });
+    await entered.promise;
+    try {
+      await assert.rejects(create(issue), /slicc: refused/);
+      assert.equal(sends, 256);
+    } finally {
+      release.resolve();
+    }
+    assert.equal((await pending).targetId, 't256');
+    client.events.push({ method: 'Target.targetDestroyed', params: { targetId: 'absent' } });
+    await assert.rejects(create(issue), /slicc: refused/);
+    assert.equal(sends, 256);
+    client.events.push({ method: 'Target.targetDestroyed', params: { targetId: 't1' } });
+    await assert.rejects(
+      create(async () => {
+        throw Error('backend create failed');
+      }),
+      /backend create failed/
+    );
+    assert.equal((await create(issue)).targetId, 't257');
+    await assert.rejects(
+      call('Target.disposeBrowserContext', { browserContextId: context }, async () => {
+        throw Error('dispose failed');
+      }),
+      /dispose failed/
+    );
+    await assert.rejects(create(issue), /slicc: refused/);
+    assert.equal(sends, 257);
+    assert.deepEqual(f.privateCalls, []);
+  } finally {
+    closeMixedPage(client);
+  }
+});
+
 function fixtureAdapter(origin = vault, failedReadOptions, rasterRedactor) {
   const sessions = new Map(receipt);
   let fault = false,

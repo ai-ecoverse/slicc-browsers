@@ -2134,7 +2134,15 @@ function emulatedGuardPlain(browser, options = {}) {
     )
       return scrubExtensionSecrets(result);
     if (method === 'Target.attachToTarget' && (recordedReply(result) || guardedRoutes(options)))
-      return releaseRoute(client, sessions, params.targetId, sessionId, result, true);
+      return releaseRoute(
+        client,
+        sessions,
+        params.targetId,
+        sessionId,
+        result,
+        true,
+        options.publicReplies
+      );
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }
@@ -3380,7 +3388,15 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
     )
       return scrubExtensionSecrets(result);
     if (method === 'Target.attachToTarget' && (recordedReply(result) || guardedRoutes(options)))
-      return releaseRoute(client, sessions, params.targetId, sessionId, result, true);
+      return releaseRoute(
+        client,
+        sessions,
+        params.targetId,
+        sessionId,
+        result,
+        true,
+        options.publicReplies
+      );
     return options.redirectSecrets && catalog ? redactProtectedURLs(result, catalog) : result;
   }
 }

@@ -6,7 +6,7 @@ import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { connect, launch, origins } from './cdp-client.mjs';
-import { rootTrace, stockFixtureClient } from './failed-child-root-trace.mjs';
+import { rootStageReport, rootTrace, stockFixtureClient } from './failed-child-root-trace.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 import { originReadEvidence } from './sealed-traffic.mjs';
 import { connectPlaywright } from './stock-playwright.mjs';
@@ -268,14 +268,7 @@ async function chromiumCases(t, selected, stages) {
           });
           if (trace)
             t.diagnostic(
-              'root-stages ' +
-                JSON.stringify({
-                  mode,
-                  control: row.control,
-                  live: row.live,
-                  guarded: row.guarded,
-                  stages: trace.snapshot(),
-                })
+              'root-stages ' + JSON.stringify(rootStageReport(mode, set.vectors[0], row, trace))
             );
           assert.deepEqual(
             [row.control, row.live, row.guarded],

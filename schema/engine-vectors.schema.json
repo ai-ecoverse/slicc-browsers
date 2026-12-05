@@ -349,7 +349,7 @@
         "targetId": {
           "type": "string",
           "minLength": 1,
-          "description": "Optional independently verified target ID of this frame at this loader; it need not equal frameId. Do not alias two placed frames to one target."
+          "description": "Optional, including on the root. To admit a named attach to a measured ordinary page or OOPIF when a child read has failed, supply its independently verified current target-to-frame mapping at this loader. A frame ID alone is not a target mapping, even if the strings match. Do not alias two placed frames to one target."
         },
         "documentBox": {
           "$ref": "#/$defs/rect",

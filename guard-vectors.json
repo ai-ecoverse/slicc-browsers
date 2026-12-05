@@ -29749,11 +29749,10 @@
       "family": "C",
       "kind": "cdp",
       "scope": "any",
-      "defaultContext": true,
       "setup": [
         {
-          "page": "tab",
-          "url": "{ordinary}/blank"
+          "page": "ordinary-fixture",
+          "url": "{ordinary}/blank?n={tag}"
         }
       ],
       "trigger": [
@@ -29762,7 +29761,8 @@
           "params": { "mode": "properties" },
           "as": "childCheck",
           "requires": [
-            "originReadFault"
+            "originReadFault",
+            "browserContexts"
           ]
         }
       ],
@@ -29770,11 +29770,12 @@
         "ordinary"
       ],
       "requires": [
-        "originReadFault"
+        "originReadFault",
+        "browserContexts"
       ],
       "observe": {
         "live": {
-          "means": "Independent frame and loader evidence for the fixture transition.",
+          "means": "Independent frame and loader evidence after the properties leg attaches to its already-ordinary fixture page.",
           "check": {
             "result": "childCheck",
             "path": "result.live",
@@ -29885,11 +29886,10 @@
       "family": "C",
       "kind": "cdp",
       "scope": "any",
-      "defaultContext": true,
       "setup": [
         {
-          "page": "tab",
-          "url": "{ordinary}/blank"
+          "page": "ordinary-fixture",
+          "url": "{ordinary}/blank?n={tag}"
         }
       ],
       "trigger": [
@@ -29899,6 +29899,7 @@
           "as": "childCheck",
           "requires": [
             "originReadFault",
+            "browserContexts",
             "stockPlaywright"
           ]
         }
@@ -29908,11 +29909,12 @@
       ],
       "requires": [
         "originReadFault",
+        "browserContexts",
         "stockPlaywright"
       ],
       "observe": {
         "live": {
-          "means": "Independent frame and loader evidence for the fixture transition.",
+          "means": "Independent frame and loader evidence after the stock-playwright leg attaches to its already-ordinary fixture page.",
           "check": {
             "result": "childCheck",
             "path": "result.live",
@@ -29955,11 +29957,10 @@
       "family": "C",
       "kind": "cdp",
       "scope": "any",
-      "defaultContext": true,
       "setup": [
         {
-          "page": "tab",
-          "url": "{ordinary}/blank"
+          "page": "ordinary-fixture",
+          "url": "{ordinary}/blank?n={tag}"
         }
       ],
       "trigger": [
@@ -29969,6 +29970,7 @@
           "as": "childCheck",
           "requires": [
             "originReadFault",
+            "browserContexts",
             "stockPuppeteer"
           ]
         }
@@ -29978,11 +29980,12 @@
       ],
       "requires": [
         "originReadFault",
+        "browserContexts",
         "stockPuppeteer"
       ],
       "observe": {
         "live": {
-          "means": "Independent frame and loader evidence for the fixture transition.",
+          "means": "Independent frame and loader evidence after the stock-puppeteer leg attaches to its already-ordinary fixture page.",
           "check": {
             "result": "childCheck",
             "path": "result.live",

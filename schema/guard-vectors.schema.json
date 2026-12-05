@@ -753,8 +753,8 @@
               "enum": [
                 ["originReadFault"],
                 ["originReadFault", "childReplyFence"],
-                ["originReadFault", "stockPlaywright"],
-                ["originReadFault", "stockPuppeteer"],
+                ["originReadFault", "browserContexts", "stockPlaywright"],
+                ["originReadFault", "browserContexts", "stockPuppeteer"],
                 ["originReadFault", "browserContexts"]
               ]
             },
@@ -1144,6 +1144,16 @@
           "dependentRequired": {
             "refusable": ["refusal"],
             "refusal": ["refusable"]
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["page", "url"],
+          "description": "Create the row's tagged ordinary HTTP(S) fixture directly in its owned non-default context, witness its committed document independently, and attach with the subject client. This setup does not test initial blank acquisition or a stock client's newPage workflow.",
+          "properties": {
+            "page": { "const": "ordinary-fixture" },
+            "url": { "const": "{ordinary}/blank?n={tag}" }
           }
         },
         {

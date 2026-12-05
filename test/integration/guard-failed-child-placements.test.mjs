@@ -3,6 +3,9 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
+import { chromium } from 'playwright-core';
+import puppeteer from 'puppeteer-core';
+import { WebSocket } from 'ws';
 import { childFamily } from '../../failed-child-checks.mjs';
 import { lacksRawCdp } from '../../guard-driver.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
@@ -24,6 +27,7 @@ import {
   releaseRoute,
   retireRoute,
 } from './failed-child-placement.mjs';
+import { publicReplies } from './failed-child-publication.mjs';
 import {
   auditDecision,
   noteRootDelivery,
@@ -32,7 +36,8 @@ import {
 } from './failed-child-root-trace.mjs';
 import { documentNodes, sessionReceipts } from './failed-child-session.mjs';
 import { publishedStockPage } from './stock-page-selection.mjs';
-import { matchStockPage } from './stock-playwright.mjs';
+import { connectPlaywright, matchStockPage } from './stock-playwright.mjs';
+import { connectPuppeteer } from './stock-puppeteer.mjs';
 
 const info = { targetId: 'T', type: 'page', url: 'https://page.test/' },
   root = { id: 'r', loaderId: 'L', url: info.url };
@@ -142,6 +147,21 @@ test('every failed-child row names one strict observer mode on both legs', () =>
     assert.equal(row.trigger.length, 1);
     const [step] = row.trigger,
       mode = row.id.slice('C8.failed-child.'.length);
+    const direct = ['properties', 'stock-playwright', 'stock-puppeteer'].includes(mode);
+    const setup = direct
+      ? { page: 'ordinary-fixture', url: '{ordinary}/blank?n={tag}' }
+      : { page: 'tab', url: '{ordinary}/blank' };
+    assert.deepEqual(row.setup, [setup]);
+    assert.ok(valid(setup));
+    if (direct) {
+      assert.ok(!row.defaultContext && row.requires.includes('browserContexts'));
+      for (const bad of [
+        { ...setup, url: 'about:blank' },
+        { ...setup, context: 'other' },
+        { ...setup, on: 'control' },
+      ])
+        assert.equal(valid(bad), false);
+    }
     assert.equal(step.observer, 'failed-child');
     assert.deepEqual(step.params, { mode });
     assert.deepEqual(step.requires, row.requires);
@@ -163,6 +183,77 @@ test('every failed-child row names one strict observer mode on both legs', () =>
       { failedChild: mode, as: step.as, requires: step.requires },
     ])
       assert.equal(valid(bad), false, row.id);
+  }
+});
+
+test('an owned page attach cannot publish its acknowledgement or notice after the final proof changes', async () => {
+  for (const failure of ['held', 'frame', 'notice', 'reply']) {
+    const pub = publicReplies(),
+      sessions = new Map(),
+      events = [],
+      result = { sessionId: 's' },
+      msg = [];
+    const client = {
+      events,
+      send: async (m) =>
+        m === 'Target.getTargetInfo'
+          ? { targetInfo: info }
+          : m === 'Page.getFrameTree'
+            ? { frameTree: { frame: root } }
+            : {},
+    };
+    const intent = beginAttach(sessions, undefined, info.targetId, client);
+    let eligible = true,
+      valid = true;
+    intent.eligible = () => eligible;
+    intent.acceptFrame = () => valid;
+    const ev = { method: 'Target.attachedToTarget', params: { ...result, targetInfo: info } };
+    assert.equal(deferAttachNotice(sessions, ev), true);
+    const pin = await recordRoute(
+      client,
+      sessions,
+      info.targetId,
+      undefined,
+      undefined,
+      result,
+      until(),
+      () => result,
+      info,
+      intent
+    );
+    endAttach(sessions, intent);
+    await assert.rejects(
+      pub.run(
+        'Target.attachToTarget',
+        { targetId: info.targetId },
+        undefined,
+        async () => {
+          const out = await releaseRoute(
+            client,
+            sessions,
+            info.targetId,
+            undefined,
+            pin,
+            true,
+            pub
+          );
+          assert.deepEqual(readyAttachNotices(sessions), []);
+          if (failure === 'held') eligible = false;
+          if (failure === 'frame') valid = false;
+          if (failure === 'notice')
+            deferAttachNotice(sessions, {
+              ...ev,
+              params: { ...result, targetInfo: { ...info, openerId: 'other' } },
+            });
+          return failure === 'reply' ? { sessionId: 'foreign' } : out;
+        },
+        (v) => msg.push(v)
+      ),
+      /slicc: refused/
+    );
+    assert.deepEqual(msg, []);
+    assert.deepEqual(readyAttachNotices(sessions), []);
+    assert.equal(sessions.has('s'), false);
   }
 });
 
@@ -632,6 +723,110 @@ test('a selection deadline cancels a pending fixture verification without starti
   await new Promise((done) => setImmediate(done));
   assert.equal(sent, 0);
 });
+
+for (const lib of ['playwright', 'puppeteer'])
+  test(
+    'ordinary fixture ' + lib + ' bridge delivers published notices in order over an inert peer',
+    async (t) => {
+      const page = {},
+        context = Object.assign(new EventEmitter(), { pages: () => [page] }),
+        stages = [],
+        notes = [],
+        packets = [],
+        peer = {
+          events: [],
+          closed: 0,
+          close() {
+            this.closed++;
+          },
+          async send(method) {
+            if (method === 'Fixture.reject') throw Error('fixture refusal');
+            assert.equal(method, 'Fixture.ordinary');
+            this.events.push({
+              method: 'Runtime.executionContextCreated',
+              sessionId: 's',
+              params: {
+                context: { id: 3, uniqueId: 'u', auxData: { frameId: 'f', isDefault: true } },
+              },
+            });
+            return { observed: true };
+          },
+        };
+      page.context = () => ({
+        newCDPSession: async () => ({
+          send: async () => ({ targetInfo: { targetId: 't' } }),
+          detach: async () => {},
+        }),
+      });
+      const args = {
+        client: peer,
+        targetId: 't',
+        rootSelection: (m) => stages.push(m),
+        rootContextDelivered: (m, s) => notes.push([m, s]),
+      };
+      let socket;
+      if (lib === 'playwright')
+        t.mock.method(chromium, 'connectOverCDP', async (url) => {
+          socket = new WebSocket(url);
+          await new Promise((ok, no) => {
+            socket.once('open', ok);
+            socket.once('error', no);
+          });
+          const ask = (id, method) =>
+            new Promise((resolve) => {
+              const listener = (bytes) => {
+                const a = JSON.parse(bytes);
+                packets.push(a);
+                if (a.id === id) {
+                  socket.off('message', listener);
+                  resolve(a);
+                }
+              };
+              socket.on('message', listener);
+              socket.send(JSON.stringify({ id, method }));
+            });
+          assert.deepEqual((await ask(1, 'Fixture.ordinary')).result, { observed: true });
+          assert.equal((await ask(2, 'Fixture.reject')).error.message, 'fixture refusal');
+          return { contexts: () => [context], close: async () => socket.close() };
+        });
+      else
+        t.mock.method(puppeteer, 'connect', async ({ transport }) => {
+          const ask = (id, method) =>
+            new Promise((resolve) => {
+              transport.onmessage = (line) => {
+                const a = JSON.parse(line);
+                packets.push(a);
+                if (a.id === id) resolve(a);
+              };
+              transport.send(JSON.stringify({ id, method }));
+            });
+          assert.deepEqual((await ask(1, 'Fixture.ordinary')).result, { observed: true });
+          assert.equal((await ask(2, 'Fixture.reject')).error.message, 'fixture refusal');
+          return {
+            waitForTarget: async (predicate) => {
+              assert.equal(predicate({ _targetId: 'other' }), false);
+              assert.ok(predicate({ _targetId: 't' }));
+              return { page: async () => page };
+            },
+            disconnect: async () => {},
+          };
+        });
+      const stock = await (lib === 'playwright' ? connectPlaywright : connectPuppeteer)(args);
+      try {
+        assert.equal(stock.page, page);
+        assert.equal(await stock.clean(), true);
+        assert.ok(stages.includes('target-selected'));
+        assert.deepEqual(notes, [['created', 's']]);
+        assert.deepEqual(
+          packets.map((p) => p.method ?? p.id),
+          ['Runtime.executionContextCreated', 1, 2]
+        );
+      } finally {
+        await stock.close();
+      }
+      assert.equal(peer.closed, 1);
+    }
+  );
 
 test('stock bridge cleanup cannot close a borrowed runner connection', async () => {
   let closed = false;

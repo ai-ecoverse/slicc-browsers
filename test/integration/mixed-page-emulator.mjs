@@ -135,17 +135,41 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
   const e = engine({ extraOrigins: options.extraOrigins ?? [] });
   const reader = browser.unguarded,
     connectionId = randomUUID(),
+    ownedCreates = new Map(),
+    ownedContexts = new Set(),
     casts = new Map(),
     subscriptions = new Set(),
     views = new Map(),
     arrivals = new WeakMap(),
     failures = new Map(),
     epochs = new Map();
-  const generation = (s) =>
+  let reservedCreates = 0;
+  const sweepCreates = () => {
+    const events = browser.client.events ?? [];
+    for (const [id, record] of ownedCreates) {
+      if (
+        events
+          .slice(record.cursor)
+          .some((e) => e.method === 'Target.targetDestroyed' && e.params.targetId === id)
+      )
+        ownedCreates.delete(id);
+      else {
+        if (
+          events
+            .slice(record.cursor)
+            .some((e) => e.method === 'Target.targetCrashed' && e.params.targetId === id)
+        )
+          record.ambiguous = true;
+        record.cursor = events.length;
+      }
+    }
+  };
+  const generationForTarget = (target) =>
     JSON.stringify([
-      options.originReads?.generation?.(sessions.get(s)),
-      browser.failedChildGeneration?.(sessions.get(s)),
+      options.originReads?.generation?.(target),
+      browser.failedChildGeneration?.(target),
     ]);
+  const generation = (s) => generationForTarget(sessions.get(s));
   const begin = (ev, measure) => {
     const epoch = epochs.get(ev.sessionId) ?? 0;
     return observe(ev.sessionId, measure).then(
@@ -490,6 +514,45 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
       );
       return forward();
     }
+    if (!session && method === 'Target.createBrowserContext' && guardedRoutes(options)) {
+      const out = await forward();
+      if (typeof out.browserContextId === 'string' && out.browserContextId)
+        ownedContexts.add(out.browserContextId);
+      return out;
+    }
+    if (
+      !session &&
+      method === 'Target.createTarget' &&
+      ownedContexts.has(p.browserContextId) &&
+      guardedRoutes(options)
+    ) {
+      sweepCreates();
+      if (ownedCreates.size + reservedCreates >= 256) throw Error(e.refusal('surface.protected'));
+      const request = {
+        url: p.url,
+        context: p.browserContextId,
+        cursor: browser.client.events?.length ?? 0,
+      };
+      reservedCreates++;
+      try {
+        const out = await forward();
+        if (out.targetId) {
+          const previous = ownedCreates.get(out.targetId);
+          if (previous) previous.ambiguous = true;
+          else ownedCreates.set(out.targetId, request);
+        }
+        return out;
+      } finally {
+        reservedCreates--;
+      }
+    }
+    if (!session && method === 'Target.disposeBrowserContext') {
+      const out = await forward();
+      ownedContexts.delete(p.browserContextId);
+      for (const [id, record] of ownedCreates)
+        if (record.context === p.browserContextId && !record.ambiguous) ownedCreates.delete(id);
+      return out;
+    }
     if (!session || !sessions.has(session)) {
       if (filePair) throw Error(e.refusal('session.changed'));
       if (!intent) return forward();
@@ -500,7 +563,54 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
           )
         ).targetInfo;
       if (session || prior?.targetId !== p.targetId) throw Error(e.refusal('surface.protected'));
+      const record = ownedCreates.get(prior.targetId);
+      if (record?.ambiguous) throw Error(e.refusal('surface.protected'));
+      const ownedPage = prior.type === 'page' && ownedContexts.has(prior.browserContextId);
+      const events = browser.client.events ?? [],
+        cursor = events.length;
+      const retired =
+        record &&
+        events
+          .slice(record?.cursor ?? cursor)
+          .some(
+            (ev) =>
+              ['Target.targetDestroyed', 'Target.targetCrashed'].includes(ev.method) &&
+              ev.params.targetId === prior.targetId
+          );
+      const unowned = (i) =>
+        ['parentId', 'parentFrameId', 'openerId', 'openerFrameId', 'subtype'].every(
+          (k) => !Object.hasOwn(i, k)
+        );
+      const matchesPage = (i) =>
+        i?.type === 'page' &&
+        unowned(i) &&
+        i.targetId === prior.targetId &&
+        i.browserContextId === prior.browserContextId &&
+        i.url === prior.url;
+      let pendingCreate = !!record;
       const current = () =>
+        (!pendingCreate ||
+          (!record.ambiguous &&
+            !retired &&
+            ownedCreates.get(prior.targetId) === record &&
+            ownedPage &&
+            record.context === prior.browserContextId &&
+            record.url === prior.url)) &&
+        (pendingCreate || ownedCreates.get(prior.targetId) === undefined) &&
+        (!ownedPage ||
+          (ownedContexts.has(prior.browserContextId) &&
+            matchesPage(prior) &&
+            !(browser.client.events ?? [])
+              .slice(cursor)
+              .some(
+                (ev) =>
+                  (['Target.targetDestroyed', 'Target.targetCrashed'].includes(ev.method) &&
+                    ev.params.targetId === prior.targetId) ||
+                  (ev.method === 'Target.targetInfoChanged' &&
+                    ev.params.targetInfo?.targetId === prior.targetId &&
+                    !matchesPage(ev.params.targetInfo))
+              ))) &&
+        !options.signInHeld?.(prior.targetId) &&
         !options.sealedChildren?.has(prior.targetId) &&
         !options.originReads?.isUnplaced?.(prior.targetId);
       const admit = (frame) => {
@@ -554,6 +664,58 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
         );
       }
       const expected = (await measuredTree(send, p.targetId, intent.deadline)).frame;
+      if (ownedPage) {
+        intent.acquired = () => {
+          if (record && ownedCreates.get(prior.targetId) === record)
+            ownedCreates.delete(prior.targetId);
+          pendingCreate = false;
+        };
+        const gen = generationForTarget(prior.targetId),
+          navigation = browser.client.events?.length ?? 0;
+        intent.eligible = () =>
+          current() &&
+          gen === generationForTarget(prior.targetId) &&
+          options.originReads?.read(expected) !== 'failed' &&
+          !(browser.client.events ?? [])
+            .slice(navigation)
+            .some(
+              (ev) =>
+                (['Page.frameNavigated', 'Page.documentOpened'].includes(ev.method) &&
+                  ev.params.frame?.id === expected.id) ||
+                (['Page.frameDetached', 'Page.navigatedWithinDocument'].includes(ev.method) &&
+                  ev.params.frameId === expected.id)
+            );
+        intent.acceptFrame = (f) =>
+          !!f &&
+          f.id === expected.id &&
+          f.loaderId === expected.loaderId &&
+          f.url === prior.url &&
+          !f.parentId &&
+          !f.unreachableUrl &&
+          f.securityOrigin === URL.parse(prior.url)?.origin &&
+          options.originReads?.read(f) !== 'failed' &&
+          !e.frameClass(f).protected &&
+          !e.frameClass(f).sealed;
+        const listing = (
+          await bounded(intent.deadline, () => send('Target.getTargets', { filter: [{}] }))
+        ).targetInfos;
+        const found = listing?.filter((i) => i.targetId === prior.targetId);
+        const confirmed = (
+          await bounded(intent.deadline, () =>
+            send('Target.getTargetInfo', { targetId: p.targetId })
+          )
+        ).targetInfo;
+        const frameNow = (await measuredTree(send, p.targetId, intent.deadline)).frame;
+        if (
+          found?.length !== 1 ||
+          !matchesPage(confirmed) ||
+          !intent.acceptFrame(frameNow) ||
+          !matchesPage(found[0]) ||
+          !intent.acceptFrame(expected) ||
+          !intent.eligible()
+        )
+          throw Error(e.refusal('surface.protected'));
+      }
       if (prior.type === 'iframe') {
         const listed = (await bounded(intent.deadline, () => send('Target.getTargets', {})))
           .targetInfos;
@@ -590,7 +752,8 @@ export function mixedPageAdapter(browser, options, sessions, redactor = maskRast
             prior.type !== c.targetInfo.type ||
             prior.url !== c.targetInfo.url ||
             expected.id !== c.frameId ||
-            expected.loaderId !== c.loaderId
+            expected.loaderId !== c.loaderId ||
+            (intent.acceptFrame && !intent.acceptFrame(f))
           )
             throw Error(e.refusal('surface.protected'));
           admit(f);

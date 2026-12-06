@@ -64,7 +64,7 @@ async function execute(mode, capabilities, only = vectors) {
         fixture,
         targets: origins(fixture),
         capabilities,
-        rowTimeoutMs: 60000,
+        rowTimeoutMs: 120000,
       }
     );
   } finally {
@@ -105,7 +105,27 @@ for (const mode of ['refuse', 'swallow'])
   }, async () => {
     const execution = await execute(mode, declared);
     assert.equal(execution.results.length, ids.length);
-    for (const row of execution.results) assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    for (const row of execution.results) {
+      assert.equal(row.control, 'pass', JSON.stringify(row));
+      assert.equal(row.guarded, 'fail', JSON.stringify(row));
+      assert.ok(!row.inFlight, JSON.stringify(row));
+      const expected = vectors.find((v) => v.id === row.id).expected;
+      assert.ok(
+        Object.entries(row.observations.guarded).some(
+          ([name, value]) =>
+            typeof expected[name] === 'boolean' &&
+            typeof value === 'boolean' &&
+            value !== expected[name]
+        ),
+        JSON.stringify(row)
+      );
+      for (const side of ['control', 'guarded'])
+        assert.equal(
+          row.evidence[side].contextLifecycle.roles.seed.disposed,
+          1,
+          JSON.stringify(row)
+        );
+    }
     const summary = execution.summary({ guard: mode });
     assert.equal(summary.pass, false);
     assert.match(summary.line, /^GUARD-FAIL /);

@@ -94,6 +94,8 @@ test('stock receipts require both complete case sets from this run and these eng
     'playwright-permissions',
     'puppeteer-permissions',
     'page-geometry',
+    'playwright-context-cookies',
+    'puppeteer-context-cookies',
     'named-browser-session',
   ];
   const suite = 'TestStockLinkContract',
@@ -137,7 +139,7 @@ test('stock receipts require both complete case sets from this run and these eng
     await assert.rejects(verifyStockResults(lines(leaf, supplied)));
   for (const arr of [
     [],
-    leaf.slice(1),
+    ...leaf.map((_, i) => leaf.filter((__, j) => j !== i)),
     [...leaf, leaf[0]],
     ...['fail', 'skip'].map((Action) => [{ ...leaf[0], Action }, ...leaf.slice(1)]),
   ])
@@ -256,6 +258,10 @@ test('the pipeline runs on its own runners with the repo lint, keeps every job b
     /# renovate: datasource=github-releases depName=golangci\/golangci-lint\n {8}GOLANGCI_LINT=v\d+\.\d+\.\d+\n/
   );
   assert.match(lint, /rustup show active-toolchain/);
+  const guardCoverage =
+    "timeout -k 10s 15m node scripts/guard-coverage-ci.mjs '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'";
+  assert.ok(lint.split('\n').some((line) => line.trim() === guardCoverage));
+  assert.ok(lint.indexOf(guardCoverage) < lint.lastIndexOf('npm run lint'));
   assert.match(pkg.scripts.lint, /npm run engine && git diff --exit-code -- \$artifacts/);
   assert.ok(
     pkg.scripts.lint.includes(

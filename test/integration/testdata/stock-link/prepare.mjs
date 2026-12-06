@@ -28,7 +28,7 @@ function insert(file, anchor, addition) {
 insert('guard.go', 'type guard struct {', '\n stockOwner *stockBrowserOwner');
 insert(
   'bootstrap.go',
-  'rl.g.observeAll(list.TargetInfos)',
+  'rl.g.endRootRead()',
   '\n if err:=rl.g.stockIdentifyBrowser(ctx,rl.syncCall); err!=nil{return err}'
 );
 insert(
@@ -49,5 +49,11 @@ insert(
 insert(
   'guard_browser.go',
   '\tg.docIdentitySeq++',
-  `\n\tif g.stockOwner!=nil {defer func(){g.stockDeliveredBrowser(verdict)}()}\n\tif m.Method == "Browser.downloadWillBegin" || m.Method == "Browser.downloadProgress" || stockWindowReply(m) { defer func() { stockDelivered(verdict, m.ID != nil) }() }`
+  `\n\tif m.Method == "Browser.downloadWillBegin" || m.Method == "Browser.downloadProgress" || stockWindowReply(m) { defer func() { stockDelivered(verdict, m.ID != nil) }() }`
 );
+insert(
+  'relay.go',
+  'w := rl.g.beginPublication(original, data)',
+  '\n snapshot := rl.g.stockBrowserSnapshot(data)'
+);
+insert('relay.go', 'rl.g.finishPublication(w, err == nil)', '\n snapshot.finish(n, len(msg), err)');

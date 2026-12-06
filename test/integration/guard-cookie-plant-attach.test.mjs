@@ -65,7 +65,6 @@ function faulty(client, reader, step, side = 'control') {
     throw refusal(method, state.tag);
   };
   const readerSend = async (method, params = {}, sessionId) => {
-    if (step === 'context' && method === 'Target.createBrowserContext') return {};
     const fresh = method === 'Target.createTarget' && leg(params.url);
     if (fresh && step === 'open' && state.attaches === 1 && !state.opened) {
       state.opened = true;
@@ -135,7 +134,11 @@ async function plant({ paths, only = paths, guard = true, step, side = 'control'
       : { client: base, reader: browser.unguarded };
     try {
       const out = await runner.run(
-        { ...set, vectors: [pruned(paths)], variants: { prompt: 0 } },
+        {
+          ...set,
+          vectors: [{ ...pruned(paths), ...(step === 'context' ? { defaultContext: true } : {}) }],
+          variants: { prompt: 0 },
+        },
         {
           client,
           unguarded: reader,

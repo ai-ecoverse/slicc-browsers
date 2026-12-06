@@ -14,6 +14,8 @@ const cases = [
   'playwright-permissions',
   'puppeteer-permissions',
   'page-geometry',
+  'playwright-context-cookies',
+  'puppeteer-context-cookies',
   'named-browser-session',
 ];
 

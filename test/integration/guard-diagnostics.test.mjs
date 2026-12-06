@@ -458,6 +458,7 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
     url: 'https://ordinary.test/worker.js',
   };
   const infos = new Map([[foreign.targetId, foreign]]),
+    contexts = new Set(),
     actions = [];
   let seq = 0,
     page;
@@ -467,7 +468,16 @@ test('worker cleanup resumes, detaches and closes only this leg’s targets', as
       events,
       async send(method, params = {}, sid) {
         if (method === 'Target.getTargets') return { targetInfos: [...infos.values()] };
-        if (method === 'Target.createBrowserContext') return { browserContextId: 'row-context' };
+        if (method === 'Target.getBrowserContexts') return { browserContextIds: [...contexts] };
+        if (method === 'Target.createBrowserContext') {
+          const browserContextId = 'context-' + ++seq;
+          contexts.add(browserContextId);
+          return { browserContextId };
+        }
+        if (method === 'Target.disposeBrowserContext') {
+          contexts.delete(params.browserContextId);
+          return {};
+        }
         if (method === 'Target.createTarget') {
           assert.equal(
             Object.hasOwn(params, 'browserContextId'),
@@ -538,6 +548,7 @@ for (const producer of ['guarded create', 'dedicated worker'])
   }, async () => {
     let seq = 0;
     const infos = new Map(),
+      contexts = new Set(),
       resumed = [],
       requests = [];
     const raw = () => {
@@ -546,7 +557,16 @@ for (const producer of ['guarded create', 'dedicated worker'])
         events,
         async send(method, p = {}, sid) {
           if (method === 'Target.getTargets') return { targetInfos: [...infos.values()] };
-          if (method === 'Target.createBrowserContext') return { browserContextId: 'ctx-' + ++seq };
+          if (method === 'Target.getBrowserContexts') return { browserContextIds: [...contexts] };
+          if (method === 'Target.createBrowserContext') {
+            const browserContextId = 'ctx-' + ++seq;
+            contexts.add(browserContextId);
+            return { browserContextId };
+          }
+          if (method === 'Target.disposeBrowserContext') {
+            contexts.delete(p.browserContextId);
+            return {};
+          }
           if (method === 'Target.createTarget') {
             const id = 'P' + ++seq,
               context = p.browserContextId;
@@ -972,48 +992,45 @@ test('onStart, the in-flight view and rowTimeoutMs fail only the stuck row', {
   }
 });
 
-test('a Target.createBrowserContext that times out once is retried, and the row still runs', {
-  timeout: 120000,
-}, async () => {
-  const fixture = await fixtureServer();
-  const browser = await launch(fixture);
-  const client = await connect(browser.ws);
-  let first = true;
-  const slow = {
-    ...client,
-    send: async (method, params, sessionId) => {
-      if (method === 'Target.createBrowserContext' && first) {
-        first = false;
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-        throw new Error('CDP timeout Target.createBrowserContext');
+test('a lost context-create reply after allocation is never retried or disposed by inference', async () => {
+  const allocated = new Set(),
+    disposal = [],
+    creates = [];
+  const client = {
+    events: [],
+    async send(method, params) {
+      if (method === 'Target.createBrowserContext') {
+        creates.push(method);
+        allocated.add('unconfirmed');
+        throw Error('CDP timeout');
       }
-      return client.send(method, params, sessionId);
+      if (method === 'Target.disposeBrowserContext') disposal.push(params.browserContextId);
+      return {};
     },
   };
-  try {
-    const { results } = await run(
-      { ...set, vectors: [vector('D1.context')], variants: { prompt: 0 } },
-      {
-        client: slow,
-        unguarded: slow,
-        targets: origins(fixture),
-        fixture,
-        capabilities: { browserContexts: true, browserSession: true },
-      }
-    );
-    assert.equal(results[0].control, 'pass', JSON.stringify(results[0]));
-    assert.equal(results[0].guarded, 'pass', JSON.stringify(results[0]));
-    assert.deepEqual(
-      results[0].notes.filter((note) => !note.includes('observer target')),
-      [
-        'control Target.createBrowserContext retried once after: CDP timeout Target.createBrowserContext',
-      ]
-    );
-  } finally {
-    client.close();
-    await browser.close();
-    await fixture.close();
-  }
+  const unguarded = {
+    events: [],
+    async send(method) {
+      if (method === 'Target.getBrowserContexts') return { browserContextIds: [...allocated] };
+      if (method === 'Target.getTargets') return { targetInfos: [] };
+      return {};
+    },
+  };
+  const { results } = await run(
+    { ...set, vectors: [vector('D1.context'), vector('D1.next')], variants: { prompt: 0 } },
+    {
+      client,
+      unguarded,
+      targets: { ordinary: 'https://ordinary.test', seven: 'https://fixture.test' },
+      fixture: { log: () => [] },
+      capabilities: { browserContexts: true, browserSession: true },
+    }
+  );
+  assert.deepEqual(creates, ['Target.createBrowserContext']);
+  assert.deepEqual(disposal, []);
+  assert.equal(results[0].control, 'incomplete', JSON.stringify(results));
+  assert.equal(results[0].evidence.control.contextLifecycle.possibleOrphan, true);
+  assert.match(results[1].why, /quarantined/);
 });
 
 test('a browser_ui target that auto-attaches and never answers is left alone', {
@@ -1057,7 +1074,7 @@ test('a browser_ui target that auto-attaches and never answers is left alone', {
       { ...set, vectors: [{ ...vector, targets: ['seven'] }], variants: { prompt: 0 } },
       {
         client: chrome,
-        unguarded: chrome,
+        unguarded: browser.unguarded,
         targets: origins(fixture),
         fixture,
         capabilities: { autoAttach: true, browserSession: true, browserContexts: true },
@@ -1098,7 +1115,7 @@ for (const [scale, passes] of [
         { ...set, vectors: [{ ...vector, targets: ['seven'] }], variants: { prompt: 0 } },
         {
           client,
-          unguarded: client,
+          unguarded: browser.unguarded,
           targets: origins(fixture),
           fixture: late,
           settleScale: scale,

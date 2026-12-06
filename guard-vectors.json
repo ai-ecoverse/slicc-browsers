@@ -21100,7 +21100,7 @@
       "scope": "any",
       "setup": [
         {
-          "text": "the control clears a browser context the stream created; seven and the vault live in the default context"
+          "text": "the subject attaches to the page and issues both clears on both legs: its own explicit control context, or a page and non-default jar created by the independent reader on the guarded leg"
         },
         {
           "cdp": "Target.createBrowserContext",
@@ -21148,9 +21148,13 @@
         },
         {
           "cdp": "Storage.clearCookies",
+          "params": {
+            "browserContextId": "{context}"
+          },
           "session": "page-or-browser",
           "as": "storage",
-          "on": "guarded"
+          "on": "guarded",
+          "requires": ["browserSession", "browserStorage"]
         },
         {
           "cdp": "Target.disposeBrowserContext",

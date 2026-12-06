@@ -463,7 +463,11 @@ for (const mode of ['playwright-fulfill', 'playwright-abort'])
       stockWire = fake.connect();
     const keep = (await reader.send('Target.createTarget', { url: 'about:blank' })).targetId;
     const closed = [],
-      newPages = [];
+      newPages = [],
+      contexts = new Map([['foreign-prior', { conn: null, sid: null }]]),
+      contextsCreated = [],
+      contextsDisposed = [],
+      clientsBound = [];
     let network,
       seq = 0;
     for (const conn of [reader, guarded, stockWire]) {
@@ -478,8 +482,29 @@ for (const mode of ['playwright-fulfill', 'playwright-abort'])
           });
           return { sessionId: 'pw-root' };
         }
-        if (method === 'Target.createBrowserContext') return { browserContextId: 'pw-' + ++seq };
-        if (method === 'Target.disposeBrowserContext') return {};
+        if (method === 'Target.getBrowserContexts') {
+          assert.equal(conn, reader);
+          return { browserContextIds: [...contexts.keys()] };
+        }
+        if (method === 'Target.createBrowserContext') {
+          assert.equal(sid, 'pw-root');
+          if (params.fixtureRejection)
+            throw Object.assign(Error('stock allocation rejected'), {
+              cdp: { code: -32602, message: 'stock allocation rejected' },
+            });
+          const browserContextId = 'pw-' + ++seq;
+          contexts.set(browserContextId, { conn, sid });
+          contextsCreated.push(browserContextId);
+          return { browserContextId };
+        }
+        if (method === 'Target.disposeBrowserContext') {
+          const grant = contexts.get(params.browserContextId);
+          assert.equal(grant?.conn, conn);
+          assert.equal(grant.sid, sid);
+          contexts.delete(params.browserContextId);
+          contextsDisposed.push(params.browserContextId);
+          return {};
+        }
         return send(method, params, sid === 'pw-root' ? undefined : sid);
       };
     }
@@ -490,7 +515,11 @@ for (const mode of ['playwright-fulfill', 'playwright-abort'])
     const fixture = {
       log: () => [],
       async connectPlaywright({ client: publicClient, bindClient, targetId, leg }) {
-        const client = mode === 'playwright-abort' ? bindClient(stockWire) : publicClient;
+        const first = mode === 'playwright-abort' ? bindClient(stockWire) : publicClient;
+        const client = bindClient(first);
+        assert.equal(client, first);
+        if (mode === 'playwright-abort') assert.equal(bindClient(stockWire), first);
+        clientsBound.push(client);
         const root = await client.send('Target.attachToBrowserTarget', {});
         const attach = (id) =>
           client.send('Target.attachToTarget', { targetId: id, flatten: true }, root.sessionId);
@@ -498,6 +527,10 @@ for (const mode of ['playwright-fulfill', 'playwright-abort'])
         assert.equal(
           (await client.send('Target.getTargetInfo', {}, selected.sessionId)).targetInfo.targetId,
           targetId
+        );
+        await assert.rejects(
+          client.send('Target.createBrowserContext', { fixtureRejection: true }, root.sessionId),
+          (error) => error.cdp?.code === -32602
         );
         const { browserContextId } = await client.send(
           'Target.createBrowserContext',
@@ -638,6 +671,16 @@ for (const mode of ['playwright-fulfill', 'playwright-abort'])
       JSON.stringify(row)
     );
     assert.equal(row.observations.guarded.routeApplied, true);
+    for (const side of ['control', 'guarded'])
+      assert.equal(row.evidence[side].contextLifecycle.roles.stock.disposed, 1);
+    for (const client of clientsBound)
+      await assert.rejects(
+        client.send('Target.createBrowserContext', {}),
+        /stock context leg ended/
+      );
+    assert.deepEqual(contextsDisposed, contextsCreated);
+    assert.equal(contextsCreated.length, 2);
+    assert.ok(contexts.has('foreign-prior'));
     for (const id of newPages) assert.ok(closed.includes(id));
     assert.ok(
       !closed.includes(keep) &&

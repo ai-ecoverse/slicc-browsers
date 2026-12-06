@@ -2,9 +2,17 @@ package cdp
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/ai-ecoverse/slicc-cli/internal/link"
 	"github.com/ai-ecoverse/slicc-cli/internal/protect"
 )
 
@@ -32,6 +40,7 @@ func TestStockBrowserOwnerDiscovery(t *testing.T) {
 			g := newGuard(origins, nil)
 			g.setRelaySession(relaySession)
 			g.observeAll(tc.infos)
+			g.root = browserRoot{state: rootLive, id: root.TargetID}
 			if tc.retired {
 				g.targets[root.TargetID].gone = true
 			}
@@ -83,7 +92,7 @@ func TestStockBrowserDestinationFacts(t *testing.T) {
 	root := &target{id: "root", typ: "browser"}
 	sibling := &target{id: "sibling", typ: "browser"}
 	owner := &stockBrowserOwner{backend: "backend", birth: "birth", id: root.id, record: root}
-	g := &guard{stockOwner: owner, targets: map[string]*target{root.id: root, sibling.id: sibling}}
+	g := &guard{stockOwner: owner, root: browserRoot{state: rootLive, id: root.id}, targets: map[string]*target{root.id: root, sibling.id: sibling}}
 	attempt := func(dest string, browser bool, want string) {
 		t.Helper()
 		c := &command{params: map[string]any{"targetId": dest, "flatten": true}}
@@ -99,6 +108,9 @@ func TestStockBrowserDestinationFacts(t *testing.T) {
 		}
 	}
 	attempt(root.id, true, "")
+	g.root.id = sibling.id
+	attempt(root.id, true, "stock fixture: restricted root or caller is not current")
+	g.root.id = root.id
 	attempt(sibling.id, true, "stock fixture: named browser is not the verified connection root")
 	attempt(root.id, false, "stock fixture: named browser caller has no browser route")
 	g.targets[root.id] = &target{id: root.id, typ: "browser"}
@@ -117,4 +129,109 @@ func TestStockBrowserDestinationFacts(t *testing.T) {
 	attempt("unknown", true, "stock fixture: named target absent from registry")
 	g.stockOwner = nil
 	attempt(root.id, true, "stock fixture: browser owner invalidated")
+}
+
+type stockPacketSink struct {
+	relayStream
+	write func([]byte) (int, error)
+}
+
+func (s stockPacketSink) ReserveAllocation(n int, _ bool) *link.Reservation {
+	return link.ReserveLocal(n)
+}
+func (s stockPacketSink) Write(p []byte) (int, error) { return s.write(p) }
+
+func TestStockBrowserPublicationWrite(t *testing.T) {
+	t.Setenv("STOCK_NAMED", "1")
+	path := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("STOCK_TRACE", path)
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	g := newGuard(protect.MustNew(nil), nil)
+	tl := &target{id: "test-root", typ: "browser"}
+	g.targets[tl.id] = tl
+	g.root = browserRoot{id: tl.id, state: rootLive}
+	o := &stockBrowserOwner{id: tl.id, record: tl, pending: map[callKey]bool{}}
+	g.stockOwner = o
+	const sid = "test-session"
+	reply := []byte(`{"id":4,"result":{"sessionId":"test-session"}}`)
+	event := []byte(`{"method":"Target.attachedToTarget","params":{"sessionId":"test-session","targetInfo":{"targetId":"test-root","type":"browser"}}}`)
+	other := []byte(`{"id":8,"result":{}}`)
+	type observation struct {
+		Publication string
+		Session     string
+		TargetID    string
+		Bound       bool
+	}
+	trace := func() []observation {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []observation
+		for _, line := range strings.Fields(string(raw)) {
+			var p observation
+			if err := json.Unmarshal([]byte(line), &p); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, p)
+		}
+		return out
+	}
+	failure := errors.New("test write failed")
+	for _, tc := range []struct {
+		name    string
+		packet  []byte
+		kind    string
+		initial bool
+		short   bool
+		err     error
+	}{
+		{"short reply", reply, "reply", true, true, nil}, {"failed event", event, "event", true, false, failure}, {"other successful write", other, "", true, false, nil}, {"published event", event, "event", true, false, nil}, {"reply not bound before write", reply, "reply", false, false, nil}, {"published reply", reply, "reply", true, false, nil}, {"short event", event, "event", true, true, nil}, {"failed reply", reply, "reply", true, false, failure},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.kind == "reply" {
+				o.pending[callKey{"", 4}] = true
+			}
+			g.sessions[sid] = &session{id: sid, typ: "browser", target: tl.id}
+			g.grantRootSessionLocked(sid)
+			g.browserSessions[sid] = tc.initial
+			before := len(trace())
+			writes := 0
+			rl := &relay{g: g, s: stockPacketSink{write: func(packet []byte) (int, error) {
+				writes++
+				if len(packet) < 4 || int(binary.BigEndian.Uint32(packet[:4])) != len(packet)-4 || string(packet[4:]) != string(tc.packet) {
+					t.Fatal("wrong framed packet")
+				}
+				if len(trace()) != before {
+					t.Fatal("credited before write")
+				}
+				g.browserSessions[sid] = !tc.initial
+				if tc.short {
+					return len(packet) - 1, tc.err
+				}
+				return len(packet), tc.err
+			}}}
+			err := rl.writePage(tc.packet)
+			wantErr := tc.err
+			if tc.short && wantErr == nil {
+				wantErr = io.ErrShortWrite
+			}
+			if writes != 1 || !errors.Is(err, wantErr) {
+				t.Fatalf("writes=%d err=%v", writes, err)
+			}
+			after := trace()[before:]
+			if tc.kind == "" || wantErr != nil {
+				if len(after) != 0 {
+					t.Fatal("credited unsuccessful or unrelated write")
+				}
+				return
+			}
+			want := observation{tc.kind, sid, tl.id, tc.initial}
+			if len(after) != 1 || after[0] != want {
+				t.Fatalf("snapshot got %+v; want %+v", after, want)
+			}
+		})
+	}
 }

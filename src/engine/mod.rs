@@ -14,6 +14,7 @@ mod page;
 mod pixels;
 mod scope;
 mod sealed;
+mod settlement;
 pub use sealed::{project_sealed_payload, FailedNavigation};
 mod snapshot;
 pub use dispatch::{Command, DispatchFacts};

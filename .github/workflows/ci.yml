@@ -24,7 +24,7 @@ jobs:
   ci:
     needs: stock-gate
     if: ${{ !cancelled() }}
-    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.6.0
+    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.8.1
     secrets: inherit
     with:
       lint: |
@@ -38,6 +38,7 @@ jobs:
         export PATH="$RUNNER_TEMP/golangci-lint:$HOME/.cargo/bin:$PATH"
         export RUSTUP_PERMIT_COPY_RENAME=1
         rustup show active-toolchain
+        timeout -k 10s 15m node scripts/guard-coverage-ci.mjs '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'
         npm run lint
       test-glob: test/integration/*.test.mjs
       shards: 4
@@ -117,7 +118,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ai-ecoverse/slicc-cli
-          ref: 65a585bc32cbb283158ae4ed08684a8bd21e6429
+          ref: 95bf276926288b43b954cc37554ed904d88e31df
           path: consumer
           fetch-depth: 0
           persist-credentials: false
@@ -157,7 +158,7 @@ jobs:
           node test/integration/testdata/stock-link/prepare.mjs consumer
           cd consumer
           go mod edit -replace "github.com/ai-ecoverse/slicc-browsers=$binding"
-          go test -count=1 -run '^TestStockBrowser(OwnerDiscovery|DestinationFacts)$' ./internal/caps/cdp
+          go test -count=1 -run '^TestStockBrowser(OwnerDiscovery|DestinationFacts|PublicationWrite)$' ./internal/caps/cdp
           go test -count=1 -json -timeout 15m -run '^TestStockLinkContract$' ./test/integration | node "$GITHUB_WORKSPACE/test/integration/testdata/stock-link/results.mjs"
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}

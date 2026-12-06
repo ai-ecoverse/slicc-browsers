@@ -6,7 +6,7 @@ import catalog from '../../catalog.json' with { type: 'json' };
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
-import { launch, origins } from './cdp-client.mjs';
+import { connect, launch, origins } from './cdp-client.mjs';
 import { emulatedGuard } from './guard-emulator.mjs';
 
 const vectors = set.vectors.filter((v) => v.trigger.some((step) => step.mixedPage));
@@ -22,9 +22,10 @@ test('published mixed-page rows measure real pixels, owner-routed input and sett
     .update(new X509Certificate(tls.cert).publicKey.export({ type: 'spki', format: 'der' }))
     .digest('base64');
   const fixture = await fixtureServer({ tls });
-  let browser, guard;
+  let browser, guard, raw;
   t.after(async () => {
     try {
+      raw?.close();
       await guard?.stop();
     } finally {
       try {
@@ -35,6 +36,7 @@ test('published mixed-page rows measure real pixels, owner-routed input and sett
     }
   });
   browser = await launch(fixture, { spki });
+  raw = await connect(browser.ws);
   guard = emulatedGuard(browser, {
     protectedOrigins: catalog.protectedOrigins,
     protectedFrameDrivable: true,
@@ -57,7 +59,7 @@ test('published mixed-page rows measure real pixels, owner-routed input and sett
     const selection = { ...set, vectors: [v], variants: { prompt: 0 } };
     for (const [name, client] of [
       ['engine', guard.client],
-      ['raw', browser.unguarded],
+      ['raw', raw],
     ]) {
       await t.test(`${v.id} (${name})`, async () => {
         const runResult = await run(selection, { ...opts, client });

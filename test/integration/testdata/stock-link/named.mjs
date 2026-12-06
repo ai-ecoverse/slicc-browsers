@@ -7,6 +7,9 @@ export async function namedSession(endpoint, rows, expected) {
   try {
     const target = browser.target();
     assert.equal(target.type(), 'browser');
+    const shown = browser.targets().filter((t) => t.type() === 'browser');
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0], target);
     const since = rows().length;
     let method = null,
       detached = null;

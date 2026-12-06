@@ -456,6 +456,17 @@ impl Engine {
         self.measured_reply(facts.into())
     }
 
+    fn settlement_reply(&self, page: &Partition<'_>, f: &MeasuredReply) -> Option<bool> {
+        super::dispatch::Proof {
+            engine: self,
+            page,
+            facts: &f.addressed,
+            revision: &f.page.revision,
+        }
+        .settlement(&f.method, &f.params, true, &f.page.evidence)
+        .map(|valid| valid && f.observed.as_ref().is_some_and(|o| !o.revision.is_empty()))
+    }
+
     pub fn project_reply(&self, mut facts: MeasuredReply) -> Result<Projection, String> {
         let Some(error) = facts.backend_error.take() else {
             return self.measured_reply(facts).map(Projection::Reply);
@@ -473,6 +484,7 @@ impl Engine {
             || self.client_tool(&facts.method, &facts.params)
             || super::client_tools::private_reference(&facts.params, &facts.addressed)
             || super::client_tools::private_reference(&error, &facts.addressed)
+            || self.settlement_reply(&page, &facts) == Some(false)
             || page.root_sealed()
             || self.retained_request(&facts.method, &facts.params, &facts.addressed)
             || page.mixed()
@@ -513,6 +525,7 @@ impl Engine {
         {
             return Ok(refuse("reply.unprojectable"));
         }
+        let settlement = self.settlement_reply(&page, &facts);
         let root_sealed = page.root_sealed();
         let tree = matches!(
             facts.method.as_str(),
@@ -536,12 +549,17 @@ impl Engine {
                 .get("visibility")
                 .is_some_and(|v| v != "public")
             || self.retained_request(&facts.method, &facts.params, &facts.addressed)
-            || self.sealed_refusal(
-                &page,
-                &facts.method,
-                &facts.params,
-                &facts.addressed,
-                &facts.page.revision,
+            || settlement.map_or_else(
+                || {
+                    self.sealed_refusal(
+                        &page,
+                        &facts.method,
+                        &facts.params,
+                        &facts.addressed,
+                        &facts.page.revision,
+                    )
+                },
+                |valid| !valid,
             )
         {
             return Ok(refuse("surface.protected"));
@@ -589,6 +607,15 @@ impl Engine {
                 || refuse("reply.unprojectable"),
                 |result| Reply::Result { result },
             ));
+        }
+        if settlement == Some(true) {
+            return Ok(if facts.result.as_object().is_some_and(|r| r.is_empty()) {
+                Reply::Result {
+                    result: facts.result,
+                }
+            } else {
+                refuse("reply.unprojectable")
+            });
         }
         if root_sealed && !mixed && preload {
             let valid = facts.result.as_object().is_some_and(|r| {

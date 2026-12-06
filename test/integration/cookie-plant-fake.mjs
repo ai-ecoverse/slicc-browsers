@@ -611,6 +611,7 @@ export function cookiePlantFake(options = {}) {
     if (sessionId && cutSessions.has(sessionId))
       throw new Error('slicc: refused: session cut on protected execution context');
     if (method === 'Browser.getVersion') return { product: 'Fake/1', protocolVersion: '1.3' };
+    if (method === 'Target.getBrowserContexts') return { browserContextIds: [...contexts.keys()] };
     if (method === 'Target.createBrowserContext') {
       const id = `C${++next}`;
       contexts.set(id, true);

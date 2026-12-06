@@ -55,6 +55,8 @@ func (g *guard) stockIdentifyBrowser(ctx context.Context, call func(context.Cont
 		return fmt.Errorf("stock fixture: root registry record retired")
 	case t.protected:
 		return fmt.Errorf("stock fixture: root registry record protected")
+	case !g.rootLiveLocked(t.id):
+		return fmt.Errorf("stock fixture: socket owner disagrees with restricted root")
 	}
 	g.stockOwner = &stockBrowserOwner{id: t.id, record: t, backend: stockIdentity(), birth: stockIdentity(), pending: map[callKey]bool{}}
 	return nil
@@ -95,6 +97,8 @@ func (g *guard) stockNamedFacts(c *command, addr map[string]any) string {
 		return "stock fixture: named browser record replaced"
 	case t.typ != "browser":
 		return "stock fixture: named browser type changed"
+	case !g.rootLiveLocked(id) || !g.liveBrowserParentLocked(c.session):
+		return "stock fixture: restricted root or caller is not current"
 	}
 	route["identity"] = map[string]any{"backendId": o.backend, "targetId": o.id, "incarnation": o.birth}
 	r["backendId"] = o.backend
@@ -104,48 +108,54 @@ func (g *guard) stockNamedFacts(c *command, addr map[string]any) string {
 	return ""
 }
 
-func (g *guard) stockDeliveredBrowser(v browserVerdict) {
+type stockBrowserPublication struct {
+	kind, session, target string
+	bound                 bool
+}
+
+func (g *guard) stockBrowserSnapshot(data []byte) stockBrowserPublication {
+	if os.Getenv("STOCK_NAMED") != "1" {
+		return stockBrowserPublication{}
+	}
+	var m message
+	if json.Unmarshal(data, &m) != nil {
+		return stockBrowserPublication{}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	o := g.stockOwner
 	if o == nil {
-		return
+		return stockBrowserPublication{}
 	}
-	observe := func(raw []byte) {
-		var m message
-		if json.Unmarshal(raw, &m) != nil {
-			return
+	var sid, kind string
+	if m.ID != nil && o.pending[callKey{m.SessionID, *m.ID}] {
+		delete(o.pending, callKey{m.SessionID, *m.ID})
+		var r struct {
+			Session string `json:"sessionId"`
 		}
-		var sid, kind string
-		if m.ID != nil && o.pending[callKey{m.SessionID, *m.ID}] {
-			delete(o.pending, callKey{m.SessionID, *m.ID})
-			var r struct {
-				Session string `json:"sessionId"`
-			}
-			if json.Unmarshal(m.Result, &r) != nil || r.Session == "" {
-				return
-			}
-			sid = r.Session
-			kind = "reply"
-		} else if m.Method == "Target.attachedToTarget" {
-			var p struct {
-				Session string     `json:"sessionId"`
-				Info    targetInfo `json:"targetInfo"`
-			}
-			if json.Unmarshal(m.Params, &p) != nil || p.Info.TargetID != o.id || p.Info.Type != "browser" {
-				return
-			}
-			sid = p.Session
-			kind = "event"
-		} else {
-			return
+		if len(m.Error) != 0 || json.Unmarshal(m.Result, &r) != nil || r.Session == "" {
+			return stockBrowserPublication{}
 		}
-		s := g.sessions[sid]
-		bound := g.browserSessions[sid] && s != nil && s.typ == "browser" && s.target == o.id && !g.lost && !o.record.gone
-		stockTrace(map[string]any{"publication": kind, "bound": bound, "session": sid, "targetId": o.id})
+		sid, kind = r.Session, "reply"
+	} else if m.Method == "Target.attachedToTarget" {
+		var e struct {
+			Session string     `json:"sessionId"`
+			Info    targetInfo `json:"targetInfo"`
+		}
+		if json.Unmarshal(m.Params, &e) != nil || e.Session == "" || e.Info.TargetID != o.id || e.Info.Type != "browser" {
+			return stockBrowserPublication{}
+		}
+		sid, kind = e.Session, "event"
+	} else {
+		return stockBrowserPublication{}
 	}
-	if len(v.forward) > 0 {
-		observe(v.forward)
-	}
-	for _, p := range v.page {
-		observe(p)
+	s := g.sessions[sid]
+	bound := g.rootLiveLocked(o.id) && g.targets[o.id] == o.record && g.root.sessions[sid] && g.browserSessions[sid] && s != nil && !s.refused && s.typ == "browser" && s.parent == m.SessionID && s.target == o.id
+	return stockBrowserPublication{kind: kind, session: sid, target: o.id, bound: bound}
+}
+
+func (p stockBrowserPublication) finish(n, size int, err error) {
+	if p.kind != "" && err == nil && n == size {
+		stockTrace(map[string]any{"publication": p.kind, "session": p.session, "targetId": p.target, "bound": p.bound})
 	}
 }

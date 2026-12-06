@@ -194,12 +194,19 @@ async function pageControl(browser, pptr) {
   if (which.endsWith('permissions')) await permissions(context, page, pptr);
   else if (which === 'page-geometry') {
     assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [1280, 720]);
+    const initial = rows().length;
     await page.setViewportSize({ width: 901, height: 667 });
     assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [901, 667]);
     const trace = rows();
-    const resize = trace.findLast(
-      (r) => r.method === 'Browser.setWindowBounds' && r.level === 'page' && r.action === 'allow'
-    );
+    const resize = trace
+      .slice(initial)
+      .findLast(
+        (r) =>
+          r.method === 'Browser.setWindowBounds' &&
+          r.level === 'page' &&
+          r.action === 'allow' &&
+          r.issuedPage
+      );
     assert.ok(
       resize?.session && resize.params.bounds.width >= 901 && resize.params.bounds.height >= 667
     );
@@ -208,7 +215,10 @@ async function pageControl(browser, pptr) {
       (r) =>
         r.reply === 'Browser.getWindowForTarget' &&
         r.windowId === resize.params.windowId &&
-        r.session === resize.session
+        r.session === resize.session &&
+        r.issuedPage === resize.issuedPage &&
+        r.query &&
+        trace.indexOf(r) < trace.indexOf(resize)
     );
     assert.ok(
       lookup &&
@@ -218,6 +228,9 @@ async function pageControl(browser, pptr) {
             r.level === 'page' &&
             r.session === lookup.session &&
             r.id === lookup.id &&
+            r.query === lookup.query &&
+            r.issuedPage === lookup.issuedPage &&
+            trace.indexOf(r) < trace.indexOf(lookup) &&
             r.action === 'allow'
         )
     );

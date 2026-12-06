@@ -78,6 +78,7 @@ async function main(supplied) {
   const gate = [
     'lefthook.yml',
     'scripts/guard-coverage-ci.mjs',
+    'scripts/guard-coverage-engine.mjs',
     'scripts/guard-coverage-suites.mjs',
     'scripts/guard-coverage-local.mjs',
     'scripts/guard-coverage.mjs',

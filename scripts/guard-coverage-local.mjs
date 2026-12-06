@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { addedLines, commonAddedLines, verifyLocalCoverage } from './guard-coverage.mjs';
+import { parkedEngine } from './guard-coverage-engine.mjs';
 import { collect, localTests, sourcesOf } from './guard-coverage-suites.mjs';
 
 const local = new Set([
@@ -82,6 +83,12 @@ async function main(args) {
   const merge = git('rev-parse', '--git-path', 'MERGE_HEAD').trim();
   const others = existsSync(merge) ? read(merge).trim().split('\n') : [];
   if (others.some((sha) => !/^[a-f0-9]{40}$/.test(sha))) throw Error('invalid merge parent');
+  const parents = ['HEAD', ...others];
+  if (parkedEngine(git, parents)) {
+    if (indexDigest() !== index) throw Error('guard test index changed');
+    console.log('deferred to CI: engine bytes are stale in this commit');
+    return;
+  }
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slicc-guard-local-')));
   const controller = new AbortController();
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
@@ -93,10 +100,7 @@ async function main(args) {
     git('checkout-index', '--all', '--prefix=' + cwd + '/');
     symlinkSync(realpathSync('node_modules'), join(cwd, 'node_modules'), 'junction');
     const changed = new Map(
-      [...local].map((file) => [
-        file,
-        stagedLines(git, ['HEAD', ...others], file, read(join(cwd, file))),
-      ])
+      [...local].map((file) => [file, stagedLines(git, parents, file, read(join(cwd, file)))])
     );
     const report = await collect(dir, 'browserFree', localTests, local, {
       cwd,

@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   addedLines,
   changePaths,
+  commonAddedLines,
   comparisonBase,
   coverageOptions,
   guardDiff,
   verifyCases,
   verifyGuardCoverage,
+  verifyLocalCoverage,
 } from '../../scripts/guard-coverage.mjs';
+import { stagedLines } from '../../scripts/guard-coverage-local.mjs';
+import {
+  browserFree as ciTests,
+  localTests,
+  sourcesOf,
+  suiteLimits,
+} from '../../scripts/guard-coverage-suites.mjs';
 
 const root = process.cwd();
 const file = 'guard-driver.mjs';
@@ -162,6 +172,95 @@ test('a selected assertion must pass in the right host, once, not just load or s
     () => verifyCases(root, entry('a.test.mjs', 'a.test.mjs'), new Map([['a.test.mjs', []]])),
     /no passing tests/
   );
+});
+
+test('local coverage has its own required report and does not credit a hosted-only line', () => {
+  const local = new Set([file]);
+  assert.throws(
+    () => verifyLocalCoverage(root, local, changed, undefined),
+    /browserFree guard coverage/
+  );
+  assert.throws(
+    () => verifyLocalCoverage(root, local, changed, browserFree),
+    /guard-driver\.mjs:3/
+  );
+  assert.doesNotThrow(() =>
+    verifyLocalCoverage(root, local, new Map([[file, new Set([2])]]), browserFree)
+  );
+  assert.throws(
+    () => verifyLocalCoverage(root, sources, new Map(), browserFree),
+    /missing or unexercised/
+  );
+});
+
+test('local guard collection has hard limits without changing CI test arguments', () => {
+  assert.deepEqual(suiteLimits(false), { args: ['--test-concurrency=2'], options: {} });
+  assert.deepEqual(suiteLimits(true), {
+    args: [
+      '--test-concurrency=1',
+      '--test-timeout=60000',
+      '--test-force-exit',
+      '--test-isolation=none',
+    ],
+    options: { timeout: 180000, killSignal: 'SIGKILL' },
+  });
+});
+
+test('the normal guard entry runs only explicit unfiltered in-memory test files locally', () => {
+  const pkg = readFileSync(new URL('../../package.json', import.meta.url), 'utf8');
+  const sources = sourcesOf(pkg);
+  assert.equal(
+    JSON.parse(pkg).scripts['test:unit:guard'],
+    [
+      'node scripts/guard-coverage-local.mjs',
+      ...sources.map((f) => '--test-coverage-include=' + f),
+    ].join(' ')
+  );
+  const path = (name) => 'test/integration/guard-' + name + '.test.mjs';
+  const names = [
+    'coverage',
+    'runner-record',
+    'exit-steps',
+    'forged',
+    'raw-cdp',
+    'startup',
+    'context-lifecycle',
+    'kept-origins',
+  ];
+  assert.deepEqual(
+    [...localTests],
+    names.map((name) => [path(name), []])
+  );
+  assert.deepEqual([...ciTests], [...localTests, [path('frame-read'), []]]);
+});
+
+test('local staged lines require complete indexed hunks and numstat against each parent', () => {
+  const source = 'left\nright\nnew\n';
+  const staged =
+    (numbers, additions = 2) =>
+    (...args) => {
+      assert.ok(args.includes('--cached'));
+      assert.deepEqual(args.slice(-2), ['--', file]);
+      const parent = args.at(-3);
+      if (args.includes('--numstat')) return additions + '\t0\t' + file + '\n';
+      assert.ok(args.includes('-U0'));
+      return numbers[parent].map((n) => '@@ -0,0 +' + n + ' @@\n+x\n').join('');
+    };
+  const nums = { HEAD: [1, 3], MAIN: [2, 3] };
+  assert.deepEqual([...stagedLines(staged(nums), ['HEAD', 'MAIN'], file, source)], [3]);
+  assert.deepEqual([...stagedLines(staged(nums), ['HEAD'], file, source)], [1, 3]);
+  assert.deepEqual([...stagedLines(() => '', ['HEAD'], file, source)], []);
+  assert.throws(() => stagedLines(staged(nums, 3), ['HEAD'], file, source), /incomplete/);
+  assert.throws(() => stagedLines(() => '-\t-\tx\n', ['HEAD'], file, source), /unmeasurable/);
+});
+
+test('local merge coverage counts a new resolution line but not a whole incoming parent', () => {
+  const left = new Set([2, 4]);
+  const right = new Set([3, 4]);
+  assert.deepEqual([...commonAddedLines([left])], [2, 4]);
+  assert.deepEqual([...commonAddedLines([left, right])], [4]);
+  assert.deepEqual([...commonAddedLines([left, new Set()])], []);
+  assert.throws(() => commonAddedLines([]), /missing staged guard diff/);
 });
 
 test('guard diff lines use the new source, ignoring removed and blank lines', () => {

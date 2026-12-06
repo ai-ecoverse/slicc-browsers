@@ -109,10 +109,7 @@ function addReport(root, sources, part, report, hit) {
   if (!measured) throw Error(`${part} did not exercise a guard source`);
 }
 
-export function verifyGuardCoverage({ root, sources, changed, reports }) {
-  const hit = new Map();
-  for (const part of ['browserFree', 'hosted', 'selected'])
-    addReport(root, sources, part, reports[part], hit);
+function checkHits(hit, sources, changed) {
   for (const file of sources) {
     if (!hit.has(file) || ![...hit.get(file).values()].some(Boolean))
       throw Error(`missing or unexercised guard source: ${file}`);
@@ -122,6 +119,24 @@ export function verifyGuardCoverage({ root, sources, changed, reports }) {
     for (const line of lines) if (!hit.get(file)?.get(line)) missed.push(`${file}:${line}`);
   }
   if (missed.length) throw Error(`uncovered guard lines: ${missed.join(', ')}`);
+}
+
+export function verifyGuardCoverage({ root, sources, changed, reports }) {
+  const hit = new Map();
+  for (const part of ['browserFree', 'hosted', 'selected'])
+    addReport(root, sources, part, reports[part], hit);
+  checkHits(hit, sources, changed);
+}
+
+export function verifyLocalCoverage(root, sources, changed, report) {
+  const hit = new Map();
+  addReport(root, sources, 'browserFree', report, hit);
+  checkHits(hit, sources, changed);
+}
+
+export function commonAddedLines(parts) {
+  if (!parts.length) throw Error('missing staged guard diff');
+  return new Set([...parts[0]].filter((line) => parts.every((part) => part.has(line))));
 }
 
 export function verifyCases(root, report, expected) {

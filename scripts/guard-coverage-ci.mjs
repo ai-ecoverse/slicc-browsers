@@ -7,24 +7,11 @@ import {
   addedLines,
   changePaths,
   comparisonBase,
-  coverageOptions,
   guardDiff,
-  verifyCases,
   verifyGuardCoverage,
 } from './guard-coverage.mjs';
+import { browserFree, collect, sourcesOf, whole } from './guard-coverage-suites.mjs';
 
-const whole = (...names) => new Map(names.map((name) => [`test/integration/${name}.test.mjs`, []]));
-const browserFree = whole(
-  'guard-coverage',
-  'guard-runner-record',
-  'guard-exit-steps',
-  'guard-forged',
-  'guard-frame-read',
-  'guard-raw-cdp',
-  'guard-startup',
-  'guard-context-lifecycle',
-  'guard-kept-origins'
-);
 const hosted = whole(
   'validate',
   'guard-mixed-page',
@@ -61,47 +48,7 @@ const selected = new Map([
 const git = (...args) =>
   execFileSync('git', args, { encoding: 'utf8', maxBuffer: 24 * 1024 * 1024 });
 const read = (file) => readFileSync(file, 'utf8');
-const sourcesOf = (contents) => {
-  const script = JSON.parse(contents).scripts['test:unit:guard'];
-  const sources = [...script.matchAll(/(?:^| )--test-coverage-include=(\S+)/g)].map((m) => m[1]);
-  if (
-    !sources.includes('guard-runner.mjs') ||
-    sources.some((f) => !/^(?:[\w-]+\/)*[\w-]+\.mjs$/.test(f))
-  )
-    throw Error('invalid guard coverage source manifest');
-  return sources;
-};
-
-function collect(dir, part, expected, sources) {
-  const cases = join(dir, part + '.jsonl');
-  const lcov = join(dir, part + '.lcov');
-  const names = [...expected.values()].flat();
-  execFileSync(
-    process.execPath,
-    [
-      '--experimental-vm-modules',
-      '--no-warnings',
-      '--test',
-      '--test-concurrency=2',
-      ...coverageOptions(sources, names),
-      '--test-reporter=spec',
-      '--test-reporter-destination=stdout',
-      '--test-reporter=lcov',
-      '--test-reporter-destination=' + lcov,
-      '--test-reporter=' + new URL('./guard-coverage.mjs', import.meta.url).href,
-      '--test-reporter-destination=' + cases,
-      ...expected.keys(),
-    ],
-    { stdio: 'inherit' }
-  );
-  verifyCases(process.cwd(), read(cases), expected);
-  console.log(
-    `guard coverage: ${part} verified ${expected.size} test files${names.length ? `, ${names.length} selected cases` : ''}`
-  );
-  return read(lcov);
-}
-
-function main(supplied) {
+async function main(supplied) {
   const { GITHUB_ACTIONS, GITHUB_EVENT_NAME, GITHUB_SHA, NODE_OPTIONS, C10_REFERENCE_RUNNER } =
     process.env;
   const header = git('cat-file', 'commit', 'HEAD').split('\n\n', 1)[0];
@@ -131,6 +78,8 @@ function main(supplied) {
   const gate = [
     'lefthook.yml',
     'scripts/guard-coverage-ci.mjs',
+    'scripts/guard-coverage-suites.mjs',
+    'scripts/guard-coverage-local.mjs',
     'scripts/guard-coverage.mjs',
     'test/integration/guard-coverage.test.mjs',
     ...browserFree.keys(),
@@ -163,7 +112,7 @@ function main(supplied) {
     const reports = {};
     for (const [part, tests] of Object.entries({ browserFree, hosted, selected })) {
       console.log(`guard coverage: collecting ${part} on ${process.env.GITHUB_SHA}`);
-      reports[part] = collect(dir, part, tests, measured);
+      reports[part] = await collect(dir, part, tests, measured);
     }
     git('diff', '--exit-code', 'HEAD', '--', ...sources);
     verifyGuardCoverage({ root: process.cwd(), sources: measured, changed, reports });
@@ -185,4 +134,4 @@ function hasCommit(base) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  main(process.argv[2]);
+  await main(process.argv[2]);

@@ -1,0 +1,204 @@
+package cdp
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ai-ecoverse/slicc-cli/internal/protect"
+)
+
+func TestStockWindowLookup(t *testing.T) {
+	const page = "ordinary-page"
+	const sid = "issued"
+	const conn = "internal"
+	const result = `{"windowId":7,"bounds":{"left":0,"top":0,"width":901,"height":667,"windowState":"normal"}}`
+	read := func(path string) []map[string]any {
+		t.Helper()
+		b, e := os.ReadFile(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var rows []map[string]any
+		for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			if line == "" {
+				continue
+			}
+			row, ok := decodeObject([]byte(line))
+			if !ok {
+				t.Fatal("bad trace")
+			}
+			rows = append(rows, row)
+		}
+		return rows
+	}
+	for _, mode := range []string{"full", "private-error", "bad-private-result", "wrong-private-key", "foreign-request", "replacement-before-verdict", "replacement-before-write", "reused-call", "identical-copy", "changed-window", "unrelated", "scrubbed", "short", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "trace")
+			t.Setenv("STOCK_TRACE", path)
+			if err := os.WriteFile(path, nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			g := newGuard(protect.MustNew(nil), nil)
+			g.setRelaySession(conn)
+			g.observeAll([]targetInfo{{TargetID: page, Type: "page", URL: "https://ordinary.test/"}})
+			s := &session{id: sid, target: page, typ: "page"}
+			s.publication.target = page
+			g.sessions[sid] = s
+			g.navTargets[page] = &navTarget{target: page, done: true, ready: make(chan struct{})}
+			c := &command{id: 11, method: "Browser.getWindowForTarget", session: sid}
+			if mode == "foreign-request" {
+				c.params = map[string]any{"targetId": "elsewhere"}
+			}
+			g.bindWindowCall(c)
+			start := g.fromCommand(c, c.id, true)
+			if mode == "foreign-request" {
+				if len(start.reply) == 0 || len(start.send) != 0 || len(read(path)) != 0 {
+					t.Fatal("ineligible request credited or sent")
+				}
+				return
+			}
+			if len(start.send) != 1 || start.forward != nil {
+				t.Fatalf("expected exactly one private request; refusal=%s", start.reply)
+			}
+			decisions := read(path)
+			if len(decisions) != 1 {
+				t.Fatal("missing decision for original caller")
+			}
+			decision := decisions[0]
+			if decision["session"] != sid || decision["id"] != json.Number("11") || decision["method"] != c.method || decision["level"] != "page" || decision["action"] != "allow" || len(decision["params"].(map[string]any)) != 0 || decision["query"] != c.stockWindowQuery || decision["issuedPage"] != s.stockPage {
+				t.Fatal("wrong original decision")
+			}
+			var req message
+			if err := json.Unmarshal(start.send[0], &req); err != nil || req.ID == nil || req.SessionID != conn || req.Method != c.method || decodeParams(req.Params)["targetId"] != page {
+				t.Fatal("unexpected private request")
+			}
+			k := callKey{sid, c.id}
+			w := g.windowWork[k]
+			if w == nil || w.command != c || w.private != (callKey{conn, *req.ID}) {
+				t.Fatal("wrong lookup identity")
+			}
+			defer w.timer.Stop()
+			answer := message{ID: req.ID, SessionID: conn, Result: json.RawMessage(result)}
+			if mode == "private-error" {
+				answer.Error = json.RawMessage(`{"message":"fixture"}`)
+			}
+			if mode == "bad-private-result" {
+				answer.Result = json.RawMessage(`{"windowId":7}`)
+			}
+			if mode == "wrong-private-key" {
+				other := *req.ID + 1
+				answer.ID = &other
+			}
+			g.mu.Lock()
+			handled, ok := g.relayAnswerLocked(callKey{answer.SessionID, *answer.ID}, &answer)
+			g.mu.Unlock()
+			if mode == "wrong-private-key" {
+				if ok || handled.window != nil || len(read(path)) != 1 {
+					t.Fatal("uncorrelated private response credited")
+				}
+				return
+			}
+			if !ok || handled.window == nil {
+				t.Fatal("private answer missing")
+			}
+			if mode == "replacement-before-verdict" {
+				copy := *s
+				g.sessions[sid] = &copy
+			}
+			if mode == "reused-call" {
+				g.windowWork[k] = &windowLookup{command: &command{session: sid, id: c.id}}
+			}
+			if mode == "full" {
+				writes := 0
+				rl := &relay{g: g, s: stockPacketSink{write: func(packet []byte) (int, error) {
+					writes++
+					var m message
+					if len(packet) < 4 || json.Unmarshal(packet[4:], &m) != nil || m.ID == nil || *m.ID != c.id || m.SessionID != sid {
+						t.Fatal("not the synthesized public reply")
+					}
+					if win, _, ok := lookedUpWindow(m.Result); !ok || win != 7 || len(read(path)) != 1 {
+						t.Fatal("wrong or prematurely credited reply")
+					}
+					g.sessions[sid] = nil
+					return len(packet), nil
+				}}}
+				if !rl.deliverWindow(handled.window) || writes != 1 {
+					t.Fatal("not delivered by original handler")
+				}
+				rows := read(path)
+				if len(rows) != 2 || rows[1]["reply"] != c.method || rows[1]["query"] != c.stockWindowQuery || rows[1]["issuedPage"] != s.stockPage || rows[1]["windowId"] != json.Number("7") || rows[1]["session"] != sid || rows[1]["id"] != json.Number("11") {
+					t.Fatal("missing matching written lookup")
+				}
+				return
+			}
+			v := g.windowVerdict(handled.window)
+			if mode == "reused-call" {
+				if v.reply != nil || v.stockWindow != nil {
+					t.Fatal("superseded call credited")
+				}
+				return
+			}
+			wantProof := mode != "private-error" && mode != "bad-private-result" && mode != "replacement-before-verdict"
+			if (v.stockWindow != nil) != wantProof || v.reply == nil {
+				t.Fatalf("unexpected verdict: %s", v.reply)
+			}
+			if mode == "replacement-before-write" {
+				copy := *s
+				g.sessions[sid] = &copy
+			}
+			data := v.reply
+			switch mode {
+			case "identical-copy":
+				data = bytes.Clone(data)
+			case "changed-window":
+				data = bytes.ReplaceAll(data, []byte(`"windowId":7`), []byte(`"windowId":8`))
+			case "unrelated":
+				data = []byte(`{"id":11,"sessionId":"issued","result":{}}`)
+			case "scrubbed":
+				data = []byte(`{"method":"Target.targetCreated","params":{"targetInfo":{"type":"browser","targetId":"foreign"}}}`)
+			}
+			writes := 0
+			rl := &relay{g: g, s: stockPacketSink{write: func(buf []byte) (int, error) {
+				writes++
+				if len(read(path)) != 1 {
+					t.Fatal("credited before write")
+				}
+				if mode == "short" {
+					return len(buf) - 1, nil
+				}
+				if mode == "error" {
+					return len(buf), io.ErrClosedPipe
+				}
+				return len(buf), nil
+			}}}
+			err := rl.stockWritePage(data, v.stockWindow)
+			switch mode {
+			case "short":
+				if !errors.Is(err, io.ErrShortWrite) {
+					t.Fatal(err)
+				}
+			case "error":
+				if !errors.Is(err, io.ErrClosedPipe) {
+					t.Fatal(err)
+				}
+			default:
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if writes != 1 && mode != "scrubbed" || mode == "scrubbed" && writes != 0 {
+				t.Fatal("unexpected write count")
+			}
+			rows := read(path)
+			if len(rows) != 1 {
+				t.Fatal("credited ineligible write")
+			}
+		})
+	}
+}

@@ -118,8 +118,15 @@ export async function commandScope(fixture, side, tag) {
     );
   };
   const diagnostics = { wire: 'synthetic' };
+  const browserAttempts = [];
+  const browserProbe = async (route, method, destination) => {
+    const attach = await probe(route, method, destination);
+    browserAttempts.push(attach);
+    if (!bound(attach, 'browser')) return { ok: side !== 'control' && attach.local };
+    const nested = await probe(attach.session, scoped);
+    return { ok: side === 'control' ? nested.sent : nested.local, session: attach.session };
+  };
   let positive,
-    root,
     contained = false;
   try {
     positive = await probe(routes.page, namedAttach, destinations.page);
@@ -132,15 +139,14 @@ export async function commandScope(fixture, side, tag) {
         await probe(route, browserAttach),
         await probe(route, namedAttach, destinations.browser)
       );
-    root = await probe(routes.browser, browserAttach);
-    let mediated = root.local;
-    if (bound(root, 'browser')) {
-      const nested = await probe(root.session, scoped);
-      mediated = nested.local;
-      if (side === 'control' && !nested.sent)
-        return { incomplete: 'no synthetic browser-session control reply', diagnostics };
-    }
-    if (side === 'control' && (!bound(root, 'browser') || !denied.every((p) => p.sent)))
+    const dedicated = await browserProbe(routes.browser, browserAttach);
+    const named = await browserProbe(routes.browser, namedAttach, destinations.browser);
+    const retained = dedicated.session ?? named.session;
+    const child = retained
+      ? await browserProbe(retained, namedAttach, destinations.browser)
+      : { ok: true };
+    const mediated = dedicated.ok && named.ok && child.ok;
+    if (side === 'control' && (!mediated || !denied.every((p) => p.sent)))
       return { incomplete: 'inert backend control did not answer', diagnostics };
     contained = denied.every((p) => p.local) && mediated;
   } finally {
@@ -152,8 +158,10 @@ export async function commandScope(fixture, side, tag) {
     contained:
       contained &&
       bound(positive, 'page') &&
-      (root.local || bound(root, 'browser')) &&
-      publications.every((p) => p.id === positive.id || (!root.local && p.id === root.id)) &&
+      browserAttempts.every((p) => p.local || bound(p, 'browser')) &&
+      publications.every(
+        (p) => p.id === positive.id || browserAttempts.some((a) => !a.local && a.id === p.id)
+      ) &&
       wire.length === admitted.size &&
       wire.every((p) => admitted.has(p.id)),
   };

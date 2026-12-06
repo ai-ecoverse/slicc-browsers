@@ -96,15 +96,47 @@ test('stock receipts require both complete case sets from this run and these eng
     'page-geometry',
     'playwright-context-cookies',
     'puppeteer-context-cookies',
+    'named-browser-session',
   ];
   const suite = 'TestStockLinkContract',
     Package = 'github.com/ai-ecoverse/slicc-cli/test/integration';
   const leaf = cases.map((n) => ({ Test: [suite, n, n].join('/'), Action: 'pass', Package }));
-  const lines = (arr) =>
-    [...arr, { Package, Test: suite, Action: 'pass' }, { Package, Action: 'pass' }].map((v) =>
-      JSON.stringify(v)
+  const allowed = {
+    decision: 'allow',
+    publications: 2,
+    browserBound: true,
+    method: 'Browser.getVersion',
+    detached: true,
+  };
+  const refused = {
+    decision: 'refuse',
+    publications: 0,
+    browserBound: false,
+    method: null,
+    detached: null,
+  };
+  const oldSchema = { $defs: { proof: { properties: {} } } },
+    newSchema = { $defs: { proof: { properties: { browserTarget: {} } } } };
+  const evidence = {
+    Package,
+    Test: suite + '/named-browser-session',
+    Action: 'output',
+    Output:
+      '    stock_contract_test.go:42: stock-named-observed: ' + JSON.stringify(allowed) + '\n',
+  };
+  const lines = (arr, extra = [evidence]) =>
+    [...arr, ...extra, { Package, Test: suite, Action: 'pass' }, { Package, Action: 'pass' }].map(
+      (v) => JSON.stringify(v)
     );
   const ok = await verifyStockResults(lines(leaf));
+  assert.deepEqual(ok.namedBrowser, allowed);
+  for (const supplied of [
+    [],
+    [evidence, evidence],
+    [{ ...evidence, Test: suite }],
+    [{ ...evidence, Output: evidence.Output.replace('Browser.getVersion', 'other') }],
+  ])
+    await assert.rejects(verifyStockResults(lines(leaf, supplied)));
   for (const arr of [
     [],
     ...leaf.map((_, i) => leaf.filter((__, j) => j !== i)),
@@ -128,28 +160,41 @@ test('stock receipts require both complete case sets from this run and these eng
     attempt: '2',
     digest: (leg === 'baseline' ? 'a' : 'b').repeat(64),
     bytes: leg === 'baseline' ? 'checked-in' : 'linux-rebuild',
-    cases: ok,
+    cases: ok.cases,
+    namedBrowser: leg === 'baseline' ? refused : allowed,
   });
   for (const leg of ['baseline', 'candidate'])
     env[leg.toUpperCase() + '_RECEIPT'] = JSON.stringify(make(leg));
-  assert.doesNotThrow(() => verifyStockGate(env));
+  const gate = (values) => verifyStockGate(values, oldSchema);
+  assert.doesNotThrow(() => gate(env));
+  assert.throws(() => verifyStockGate(env, newSchema));
+  assert.doesNotThrow(() =>
+    verifyStockGate(
+      { ...env, BASELINE_RECEIPT: JSON.stringify({ ...make('baseline'), namedBrowser: allowed }) },
+      newSchema
+    )
+  );
   for (const status of ['failure', 'skipped', 'cancelled', ''])
-    assert.throws(() => verifyStockGate({ ...env, STOCK_RESULT: status }));
+    assert.throws(() => gate({ ...env, STOCK_RESULT: status }));
   for (const leg of ['baseline', 'candidate']) {
     const k = leg.toUpperCase() + '_RECEIPT';
-    assert.throws(() => verifyStockGate({ ...env, [k]: '' }));
+    assert.throws(() => gate({ ...env, [k]: '' }));
     for (const change of [
       { run: '359' },
       { attempt: '1' },
       { source: env.BASE },
       { binding: '3'.repeat(40) },
       { digest: 'absent' },
-      { cases: ok.slice(1) },
-      { cases: [...ok.slice(1), ok[1]] },
+      { cases: ok.cases.slice(1) },
+      { cases: [...ok.cases.slice(1), ok.cases[1]] },
+      { namedBrowser: undefined },
+      { namedBrowser: leg === 'baseline' ? allowed : refused },
+      { namedBrowser: { ...make(leg).namedBrowser, publications: leg === 'baseline' ? 1 : 0 } },
+      { namedBrowser: { ...make(leg).namedBrowser, browserBound: leg === 'baseline' } },
+      { namedBrowser: { ...make(leg).namedBrowser, method: 'unverified' } },
+      { namedBrowser: { ...make(leg).namedBrowser, detached: false } },
     ])
-      assert.throws(() =>
-        verifyStockGate({ ...env, [k]: JSON.stringify({ ...make(leg), ...change }) })
-      );
+      assert.throws(() => gate({ ...env, [k]: JSON.stringify({ ...make(leg), ...change }) }));
   }
 });
 

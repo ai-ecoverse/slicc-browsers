@@ -1,0 +1,56 @@
+package cdp
+
+import (
+	"bytes"
+	"encoding/json"
+)
+
+type stockWindowPublication struct {
+	session, query, page string
+	id, window           int64
+}
+type stockWindowProof struct {
+	packet      []byte
+	binding     *session
+	publication stockWindowPublication
+}
+
+func (g *guard) stockCheckedWindow(a *windowAnswer, window int64, reply []byte) *stockWindowProof {
+	w := a.lookup
+	c := w.command
+	s := c.windowPage
+	if c.method != "Browser.getWindowForTarget" || c.stockWindowQuery == "" || s == nil || s.stockPage == "" {
+		return nil
+	}
+	if w.private.session == "" || w.private.session != g.relaySession || a.result.ID == nil || *a.result.ID != w.private.id || a.result.SessionID != w.private.session {
+		return nil
+	}
+	return &stockWindowProof{packet: reply, binding: s, publication: stockWindowPublication{session: c.session, id: c.id, query: c.stockWindowQuery, page: s.stockPage, window: window}}
+}
+
+func (g *guard) stockWindowSnapshot(p *stockWindowProof, original, delivered []byte) stockWindowPublication {
+	if p == nil || len(p.packet) == 0 || len(original) == 0 || &p.packet[0] != &original[0] || len(p.packet) != len(original) || !bytes.Equal(original, delivered) {
+		return stockWindowPublication{}
+	}
+	var m message
+	if json.Unmarshal(delivered, &m) != nil || m.ID == nil || *m.ID != p.publication.id || m.SessionID != p.publication.session || m.Method != "" || m.Error != nil {
+		return stockWindowPublication{}
+	}
+	window, _, ok := lookedUpWindow(m.Result)
+	if !ok || window != p.publication.window {
+		return stockWindowPublication{}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	s, _, ok := g.livePageTargetLocked(m.SessionID, p.binding)
+	if g.lost || !ok || s.stockPage != p.publication.page {
+		return stockWindowPublication{}
+	}
+	return p.publication
+}
+
+func (p stockWindowPublication) finish(n, size int, err error) {
+	if p.query != "" && err == nil && n == size {
+		stockTrace(map[string]any{"reply": "Browser.getWindowForTarget", "session": p.session, "id": p.id, "windowId": p.window, "query": p.query, "issuedPage": p.page})
+	}
+}

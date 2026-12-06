@@ -22,6 +22,10 @@ func stockTrace(row map[string]any) {
 
 func (g *guard) stockDecision(c *command) string {
 	switch c.method {
+	case "Target.attachToTarget", "Browser.getVersion":
+		if os.Getenv("STOCK_NAMED") != "1" {
+			return ""
+		}
 	case "Browser.setDownloadBehavior", "Browser.cancelDownload", "Browser.grantPermissions", "Browser.resetPermissions", "Browser.setPermission", "Browser.getWindowForTarget", "Browser.setWindowBounds", "Emulation.setDeviceMetricsOverride":
 	default:
 		return ""
@@ -50,6 +54,11 @@ func (g *guard) stockDecision(c *command) string {
 		addr["level"] = "page"
 		page.Frames = append(page.Frames, engine.MeasuredFrame{ReadPageFrame: engine.ReadPageFrame{PageFrame: engine.PageFrame{ID: t.id, URL: t.url}}})
 	}
+	if c.method == "Target.attachToTarget" {
+		if why := g.stockNamedFacts(c, addr); why != "" {
+			return why
+		}
+	}
 	addressed, err := json.Marshal(addr)
 	if err != nil {
 		panic(err)
@@ -67,6 +76,28 @@ func (g *guard) stockDecision(c *command) string {
 		return "stock engine decision failed: " + err.Error()
 	}
 	row := map[string]any{"method": c.method, "level": addr["level"], "action": result.Action, "params": params, "id": c.id, "session": c.session}
+	if c.method == "Browser.getWindowForTarget" || c.method == "Browser.setWindowBounds" {
+		s := g.sessions[c.session]
+		if !s.publishedPage() {
+			return "stock fixture: missing issued window page"
+		}
+		if s.stockPage == "" {
+			s.stockPage = stockIdentity()
+		}
+		row["issuedPage"] = s.stockPage
+		if c.method == "Browser.getWindowForTarget" {
+			if c.stockWindowQuery == "" || c.windowPage != s {
+				return "stock fixture: uncorrelated window request"
+			}
+			row["query"] = c.stockWindowQuery
+		}
+	}
+	if c.method == "Target.attachToTarget" && addr["browserTarget"] != nil {
+		row["namedBrowser"] = true
+		if result.Action == "allow" {
+			g.stockOwner.pending[callKey{c.session, c.id}] = true
+		}
+	}
 	stockTrace(row)
 	if result.Action != "allow" || result.ReplyFilter != "" {
 		return "stock engine decision: " + result.Reason
@@ -74,29 +105,10 @@ func (g *guard) stockDecision(c *command) string {
 	return ""
 }
 
-func stockWindowReply(m message) bool {
-	if m.ID == nil || len(m.Result) > 1024 || len(m.Result) == 0 {
-		return false
-	}
-	var r struct {
-		WindowID int64 `json:"windowId"`
-	}
-	return json.Unmarshal(m.Result, &r) == nil && r.WindowID > 0
-}
-
-func stockDelivered(v browserVerdict, lookup bool) {
+func stockDelivered(v browserVerdict) {
 	observe := func(raw []byte) {
 		var m message
 		if json.Unmarshal(raw, &m) != nil {
-			return
-		}
-		if lookup && m.ID != nil && len(m.Error) == 0 {
-			var p struct {
-				WindowID int64 `json:"windowId"`
-			}
-			if json.Unmarshal(m.Result, &p) == nil && p.WindowID > 0 {
-				stockTrace(map[string]any{"reply": "Browser.getWindowForTarget", "id": *m.ID, "session": m.SessionID, "windowId": p.WindowID})
-			}
 			return
 		}
 		if m.Method != "Browser.downloadWillBegin" && m.Method != "Browser.downloadProgress" {

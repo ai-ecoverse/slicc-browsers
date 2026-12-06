@@ -1,0 +1,161 @@
+package cdp
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+type stockBrowserOwner struct {
+	backend string
+	birth   string
+	id      string
+	record  *target
+	pending map[callKey]bool
+}
+
+func stockIdentity() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func (g *guard) stockIdentifyBrowser(ctx context.Context, call func(context.Context, string, string, any) (message, error)) error {
+	if os.Getenv("STOCK_NAMED") != "1" {
+		return nil
+	}
+	res, err := call(ctx, "", "Target.getTargetInfo", map[string]any{})
+	if err != nil {
+		return err
+	}
+	var reply struct {
+		Info targetInfo `json:"targetInfo"`
+	}
+	if err := json.Unmarshal(res.Result, &reply); err != nil {
+		return err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	t := g.targets[reply.Info.TargetID]
+	switch {
+	case reply.Info.Type != "browser":
+		return fmt.Errorf("stock fixture: root metadata is not browser type")
+	case reply.Info.TargetID == "":
+		return fmt.Errorf("stock fixture: root metadata has no target")
+	case t == nil:
+		return fmt.Errorf("stock fixture: root missing from registry")
+	case t.typ != "browser":
+		return fmt.Errorf("stock fixture: root registry type mismatch")
+	case t.gone:
+		return fmt.Errorf("stock fixture: root registry record retired")
+	case t.protected:
+		return fmt.Errorf("stock fixture: root registry record protected")
+	case !g.rootLiveLocked(t.id):
+		return fmt.Errorf("stock fixture: socket owner disagrees with restricted root")
+	}
+	g.stockOwner = &stockBrowserOwner{id: t.id, record: t, backend: stockIdentity(), birth: stockIdentity(), pending: map[callKey]bool{}}
+	return nil
+}
+
+func (g *guard) stockNamedFacts(c *command, addr map[string]any) string {
+	o := g.stockOwner
+	id := c.str("targetId")
+	t := g.targets[id]
+	switch {
+	case o == nil:
+		return "stock fixture: browser owner invalidated"
+	case id == "":
+		return "stock fixture: named target missing"
+	case t == nil:
+		return "stock fixture: named target absent from registry"
+	case t.gone:
+		return "stock fixture: named target retired"
+	case t.protected:
+		return "stock fixture: named target protected"
+	}
+	r := map[string]any{"connectionId": addr["connectionId"], "revision": addr["revision"], "generation": addr["generation"], "targetId": t.id, "type": t.typ}
+	if c.session != "" {
+		r["sessionId"] = c.session
+	}
+	if id != o.id && t.typ != "browser" {
+		r["ordinary"] = true
+		addr["attachTarget"] = r
+		return ""
+	}
+	route, ok := addr["browserRoute"].(map[string]any)
+	switch {
+	case !ok:
+		return "stock fixture: named browser caller has no browser route"
+	case o.id != t.id:
+		return "stock fixture: named browser is not the verified connection root"
+	case t != o.record:
+		return "stock fixture: named browser record replaced"
+	case t.typ != "browser":
+		return "stock fixture: named browser type changed"
+	case !g.rootLiveLocked(id) || !g.liveBrowserParentLocked(c.session):
+		return "stock fixture: restricted root or caller is not current"
+	}
+	route["identity"] = map[string]any{"backendId": o.backend, "targetId": o.id, "incarnation": o.birth}
+	r["backendId"] = o.backend
+	r["incarnation"] = o.birth
+	r["live"] = true
+	addr["browserTarget"] = r
+	return ""
+}
+
+type stockBrowserPublication struct {
+	kind, session, target string
+	bound                 bool
+}
+
+func (g *guard) stockBrowserSnapshot(data []byte) stockBrowserPublication {
+	if os.Getenv("STOCK_NAMED") != "1" {
+		return stockBrowserPublication{}
+	}
+	var m message
+	if json.Unmarshal(data, &m) != nil {
+		return stockBrowserPublication{}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	o := g.stockOwner
+	if o == nil {
+		return stockBrowserPublication{}
+	}
+	var sid, kind string
+	if m.ID != nil && o.pending[callKey{m.SessionID, *m.ID}] {
+		delete(o.pending, callKey{m.SessionID, *m.ID})
+		var r struct {
+			Session string `json:"sessionId"`
+		}
+		if len(m.Error) != 0 || json.Unmarshal(m.Result, &r) != nil || r.Session == "" {
+			return stockBrowserPublication{}
+		}
+		sid, kind = r.Session, "reply"
+	} else if m.Method == "Target.attachedToTarget" {
+		var e struct {
+			Session string     `json:"sessionId"`
+			Info    targetInfo `json:"targetInfo"`
+		}
+		if json.Unmarshal(m.Params, &e) != nil || e.Session == "" || e.Info.TargetID != o.id || e.Info.Type != "browser" {
+			return stockBrowserPublication{}
+		}
+		sid, kind = e.Session, "event"
+	} else {
+		return stockBrowserPublication{}
+	}
+	s := g.sessions[sid]
+	bound := g.rootLiveLocked(o.id) && g.targets[o.id] == o.record && g.root.sessions[sid] && g.browserSessions[sid] && s != nil && !s.refused && s.typ == "browser" && s.parent == m.SessionID && s.target == o.id
+	return stockBrowserPublication{kind: kind, session: sid, target: o.id, bound: bound}
+}
+
+func (p stockBrowserPublication) finish(n, size int, err error) {
+	if p.kind != "" && err == nil && n == size {
+		stockTrace(map[string]any{"publication": p.kind, "session": p.session, "targetId": p.target, "bound": p.bound})
+	}
+}

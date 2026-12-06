@@ -46,6 +46,20 @@ test('a parked bundle must match one complete parent, with different inputs from
   );
 });
 
+test('schema changes outside the engine decision vectors keep guard-module checks active', () => {
+  for (const name of [
+    'catalog',
+    'browsers',
+    'corpus',
+    'protected',
+    'guard-vectors',
+    'debugger-stage1',
+  ]) {
+    const schema = 'schema/' + name + '.schema.json';
+    assert.equal(planned({ HEAD: ['command-scope.mjs', schema] }), false, schema);
+  }
+});
+
 test('engine build inputs include the staged Rust modules, bundlers and only relevant npm changes', () => {
   const modules = { ':src/engine/mod.rs': 'mod scope;\nmod settlement;\n' };
   for (const f of [
@@ -122,6 +136,7 @@ test('the staged guard command defers source-only changes, not red tests, uncove
   );
   for (const file of artifacts) write(file, 'baseline\n');
   write('engine-vectors.json', '[]\n');
+  write('schema/guard-vectors.schema.json', '{}\n');
   for (const m of local) write(m + '.mjs', 'export const value = () => 1;\n');
   for (const f of localTests.keys())
     write(
@@ -163,8 +178,10 @@ test('the staged guard command defers source-only changes, not red tests, uncove
     'classifier.mjs',
     'export const value = () => 1;\nexport function unused() {\n  return 2;\n}\n'
   );
+  stage('schema/guard-vectors.schema.json', '{"type":"object"}\n');
   write('engine-vectors.json', '[1]\n');
   check(1, /uncovered guard lines: .*classifier\.mjs:3/);
+  stage('schema/guard-vectors.schema.json', '{}\n');
   git('add', '--', 'engine-vectors.json');
   check(0, /^deferred to CI: engine bytes are stale in this commit\s*$/);
   stage(artifacts[0], 'updated\n');

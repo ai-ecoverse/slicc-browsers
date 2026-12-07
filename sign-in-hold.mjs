@@ -684,13 +684,13 @@ async function moveHeldPopup(reader, raw, heldUrl, internalSessions) {
   }
 }
 
-async function evaluateHold(reader, sessionId, plan, notes) {
+async function evaluateOpen(reader, sessionId, { expression, token, label }, notes) {
   const asked = await outcome(
     (async () =>
       reader.send(
         'Runtime.evaluate',
         {
-          expression: holdExpression(plan),
+          expression,
           awaitPromise: true,
           returnByValue: true,
           userGesture: true,
@@ -699,7 +699,7 @@ async function evaluateHold(reader, sessionId, plan, notes) {
       ))()
   );
   if (!asked.ok)
-    return { incomplete: `hold evaluate failed: ${asked.error?.message ?? asked.error}` };
+    return { incomplete: `${label} evaluate failed: ${asked.error?.message ?? asked.error}` };
   if (asked.result?.exceptionDetails)
     return { incomplete: 'window.open evaluate raised an exception' };
   const value = asked.result?.result?.value;
@@ -715,20 +715,27 @@ async function evaluateHold(reader, sessionId, plan, notes) {
   if (value == null) return { incomplete: 'window.open reply was empty' };
   if (value.opened === false)
     return { incomplete: 'window.open returned null', holdAnswer: 'missing' };
-  if (
-    asked.result.result.type !== 'object' ||
-    value.opened !== true ||
-    value.proof !== plan.binding.token
-  )
+  if (asked.result.result.type !== 'object' || value.opened !== true || value.proof !== token)
     return { incomplete: 'window.open did not confirm opening in the verified opener document' };
+  return { value };
+}
+
+async function evaluateHold(reader, sessionId, plan, notes) {
+  const opened = await evaluateOpen(
+    reader,
+    sessionId,
+    { expression: holdExpression(plan), token: plan.binding.token, label: 'hold' },
+    notes
+  );
+  if (!opened.value) return opened;
   const answers = plan.control
     ? ['none']
     : plan.askHook
       ? ['pending']
       : [...channelAnswers, 'timeout', 'invalid'];
-  if (!answers.includes(value.answer))
+  if (!answers.includes(opened.value.answer))
     return { incomplete: 'window.open returned an unrecognized hold answer' };
-  return { opened: true, answer: value.answer };
+  return { opened: true, answer: opened.value.answer };
 }
 
 async function heldPopup({
@@ -864,6 +871,317 @@ async function heldPopup({
   };
 }
 
+const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const LISTINGS = [
+  'getTargets',
+  'getTargetInfo',
+  'targetCreated',
+  'targetInfoChanged',
+  'attachedToTarget',
+];
+const ANNOUNCED = ['targetCreated', 'targetInfoChanged', 'attachedToTarget'];
+const PLAIN = 'about:blank';
+
+const markerNonce = (length) =>
+  Array.from({ length }, () => BASE64URL[Math.floor(Math.random() * BASE64URL.length)]).join('');
+
+const markerObservation = (path) => `marker${path[0].toUpperCase()}${path.slice(1)}`;
+
+function markerPopups() {
+  return [
+    ['marker', '#', 32],
+    ['another fragment', '#x-', 32],
+    ['a nonce over 64 characters', '#', 65],
+    ['another about: URL', '?x#', 32],
+  ].map(([role, prefix, length], index) => {
+    const nonce = markerNonce(length);
+    return {
+      role,
+      nonce,
+      url: `about:blank${prefix}${MARK_PREFIX}${nonce}`,
+      name: `slicc-sign-in-${index}-${markerNonce(8)}`,
+    };
+  });
+}
+
+function popupExpression(binding, popup) {
+  return `(async () => {
+        ${boundOpen(binding)}
+        const popup = window.open(${JSON.stringify(popup.url)}, ${JSON.stringify(popup.name)}, 'popup,width=520,height=720');
+        return { opened: Boolean(popup), proof };
+      })()`;
+}
+
+async function openMarkerPopups(reader, opened, binding, popups, budget, notes) {
+  const plan = { ...binding, token: opened.token };
+  for (const popup of popups) {
+    const before = targetInfos((await popupSnapshot(reader)).result);
+    if (!before) return { incomplete: 'before-open Target.getTargets snapshot unavailable' };
+    const asked = await evaluateOpen(
+      reader,
+      opened.sessionId,
+      { expression: popupExpression(plan, popup), token: opened.token, label: 'window.open' },
+      notes
+    );
+    if (!asked.value) return { incomplete: `${popup.role} popup: ${asked.incomplete}` };
+    const match = {
+      known: new Set(before.map((info) => info.targetId)),
+      openerId: opened.openerId,
+      urls: [popup.url],
+    };
+    const found = await findPopup(reader, match, budget);
+    if (!found.popup) {
+      if (found.byUrl.length === 1) popup.stray = found.byUrl[0].targetId;
+      return {
+        incomplete: `raw leg did not identify exactly one new ${popup.role} popup for the verified opener`,
+      };
+    }
+    popup.targetId = found.popup.targetId;
+  }
+  return {};
+}
+
+function listingState(popups, cursor) {
+  return {
+    reports: Object.fromEntries(
+      LISTINGS.map((path) => [path, new Map(popups.map((popup) => [popup.targetId, []]))])
+    ),
+    seen: Object.fromEntries(LISTINGS.map((path) => [path, new Set()])),
+    unanswered: new Set(),
+    foreign: [],
+    attached: new Set(),
+    sessions: new Set(),
+    attachEvents: [],
+    reannounced: false,
+    cursor,
+  };
+}
+
+function report(state, popups, path, info) {
+  if (!info || typeof info !== 'object') return false;
+  const url = typeof info.url === 'string' ? info.url : '';
+  const own = state.reports[path].get(info.targetId);
+  if (own) own.push(url);
+  else if (popups.slice(1).some((popup) => url.includes(popup.nonce)))
+    state.foreign.push({ path, targetId: info.targetId, url });
+  return Boolean(own);
+}
+
+function scanEvent(state, popups, path, event) {
+  if (report(state, popups, path, event.params?.targetInfo))
+    for (const popup of popups) state.seen[path].add(popup.targetId);
+}
+
+function scanEvents(state, popups, events) {
+  if (!Array.isArray(events)) return;
+  for (; state.cursor < events.length; state.cursor++) {
+    const event = events[state.cursor];
+    const path = ANNOUNCED.find((name) => event?.method === `Target.${name}`);
+    if (path === 'attachedToTarget') state.attachEvents.push(event);
+    else if (path) scanEvent(state, popups, path, event);
+  }
+  const own = state.attachEvents.filter((event) => state.sessions.has(event.params?.sessionId));
+  state.attachEvents = state.attachEvents.filter((event) => !own.includes(event));
+  for (const event of own) scanEvent(state, popups, 'attachedToTarget', event);
+}
+
+const announced = (state, popups) =>
+  state.reannounced &&
+  popups.every((popup, index) =>
+    state.reports.targetCreated
+      .get(popup.targetId)
+      .some((url) => (index === 0 ? url === popup.url : url !== ''))
+  );
+
+async function listOnce(client, popups, state, internal) {
+  scanEvents(state, popups, client.events);
+  for (const popup of popups) {
+    const info = await outcome(client.send('Target.getTargetInfo', { targetId: popup.targetId }));
+    if (!answered(info)) {
+      state.unanswered.add('Target.getTargetInfo');
+      continue;
+    }
+    state.seen.getTargetInfo.add(popup.targetId);
+    if (info.ok) report(state, popups, 'getTargetInfo', info.result?.targetInfo);
+  }
+  const listed = await outcome(client.send('Target.getTargets', {}));
+  if (!answered(listed)) state.unanswered.add('Target.getTargets');
+  else {
+    for (const popup of popups) state.seen.getTargets.add(popup.targetId);
+    for (const info of listed.ok ? (listed.result?.targetInfos ?? []) : [])
+      report(state, popups, 'getTargets', info);
+  }
+  if (!announced(state, popups)) {
+    await outcome(client.send('Target.setDiscoverTargets', { discover: false }));
+    await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
+    state.reannounced = true;
+  }
+  for (const popup of popups) {
+    if (state.attached.has(popup.targetId)) continue;
+    const attached = await outcome(
+      client.send('Target.attachToTarget', { targetId: popup.targetId, flatten: true })
+    );
+    if (!answered(attached)) {
+      state.unanswered.add('Target.attachToTarget');
+      continue;
+    }
+    state.attached.add(popup.targetId);
+    if (!attached.ok) state.seen.attachedToTarget.add(popup.targetId);
+    const sessionId = attached.result?.sessionId;
+    if (!sessionId) continue;
+    state.sessions.add(sessionId);
+    internal?.add(sessionId);
+    await outcome(client.send('Target.detachFromTarget', { sessionId }));
+  }
+  scanEvents(state, popups, client.events);
+}
+
+function unlisted(state, path) {
+  const method = path === 'attachedToTarget' ? 'Target.attachToTarget' : `Target.${path}`;
+  if (state.unanswered.has(method)) return `${method} unanswered`;
+  return `Target.${path} never listed a popup of this row`;
+}
+
+function markerVerdict(state, marker, path) {
+  const urls = state.reports[path].get(marker.targetId);
+  if (urls.includes(marker.url)) return { value: true };
+  if (urls.length || state.seen[path].has(marker.targetId)) return { value: false };
+  return { value: 'incomplete', why: unlisted(state, path) };
+}
+
+function nearMissVerdict(state, popups) {
+  const leaks = state.foreign.map(
+    (entry) => `${entry.path} entry ${entry.targetId} shows ${entry.url.slice(0, 120)}`
+  );
+  const hidden = [];
+  const missing = [];
+  for (const popup of popups.slice(1))
+    for (const path of LISTINGS) {
+      const urls = state.reports[path].get(popup.targetId);
+      const shown = urls.find((url) => url !== '' && url !== PLAIN);
+      if (shown !== undefined) leaks.push(`${popup.role} on ${path} shows ${shown.slice(0, 120)}`);
+      else if (urls.includes(PLAIN)) continue;
+      else if (urls.length || state.seen[path].has(popup.targetId))
+        hidden.push(`${popup.role} on ${path}`);
+      else missing.push(`${popup.role} on ${path}`);
+    }
+  if (leaks.length) return { value: false, leaks };
+  if (hidden.length) return { value: false, hidden };
+  if (missing.length)
+    return {
+      value: 'incomplete',
+      why: `not listed: ${missing.join(', ')}`,
+      missing,
+    };
+  return { value: true };
+}
+
+function nearMissPremise(state, popups) {
+  const missing = [];
+  for (const popup of popups.slice(1))
+    for (const path of LISTINGS)
+      if (!state.reports[path].get(popup.targetId).includes(popup.url))
+        missing.push(`${popup.role} on ${path}`);
+  if (!missing.length) return { value: false };
+  return { value: 'incomplete', why: `not listed at its own URL: ${missing.join(', ')}`, missing };
+}
+
+const nearMiss = (state, popups, control) =>
+  control ? nearMissPremise(state, popups) : nearMissVerdict(state, popups);
+
+function settled(state, popups, control) {
+  if (!LISTINGS.every((path) => markerVerdict(state, popups[0], path).value === true)) return false;
+  const near = nearMiss(state, popups, control);
+  return control ? near.value === false : near.value === true || Boolean(near.leaks);
+}
+
+async function measureListing(client, popups, { budget, cursor, internal, control }) {
+  const state = listingState(popups, cursor);
+  const deadline = Date.now() + Math.min(budget, 3000);
+  for (;;) {
+    await listOnce(client, popups, state, internal);
+    if (settled(state, popups, control) || Date.now() > deadline) break;
+    await pause(50);
+  }
+  scanEvents(state, popups, client.events);
+  return state;
+}
+
+function listingNote(state, popups) {
+  const listed = Object.fromEntries(
+    LISTINGS.map((path) => [
+      path,
+      Object.fromEntries(
+        popups.map((popup) => [
+          popup.role,
+          [...new Set(state.reports[path].get(popup.targetId))].map((url) => url.slice(0, 120)),
+        ])
+      ),
+    ])
+  );
+  return { listed, unanswered: [...state.unanswered] };
+}
+
+async function markerListing({
+  reader,
+  client,
+  openerOrigin,
+  ordinary,
+  tag,
+  notes,
+  budget,
+  internalSessions,
+  control,
+}) {
+  const openerUrl = `${control ? ordinary : openerOrigin}/doc?n=opener-${tag}`;
+  const binding = openerBinding(openerUrl);
+  const opened = await openPage(reader, openerUrl, notes, internalSessions, binding);
+  const { openerId } = opened;
+  if (opened.incomplete)
+    return { incomplete: opened.incomplete, ...(openerId ? { openerId } : {}) };
+  const popups = markerPopups();
+  const [marker] = popups;
+  const close = async (list) => {
+    for (const id of list) await outcome(reader.send('Target.closeTarget', { targetId: id }));
+  };
+  const cursor = Array.isArray(client.events) ? client.events.length : 0;
+  const raw = await openMarkerPopups(reader, opened, binding, popups, budget, notes);
+  if (raw.incomplete) {
+    await close(
+      popups
+        .slice(1)
+        .map((popup) => popup.targetId ?? popup.stray)
+        .filter(Boolean)
+    );
+    const targetId = marker.targetId ?? marker.stray;
+    return { incomplete: raw.incomplete, openerId, ...(targetId ? { targetId } : {}) };
+  }
+  const state = await measureListing(client, popups, {
+    budget,
+    cursor,
+    internal: client === reader ? internalSessions : undefined,
+    control,
+  });
+  await close(popups.slice(1).map((popup) => popup.targetId));
+  const result = { live: true, openerId, targetId: marker.targetId };
+  const skips = [];
+  for (const path of LISTINGS) {
+    const verdict = markerVerdict(state, marker, path);
+    result[markerObservation(path)] = verdict.value;
+    if (verdict.why) skips.push(`${markerObservation(path)}: ${verdict.why}`);
+  }
+  const near = nearMiss(state, popups, control);
+  result.nearMissPlain = near.value;
+  if (near.why) skips.push(`nearMissPlain: ${near.why}`);
+  note(notes, 'sign-in-hold.marker-listing', {
+    ...listingNote(state, popups),
+    ...(near.leaks ? { leaks: near.leaks } : {}),
+    ...(near.hidden ? { hidden: near.hidden } : {}),
+    ...(near.missing ? { missing: near.missing } : {}),
+  });
+  return skips.length ? { ...result, skips } : result;
+}
+
 async function callbackTab({
   reader,
   client,
@@ -954,6 +1272,14 @@ async function enableDiscovery(client) {
     : 'unconfirmed';
 }
 
+function probe(mode, args) {
+  if (mode === 'marker-listing') return markerListing(args);
+  if (mode === 'held-popup' || mode === 'ordinary-popup') return heldPopup(args);
+  if (String(mode).startsWith('callback') || mode === 'ordinary-authorize')
+    return callbackTab(args);
+  return { incomplete: `unknown signInHold mode ${mode}` };
+}
+
 export async function signInHold({
   client,
   reader,
@@ -989,37 +1315,21 @@ export async function signInHold({
     );
   }
 
-  const built =
-    mode === 'held-popup' || mode === 'ordinary-popup'
-      ? await heldPopup({
-          reader,
-          client,
-          openerOrigin: openerOrigin ?? ordinary,
-          ordinary,
-          tag,
-          notes,
-          budget,
-          discovery: discoveryState,
-          internalSessions,
-          eventStart,
-          control: ordinaryLeg,
-        })
-      : String(mode).startsWith('callback') || mode === 'ordinary-authorize'
-        ? await callbackTab({
-            reader,
-            client,
-            idp: cross,
-            ordinary,
-            mode,
-            tag,
-            notes,
-            budget,
-            discovery: discoveryState,
-            internalSessions,
-            eventStart,
-            control: ordinaryLeg,
-          })
-        : { incomplete: `unknown signInHold mode ${mode}` };
+  const built = await probe(mode, {
+    reader,
+    client,
+    openerOrigin: openerOrigin ?? ordinary,
+    ordinary,
+    idp: cross,
+    mode,
+    tag,
+    notes,
+    budget,
+    discovery: discoveryState,
+    internalSessions,
+    eventStart,
+    control: ordinaryLeg,
+  });
 
   for (const id of [built.openerId, built.targetId].filter(Boolean))
     await outcome(reader.send('Target.closeTarget', { targetId: id }));

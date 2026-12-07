@@ -61,6 +61,7 @@ export const capabilities = {
   forwardAudit: true,
   closeProtected: true,
   signInHold: true,
+  signInMarker: true,
   iframeAutoAttach: true,
   requestInterception: true,
   fetchInterception: true,

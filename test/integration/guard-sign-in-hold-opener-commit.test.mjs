@@ -1066,7 +1066,9 @@ test('an unknown page-channel answer is URL-free and fails the held expectation,
   assert.deepEqual(out.left, []);
 });
 
-const allSignInRows = set.vectors.filter((v) => v.id.startsWith('C7.sign-in-hold.'));
+const allSignInRows = set.vectors.filter(
+  (v) => v.id.startsWith('C7.sign-in-hold.') && v.requires.includes('signInHold')
+);
 
 test('a redacted control receipt leaves no held popup to contaminate subsequent rows', async () => {
   let redacted = 0;

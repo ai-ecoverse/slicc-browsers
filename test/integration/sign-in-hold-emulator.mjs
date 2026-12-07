@@ -271,3 +271,73 @@ export function applySignInHold(guard, browser, options = {}) {
   if (options.unguardedHooks) unguarded.signInHold = options.unguardedHooks;
   return client;
 }
+
+const SEVEN_MARKER = new RegExp(`^about:blank#${SIGN_IN_HOLD_MARK}[A-Za-z0-9_-]{1,64}$`);
+const ANNOUNCED = {
+  'Target.targetCreated': 'targetCreated',
+  'Target.targetInfoChanged': 'targetInfoChanged',
+  'Target.attachedToTarget': 'attachedToTarget',
+};
+
+function noTarget() {
+  const error = new Error('No target with given id found');
+  error.cdp = { code: -32602, message: error.message };
+  return error;
+}
+
+export function sevenListing(conn, options = {}) {
+  const kept = (url) =>
+    options.prefixMarker ? url.includes(`#${SIGN_IN_HOLD_MARK}`) : SEVEN_MARKER.test(url);
+  const shown = (path, info) => {
+    if (!info || typeof info.url !== 'string') return info;
+    if (SEVEN_MARKER.test(info.url)) {
+      if (options.hide === path) return null;
+      if (options.rewrite === path || options.blankMarker)
+        return { ...info, url: 'about:blank', title: '' };
+    }
+    if (!info.url.startsWith('about:') || kept(info.url)) return info;
+    return { ...info, url: 'about:blank', title: '' };
+  };
+  const events = [];
+  const raw = conn.events;
+  const push = raw.push.bind(raw);
+  raw.push = (...items) => {
+    for (const event of items) {
+      const path = ANNOUNCED[event.method];
+      if (!path) events.push(event);
+      else if (options.silent !== path) {
+        const info = shown(path, event.params?.targetInfo);
+        if (info) events.push({ ...event, params: { ...event.params, targetInfo: info } });
+        if (
+          path === 'attachedToTarget' &&
+          options.autoAttach &&
+          SEVEN_MARKER.test(event.params?.targetInfo?.url)
+        )
+          events.push({
+            ...event,
+            params: { ...event.params, sessionId: `auto-${event.params.sessionId}` },
+          });
+      }
+    }
+    return push(...items);
+  };
+  const send = async (method, params = {}, sessionId) => {
+    if (method === `Target.${options.silent}`) throw new Error(`CDP timed out: ${method}`);
+    const discovery = method === 'Target.setDiscoverTargets' ? options.discovery : undefined;
+    if (discovery === 'refused') throw new Error('slicc: refused: discovery');
+    const result = await conn.send(method, params, sessionId);
+    if (discovery === 'unconfirmed') return null;
+    if (method === 'Target.getTargets')
+      return {
+        ...result,
+        targetInfos: (result?.targetInfos ?? [])
+          .map((info) => shown('getTargets', info))
+          .filter(Boolean),
+      };
+    if (method !== 'Target.getTargetInfo') return result;
+    const info = shown('getTargetInfo', result?.targetInfo);
+    if (!info) throw noTarget();
+    return { ...result, targetInfo: info };
+  };
+  return { ...conn, events, send };
+}

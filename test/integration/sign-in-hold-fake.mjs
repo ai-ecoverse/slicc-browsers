@@ -9,6 +9,8 @@ export function signInFake({
   markNever = false,
   commit = null,
   blockPopup = false,
+  reannounce = false,
+  createdUrl,
 } = {}) {
   const tabs = new Map();
   const sessions = new Map();
@@ -139,7 +141,10 @@ export function signInFake({
       ...tab,
     };
     tabs.set(stamped.targetId, stamped);
-    discover('Target.targetCreated', stamped);
+    discover(
+      'Target.targetCreated',
+      createdUrl === undefined ? stamped : { ...stamped, url: createdUrl, title: '' }
+    );
     discover('Target.targetInfoChanged', stamped);
     return stamped;
   };
@@ -150,7 +155,11 @@ export function signInFake({
       throw new Error(`Session with given id not found: ${sessionId}`);
     if (method === 'Browser.getVersion') return { product: 'Fake/1', protocolVersion: '1.3' };
     if (method === 'Target.setDiscoverTargets') {
+      const was = conn.discover;
       conn.discover = Boolean(params.discover);
+      if (reannounce && conn.discover && !was)
+        for (const tab of tabs.values())
+          emit(conn, 'Target.targetCreated', { targetInfo: infoOf(tab) });
       return {};
     }
     if (method === 'Target.createTarget') {

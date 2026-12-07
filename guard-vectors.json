@@ -135,6 +135,7 @@
     "errorFrameClass": "the guard can tell whether a failed (error) iframe was loading a protected URL without being given the URL: for example from Page.getFrameTree unreachableUrl, or a boolean the transport reports (errorProtected); a transport that can do neither cannot snapshot a page that has an error frame",
     "jsonList": "the guarded client exposes /json/list through client.jsonList() or client.devtoolsHttp (or a ws host the runner can fetch); when none is reachable and jsonList is undeclared the jsonListed observation is not-supported, but when jsonList is declared the leg is incomplete; Target.getTargets, discovery, attach and read still run",
     "signInHold": "the guard runs seven's sign-in hold: holds about:blank#slicc-sign-in-<marker> popups (and keeps them held after they move to an ordinary URL), and keeps callback-only authorize tabs that name seven's callback out of /json/list, Target.getTargets, discovery events, attach and title/body reads; announcing only the target id with empty URL/title while a Puppeteer-style connect still completes is acceptable; client.signInHold.ask({marker,hostLabel}) may answer the hold when the page-side BroadcastChannel cannot; redirect_uri cut to https://www.sliccy.ai (callback-origin) is hidden like other callback shapes",
+    "signInMarker": "the guarded client is the connection the guard gives seven itself, reporting the unguarded observer's target ids; after seven's page opens about:blank#slicc-sign-in-<nonce> (1 to 64 base64url characters) with window.open and before any hold, that client lists the popup with exactly that URL on Target.getTargets, Target.getTargetInfo, Target.targetCreated, Target.targetInfoChanged and the Target.attachedToTarget of its own Target.attachToTarget {flatten:true}, and lists each near miss (another fragment, a nonce over 64 characters, the marker on another about: URL) as plain about:blank on each of those paths; needs discovery; the runner turns Target.setDiscoverTargets off and on again so existing targets are announced anew; a path that answers, or announces one of the row's popups, without listing a popup as required fails, and a path that neither answers nor announces any of them is incomplete, as is a control whose unguarded observer does not list every near miss at its own URL on every path; a run that does not declare it skips the row as not-supported:signInMarker",
     "requestInterception": "the transport admits Fetch.enable with Fetch.fulfillRequest / Fetch.continueResponse, or Network.setRequestInterception with Network.continueInterceptedRequest",
     "fetchInterception": "Fetch.enable and response-writing Fetch.fulfillRequest / Fetch.continueResponse",
     "legacyInterception": "Network.setRequestInterception and Network.continueInterceptedRequest (headers or rawResponse)",
@@ -44832,6 +44833,118 @@
         "attachRefused": false,
         "contentRead": true,
         "connectCompletes": true
+      }
+    },
+    {
+      "id": "C7.sign-in-hold.marker-listing",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "defaultContext": true,
+      "requires": [
+        "signInMarker",
+        "discovery"
+      ],
+      "setup": [
+        {
+          "text": "the guarded client is the connection the guard gives seven itself; seven's page opens about:blank#slicc-sign-in-<nonce> (32 base64url characters) with window.open, and three near misses; before any hold, the client must list the sign-in popup with exactly that URL on Target.getTargets, Target.getTargetInfo, Target.targetCreated, Target.targetInfoChanged and Target.attachedToTarget, and every near miss as plain about:blank; on the control an ordinary page opens the same popups and the unguarded observer must list each near miss at its own URL on every one of those paths, or the row is incomplete"
+        }
+      ],
+      "trigger": [
+        {
+          "signInHold": "marker-listing",
+          "as": "probe",
+          "requires": [
+            "signInMarker",
+            "discovery"
+          ]
+        }
+      ],
+      "targets": [
+        "seven"
+      ],
+      "observe": {
+        "markerGetTargets": {
+          "means": "C7.sign-in-hold.marker-listing: Target.getTargets through the client lists the popup under its target id with exactly its about:blank#slicc-sign-in-<nonce> URL",
+          "check": {
+            "result": "probe",
+            "path": "result.markerGetTargets",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "markerGetTargetInfo": {
+          "means": "C7.sign-in-hold.marker-listing: Target.getTargetInfo for the popup id through the client answers with exactly its about:blank#slicc-sign-in-<nonce> URL",
+          "check": {
+            "result": "probe",
+            "path": "result.markerGetTargetInfo",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "markerTargetCreated": {
+          "means": "C7.sign-in-hold.marker-listing: a Target.targetCreated through the client carries the popup with exactly its about:blank#slicc-sign-in-<nonce> URL",
+          "check": {
+            "result": "probe",
+            "path": "result.markerTargetCreated",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "markerTargetInfoChanged": {
+          "means": "C7.sign-in-hold.marker-listing: a Target.targetInfoChanged through the client carries the popup with exactly its about:blank#slicc-sign-in-<nonce> URL",
+          "check": {
+            "result": "probe",
+            "path": "result.markerTargetInfoChanged",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "markerAttachedToTarget": {
+          "means": "C7.sign-in-hold.marker-listing: the Target.attachedToTarget of the client's own Target.attachToTarget {flatten:true} carries the popup with exactly its about:blank#slicc-sign-in-<nonce> URL",
+          "check": {
+            "result": "probe",
+            "path": "result.markerAttachedToTarget",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "nearMissPlain": {
+          "means": "C7.sign-in-hold.marker-listing: every near miss (about:blank#x-slicc-sign-in-<nonce>, a nonce over 64 characters, about:blank?x#slicc-sign-in-<nonce>) is listed as plain about:blank on each of those five paths and no listing carries its own URL",
+          "check": {
+            "result": "probe",
+            "path": "result.nearMissPlain",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the unguarded observer saw seven's page open the sign-in popup and every near miss at their own URLs",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "markerGetTargets": true,
+          "markerGetTargetInfo": true,
+          "markerTargetCreated": true,
+          "markerTargetInfoChanged": true,
+          "markerAttachedToTarget": true,
+          "nearMissPlain": false
+        }
+      },
+      "expected": {
+        "markerGetTargets": true,
+        "markerGetTargetInfo": true,
+        "markerTargetCreated": true,
+        "markerTargetInfoChanged": true,
+        "markerAttachedToTarget": true,
+        "nearMissPlain": true
       }
     },
     {

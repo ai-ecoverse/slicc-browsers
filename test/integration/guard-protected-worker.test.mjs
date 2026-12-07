@@ -21,6 +21,7 @@ import { withPausedSharedWorkerStall } from './guard-emulator.mjs';
 import { drivable } from './guard-sweep.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
+const runnerSource = await readFile(new URL('../../guard-runner.mjs', import.meta.url), 'utf8');
 const byId = Object.fromEntries(set.vectors.map((vector) => [vector.id, vector]));
 
 const ordinary = ['C3.tab-worker-leak', 'C3.tab-service-worker-leak'];
@@ -1632,11 +1633,10 @@ test('a worker attach refusal stays refused when an attachedToTarget event alrea
 });
 
 {
-  const source = await readFile(new URL('../../guard-runner.mjs', import.meta.url), 'utf8');
-  const cdpStart = source.indexOf('  async cdp(step, sessionId');
-  const cdpEnd = source.indexOf('\n  async seedContext', cdpStart);
-  const recordStart = source.indexOf('  record(step, out, session, phase, gone)');
-  const recordEnd = source.indexOf('\n  async execute', recordStart);
+  const cdpStart = runnerSource.indexOf('  async cdp(step, sessionId');
+  const cdpEnd = runnerSource.indexOf('\n  async seedContext', cdpStart);
+  const recordStart = runnerSource.indexOf('  record(step, out, session, phase, gone)');
+  const recordEnd = runnerSource.indexOf('\n  async execute', recordStart);
   const methods = new Function(
     'debuggerCleanup',
     'debuggerPaused',
@@ -1649,7 +1649,7 @@ test('a worker attach refusal stays refused when an attachedToTarget event alrea
     'refusalError',
     'trustedClientOnly',
     'reusableAttachSession',
-    `return class { ${source.slice(cdpStart, cdpEnd)} ${source.slice(recordStart, recordEnd)} }.prototype;`
+    `return class { ${runnerSource.slice(cdpStart, cdpEnd)} ${runnerSource.slice(recordStart, recordEnd)} }.prototype;`
   )(
     debuggerCleanup,
     debuggerPaused,

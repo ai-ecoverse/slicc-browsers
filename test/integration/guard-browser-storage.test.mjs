@@ -14,6 +14,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const published = await readFile(join(root, 'guard-vectors.json'), 'utf8');
 const set = JSON.parse(published);
 const catalog = JSON.parse(await readFile(join(root, 'catalog.json'), 'utf8'));
+const readme = await readFile(join(root, 'README.md'), 'utf8');
 const catalogMatch = protectedOrigins(catalog.protectedOrigins);
 const storageRows = ['C6.read-cookies', 'C6.storage-getCookies', 'C6.write-cookies'];
 const storageCalls = {
@@ -1122,7 +1123,6 @@ test('mutant: a driver without the declared-browserStorage rule accepts that ski
   assert.throws(() => forgesDeclared(mod.summary), assert.AssertionError);
 });
 
-const readme = await readFile(join(root, 'README.md'), 'utf8');
 const readmeRow = (text) =>
   text.split('\n').find((line) => line.startsWith('| `browserStorage` |'));
 

@@ -53,6 +53,7 @@ pub const CAP_STOCK_SETUP: &str = "stockSetup";
 pub const CAP_SYNTHETIC_AUTO_ATTACH: &str = "syntheticAutoAttach";
 pub const CAP_CLOSE_PROTECTED: &str = "closeProtected";
 pub const CAP_SIGN_IN_HOLD: &str = "signInHold";
+pub const CAP_SIGN_IN_MARKER: &str = "signInMarker";
 pub const CAP_IFRAME_AUTO_ATTACH: &str = "iframeAutoAttach";
 pub const CAP_TRANSCRIPT_REPLAY: &str = "transcriptReplay";
 pub const CAP_EVENT_ROUTES: &str = "eventRoutes";

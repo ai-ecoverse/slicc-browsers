@@ -188,6 +188,10 @@
           "type": "string",
           "minLength": 1
         },
+        "signInMarker": {
+          "type": "string",
+          "minLength": 1
+        },
         "eventRoutes": { "type": "string", "minLength": 1 },
         "protectedFrameDrivable": {
           "type": "string",
@@ -272,6 +276,7 @@
         "syntheticAutoAttach",
         "closeProtected",
         "signInHold",
+        "signInMarker",
         "eventRoutes",
         "protectedFrameDrivable",
         "iframeAutoAttach",
@@ -821,7 +826,8 @@
                 "callback-encoded",
                 "callback-origin",
                 "ordinary-popup",
-                "ordinary-authorize"
+                "ordinary-authorize",
+                "marker-listing"
               ]
             },
             "as": {

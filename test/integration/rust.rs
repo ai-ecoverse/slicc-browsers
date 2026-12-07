@@ -721,6 +721,7 @@ fn the_guard_vectors_parse_and_round_trip() {
         guard::CAP_CLIENT_EXIT,
         guard::CAP_SITE_ISOLATION_OFF,
         guard::CAP_EXPLICIT_ATTACH,
+        guard::CAP_SIGN_IN_MARKER,
     ] {
         assert!(v.capabilities.contains_key(c));
     }

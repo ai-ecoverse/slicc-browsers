@@ -66,6 +66,7 @@ const (
 	GuardCapSyntheticAttach         = "syntheticAutoAttach"
 	GuardCapCloseProtected          = "closeProtected"
 	GuardCapSignInHold              = "signInHold"
+	GuardCapSignInMarker            = "signInMarker"
 	GuardCapIframeAutoAttach        = "iframeAutoAttach"
 	GuardCapTranscriptReplay        = "transcriptReplay"
 	GuardCapEventRoutes             = "eventRoutes"

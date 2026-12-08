@@ -1187,12 +1187,11 @@ class Execution {
         'exclusive teardown unavailable before client exit'
       );
     await this.snapshotTargets();
-    if (JSON.stringify([this.vector.setup, this.vector.trigger]).includes('{browserUi}')) {
-      const listed = await (this.reader ?? this.client).send('Target.getTargets', {});
-      const ui = listed.targetInfos?.find((info) => info.type === 'browser_ui');
-      if (!ui) throw new Error('no browser_ui target to use as {browserUi}');
-      this.vars.browserUi = ui.targetId;
-    }
+    if (
+      JSON.stringify([this.vector.setup, this.vector.trigger]).includes('{browserUi}') ||
+      JSON.stringify(this.vector.observe ?? {}).includes('"type":"browser_ui"')
+    )
+      this.vars.browserUi = (await this.browserUiTarget()).targetId;
     if (supported(['browserContexts'], this.options.capabilities) && !this.vector.defaultContext) {
       const role = this.foreignJar() ? 'foreignFixture' : 'seed';
       this.vars.context = await this.contextLifecycle.allocate(this.seedOwner(), role);
@@ -1597,6 +1596,27 @@ class Execution {
       last = await this.operation(current, session, phase);
     }
     return last;
+  }
+
+  async browserUiTarget() {
+    const reader = this.reader ?? this.client;
+    const listed = await reader.send('Target.getTargets', {});
+    let ui = listed.targetInfos?.find((info) => info.type === 'browser_ui');
+    if (ui) return ui;
+    const opened = await outcome(
+      reader.send('Browser.executeBrowserCommand', { commandId: 'openTabSearch' })
+    );
+    await this.poll(async () => {
+      const out = await outcome(reader.send('Target.getTargets', {}));
+      ui = out.result?.targetInfos?.find((info) => info.type === 'browser_ui');
+      return Boolean(ui);
+    }, browserUiMs);
+    if (!ui)
+      throw new ContextPremise(
+        `no browser_ui target to use as {browserUi}, even after Browser.executeBrowserCommand openTabSearch ${opened.ok ? 'answered' : `failed: ${opened.error?.message}`}`
+      );
+    this.note(`{browserUi}: none was listed, so the runner opened Chrome's tab search: ${ui.url}`);
+    return ui;
   }
 
   async replacementUi(step, out, tried) {

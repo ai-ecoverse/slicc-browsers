@@ -5182,7 +5182,7 @@
           }
         },
         "spaceCreated": {
-          "means": "the encoded-space fixture URL commits a real document unguarded",
+          "means": "the encoded-space fixture URL commits a real document unguarded, or Chrome rejects it before any request as it rejected the observer's encoded-space host",
           "check": {
             "result": "unparseable",
             "path": "result.spaceCreated",
@@ -5191,7 +5191,7 @@
           }
         },
         "spaceNavigated": {
-          "means": "the encoded-space fixture URL commits a real document unguarded",
+          "means": "the encoded-space fixture URL commits a real document unguarded, or Chrome rejects it before any request as it rejected the observer's encoded-space host",
           "check": {
             "result": "unparseable",
             "path": "result.spaceNavigated",
@@ -5200,7 +5200,7 @@
           }
         }
       },
-      "live": "the independent observer loads a real Chrome document on the encoded-space host with a seeded seven cookie",
+      "live": "the independent observer loads a real Chrome document with a seeded seven cookie on the encoded-space host, or on an invalid A-label host once Chrome proves it rejects the encoded-space host before any request",
       "liveCheck": {
         "result": "unparseable",
         "path": "result.live",

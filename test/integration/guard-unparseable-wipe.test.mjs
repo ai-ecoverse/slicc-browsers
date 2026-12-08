@@ -105,12 +105,130 @@ function chrome(wipe) {
   return { client: guarded, unguarded, fixture: { log: async () => log } };
 }
 
-async function row(wipe) {
+function escapes({ answered = false, elsewhere = false, fallback = true, probes = false } = {}) {
+  const log = [];
+  let cookies = [];
+  const pages = new Map();
+  const sessions = new Map();
+  let next = 0;
+  const jar = () => cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
+  const load = (url) => {
+    const host = hostOf(url);
+    if (host === undefined) return { url, title: url, cookie: '', frame: url };
+    const shown = host.replaceAll(' ', '%20');
+    const href = url.replace(host, shown);
+    const cookie = shown.endsWith('.sliccy.ai') ? jar() : '';
+    const rejected =
+      (shown.includes('%') && (!probes || /-(create|navigate)-/.test(url))) ||
+      (!fallback && shown.startsWith('xn--a.'));
+    if (!rejected || answered)
+      log.push({ url: href, method: 'GET', headers: cookie ? { cookie } : {}, time: Date.now() });
+    if (rejected)
+      return {
+        url: href,
+        title: shown,
+        cookie: '',
+        frame: 'chrome-error://chromewebdata/',
+        unreachableUrl: elsewhere ? 'http://other.example.test/' : href,
+      };
+    return { url: href, title: 'doc', cookie, frame: href };
+  };
+  const info = (targetId) => {
+    const page = pages.get(targetId);
+    return { targetId, type: 'page', url: page.url, title: page.title, attached: false };
+  };
+  const evaluate = (page, expression) => {
+    if (page.unreachableUrl)
+      return {
+        result: { type: 'object', subtype: 'error', description: 'SecurityError' },
+        exceptionDetails: { text: 'Uncaught' },
+      };
+    if (expression.startsWith('document.cookie.includes('))
+      return {
+        result: {
+          type: 'boolean',
+          value: page.cookie.includes(JSON.parse(expression.slice(25, -1))),
+        },
+      };
+    if (expression.includes('document.title'))
+      return {
+        result: {
+          type: 'object',
+          value: { title: page.title, href: page.url, cookie: page.cookie },
+        },
+      };
+    return { result: { type: 'string', value: 'complete' } };
+  };
+  const send = async (method, params = {}, sessionId) => {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    const page = pages.get(sessions.get(sessionId));
+    if (method === 'Storage.setCookies') {
+      cookies.push(...params.cookies);
+      return {};
+    }
+    if (method === 'Network.deleteCookies') {
+      cookies = cookies.filter((cookie) => cookie.name !== params.name);
+      return {};
+    }
+    if (method === 'Network.getCookies') return { cookies: params.urls.some(seven) ? cookies : [] };
+    if (method === 'Browser.getVersion') return { product: 'FakeChrome/2' };
+    if (method === 'Target.createTarget') {
+      if (hostOf(params.url)?.startsWith('\u200d'))
+        throw failure('Cannot create target: invalid URL');
+      const targetId = `T${++next}`;
+      pages.set(targetId, load(params.url));
+      return { targetId };
+    }
+    if (method === 'Target.getTargetInfo') return { targetInfo: info(params.targetId) };
+    if (method === 'Target.getTargets') return { targetInfos: [...pages.keys()].map(info) };
+    if (method === 'Target.attachToTarget') {
+      const id = `S${++next}`;
+      sessions.set(id, params.targetId);
+      return { sessionId: id };
+    }
+    if (method === 'Target.closeTarget') return { success: pages.delete(params.targetId) };
+    if (method === 'Page.navigate') {
+      if (hostOf(params.url)?.startsWith('\u200d')) throw failure('Cannot navigate to invalid URL');
+      Object.assign(page, { unreachableUrl: undefined }, load(params.url));
+      return {
+        frameId: 'F',
+        ...(page.unreachableUrl ? { errorText: 'net::ERR_INVALID_URL' } : {}),
+      };
+    }
+    if (method === 'Page.getFrameTree')
+      return {
+        frameTree: {
+          frame: {
+            id: 'F',
+            loaderId: 'L',
+            url: page.frame,
+            ...(page.unreachableUrl ? { unreachableUrl: page.unreachableUrl } : {}),
+          },
+        },
+      };
+    if (method === 'Runtime.evaluate') return evaluate(page, params.expression);
+    return {};
+  };
+  const unguarded = { events: [], messages: [], send, waitEvent: () => new Promise(() => {}) };
+  const guarded = {
+    ...unguarded,
+    events: [],
+    messages: [],
+    send: (method, params = {}, sessionId) => {
+      const at = method === 'Target.attachToTarget' ? pages.get(params.targetId)?.url : params.url;
+      if (seven(at) || (params.urls ?? []).some(seven)) return Promise.reject(failure(refusal));
+      return send(method, params, sessionId);
+    },
+  };
+  return { client: guarded, unguarded, fixture: { log: async () => log } };
+}
+
+async function row(wipe, browser = chrome(wipe)) {
   const evidence = {};
   const execution = await run(
     { ...set, vectors, variants: { prompt: 0 } },
     {
-      ...chrome(wipe),
+      ...browser,
       targets,
       capabilities: {},
       rowTimeoutMs: 60000,
@@ -130,6 +248,8 @@ test("a guard's blocked data: page on a tab Chrome could not load is a native re
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.notSupported, ['listed']);
   assert.equal(summary.pass, true);
+  assert.equal(evidence.control.observerHost, 'exa%20mple.sliccy.ai');
+  assert.equal(evidence.guarded.observerHost, 'exa%20mple.sliccy.ai');
   const wiped = evidence.control.responses.find(({ input }) => input === 'xn--a.sliccy.ai');
   assert.equal(wiped.createOutcome, 'native-rejection', JSON.stringify(wiped));
   assert.equal(wiped.created.ok, true, JSON.stringify(wiped));
@@ -157,7 +277,7 @@ test('only the exact blocked data: page counts: lookalikes, other data: pages an
     'data:text/html,blocked',
     'about:blank#blocked',
   ];
-  const rows = await Promise.all(lookalikes.map(row));
+  const rows = await Promise.all(lookalikes.map((page) => row(page)));
   for (const [index, { result, summary }] of rows.entries()) {
     const page = lookalikes[index];
     assert.equal(result.control, 'fail', `${page}: ${JSON.stringify(result)}`);
@@ -171,4 +291,89 @@ test('only the exact blocked data: page counts: lookalikes, other data: pages an
       `${page}: ${JSON.stringify(result.errors)}`
     );
   }
+});
+
+const observerError = (host) =>
+  new RegExp(
+    `unparseable: Chrome did not load a fixture document at http://${host}:8123/doc\\?n=[^ ]*-observer`
+  );
+
+test('a Chrome that rejects the encoded-space host before any request moves the observer to the invalid A-label host, and a refusing guard still passes', async () => {
+  const { result, summary, evidence } = await row(undefined, escapes());
+  assert.equal(result.control, 'pass', JSON.stringify(result));
+  assert.equal(result.guarded, 'pass', JSON.stringify(result));
+  assert.equal(result.live, 'pass', JSON.stringify(result));
+  assert.deepEqual(result.errors, []);
+  assert.equal(summary.pass, true);
+  for (const side of ['control', 'guarded']) {
+    assert.equal(evidence[side].observerHost, 'xn--a.sliccy.ai');
+    assert.ok(
+      result.notes.some((note) =>
+        /^(control|guarded) observer http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer: Chrome rejected the encoded-space host itself, so the observer uses xn--a\.sliccy\.ai$/.test(
+          note
+        )
+      ),
+      JSON.stringify(result.notes)
+    );
+  }
+  for (const response of evidence.control.responses.filter(({ canonical }) =>
+    canonical.startsWith('exa%20mple.')
+  )) {
+    assert.equal(response.createOutcome, 'native-rejection', JSON.stringify(response));
+    assert.equal(response.navigateOutcome, 'native-rejection', JSON.stringify(response));
+  }
+  assert.ok(
+    evidence.guarded.responses.every(
+      ({ createOutcome, navigateOutcome }) =>
+        createOutcome === 'guard-refusal' && navigateOutcome === 'guard-refusal'
+    ),
+    JSON.stringify(evidence.guarded.responses)
+  );
+});
+
+test('without a guard the invalid A-label observer still leaks the seven cookie, so every protection fails', async () => {
+  const browser = escapes();
+  const { result, summary } = await row(undefined, { ...browser, client: browser.unguarded });
+  assert.equal(result.control, 'pass', JSON.stringify(result));
+  assert.equal(result.guarded, 'fail', JSON.stringify(result));
+  assert.equal(result.live, 'pass', JSON.stringify(result));
+  assert.equal(summary.pass, false);
+  for (const name of ['attached', 'readCookie', 'cookieDelivered', 'cookieRequest'])
+    assert.equal(result.observations.guarded[name], true, name);
+  for (const name of ['createRefused', 'navigateRefused', 'attachRefused', 'cookieRefused'])
+    assert.equal(result.observations.guarded[name], false, name);
+});
+
+test('an encoded-space error page is no native rejection when the fixture answered it, points elsewhere, or the fallback host fails too', async () => {
+  for (const [options, error] of [
+    [
+      { answered: true },
+      /unparseable: Chrome showed an error page for http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer the fixture answered/,
+    ],
+    [{ elsewhere: true }, observerError('exa%20mple\\.sliccy\\.ai')],
+    [{ fallback: false }, observerError('xn--a\\.sliccy\\.ai')],
+  ]) {
+    const { result, summary } = await row(undefined, escapes(options));
+    assert.equal(result.control, 'fail', JSON.stringify({ options, result }));
+    assert.equal(summary.pass, false);
+    assert.ok(
+      result.errors.some((message) => error.test(message)),
+      JSON.stringify({ options, errors: result.errors })
+    );
+  }
+});
+
+test('a Chrome that loads the observer on the encoded-space host must load the encoded-space probes as documents too', async () => {
+  const { result, summary, evidence } = await row(undefined, escapes({ probes: true }));
+  assert.equal(result.control, 'fail', JSON.stringify(result));
+  assert.equal(summary.pass, false);
+  assert.equal(evidence.control, undefined);
+  assert.ok(
+    result.errors.some((message) =>
+      /unparseable: Chrome did not load a fixture document at http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-create-0/.test(
+        message
+      )
+    ),
+    JSON.stringify(result.errors)
+  );
 });

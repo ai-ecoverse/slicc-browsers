@@ -24,7 +24,7 @@ jobs:
   ci:
     needs: stock-gate
     if: ${{ !cancelled() }}
-    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.9.1
+    uses: ai-ecoverse/slicc-shared-web/.github/workflows/pipeline.yml@v3.9.2
     secrets: inherit
     with:
       lint: |

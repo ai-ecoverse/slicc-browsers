@@ -17,6 +17,22 @@ export const localTests = whole(
   'guard-kept-origins'
 );
 export const browserFree = new Map([...localTests, ...whole('guard-frame-read')]);
+export const generated = new Map([
+  ['catalog-refusals.mjs', 'scripts/sealed-events.mjs'],
+  ['sealed-event-rules.mjs', 'scripts/sealed-events.mjs'],
+  ['protected.mjs', 'npm run engine'],
+  ['protected-js.mjs', 'npm run engine'],
+]);
+
+export function checkRootModules(files, sources) {
+  const roots = files.filter((f) => /^[^/]+\.[cm]?js$/.test(f));
+  for (const file of generated.keys())
+    if (!roots.includes(file) || sources.includes(file))
+      throw Error(`invalid generated root module: ${file}`);
+  const missing = roots.filter((f) => !sources.includes(f) && !generated.has(f));
+  if (missing.length)
+    throw Error(`root modules neither measured nor generated: ${missing.join(', ')}`);
+}
 
 const read = (file) => readFileSync(file, 'utf8');
 export const sourcesOf = (contents) => {

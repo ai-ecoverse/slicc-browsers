@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   addedLines,
@@ -12,15 +15,19 @@ import {
   verifyGuardCoverage,
   verifyLocalCoverage,
 } from '../../scripts/guard-coverage.mjs';
+import { artifacts } from '../../scripts/guard-coverage-engine.mjs';
 import { stagedLines } from '../../scripts/guard-coverage-local.mjs';
 import {
+  checkRootModules,
   browserFree as ciTests,
+  generated,
   localTests,
   sourcesOf,
   suiteLimits,
 } from '../../scripts/guard-coverage-suites.mjs';
 
 const root = process.cwd();
+const repo = new URL('../../', import.meta.url);
 const file = 'guard-driver.mjs';
 const sources = new Set([file, 'guard-runner.mjs']);
 const changed = new Map([[file, new Set([2, 3])]]);
@@ -232,6 +239,75 @@ test('the normal guard entry runs only explicit unfiltered in-memory test files 
     names.map((name) => [path(name), []])
   );
   assert.deepEqual([...ciTests], [...localTests, [path('frame-read'), []]]);
+});
+
+test('every root module is a measured guard source or a listed generated file', () => {
+  const sources = sourcesOf(readFileSync(new URL('package.json', repo), 'utf8'));
+  const files = readdirSync(repo, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.name);
+  assert.ok(files.includes('guard-runner.mjs') && files.includes('sign-in-hold.mjs'));
+  assert.doesNotThrow(() =>
+    checkRootModules([...files, 'scripts/new.mjs', 'test/integration/new.mjs'], sources)
+  );
+  for (const name of ['new-module.mjs', 'new-module.js', 'new-module.cjs'])
+    assert.throws(
+      () => checkRootModules([...files, name], sources),
+      new RegExp(`neither measured nor generated: ${name.replace('.', '\\.')}$`)
+    );
+  assert.throws(
+    () =>
+      checkRootModules(
+        files,
+        sources.filter((f) => f !== 'sign-in-hold.mjs')
+      ),
+    /neither measured nor generated: sign-in-hold\.mjs$/
+  );
+  for (const file of generated.keys()) {
+    assert.throws(
+      () =>
+        checkRootModules(
+          files.filter((f) => f !== file),
+          sources
+        ),
+      /invalid generated root module/
+    );
+    assert.throws(
+      () => checkRootModules(files, [...sources, file]),
+      /invalid generated root module/
+    );
+  }
+});
+
+test('generated root modules match their generator or the engine outputs lint rebuilds', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slicc-generated-roots-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'scripts'));
+  copyFileSync(new URL('scripts/sealed-events.mjs', repo), join(dir, 'scripts/sealed-events.mjs'));
+  copyFileSync(new URL('catalog.json', repo), join(dir, 'catalog.json'));
+  const result = spawnSync(process.execPath, [join(dir, 'scripts/sealed-events.mjs')], {
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: 30000,
+    killSignal: 'SIGKILL',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const text = (file) => readFileSync(file, 'utf8').replaceAll('\r\n', '\n');
+  const lint = JSON.parse(text(new URL('package.json', repo))).scripts.lint;
+  const rebuilt = /artifacts='([^']+)'/.exec(lint)[1].split(' ');
+  const owned = [...generated].filter(([, by]) => by === 'scripts/sealed-events.mjs');
+  assert.deepEqual(
+    readdirSync(dir)
+      .filter((f) => f.endsWith('.mjs'))
+      .sort(),
+    owned.map(([file]) => file).sort()
+  );
+  for (const [file] of owned) assert.equal(text(new URL(file, repo)), text(join(dir, file)), file);
+  for (const [file, by] of generated) {
+    if (by === 'scripts/sealed-events.mjs') continue;
+    assert.equal(by, 'npm run engine', file);
+    assert.ok(artifacts.includes(file) && rebuilt.includes(file), file);
+  }
 });
 
 test('local staged lines require complete indexed hunks and numstat against each parent', () => {

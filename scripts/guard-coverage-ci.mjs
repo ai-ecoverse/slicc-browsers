@@ -10,7 +10,13 @@ import {
   guardDiff,
   verifyGuardCoverage,
 } from './guard-coverage.mjs';
-import { browserFree, collect, sourcesOf, whole } from './guard-coverage-suites.mjs';
+import {
+  browserFree,
+  checkRootModules,
+  collect,
+  sourcesOf,
+  whole,
+} from './guard-coverage-suites.mjs';
 
 const hosted = whole(
   'validate',
@@ -21,7 +27,23 @@ const hosted = whole(
   'guard-cookie-plant-jar-audit',
   'guard-control-premises',
   'guard-protected-worker',
-  'guard-protected-parent-iframes'
+  'guard-protected-parent-iframes',
+  'guard-sign-in-hold',
+  'guard-sign-in-hold-opener-commit',
+  'guard-close-protected-shapes',
+  'guard-sign-in-marker',
+  'guard-redirect-carrier',
+  'guard-redirect-session-end',
+  'guard-history-lock-back',
+  'guard-extension-frame-cast',
+  'guard-extension-frame-attach',
+  'guard-world-paint',
+  'guard-extension-frame-mouse',
+  'guard-extension-frame-key',
+  'guard-extension-frame-click',
+  'guard-document-events',
+  'engine',
+  'seven-corpus'
 );
 const selected = new Map([
   [
@@ -41,6 +63,12 @@ const selected = new Map([
             `browserContexts ${mode}: a ${how} explicit guard passes both rows and nobody resumes a debugger`
         )
       ),
+    ],
+  ],
+  [
+    'test/integration/guard-redirect-secret.test.mjs',
+    [
+      'nested protected URL redaction retains embedded headers and removes query and fragment secrets',
     ],
   ],
 ]);
@@ -65,6 +93,7 @@ async function main(supplied) {
     console.log(`guard coverage: using checkout parent ${base} rather than event base ${supplied}`);
   if (!hasCommit(base)) git('fetch', '--no-tags', 'origin', base);
   const current = sourcesOf(read('package.json'));
+  checkRootModules(git('ls-tree', '--name-only', '-z', 'HEAD').split('\0'), current);
   const prior = sourcesOf(git('show', base + ':package.json'));
   const sources = new Set([...current, ...prior]);
   const { files, renames } = changePaths(

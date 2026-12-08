@@ -121,6 +121,7 @@ async function start(fixture, { spki, signal, allowOrigin, isolation = true }) {
     [
       ...(headless ? ['--headless'] : []),
       '--use-mock-keychain',
+      '--allow-pre-commit-input',
       ...(allowOrigin ? [`--remote-allow-origins=${allowOrigin}`] : []),
       ...(allowOrigin || !headless
         ? [

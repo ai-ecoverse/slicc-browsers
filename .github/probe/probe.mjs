@@ -90,6 +90,48 @@ async function browserUi(fixture) {
           })
         );
     }
+    for (const commandId of ['openTabSearch']) {
+      const executed = await safe(
+        browser.unguarded.send('Browser.executeBrowserCommand', { commandId })
+      );
+      say({ probe: 'command', commandId, executed });
+      for (const ms of [300, 1000, 3000, 6000]) {
+        await pause(ms);
+        await inventory(browser, `${commandId}+${ms}`);
+      }
+    }
+    const ui = (await inventory(browser, 'before-attach')).filter(
+      (entry) => entry.type === 'browser_ui'
+    );
+    for (const info of ui) {
+      const attached = await safe(
+        browser.unguarded.send('Target.attachToTarget', { targetId: info.targetId, flatten: true })
+      );
+      say({ probe: 'attach-ui', url: String(info.url).slice(0, 140), ok: attached.ok });
+      if (attached.ok) {
+        const read = await safe(
+          browser.unguarded.send(
+            'Runtime.evaluate',
+            { expression: 'location.href', returnByValue: true },
+            attached.result.sessionId
+          )
+        );
+        say({ probe: 'read-ui', read: read.ok ? read.result.result?.value : read });
+        await safe(
+          browser.unguarded.send('Target.detachFromTarget', {
+            sessionId: attached.result.sessionId,
+          })
+        );
+      }
+    }
+    await pause(5000);
+    await inventory(browser, 'after-attach+5000');
+    const second = await safe(
+      browser.unguarded.send('Browser.executeBrowserCommand', { commandId: 'openTabSearch' })
+    );
+    say({ probe: 'command-again', executed: second });
+    await pause(1000);
+    await inventory(browser, 'again+1000');
     say({
       probe: 'discovered',
       events: watcher.events
@@ -245,7 +287,7 @@ try {
   })();
   say({ probe: 'version', version });
   await browserUi(fixture);
-  await unparseable(fixture);
+  if (process.env.PROBE_HOSTS) await unparseable(fixture);
 } finally {
   await fixture.close();
   writeFileSync(process.env.PROBE_OUT ?? 'probe.json', JSON.stringify(out, null, 1));

@@ -10,7 +10,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -29,13 +29,12 @@ jobs:
           sudo apt-get install -y -qq xvfb > /dev/null
         env:
           CHROME: ${{ matrix.chrome }}
-      - run: timeout -k 10s 10m xvfb-run -a -s '-screen 0 1280x1024x24' node .github/probe/probe.mjs
+      - run: timeout -k 10s 40m xvfb-run -a -s '-screen 0 1280x1024x24' node --test --test-concurrency=1 --test-reporter=spec test/integration/guard-unparseable.test.mjs test/integration/guard-shared-log.test.mjs test/integration/guard-chrome.test.mjs test/integration/guard-sweep-others.test.mjs test/integration/guard-sweep-ordinary.test.mjs test/integration/guard-browser-ui.test.mjs test/integration/guard-unparseable-wipe.test.mjs
         env:
           CI: 'true'
-          PROBE_OUT: probe-${{ matrix.chrome }}.json
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: probe-${{ matrix.chrome }}
-          path: probe-${{ matrix.chrome }}.json
+          name: sweeps-${{ matrix.chrome }}
+          path: artifacts/
           if-no-files-found: ignore

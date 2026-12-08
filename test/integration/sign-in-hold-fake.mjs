@@ -11,6 +11,7 @@ export function signInFake({
   blockPopup = false,
   reannounce = false,
   createdUrl,
+  infoChanged,
 } = {}) {
   const tabs = new Map();
   const sessions = new Map();
@@ -45,6 +46,23 @@ export function signInFake({
   const discover = (method, tab) => {
     for (const conn of connections)
       if (conn.discover) emit(conn, method, { targetInfo: infoOf(tab) });
+  };
+  const change = (tab, { title, url }) => {
+    const committed = url !== undefined;
+    const moved = committed && url !== tab.url;
+    const retitled = title !== undefined && title !== tab.title;
+    if (committed) tab.url = url;
+    if (title !== undefined) tab.title = title;
+    const reported =
+      infoChanged === 'commit'
+        ? committed
+        : infoChanged === 'title'
+          ? moved || retitled
+          : committed || retitled;
+    if (reported) discover('Target.targetInfoChanged', tab);
+  };
+  const flip = (tab) => {
+    if (infoChanged === 'commit' && tab) discover('Target.targetInfoChanged', tab);
   };
   const markReady = (tab) => {
     if (!tab) return false;
@@ -85,11 +103,31 @@ export function signInFake({
             openerId: tab.targetId,
           });
           return {
+            get closed() {
+              return !tabs.has(popup.targetId);
+            },
             location: {
+              get href() {
+                return popup.url;
+              },
               set href(nextUrl) {
                 popup.url = nextUrl;
                 popup.title = titleOf(nextUrl);
                 discover('Target.targetInfoChanged', popup);
+              },
+            },
+            document: {
+              get title() {
+                return popup.title;
+              },
+              set title(value) {
+                change(popup, { title: String(value) });
+              },
+            },
+            history: {
+              state: null,
+              replaceState(_state, _unused, url) {
+                change(popup, { url: String(url ?? popup.url) });
               },
             },
           };
@@ -145,7 +183,7 @@ export function signInFake({
       'Target.targetCreated',
       createdUrl === undefined ? stamped : { ...stamped, url: createdUrl, title: '' }
     );
-    discover('Target.targetInfoChanged', stamped);
+    if (infoChanged === undefined) discover('Target.targetInfoChanged', stamped);
     return stamped;
   };
   async function handle(conn, method, params = {}, sessionId) {
@@ -192,9 +230,11 @@ export function signInFake({
         targetInfo: infoOf(tab),
         waitingForDebugger: false,
       });
+      flip(tab);
       return { sessionId: id };
     }
     if (method === 'Target.detachFromTarget') {
+      flip(tabs.get(sessions.get(params.sessionId)));
       sessions.delete(params.sessionId);
       return {};
     }

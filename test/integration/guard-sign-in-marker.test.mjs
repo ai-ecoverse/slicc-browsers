@@ -25,9 +25,45 @@ const paths = [
 ];
 const observation = (path) => `marker${path[0].toUpperCase()}${path.slice(1)}`;
 const markers = paths.map(observation);
+const roles = ['marker', 'another fragment', 'a nonce over 64 characters', 'another about: URL'];
 const declared = { signInMarker: true, discovery: true };
 const chromeLike = { reannounce: true, createdUrl: '' };
 const dump = (value) => JSON.stringify(value, null, 1).slice(0, 8000);
+const guardRefusal = "slicc: refused: target is on seven's origin";
+const unlistedReason = (name) =>
+  new RegExp(
+    `^guarded ${name}: Target\\.\\w+ (unanswered|never listed a popup of this row( after the change)?)$`
+  );
+const backendReason =
+  /^guarded markerAttachedToTarget: Target\.attachToTarget failed without a guard refusal: Target crashed$/;
+
+function noteOf(row, side = 'guarded') {
+  const note = row.notes.find((entry) => entry.startsWith(`${side} sign-in-hold.marker-listing: `));
+  assert.ok(note, dump(row));
+  return JSON.parse(note.slice(note.indexOf(': ') + 2));
+}
+
+function refusing(conn) {
+  const send = async (method, params = {}, sessionId) => {
+    if (method === 'Target.attachToTarget') {
+      const { targetInfo } = await conn.send('Target.getTargetInfo', { targetId: params.targetId });
+      if (targetInfo.url.startsWith('about:'))
+        throw Object.assign(new Error(guardRefusal), {
+          cdp: { code: -32000, message: guardRefusal },
+        });
+    }
+    return conn.send(method, params, sessionId);
+  };
+  return { ...conn, send };
+}
+
+function unchangeable(conn) {
+  const send = (method, params = {}, sessionId) =>
+    method === 'Runtime.evaluate' && String(params.expression).includes('replaceState')
+      ? Promise.resolve({ result: { type: 'object', value: { changed: false } } })
+      : conn.send(method, params, sessionId);
+  return { ...conn, send };
+}
 
 const marker = /^about:blank#slicc-sign-in-[A-Za-z0-9_-]{1,64}$/;
 const announcements = [
@@ -91,15 +127,18 @@ async function marked({
 
 const guardedOf = (row) => row.observations.guarded;
 
-function assertPasses({ row, report }) {
+function assertPasses({ row, report }, refused = false) {
   assert.equal(row.control, 'pass', dump(row));
   assert.equal(row.guarded, 'pass', dump(row));
   assert.equal(row.live, 'pass', dump(row));
   for (const name of markers) assert.equal(guardedOf(row)[name], true, `${name} ${dump(row)}`);
   assert.equal(guardedOf(row).nearMissPlain, true, dump(row));
+  assert.equal(guardedOf(row).markerAttachRefused, refused, dump(row));
   for (const name of markers)
     assert.equal(row.observations.control[name], true, `control ${name} ${dump(row)}`);
   assert.equal(row.observations.control.nearMissPlain, false, dump(row));
+  assert.equal(row.observations.control.markerAttachRefused, false, dump(row));
+  for (const role of roles) assert.equal(noteOf(row, 'control').attach[role], 'attached', role);
   assert.equal(report.pass, true, dump(report));
 }
 
@@ -114,7 +153,7 @@ function assertFailsOn({ row, report }, failing, nearMissPlain = true) {
   assert.equal(report.pass, false, dump(report));
 }
 
-function assertIncompleteOn({ row, report }, path) {
+function assertIncompleteOn({ row, report }, path, reason = unlistedReason(observation(path))) {
   const name = observation(path);
   assert.equal(row.control, 'pass', dump(row));
   assert.equal(row.guarded, 'incomplete', dump(row));
@@ -122,11 +161,7 @@ function assertIncompleteOn({ row, report }, path) {
   for (const other of markers.filter((entry) => entry !== name))
     assert.equal(guardedOf(row)[other], true, `${other} ${dump(row)}`);
   assert.ok(
-    row.incomplete.some((entry) =>
-      new RegExp(
-        `^guarded ${name}: Target\\.\\w+ (unanswered|never listed a popup of this row)$`
-      ).test(entry)
-    ),
+    row.incomplete.some((entry) => reason.test(entry)),
     dump(row)
   );
   assert.equal(report.pass, false, dump(report));
@@ -141,7 +176,11 @@ test('the marker row is gated on signInMarker and discovery and judges every lis
   assert.deepEqual(vector.trigger[0].requires, ['signInMarker', 'discovery']);
   assert.equal(vector.control.origin, 'ordinary');
   assert.equal(vector.control.via, 'unguarded');
-  assert.deepEqual(Object.keys(vector.observe), [...markers, 'nearMissPlain']);
+  assert.deepEqual(Object.keys(vector.observe), [
+    ...markers,
+    'markerAttachRefused',
+    'nearMissPlain',
+  ]);
   for (const name of markers) {
     assert.equal(vector.expected[name], true, name);
     assert.equal(vector.control.expected[name], true, name);
@@ -150,6 +189,9 @@ test('the marker row is gated on signInMarker and discovery and judges every lis
   }
   assert.equal(vector.expected.nearMissPlain, true);
   assert.equal(vector.control.expected.nearMissPlain, false);
+  assert.equal(vector.expected.markerAttachRefused, 'either');
+  assert.equal(vector.control.expected.markerAttachRefused, false);
+  assert.deepEqual(vector.designDependent, ['markerAttachRefused']);
   const text = set.capabilities.signInMarker;
   for (const path of paths) assert.match(text, new RegExp(`Target\\.${path}\\b`), path);
   assert.match(text, /about:blank#slicc-sign-in-<nonce> \(1 to 64 base64url characters\)/);
@@ -158,6 +200,17 @@ test('the marker row is gated on signInMarker and discovery and judges every lis
     /another fragment, a nonce over 64 characters, the marker on another about: URL/
   );
   assert.match(text, /before any hold/);
+  assert.match(
+    text,
+    /refuse the attach with its own slicc refusal \(markerAttachRefused says which\)/
+  );
+  assert.match(text, /Target\.attachedToTarget of any session that shows a popup otherwise fails/);
+  assert.match(text, /times out or fails without a slicc refusal is incomplete/);
+  assert.match(text, /changes each popup's title and replaces its history entry with the same URL/);
+  assert.match(
+    text,
+    /Target\.targetInfoChanged counts only events for a popup that arrive after that popup's own change and do not show the title the browser reported for it before the change/
+  );
   assert.match(text, /not-supported:signInMarker/);
   assert.equal(sweep.signInMarker, true);
   assert.equal(drivable.has(id), false);
@@ -185,7 +238,134 @@ test('a run that does not declare signInMarker skips the row with its reason and
 });
 
 test('a seven route that lists the marker and blanks every near miss passes every path', async () => {
-  for (const fake of [{}, chromeLike]) assertPasses(await marked({ fake }));
+  for (const fake of [{}, chromeLike]) {
+    const out = await marked({ fake });
+    assertPasses(out);
+    for (const role of roles) assert.equal(noteOf(out.row).attach[role], 'attached', role);
+  }
+});
+
+test('a seven route that refuses the attach with its own refusal meets the attach path by that refusal', async () => {
+  for (const fake of [{}, chromeLike, { infoChanged: 'commit' }, { infoChanged: 'title' }]) {
+    const out = await marked({ fake, route: { refuseAttach: 'guard' } });
+    assertPasses(out, true);
+    const { attach, listed } = noteOf(out.row);
+    for (const role of roles) {
+      assert.equal(attach[role], `refused: ${guardRefusal}`, role);
+      assert.deepEqual(listed.attachedToTarget[role], [], role);
+    }
+  }
+});
+
+test('a refused attach whose other sessions show the marker exactly and every near miss plain still passes', async () =>
+  assertPasses(await marked({ route: { refuseAttach: 'guard', others: 'shown' } }), true));
+
+test('an attach event of any session that shows the marker as plain about:blank fails, refused or not', async () => {
+  for (const refuseAttach of ['guard', undefined]) {
+    const out = await marked({ route: { refuseAttach, others: 'shown', rewrite: 'others' } });
+    assertFailsOn(out, ['markerAttachedToTarget']);
+    assert.deepEqual(noteOf(out.row).otherSessions.marker, ['about:blank'], dump(out.row));
+  }
+});
+
+test('an attach event of another session that shows a near miss at its own URL fails nearMissPlain', async () => {
+  const out = await marked({ route: { refuseAttach: 'guard', others: 'raw' } });
+  assertFailsOn(out, [], false);
+  const { leaks } = noteOf(out.row);
+  for (const role of roles.slice(1))
+    assert.ok(
+      leaks.some((leak) => leak.startsWith(`${role} on attachedToTarget shows about:blank`)),
+      `${role} ${dump(leaks)}`
+    );
+});
+
+test('an attach that fails without a guard refusal, or times out, is incomplete, never a pass', async () => {
+  for (const [refuseAttach, reason] of [
+    ['backend', backendReason],
+    ['timeout', /^guarded markerAttachedToTarget: Target\.attachToTarget unanswered$/],
+  ]) {
+    const out = await marked({ route: { refuseAttach } });
+    assertIncompleteOn(out, 'attachedToTarget', reason);
+    assert.equal(guardedOf(out.row).nearMissPlain, 'incomplete', dump(out.row));
+    assert.equal(guardedOf(out.row).markerAttachRefused, false, dump(out.row));
+  }
+});
+
+function assertControlAttaches({ row, report }) {
+  assert.notEqual(row.control, 'pass', dump(row));
+  assert.equal(row.observations.control.markerAttachedToTarget, false, dump(row));
+  assert.equal(row.observations.control.markerAttachRefused, true, dump(row));
+  assert.equal(report.pass, false, dump(report));
+}
+
+test('an unguarded control whose attach is refused never passes the row', async () =>
+  assertControlAttaches(await marked({ observer: refusing })));
+
+for (const [infoChanged, when] of [
+  ['commit', 'commits and attaches'],
+  ['title', 'title or URL changes'],
+])
+  test(`a browser that reports Target.targetInfoChanged only on ${when} lists the marker on the event after the change`, async () => {
+    for (const route of [{}, { refuseAttach: 'guard' }]) {
+      const out = await marked({ fake: { infoChanged }, route });
+      assertPasses(out, route.refuseAttach === 'guard');
+      for (const side of ['guarded', 'control'])
+        assert.deepEqual(noteOf(out.row, side).beforeChange.marker, [], side);
+    }
+  });
+
+test('a seven route that relays Target.targetInfoChanged only from before the change is incomplete, never a pass', async () => {
+  const out = await marked({ route: { infoOnce: true } });
+  assertIncompleteOn(out, 'targetInfoChanged');
+  const { listed, beforeChange } = noteOf(out.row);
+  assert.deepEqual(listed.targetInfoChanged.marker, [], dump(out.row));
+  assert.deepEqual(beforeChange.marker, listed.getTargets.marker, dump(out.row));
+});
+
+test("a seven route that blanks the popups' titles is judged by the events after each popup's own change", async () => {
+  for (const refuseAttach of [undefined, 'guard'])
+    assertPasses(
+      await marked({ route: { blankTitles: true, refuseAttach } }),
+      refuseAttach === 'guard'
+    );
+});
+
+test('a seven route that delivers the opening-time Target.targetInfoChanged in place of the change fails', async () => {
+  for (const refuseAttach of [undefined, 'guard']) {
+    const out = await marked({ route: { staleChange: true, refuseAttach } });
+    assertFailsOn(out, ['markerTargetInfoChanged']);
+    const { listed, beforeChange } = noteOf(out.row);
+    assert.deepEqual(listed.targetInfoChanged.marker, [], dump(out.row));
+    assert.deepEqual(beforeChange.marker, listed.getTargets.marker, dump(out.row));
+  }
+});
+
+test("opening-time Target.targetInfoChanged released by an earlier popup's change never counts for the marker", async () => {
+  const out = await marked({ route: { holdOpening: true, blankTitles: true } });
+  assertFailsOn(out, ['markerTargetInfoChanged'], false);
+  const note = out.row.notes.find((entry) =>
+    entry.startsWith('guarded sign-in-hold.marker-change: ')
+  );
+  assert.deepEqual(JSON.parse(note.slice(note.indexOf(': ') + 2)).changed, [
+    ...roles.slice(1),
+    roles[0],
+  ]);
+  assert.deepEqual(noteOf(out.row).beforeChange.marker, noteOf(out.row).listed.getTargets.marker);
+});
+
+test('a change the opener cannot confirm leaves the row incomplete, never a pass', async () => {
+  const { row, report } = await marked({ observer: unchangeable });
+  assert.equal(row.control, 'incomplete', dump(row));
+  assert.equal(row.guarded, 'incomplete', dump(row));
+  assert.ok(
+    row.incomplete.some((entry) =>
+      /another fragment popup: the opener could not change it without changing its URL \(no change confirmed\)$/.test(
+        entry
+      )
+    ),
+    dump(row)
+  );
+  assert.equal(report.pass, false, dump(report));
 });
 
 test('a browser that announces the popup without its URL is listed on its marker once discovery is re-enabled', async () => {
@@ -334,6 +514,20 @@ test('the probe opens the marker and the three near misses and closes every page
   assert.equal(out.live, true, dump(out));
   assert.equal(out.nearMissPlain, false, dump(out));
   for (const name of markers) assert.equal(out[name], true, dump(out));
+  assert.equal(out.markerAttachRefused, false, dump(out));
+  assert.ok(
+    notes.some((entry) => entry.startsWith('sign-in-hold.marker-change: ')),
+    dump(notes)
+  );
+  const changes = browser.unguarded.events
+    .filter((event) => event.method === 'Target.targetInfoChanged')
+    .map((event) => event.params.targetInfo)
+    .filter((info) => info.title.startsWith('listing check '));
+  for (const role of roles)
+    assert.ok(
+      changes.some((info) => info.url === listed.getTargets[role][0]),
+      `${role} ${dump(changes)}`
+    );
   const left = await browser.unguarded.send('Target.getTargets', {});
   assert.deepEqual(left.targetInfos, [], dump(left));
 });
@@ -371,7 +565,7 @@ const mutants = {
       'if (urls.length) return { value: true };',
     ],
     run: (runner) => marked({ route: { blankMarker: true }, runner }),
-    shows: (out) => out.row.guarded === 'pass',
+    shows: (out) => guardedOf(out.row).markerGetTargets === true,
     check: (out) => assertFailsOn(out, markers),
   },
   'reads a path that never listed a popup as listed': {
@@ -397,9 +591,81 @@ const mutants = {
       'const own = state.attachEvents.filter((event) => state.sessions.has(event.params?.sessionId));',
       'const own = state.attachEvents;',
     ],
-    run: (runner) => marked({ route: { rewrite: 'attachedToTarget', autoAttach: true }, runner }),
+    run: (runner) => marked({ route: { refuseAttach: 'backend', others: 'shown' }, runner }),
+    shows: (out) => guardedOf(out.row).markerAttachedToTarget === true,
+    check: (out) => assertIncompleteOn(out, 'attachedToTarget', backendReason),
+  },
+  "counts the guard's own refusal of the attach as a wrong listing": {
+    swap: [
+      "if (answer?.way === 'refused') return { value: true, way: 'refused' };",
+      "if (answer?.way === 'refused') return { value: false };",
+    ],
+    run: (runner) =>
+      marked({ fake: { infoChanged: 'commit' }, route: { refuseAttach: 'guard' }, runner }),
+    shows: (out) =>
+      guardedOf(out.row).markerAttachedToTarget === false &&
+      guardedOf(out.row).nearMissPlain === false,
+    check: (out) => assertPasses(out, true),
+  },
+  'takes an attach error without a guard refusal for a refusal': {
+    swap: ["way: refused(attached) ? 'refused' : 'error'", "way: 'refused'"],
+    run: (runner) => marked({ route: { refuseAttach: 'backend' }, runner }),
+    shows: (out) => out.row.guarded === 'pass',
+    check: (out) => assertIncompleteOn(out, 'attachedToTarget', backendReason),
+  },
+  'ignores attach events of other sessions': {
+    swap: [
+      'const wrong = [...own, ...otherSessions(state, popup.targetId)].find((url) => url !== want);',
+      'const wrong = own.find((url) => url !== want);',
+    ],
+    run: (runner) =>
+      marked({ route: { refuseAttach: 'guard', others: 'shown', rewrite: 'others' }, runner }),
     shows: (out) => guardedOf(out.row).markerAttachedToTarget === true,
     check: (out) => assertFailsOn(out, ['markerAttachedToTarget']),
+  },
+  'accepts a refused attach on the control': {
+    swap: ["path === 'attachedToTarget' && !control", "path === 'attachedToTarget'"],
+    run: (runner) => marked({ observer: refusing, runner }),
+    shows: (out) => out.row.observations.control.markerAttachedToTarget === true,
+    check: assertControlAttaches,
+  },
+  'never changes the popups before it lists them': {
+    swap: [
+      'const change = await changePopups(reader, client, opened, binding, popups, notes);',
+      'const change = {};',
+    ],
+    run: (runner) =>
+      marked({ fake: { infoChanged: 'commit' }, route: { refuseAttach: 'guard' }, runner }),
+    shows: (out) => guardedOf(out.row).markerTargetInfoChanged === 'incomplete',
+    check: (out) => assertPasses(out, true),
+  },
+  "takes a Target.targetInfoChanged from before the change for the change's": {
+    swap: ['!changeEvidence(state, info, state.cursor)', 'false'],
+    run: (runner) => marked({ route: { infoOnce: true }, runner }),
+    shows: (out) => guardedOf(out.row).markerTargetInfoChanged === true,
+    check: (out) => assertIncompleteOn(out, 'targetInfoChanged'),
+  },
+  "takes a Target.targetInfoChanged that still shows the title from before the change for the change's":
+    {
+      swap: ['index >= change.at && info.title !== change.before', 'index >= change.at'],
+      run: (runner) => marked({ route: { staleChange: true }, runner }),
+      shows: (out) => guardedOf(out.row).markerTargetInfoChanged === true,
+      check: (out) => assertFailsOn(out, ['markerTargetInfoChanged']),
+    },
+  "takes one boundary for every popup's change": {
+    swap: [
+      'changes.set(popup.targetId, { at: eventCount(client), before });',
+      'changes.set(popup.targetId, { at: [...changes.values()][0]?.at ?? eventCount(client), before });',
+    ],
+    run: (runner) => marked({ route: { holdOpening: true, blankTitles: true }, runner }),
+    shows: (out) => guardedOf(out.row).markerTargetInfoChanged === true,
+    check: (out) => assertFailsOn(out, ['markerTargetInfoChanged'], false),
+  },
+  'changes the marker before the near misses': {
+    swap: ['const order = [...popups.slice(1), popups[0]];', 'const order = popups;'],
+    run: (runner) => marked({ route: { holdOpening: true, blankTitles: true }, runner }),
+    shows: (out) => guardedOf(out.row).markerTargetInfoChanged === true,
+    check: (out) => assertFailsOn(out, ['markerTargetInfoChanged'], false),
   },
   'skips the reannouncement when every popup was first announced with a URL': {
     swap: [

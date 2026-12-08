@@ -285,9 +285,20 @@ function noTarget() {
   return error;
 }
 
+function attachError(kind) {
+  if (kind === 'timeout') return new Error('CDP timed out: Target.attachToTarget');
+  const message =
+    kind === 'guard' ? "slicc: refused: target is on seven's origin" : 'Target crashed';
+  const error = new Error(message);
+  error.cdp = { code: -32000, message };
+  return error;
+}
+
 export function sevenListing(conn, options = {}) {
   const kept = (url) =>
     options.prefixMarker ? url.includes(`#${SIGN_IN_HOLD_MARK}`) : SEVEN_MARKER.test(url);
+  const blanked = (info) =>
+    options.blankTitles && info.url.startsWith('about:') ? { ...info, title: '' } : info;
   const shown = (path, info) => {
     if (!info || typeof info.url !== 'string') return info;
     if (SEVEN_MARKER.test(info.url)) {
@@ -295,34 +306,66 @@ export function sevenListing(conn, options = {}) {
       if (options.rewrite === path || options.blankMarker)
         return { ...info, url: 'about:blank', title: '' };
     }
-    if (!info.url.startsWith('about:') || kept(info.url)) return info;
+    if (!info.url.startsWith('about:') || kept(info.url)) return blanked(info);
     return { ...info, url: 'about:blank', title: '' };
   };
   const events = [];
+  const relay = (event, path) => {
+    const info = shown(path, event.params?.targetInfo);
+    if (info) events.push({ ...event, params: { ...event.params, targetInfo: info } });
+    if (
+      path === 'attachedToTarget' &&
+      options.autoAttach &&
+      SEVEN_MARKER.test(event.params?.targetInfo?.url)
+    )
+      events.push({
+        ...event,
+        params: { ...event.params, sessionId: `auto-${event.params.sessionId}` },
+      });
+  };
+  const opening = new Map();
+  let released = false;
+  const changes = (event) => {
+    const id = event.params?.targetInfo?.targetId;
+    if (!opening.has(id)) {
+      opening.set(id, event);
+      return options.holdOpening ? [] : [event];
+    }
+    if (options.infoOnce) return [];
+    if (options.staleChange) return [opening.get(id)];
+    if (!options.holdOpening) return [event];
+    if (released) return [];
+    released = true;
+    return [...opening.values()];
+  };
   const raw = conn.events;
   const push = raw.push.bind(raw);
   raw.push = (...items) => {
     for (const event of items) {
       const path = ANNOUNCED[event.method];
       if (!path) events.push(event);
-      else if (options.silent !== path) {
-        const info = shown(path, event.params?.targetInfo);
-        if (info) events.push({ ...event, params: { ...event.params, targetInfo: info } });
-        if (
-          path === 'attachedToTarget' &&
-          options.autoAttach &&
-          SEVEN_MARKER.test(event.params?.targetInfo?.url)
-        )
-          events.push({
-            ...event,
-            params: { ...event.params, sessionId: `auto-${event.params.sessionId}` },
-          });
-      }
+      else if (options.silent !== path)
+        for (const item of path === 'targetInfoChanged' ? changes(event) : [event])
+          relay(item, path);
     }
     return push(...items);
   };
+  const attachPopup = async (targetId) => {
+    const listed = await conn.send('Target.getTargetInfo', { targetId }).catch(() => null);
+    const info = listed?.targetInfo;
+    if (!info?.url?.startsWith('about:')) return;
+    const other = options.others === 'raw' ? info : shown('others', info);
+    if (options.others && other)
+      events.push({
+        method: 'Target.attachedToTarget',
+        params: { sessionId: `other-${targetId}`, targetInfo: other, waitingForDebugger: false },
+      });
+    if (options.refuseAttach) throw attachError(options.refuseAttach);
+  };
   const send = async (method, params = {}, sessionId) => {
     if (method === `Target.${options.silent}`) throw new Error(`CDP timed out: ${method}`);
+    if (method === 'Target.attachToTarget' && (options.others || options.refuseAttach))
+      await attachPopup(params.targetId);
     const discovery = method === 'Target.setDiscoverTargets' ? options.discovery : undefined;
     if (discovery === 'refused') throw new Error('slicc: refused: discovery');
     const result = await conn.send(method, params, sessionId);

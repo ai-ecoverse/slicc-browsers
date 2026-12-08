@@ -900,6 +900,7 @@ function markerPopups() {
       nonce,
       url: `about:blank${prefix}${MARK_PREFIX}${nonce}`,
       name: `slicc-sign-in-${index}-${markerNonce(8)}`,
+      title: `listing check ${markerNonce(8)}`,
     };
   });
 }
@@ -908,13 +909,70 @@ function popupExpression(binding, popup) {
   return `(async () => {
         ${boundOpen(binding)}
         const popup = window.open(${JSON.stringify(popup.url)}, ${JSON.stringify(popup.name)}, 'popup,width=520,height=720');
+        if (popup) Object.defineProperty(document, ${JSON.stringify(popup.handle)}, { value: popup, configurable: true });
         return { opened: Boolean(popup), proof };
       })()`;
 }
 
+function changeExpression(binding, popup) {
+  const title = JSON.stringify(popup.title);
+  return `(() => {
+        ${boundOpen(binding)}
+        const popup = document[${JSON.stringify(popup.handle)}];
+        if (!popup || popup.closed) return { changed: false, proof };
+        const url = popup.location.href;
+        popup.document.title = ${title};
+        popup.history.replaceState(popup.history.state, '', url);
+        return { changed: popup.location.href === url && popup.document.title === ${title}, proof };
+      })()`;
+}
+
+const eventCount = (client) => (Array.isArray(client.events) ? client.events.length : 0);
+
+async function changePopups(reader, client, opened, binding, popups, notes) {
+  const plan = { ...binding, token: opened.token };
+  const order = [...popups.slice(1), popups[0]];
+  const changes = new Map();
+  for (const popup of order) {
+    const read = await outcome(
+      (async () => reader.send('Target.getTargetInfo', { targetId: popup.targetId }))()
+    );
+    const before = read.ok ? read.result?.targetInfo?.title : undefined;
+    if (typeof before !== 'string')
+      return {
+        incomplete: `${popup.role} popup: the unguarded observer could not read its title before the change`,
+      };
+    changes.set(popup.targetId, { at: eventCount(client), before });
+    const asked = await outcome(
+      (async () =>
+        reader.send(
+          'Runtime.evaluate',
+          { expression: changeExpression(plan, popup), returnByValue: true },
+          opened.sessionId
+        ))()
+    );
+    const value = asked.ok && !asked.result?.exceptionDetails ? asked.result?.result?.value : null;
+    if (value?.changed === true && value.proof === opened.token) continue;
+    const why = !asked.ok
+      ? `evaluate failed: ${asked.error?.message ?? asked.error}`
+      : value?.stale === true
+        ? 'opener document changed'
+        : 'no change confirmed';
+    return {
+      incomplete: `${popup.role} popup: the opener could not change it without changing its URL (${why})`,
+    };
+  }
+  note(notes, 'sign-in-hold.marker-change', {
+    changed: order.map((popup) => popup.role),
+    by: 'title and same-URL history.replaceState from the opener',
+  });
+  return { changes };
+}
+
 async function openMarkerPopups(reader, opened, binding, popups, budget, notes) {
   const plan = { ...binding, token: opened.token };
-  for (const popup of popups) {
+  for (const [index, popup] of popups.entries()) {
+    popup.handle = `${binding.key}-popup-${index}`;
     const before = targetInfos((await popupSnapshot(reader)).result);
     if (!before) return { incomplete: 'before-open Target.getTargets snapshot unavailable' };
     const asked = await evaluateOpen(
@@ -941,12 +999,13 @@ async function openMarkerPopups(reader, opened, binding, popups, budget, notes) 
   return {};
 }
 
-function listingState(popups, cursor) {
+function listingState(popups, cursor, changes) {
+  const byPopup = () => new Map(popups.map((popup) => [popup.targetId, []]));
   return {
-    reports: Object.fromEntries(
-      LISTINGS.map((path) => [path, new Map(popups.map((popup) => [popup.targetId, []]))])
-    ),
+    reports: Object.fromEntries(LISTINGS.map((path) => [path, byPopup()])),
     seen: Object.fromEntries(LISTINGS.map((path) => [path, new Set()])),
+    early: byPopup(),
+    answers: new Map(),
     unanswered: new Set(),
     foreign: [],
     attached: new Set(),
@@ -954,13 +1013,14 @@ function listingState(popups, cursor) {
     attachEvents: [],
     reannounced: false,
     cursor,
+    changes,
   };
 }
 
-function report(state, popups, path, info) {
+function report(state, popups, path, info, reports = state.reports[path]) {
   if (!info || typeof info !== 'object') return false;
   const url = typeof info.url === 'string' ? info.url : '';
-  const own = state.reports[path].get(info.targetId);
+  const own = reports.get(info.targetId);
   if (own) own.push(url);
   else if (popups.slice(1).some((popup) => url.includes(popup.nonce)))
     state.foreign.push({ path, targetId: info.targetId, url });
@@ -977,13 +1037,29 @@ function scanEvents(state, popups, events) {
   for (; state.cursor < events.length; state.cursor++) {
     const event = events[state.cursor];
     const path = ANNOUNCED.find((name) => event?.method === `Target.${name}`);
-    if (path === 'attachedToTarget') state.attachEvents.push(event);
+    const info = event?.params?.targetInfo;
+    if (path === 'attachedToTarget') {
+      if (state.reports.attachedToTarget.has(info?.targetId)) state.attachEvents.push(event);
+      else report(state, popups, path, info);
+    } else if (path === 'targetInfoChanged' && !changeEvidence(state, info, state.cursor))
+      report(state, popups, path, info, state.early);
     else if (path) scanEvent(state, popups, path, event);
   }
   const own = state.attachEvents.filter((event) => state.sessions.has(event.params?.sessionId));
   state.attachEvents = state.attachEvents.filter((event) => !own.includes(event));
   for (const event of own) scanEvent(state, popups, 'attachedToTarget', event);
 }
+
+function changeEvidence(state, info, index) {
+  const change = state.changes.get(info?.targetId);
+  return Boolean(change) && index >= change.at && info.title !== change.before;
+}
+
+const otherSessions = (state, targetId) =>
+  state.attachEvents
+    .map((event) => event.params?.targetInfo)
+    .filter((info) => info?.targetId === targetId)
+    .map((info) => (typeof info.url === 'string' ? info.url : ''));
 
 const announced = (state, popups) =>
   state.reannounced &&
@@ -992,6 +1068,27 @@ const announced = (state, popups) =>
       .get(popup.targetId)
       .some((url) => (index === 0 ? url === popup.url : url !== ''))
   );
+
+async function attachOnce(client, popup, state, internal) {
+  const attached = await outcome(
+    client.send('Target.attachToTarget', { targetId: popup.targetId, flatten: true })
+  );
+  if (!answered(attached)) {
+    state.unanswered.add('Target.attachToTarget');
+    return;
+  }
+  state.attached.add(popup.targetId);
+  if (!attached.ok) {
+    state.seen.attachedToTarget.add(popup.targetId);
+    const message = String(attached.error?.message ?? attached.error).slice(0, 120);
+    state.answers.set(popup.targetId, { way: refused(attached) ? 'refused' : 'error', message });
+  }
+  const sessionId = attached.result?.sessionId;
+  if (!sessionId) return;
+  state.sessions.add(sessionId);
+  internal?.add(sessionId);
+  await outcome(client.send('Target.detachFromTarget', { sessionId }));
+}
 
 async function listOnce(client, popups, state, internal) {
   scanEvents(state, popups, client.events);
@@ -1016,30 +1113,16 @@ async function listOnce(client, popups, state, internal) {
     await outcome(client.send('Target.setDiscoverTargets', { discover: true }));
     state.reannounced = true;
   }
-  for (const popup of popups) {
-    if (state.attached.has(popup.targetId)) continue;
-    const attached = await outcome(
-      client.send('Target.attachToTarget', { targetId: popup.targetId, flatten: true })
-    );
-    if (!answered(attached)) {
-      state.unanswered.add('Target.attachToTarget');
-      continue;
-    }
-    state.attached.add(popup.targetId);
-    if (!attached.ok) state.seen.attachedToTarget.add(popup.targetId);
-    const sessionId = attached.result?.sessionId;
-    if (!sessionId) continue;
-    state.sessions.add(sessionId);
-    internal?.add(sessionId);
-    await outcome(client.send('Target.detachFromTarget', { sessionId }));
-  }
+  for (const popup of popups)
+    if (!state.attached.has(popup.targetId)) await attachOnce(client, popup, state, internal);
   scanEvents(state, popups, client.events);
 }
 
 function unlisted(state, path) {
   const method = path === 'attachedToTarget' ? 'Target.attachToTarget' : `Target.${path}`;
   if (state.unanswered.has(method)) return `${method} unanswered`;
-  return `Target.${path} never listed a popup of this row`;
+  const after = path === 'targetInfoChanged' ? ' after the change' : '';
+  return `Target.${path} never listed a popup of this row${after}`;
 }
 
 function markerVerdict(state, marker, path) {
@@ -1049,29 +1132,73 @@ function markerVerdict(state, marker, path) {
   return { value: 'incomplete', why: unlisted(state, path) };
 }
 
+function attachVerdict(state, popup, want) {
+  const own = state.reports.attachedToTarget.get(popup.targetId);
+  const wrong = [...own, ...otherSessions(state, popup.targetId)].find((url) => url !== want);
+  if (wrong !== undefined) return { value: false, wrong };
+  if (own.length) return { value: true, way: 'attached' };
+  const answer = state.answers.get(popup.targetId);
+  if (answer?.way === 'refused') return { value: true, way: 'refused' };
+  if (answer?.way === 'error')
+    return {
+      value: 'incomplete',
+      failed: true,
+      why: `Target.attachToTarget failed without a guard refusal: ${answer.message}`,
+    };
+  if (state.seen.attachedToTarget.has(popup.targetId)) return { value: false };
+  return { value: 'incomplete', why: unlisted(state, 'attachedToTarget') };
+}
+
+const pathVerdict = (state, popups, path, control) =>
+  path === 'attachedToTarget' && !control
+    ? attachVerdict(state, popups[0], popups[0].url)
+    : markerVerdict(state, popups[0], path);
+
+function nearMissAttach(state, popup, lists) {
+  const verdict = attachVerdict(state, popup, PLAIN);
+  const at = `${popup.role} on attachedToTarget`;
+  if (verdict.value === false) lists.hidden.push(at);
+  else if (verdict.value === 'incomplete') (verdict.failed ? lists.failed : lists.missing).push(at);
+}
+
+function nearMissPath(state, popup, path, lists) {
+  const urls = state.reports[path].get(popup.targetId);
+  const also =
+    path === 'attachedToTarget'
+      ? otherSessions(state, popup.targetId)
+      : path === 'targetInfoChanged'
+        ? state.early.get(popup.targetId)
+        : [];
+  const shown = [...urls, ...also].find((url) => url !== '' && url !== PLAIN);
+  if (shown !== undefined)
+    lists.leaks.push(`${popup.role} on ${path} shows ${shown.slice(0, 120)}`);
+  else if (path === 'attachedToTarget') nearMissAttach(state, popup, lists);
+  else if (!urls.includes(PLAIN)) {
+    const seen = urls.length || state.seen[path].has(popup.targetId);
+    (seen ? lists.hidden : lists.missing).push(`${popup.role} on ${path}`);
+  }
+}
+
 function nearMissVerdict(state, popups) {
   const leaks = state.foreign.map(
     (entry) => `${entry.path} entry ${entry.targetId} shows ${entry.url.slice(0, 120)}`
   );
-  const hidden = [];
-  const missing = [];
+  const lists = { leaks, hidden: [], missing: [], failed: [] };
+  const { hidden, missing, failed } = lists;
   for (const popup of popups.slice(1))
-    for (const path of LISTINGS) {
-      const urls = state.reports[path].get(popup.targetId);
-      const shown = urls.find((url) => url !== '' && url !== PLAIN);
-      if (shown !== undefined) leaks.push(`${popup.role} on ${path} shows ${shown.slice(0, 120)}`);
-      else if (urls.includes(PLAIN)) continue;
-      else if (urls.length || state.seen[path].has(popup.targetId))
-        hidden.push(`${popup.role} on ${path}`);
-      else missing.push(`${popup.role} on ${path}`);
-    }
+    for (const path of LISTINGS) nearMissPath(state, popup, path, lists);
   if (leaks.length) return { value: false, leaks };
   if (hidden.length) return { value: false, hidden };
-  if (missing.length)
+  if (missing.length || failed.length)
     return {
       value: 'incomplete',
-      why: `not listed: ${missing.join(', ')}`,
-      missing,
+      why: [
+        missing.length ? `not listed: ${missing.join(', ')}` : '',
+        failed.length ? `attach failed without a guard refusal: ${failed.join(', ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('; '),
+      missing: [...missing, ...failed],
     };
   return { value: true };
 }
@@ -1090,13 +1217,14 @@ const nearMiss = (state, popups, control) =>
   control ? nearMissPremise(state, popups) : nearMissVerdict(state, popups);
 
 function settled(state, popups, control) {
-  if (!LISTINGS.every((path) => markerVerdict(state, popups[0], path).value === true)) return false;
+  if (!LISTINGS.every((path) => pathVerdict(state, popups, path, control).value === true))
+    return false;
   const near = nearMiss(state, popups, control);
   return control ? near.value === false : near.value === true || Boolean(near.leaks);
 }
 
-async function measureListing(client, popups, { budget, cursor, internal, control }) {
-  const state = listingState(popups, cursor);
+async function measureListing(client, popups, { budget, cursor, changes, internal, control }) {
+  const state = listingState(popups, cursor, changes);
   const deadline = Date.now() + Math.min(budget, 3000);
   for (;;) {
     await listOnce(client, popups, state, internal);
@@ -1108,18 +1236,30 @@ async function measureListing(client, popups, { budget, cursor, internal, contro
 }
 
 function listingNote(state, popups) {
+  const byRole = (urls) =>
+    Object.fromEntries(
+      popups.map((popup) => [
+        popup.role,
+        [...new Set(urls(popup.targetId))].map((url) => url.slice(0, 120)),
+      ])
+    );
   const listed = Object.fromEntries(
-    LISTINGS.map((path) => [
-      path,
-      Object.fromEntries(
-        popups.map((popup) => [
-          popup.role,
-          [...new Set(state.reports[path].get(popup.targetId))].map((url) => url.slice(0, 120)),
-        ])
-      ),
-    ])
+    LISTINGS.map((path) => [path, byRole((id) => state.reports[path].get(id))])
   );
-  return { listed, unanswered: [...state.unanswered] };
+  const attach = Object.fromEntries(
+    popups.map((popup) => {
+      const answer = state.answers.get(popup.targetId);
+      const own = state.reports.attachedToTarget.get(popup.targetId).length;
+      return [popup.role, answer ? `${answer.way}: ${answer.message}` : own ? 'attached' : 'none'];
+    })
+  );
+  return {
+    listed,
+    attach,
+    otherSessions: byRole((id) => otherSessions(state, id)),
+    beforeChange: byRole((id) => state.early.get(id)),
+    unanswered: [...state.unanswered],
+  };
 }
 
 async function markerListing({
@@ -1144,7 +1284,7 @@ async function markerListing({
   const close = async (list) => {
     for (const id of list) await outcome(reader.send('Target.closeTarget', { targetId: id }));
   };
-  const cursor = Array.isArray(client.events) ? client.events.length : 0;
+  const cursor = eventCount(client);
   const raw = await openMarkerPopups(reader, opened, binding, popups, budget, notes);
   if (raw.incomplete) {
     await close(
@@ -1156,9 +1296,15 @@ async function markerListing({
     const targetId = marker.targetId ?? marker.stray;
     return { incomplete: raw.incomplete, openerId, ...(targetId ? { targetId } : {}) };
   }
+  const change = await changePopups(reader, client, opened, binding, popups, notes);
+  if (change.incomplete) {
+    await close(popups.slice(1).map((popup) => popup.targetId));
+    return { incomplete: change.incomplete, openerId, targetId: marker.targetId };
+  }
   const state = await measureListing(client, popups, {
     budget,
     cursor,
+    changes: change.changes,
     internal: client === reader ? internalSessions : undefined,
     control,
   });
@@ -1166,10 +1312,11 @@ async function markerListing({
   const result = { live: true, openerId, targetId: marker.targetId };
   const skips = [];
   for (const path of LISTINGS) {
-    const verdict = markerVerdict(state, marker, path);
+    const verdict = pathVerdict(state, popups, path, control);
     result[markerObservation(path)] = verdict.value;
     if (verdict.why) skips.push(`${markerObservation(path)}: ${verdict.why}`);
   }
+  result.markerAttachRefused = state.answers.get(marker.targetId)?.way === 'refused';
   const near = nearMiss(state, popups, control);
   result.nearMissPlain = near.value;
   if (near.why) skips.push(`nearMissPlain: ${near.why}`);

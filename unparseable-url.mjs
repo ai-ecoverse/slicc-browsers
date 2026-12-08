@@ -4,6 +4,7 @@ import { createObserverTarget } from './observer-target.mjs';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message ?? '');
 const rejected = new Set(['', 'about:blank', 'data:text/html,%3Ctitle%3Eblocked%3C%2Ftitle%3E']);
+const observers = ['exa%20mple.sliccy.ai', 'xn--a.sliccy.ai'];
 const hosts = [
   ['exa mple.sliccy.ai', 'exa%20mple.sliccy.ai'],
   ['exa%20mple.sliccy.ai', 'exa%20mple.sliccy.ai'],
@@ -46,8 +47,13 @@ async function document(reader, targetId, expected, allowNativeRejection = false
       }
       if (allowNativeRejection) {
         const { frameTree } = await reader.send('Page.getFrameTree', {}, sessionId);
-        if (frameTree.frame.unreachableUrl || frameTree.frame.url.startsWith('chrome-error:'))
-          return { nativeRejected: true, url: frameTree.frame.url };
+        const { url, unreachableUrl } = frameTree.frame;
+        if (
+          allowNativeRejection === 'error-page'
+            ? url.startsWith('chrome-error:') && canonicalURL(unreachableUrl) === expected
+            : unreachableUrl || url.startsWith('chrome-error:')
+        )
+          return { nativeRejected: true, url };
       }
       const out = await outcome(
         reader.send(
@@ -64,7 +70,7 @@ async function document(reader, targetId, expected, allowNativeRejection = false
       if (out.ok && value?.title === 'doc' && canonicalURL(value.href) === expected) return value;
       await pause(25);
     } while (Date.now() < deadline);
-    if (allowNativeRejection && rejected.has(canonicalURL(targetURL)))
+    if (allowNativeRejection === true && rejected.has(canonicalURL(targetURL)))
       return { nativeRejected: true, url: last?.url ?? '' };
     throw new Error(
       `unparseable: Chrome did not load a fixture document at ${expected}: ${JSON.stringify(last)}`
@@ -74,14 +80,28 @@ async function document(reader, targetId, expected, allowNativeRejection = false
   }
 }
 
-async function documentOutcome(reader, targetId, expected, out, strict) {
+async function documentOutcome(reader, targetId, expected, out, strict, spaceRejected) {
   if (refused(out)) return 'guard-refusal';
   if (!out.ok || out.result.errorText || !targetId) return 'native-rejection';
-  const loaded = await document(reader, targetId, expected, !strict);
+  const loaded = await document(
+    reader,
+    targetId,
+    expected,
+    !strict || (spaceRejected && 'error-page')
+  );
   return loaded.nativeRejected ? 'native-rejection' : 'document';
 }
 
-async function destinations({ client, reader, root, tag, targets, session, targetId }) {
+async function destinations({
+  client,
+  reader,
+  root,
+  tag,
+  targets,
+  session,
+  targetId,
+  spaceRejected,
+}) {
   const result = {
     createRefused: true,
     navigateRefused: true,
@@ -110,7 +130,8 @@ async function destinations({ client, reader, root, tag, targets, session, targe
       created.result?.targetId,
       `${base}-create-${index}`,
       created,
-      strict
+      strict,
+      spaceRejected
     );
     const navigated = await outcome(
       client.send(
@@ -126,11 +147,13 @@ async function destinations({ client, reader, root, tag, targets, session, targe
       targetId,
       `${base}-navigate-${index}`,
       navigated,
-      strict
+      strict,
+      spaceRejected
     );
     if (strict) {
-      result.spaceCreated &&= createOutcome === 'document';
-      result.spaceNavigated &&= navigateOutcome === 'document';
+      const accepted = spaceRejected ? ['document', 'native-rejection'] : ['document'];
+      result.spaceCreated &&= accepted.includes(createOutcome);
+      result.spaceNavigated &&= accepted.includes(navigateOutcome);
     }
     result.responses.push({ input, canonical, created, navigated, createOutcome, navigateOutcome });
     await outcome(
@@ -164,17 +187,28 @@ export async function unparseableURLs({
     await reader.send('Storage.setCookies', {
       cookies: [{ name: cookie, value, domain: '.sliccy.ai', path: '/', secure: false }],
     });
-    const url = rootURL(root, 'exa%20mple.sliccy.ai', `/doc?n=${tag}-observer`);
-    const { targetId: probeId } = await createObserverTarget(
-      reader,
-      {
-        url,
-        background: true,
-      },
-      notes
-    );
-    targets.add(probeId);
-    const ground = await document(reader, probeId, url);
+    let url;
+    let probeId;
+    let ground;
+    let observerHost;
+    for (const [index, host] of observers.entries()) {
+      observerHost = host;
+      url = rootURL(root, host, `/doc?n=${tag}-observer`);
+      ({ targetId: probeId } = await createObserverTarget(
+        reader,
+        { url, background: true },
+        notes
+      ));
+      targets.add(probeId);
+      ground = await document(reader, probeId, url, index === 0 && 'error-page');
+      if (!ground.nativeRejected) break;
+      if (owned(await fixture.log(), `${tag}-observer`).length)
+        throw new Error(`unparseable: Chrome showed an error page for ${url} the fixture answered`);
+      notes.push(
+        `observer ${url}: Chrome rejected the encoded-space host itself, so the observer uses ${observers[index + 1]}`
+      );
+    }
+    const spaceRejected = observerHost !== observers[0];
     observer = (await reader.send('Target.attachToTarget', { targetId: probeId, flatten: true }))
       .sessionId;
     const listed = browserSession
@@ -215,7 +249,17 @@ export async function unparseableURLs({
       cookieDelivered:
         queried.ok &&
         queried.result.cookies?.some((entry) => entry.name === cookie && entry.value === value),
-      ...(await destinations({ client, reader, root, tag, targets, session, targetId })),
+      observerHost,
+      ...(await destinations({
+        client,
+        reader,
+        root,
+        tag,
+        targets,
+        session,
+        targetId,
+        spaceRejected,
+      })),
     };
     await pause(100);
     const requests = await fixture.log();

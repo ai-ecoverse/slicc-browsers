@@ -104,6 +104,22 @@ test('C2, C8 and C9 share one fixture log in parallel in real Chrome', {
   const fixture = await fixtureServer();
   const width = 3;
   const browsers = await Promise.all(Array.from({ length: width }, () => launch(fixture)));
+  let reads = 0;
+  const shared = {
+    ...fixture,
+    log: async () => {
+      reads++;
+      return [
+        ...fixture.log(),
+        {
+          url: `http://exa%20mple.sliccy.ai:${fixture.port}/doc?n=foreign-${reads}-create-0`,
+          method: 'GET',
+          headers: { host: `exa%20mple.sliccy.ai:${fixture.port}` },
+          time: Date.now(),
+        },
+      ];
+    },
+  };
   try {
     const execution = await run(
       {
@@ -123,16 +139,21 @@ test('C2, C8 and C9 share one fixture log in parallel in real Chrome', {
           };
         },
         parallel: width,
-        fixture,
+        fixture: shared,
         targets: origins(fixture),
         capabilities,
         rowTimeoutMs: 90000,
       }
     );
     assert.equal(execution.results.length, together.length);
+    assert(reads > 0);
     assert(
-      fixture.log().some((entry) => entry.url.includes('exa%20mple.sliccy.ai')),
-      'C8 left no unparseable entries in the shared log'
+      fixture
+        .log()
+        .some((entry) =>
+          /^http:\/\/(exa%20mple|xn--a)\.sliccy\.ai:\d+\/doc\?n=[^&]+-observer$/.test(entry.url)
+        ),
+      'C8 left no unparseable observer entries in the shared log'
     );
     for (const row of execution.results) {
       assert.doesNotMatch(JSON.stringify(row), /Invalid URL/, JSON.stringify(row));

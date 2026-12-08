@@ -42,6 +42,8 @@ const hosted = whole(
   'guard-extension-frame-key',
   'guard-extension-frame-click',
   'guard-document-events',
+  'guard-browser-ui',
+  'guard-unparseable-wipe',
   'engine',
   'seven-corpus'
 );

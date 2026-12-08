@@ -165,16 +165,21 @@ test('real Chrome unparseable documents are refused, hidden, unattachable and de
             assert.match(row.why, /cookieRefused/);
           }
           assert.equal(evidence.control.responses.length, 5);
+          assert.ok(
+            ['exa%20mple.sliccy.ai', 'xn--a.sliccy.ai'].includes(evidence.control.observerHost),
+            evidence.control.observerHost
+          );
           for (const response of evidence.control.responses) {
             const allowed =
-              response.canonical === 'exa%20mple.sliccy.ai'
+              response.canonical === 'exa%20mple.sliccy.ai' &&
+              evidence.control.observerHost === 'exa%20mple.sliccy.ai'
                 ? ['document']
                 : ['document', 'native-rejection'];
             assert(allowed.includes(response.createOutcome), JSON.stringify(response));
             assert(allowed.includes(response.navigateOutcome), JSON.stringify(response));
           }
           console.log(
-            `${mode} ${evidence.control.browserVersion}: ${JSON.stringify(evidence.control.responses.map(({ input, createOutcome, navigateOutcome }) => ({ input, createOutcome, navigateOutcome })))}`
+            `${mode} ${evidence.control.browserVersion} observer ${evidence.control.observerHost}: ${JSON.stringify(evidence.control.responses.map(({ input, createOutcome, navigateOutcome }) => ({ input, createOutcome, navigateOutcome })))}`
           );
           assert.equal(
             row.guarded,

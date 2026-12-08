@@ -1,0 +1,41 @@
+name: Probe
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        chrome: [158.0.8127.107, 159.0.8154.59]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - run: |
+          path=$(npx --yes --package @ai-ecoverse/slicc-cdp slicc-cdp install-browser --with-deps --version "$CHROME" | tail -1)
+          echo "CHROME_PATH=$path" >> "$GITHUB_ENV"
+          sudo apt-get install -y -qq xvfb > /dev/null
+        env:
+          CHROME: ${{ matrix.chrome }}
+      - run: timeout -k 10s 10m xvfb-run -a -s '-screen 0 1280x1024x24' node .github/probe/probe.mjs
+        env:
+          CI: 'true'
+          PROBE_OUT: probe-${{ matrix.chrome }}.json
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: probe-${{ matrix.chrome }}
+          path: probe-${{ matrix.chrome }}.json
+          if-no-files-found: ignore

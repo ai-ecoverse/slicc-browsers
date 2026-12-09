@@ -6,7 +6,7 @@ import {
   runWorkerRows,
 } from './protected-worker-chrome.mjs';
 
-test('a rewritten attach delivered after the trigger probe fails shared/service and passes dedicated/framed', {
+test('a rewritten attach delivered after the trigger probe fails shared/service/dedicated and passes framed', {
   timeout: 900000,
 }, async () => {
   assertRewriteAttackOutcomes(await runWorkerRows('late-rewrite', rowsFor(protectedWorkerIds)));

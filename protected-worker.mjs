@@ -431,7 +431,8 @@ async function readyEvaluate(
   budget,
   sessions,
   pin,
-  onHostBlocked
+  onHostBlocked,
+  beforeNavigate
 ) {
   await reader.send('Page.enable', {}, sessionId);
   await reader.send('Runtime.enable', {}, sessionId);
@@ -448,6 +449,7 @@ async function readyEvaluate(
     )
       onHostBlocked();
   };
+  await beforeNavigate?.();
   const from = reader.events.length;
   const nav = await outcome(reader.send('Page.navigate', { url: hostUrl ?? pageUrl }, sessionId));
   if (pin && nav.result?.errorText === blockedByClient) {
@@ -621,6 +623,7 @@ export async function prepareWorkerHost({
   pin = false,
   onCreate,
   onHostBlocked,
+  beforeNavigate,
   notes = [],
   budget = 5000,
 }) {
@@ -669,7 +672,8 @@ export async function prepareWorkerHost({
       budget,
       sessions,
       pin,
-      onHostBlocked
+      onHostBlocked,
+      beforeNavigate && (() => beforeNavigate(pageTargetId, sessionId))
     );
     const owners = new Set([pageTargetId, frameTargetId, frameId].filter(Boolean));
     const observerSessions = new Set([sessionId, ...sessions]);

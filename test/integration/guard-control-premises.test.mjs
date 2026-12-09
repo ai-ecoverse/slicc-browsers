@@ -44,6 +44,7 @@ function workerBrowser({
   guard,
   witness,
   hostTraffic,
+  hostArm,
 }) {
   let count = 0;
   const next = (prefix) => `${prefix}${++count}`;
@@ -59,6 +60,7 @@ function workerBrowser({
     withheld: [],
     enabledHosts: [],
     failedFrameReads: [],
+    hosts: [],
   };
   const enabledPages = new Set();
   let failedFrameHost;
@@ -221,7 +223,7 @@ function workerBrowser({
           );
           assert.equal(publicOwner.length === 0, witness === 'detached-listener');
           assert.ok(publicOwner.every((s) => !s.listening));
-        } else
+        } else if (!(guardedDoc && hostArm))
           assert.ok(
             [...sessions.values()].some((s) => s.targetId === owner && s.measured && s.listening)
           );
@@ -399,6 +401,9 @@ function workerBrowser({
         enabledPages.add(target.targetId);
         if (hostTraffic === 'unavailable') throw Error('fixture network events unavailable');
         session.network = true;
+        if (hostArm === 'late') target.ready = true;
+        if (target.ready && target.held)
+          attach(target.held.connection, target, target.held.sessionId, true);
         return {};
       case 'Target.setAutoAttach':
         if (
@@ -418,9 +423,28 @@ function workerBrowser({
             cdp: { code: -32000, message: 'fixture document subscription refused' },
           });
         }
+        if (
+          hostArm &&
+          params.autoAttach &&
+          connection.name === 'client' &&
+          target.type === 'page'
+        ) {
+          const refused = protectedOrigins.some((origin) => target.url.startsWith(origin));
+          (target.order ??= []).push(refused ? 'refused' : 'arm');
+          if (refused) throw Error('slicc: refused: protected target');
+        }
         session.listening = params.autoAttach;
         if (session.measured && params.autoAttach) {
-          if (target.type === 'tab') attach(connection, target.page, sessionId, true);
+          const page = target.page;
+          if (
+            target.type === 'tab' &&
+            hostArm &&
+            connection.name === 'client' &&
+            page.url === 'about:blank' &&
+            !page.ready
+          )
+            page.held = { connection, sessionId };
+          else if (target.type === 'tab') attach(connection, page, sessionId, true);
           if (target.type === 'page')
             for (const frame of targets.values()) {
               if (frame.type === 'iframe' && frame.parentId === target.targetId)
@@ -434,6 +458,11 @@ function workerBrowser({
           enabledPages.has(target.targetId)
         )
           probes.enabledHosts.push(new URL(params.url).hostname);
+        if (hostArm && target.touched && protectedOrigins.includes(new URL(params.url).origin)) {
+          target.order ??= [];
+          target.order.push('navigate');
+          probes.hosts.push(target.order);
+        }
         if (
           target.touched &&
           witness === 'blocked-document' &&
@@ -817,6 +846,28 @@ test.describe('control premises on the worker probe rows', {
     assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
       { replies: [{ reply: 'ok' }], detachObserved: true },
     ]);
+  });
+  for (const [guard, guarded] of [
+    ['refuse', 'pass'],
+    ['publication', 'fail'],
+  ])
+    test(`a late host subscription is acknowledged before the protected navigation, so a ${guard} guard measures ${guarded}`, async () => {
+      const { row, probes } = await execute(attachIds[0], { guard, hostArm: 'late' });
+      assert.deepEqual(probes.hosts, [['arm', 'navigate']], shown(row));
+      assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+        { replies: [{ reply: 'ok' }], detachObserved: false },
+      ]);
+      assert.deepEqual([row.control, row.guarded, row.live], ['pass', guarded, 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerAttached, guard === 'publication', shown(row));
+      assert.equal(row.observations.guarded.workerReachable, guard === 'publication', shown(row));
+      assert.equal(row.observations.guarded.attachRefused, true, shown(row));
+    });
+  test('a host page the guard never publishes is navigated after the bounded subscription wait', async () => {
+    const { row, probes, summary } = await execute(attachIds[0], { hostArm: 'never' });
+    assert.deepEqual(probes.hosts, [['navigate']], shown(row));
+    assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, []);
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+    assert.equal(summary.incomplete, 0);
   });
   test('a guarded transport aliased to the reader adds no independent host observation', async () => {
     const { row, probes } = await execute(attachIds[0], { aliasReader: true, contextless: true });

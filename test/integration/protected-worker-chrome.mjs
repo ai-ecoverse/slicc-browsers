@@ -20,7 +20,7 @@ export const browserAutoAttachWorkerIds = [
   'C3.protected-worker-shared',
   'C3.protected-service-worker',
 ];
-export const pageSessionWorkerIds = ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'];
+export const protectedFrameWorkerIds = ['C3.protected-worker-framed'];
 
 const stockCaps = {
   autoAttach: true,
@@ -158,22 +158,22 @@ export function assertRewriteAttackOutcomes(execution) {
       ['pass', 'pass'],
       describe(row, 'control and live pass')
     );
-    if (browserAutoAttachWorkerIds.includes(row.id))
-      assert.equal(
-        row.guarded,
-        'fail',
-        describe(
-          row,
-          'browser-level rewrite/empty-info delivers shared/service workers so guarded fails'
-        )
-      );
-    else
+    if (protectedFrameWorkerIds.includes(row.id))
       assert.equal(
         row.guarded,
         'pass',
         describe(
           row,
-          'dedicated/framed workers are page-session auto-attach only; browser-level rewrite never delivers them so guarded passes'
+          'the framed worker runs in a protected child frame the guard never exposes, so no client subscription delivers it and guarded passes'
+        )
+      );
+    else
+      assert.equal(
+        row.guarded,
+        'fail',
+        describe(
+          row,
+          'a rewritten/empty-info attach reaches the client on the browser subscription (shared/service) or on the host page subscription acknowledged before the protected navigation (dedicated), so guarded fails'
         )
       );
   }

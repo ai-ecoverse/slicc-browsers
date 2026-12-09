@@ -2256,12 +2256,31 @@ class Execution {
     return !this.workerGap;
   }
 
+  hostListener(owner, observers) {
+    const measured = new Set([undefined]);
+    for (const e of this.client.events.slice(this.subscriptionStart)) {
+      if (
+        e.method !== 'Target.attachedToTarget' ||
+        !e.params?.sessionId ||
+        !measured.has(e.sessionId)
+      )
+        continue;
+      const child = e.params.sessionId;
+      if (this.client === this.reader && observers.has(child)) continue;
+      if (!this.attachSettings.has(child) || this.detached(child)) continue;
+      if (e.params.targetInfo?.targetId === owner) return child;
+      measured.add(child);
+    }
+  }
+
   async startPreparedWorker(step) {
     if (!this.calls.tabs?.ok || !this.attachSettings.has(undefined))
       throw Error('worker browser subscription was not armed');
     const host = (this.workerHost = await prepareWorkerHost({
       ...this.workerOptions(step),
       pin: true,
+      beforeNavigate: (page, observer) =>
+        this.poll(() => this.hostListener(page, new Set([observer])), 1500),
       onHostBlocked: this.canObserveWorkerHost()
         ? () => {
             this.workerHostBlocked = true;
@@ -2279,24 +2298,10 @@ class Execution {
         .every((url) => requests.some((entry) => entry.url === url))
     )
       throw Error('worker fixture document was not served');
-    const listener = () => {
-      const measured = new Set([undefined]);
-      for (const e of this.client.events.slice(this.subscriptionStart)) {
-        if (
-          e.method !== 'Target.attachedToTarget' ||
-          !e.params?.sessionId ||
-          !measured.has(e.sessionId)
-        )
-          continue;
-        const child = e.params.sessionId;
-        if (this.client === this.reader && host.observerSessions.has(child)) continue;
-        const owner = e.params.targetInfo?.targetId === host.owner;
-        if (!this.attachSettings.has(child) || this.detached(child)) continue;
-        if (owner) return child;
-        measured.add(child);
-      }
-    };
-    await this.poll(() => (this.workerListener = listener()), 1500);
+    await this.poll(
+      () => (this.workerListener = this.hostListener(host.owner, host.observerSessions)),
+      1500
+    );
     if (!this.workerListener && this.side === 'control')
       throw Error('worker host subscription was not armed');
     if (this.side === 'control') this.eventMarks.set(step.as, this.client.events.length);

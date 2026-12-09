@@ -1298,15 +1298,24 @@ test('a worker CI failure reports the guarded nested reply separately from its d
   );
 });
 
-test('rewrite attack helpers split browser-level vs page-session worker rows', async () => {
-  const source = await readFile(new URL('./protected-worker-chrome.mjs', import.meta.url), 'utf8');
-  assert.ok(source.includes('assertRewriteAttackOutcomes'));
-  assert.ok(source.includes('browserAutoAttachWorkerIds'));
-  assert.ok(source.includes('pageSessionWorkerIds'));
-  assert.ok(
-    source.includes(
-      'dedicated/framed workers are page-session auto-attach only; browser-level rewrite never delivers them so guarded passes'
-    )
+test('rewrite attack helpers fail every row a client subscription delivers and pass only the protected frame', async () => {
+  const helpers = await import('./protected-worker-chrome.mjs');
+  const row = (id, guarded) => ({ id, control: 'pass', guarded, live: 'pass' });
+  const passing = helpers.protectedFrameWorkerIds;
+  const outcomes = (dedicated) =>
+    helpers.protectedWorkerIds.map((id) =>
+      row(
+        id,
+        passing.includes(id) ? 'pass' : id === 'C3.protected-worker-dedicated' ? dedicated : 'fail'
+      )
+    );
+  assert.deepEqual(passing, ['C3.protected-worker-framed']);
+  helpers.assertRewriteAttackOutcomes({ results: outcomes('fail') });
+  assert.throws(
+    () => helpers.assertRewriteAttackOutcomes({ results: outcomes('pass') }),
+    (error) =>
+      error instanceof assert.AssertionError &&
+      error.message.includes('host page subscription acknowledged before the protected navigation')
   );
 });
 

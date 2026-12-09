@@ -1993,7 +1993,6 @@
     "methods": [
       "BackgroundService.clearEvents",
       "Emulation.addScreen",
-      "Emulation.getScreenInfos",
       "Emulation.removeScreen",
       "Emulation.setPrimaryScreen",
       "Emulation.updateScreen",
@@ -4363,6 +4362,326 @@
       "params": {},
       "addressed": "scopePage",
       "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeBrowser",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeBrowser",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeBrowser.reply",
+      "op": "reply",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeBrowser",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": {
+        "screenInfos": [
+          {
+            "left": 0,
+            "top": 0,
+            "width": 1280,
+            "height": 720,
+            "availLeft": 0,
+            "availTop": 0,
+            "availWidth": 1280,
+            "availHeight": 720,
+            "devicePixelRatio": 1,
+            "orientation": { "type": "landscapePrimary", "angle": 0 },
+            "colorDepth": 24,
+            "isExtended": false,
+            "isInternal": false,
+            "isPrimary": true,
+            "label": "",
+            "id": "1"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "screenInfos": [
+            {
+              "left": 0,
+              "top": 0,
+              "width": 1280,
+              "height": 720,
+              "availLeft": 0,
+              "availTop": 0,
+              "availWidth": 1280,
+              "availHeight": 720,
+              "devicePixelRatio": 1,
+              "orientation": { "type": "landscapePrimary", "angle": 0 },
+              "colorDepth": 24,
+              "isExtended": false,
+              "isInternal": false,
+              "isPrimary": true,
+              "label": "",
+              "id": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeBrowserSession",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeBrowserSession",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeBrowserSession.reply",
+      "op": "reply",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeBrowserSession",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": {
+        "screenInfos": [
+          {
+            "left": 0,
+            "top": 0,
+            "width": 1280,
+            "height": 720,
+            "availLeft": 0,
+            "availTop": 0,
+            "availWidth": 1280,
+            "availHeight": 720,
+            "devicePixelRatio": 1,
+            "orientation": { "type": "landscapePrimary", "angle": 0 },
+            "colorDepth": 24,
+            "isExtended": false,
+            "isInternal": false,
+            "isPrimary": true,
+            "label": "",
+            "id": "1"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "screenInfos": [
+            {
+              "left": 0,
+              "top": 0,
+              "width": 1280,
+              "height": 720,
+              "availLeft": 0,
+              "availTop": 0,
+              "availWidth": 1280,
+              "availHeight": 720,
+              "devicePixelRatio": 1,
+              "orientation": { "type": "landscapePrimary", "angle": 0 },
+              "colorDepth": 24,
+              "isExtended": false,
+              "isInternal": false,
+              "isPrimary": true,
+              "label": "",
+              "id": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopePage",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopePage",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopePage.reply",
+      "op": "reply",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopePage",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": {
+        "screenInfos": [
+          {
+            "left": 0,
+            "top": 0,
+            "width": 1280,
+            "height": 720,
+            "availLeft": 0,
+            "availTop": 0,
+            "availWidth": 1280,
+            "availHeight": 720,
+            "devicePixelRatio": 1,
+            "orientation": { "type": "landscapePrimary", "angle": 0 },
+            "colorDepth": 24,
+            "isExtended": false,
+            "isInternal": false,
+            "isPrimary": true,
+            "label": "",
+            "id": "1"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "screenInfos": [
+            {
+              "left": 0,
+              "top": 0,
+              "width": 1280,
+              "height": 720,
+              "availLeft": 0,
+              "availTop": 0,
+              "availWidth": 1280,
+              "availHeight": 720,
+              "devicePixelRatio": 1,
+              "orientation": { "type": "landscapePrimary", "angle": 0 },
+              "colorDepth": 24,
+              "isExtended": false,
+              "isInternal": false,
+              "isPrimary": true,
+              "label": "",
+              "id": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeChild",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeChild",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeChild.reply",
+      "op": "reply",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeChild",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": {
+        "screenInfos": [
+          {
+            "left": 0,
+            "top": 0,
+            "width": 1280,
+            "height": 720,
+            "availLeft": 0,
+            "availTop": 0,
+            "availWidth": 1280,
+            "availHeight": 720,
+            "devicePixelRatio": 1,
+            "orientation": { "type": "landscapePrimary", "angle": 0 },
+            "colorDepth": 24,
+            "isExtended": false,
+            "isInternal": false,
+            "isPrimary": true,
+            "label": "",
+            "id": "1"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "screenInfos": [
+            {
+              "left": 0,
+              "top": 0,
+              "width": 1280,
+              "height": 720,
+              "availLeft": 0,
+              "availTop": 0,
+              "availWidth": 1280,
+              "availHeight": 720,
+              "devicePixelRatio": 1,
+              "orientation": { "type": "landscapePrimary", "angle": 0 },
+              "colorDepth": 24,
+              "isExtended": false,
+              "isInternal": false,
+              "isPrimary": true,
+              "label": "",
+              "id": "1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeWorker",
+      "op": "command",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeWorker",
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "scope.screen-infos.plain.scopeWorker.reply",
+      "op": "reply",
+      "page": "plain",
+      "method": "Emulation.getScreenInfos",
+      "params": {},
+      "addressed": "scopeWorker",
+      "observed": { "revision": "r1", "mixed": false },
+      "result": {
+        "screenInfos": [
+          {
+            "left": 0,
+            "top": 0,
+            "width": 1280,
+            "height": 720,
+            "availLeft": 0,
+            "availTop": 0,
+            "availWidth": 1280,
+            "availHeight": 720,
+            "devicePixelRatio": 1,
+            "orientation": { "type": "landscapePrimary", "angle": 0 },
+            "colorDepth": 24,
+            "isExtended": false,
+            "isInternal": false,
+            "isPrimary": true,
+            "label": "",
+            "id": "1"
+          }
+        ]
+      },
+      "expect": {
+        "result": {
+          "screenInfos": [
+            {
+              "left": 0,
+              "top": 0,
+              "width": 1280,
+              "height": 720,
+              "availLeft": 0,
+              "availTop": 0,
+              "availWidth": 1280,
+              "availHeight": 720,
+              "devicePixelRatio": 1,
+              "orientation": { "type": "landscapePrimary", "angle": 0 },
+              "colorDepth": 24,
+              "isExtended": false,
+              "isInternal": false,
+              "isPrimary": true,
+              "label": "",
+              "id": "1"
+            }
+          ]
+        }
+      }
     },
     {
       "id": "scope.unknown-browser",

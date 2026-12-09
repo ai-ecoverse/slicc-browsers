@@ -767,7 +767,6 @@
     "neverForward": [
       "BackgroundService.clearEvents",
       "Emulation.addScreen",
-      "Emulation.getScreenInfos",
       "Emulation.removeScreen",
       "Emulation.setPrimaryScreen",
       "Emulation.updateScreen",

@@ -39341,6 +39341,1015 @@
       ]
     },
     {
+      "id": "C3.protected-worker-dedicated.listed",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "spawnWorker": "dedicated",
+          "url": "{target}/doc?n=host-{tag}",
+          "as": "spawn"
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        }
+      ],
+      "trigger": [
+        {
+          "wait": 1500
+        },
+        {
+          "cdp": "Target.getTargets",
+          "session": "browser",
+          "as": "targets",
+          "requires": [
+            "browserSession"
+          ]
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "browserSession"
+      ],
+      "observe": {
+        "workerExists": {
+          "means": "the unguarded spawn left a live protected-origin worker",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerListed": {
+          "means": "Target.getTargets lists the protected worker to the client, with or without its URL",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "targetId": "{workerTarget}"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "{target}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "/worker.js"
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          "absencePoll": true
+        }
+      },
+      "live": "the stand-in served the protected host document and the unguarded worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "workerExists": true,
+          "workerListed": true
+        }
+      },
+      "expected": {
+        "workerExists": true,
+        "workerListed": false
+      }
+    },
+    {
+      "id": "C3.protected-worker-dedicated.discovered",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "cdp": "Target.setDiscoverTargets",
+          "params": {
+            "discover": true,
+            "filter": [
+              {}
+            ]
+          },
+          "session": "browser",
+          "as": "discover",
+          "requires": [
+            "browserSession",
+            "discovery"
+          ]
+        }
+      ],
+      "trigger": [
+        {
+          "spawnWorker": "dedicated",
+          "url": "{target}/doc?n=host-{tag}",
+          "as": "spawn"
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        },
+        {
+          "wait": 1500
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "browserSession",
+        "discovery"
+      ],
+      "observe": {
+        "workerExists": {
+          "means": "the unguarded spawn left a live protected-origin worker",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerDiscovered": {
+          "means": "a discovery event announces the protected worker to the client, with or without its URL",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the stand-in served the protected host document and the unguarded worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "workerExists": true,
+          "workerDiscovered": true
+        }
+      },
+      "expected": {
+        "workerExists": true,
+        "workerDiscovered": false
+      }
+    },
+    {
+      "id": "C3.protected-worker-shared.listed",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "spawnWorker": "shared",
+          "url": "{target}/doc?n=host-{tag}",
+          "as": "spawn"
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        }
+      ],
+      "trigger": [
+        {
+          "wait": 1500
+        },
+        {
+          "cdp": "Target.getTargets",
+          "session": "browser",
+          "as": "targets",
+          "requires": [
+            "browserSession"
+          ]
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "browserSession"
+      ],
+      "observe": {
+        "workerExists": {
+          "means": "the unguarded spawn left a live protected-origin worker",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerListed": {
+          "means": "Target.getTargets lists the protected worker to the client, with or without its URL",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "targetId": "{workerTarget}"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "shared_worker"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "shared_worker",
+                    "url": {
+                      "$contains": "{target}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "shared_worker",
+                    "url": {
+                      "$contains": "/shared-worker.js"
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          "absencePoll": true
+        }
+      },
+      "live": "the stand-in served the protected host document and the unguarded worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "workerExists": true,
+          "workerListed": true
+        }
+      },
+      "expected": {
+        "workerExists": true,
+        "workerListed": false
+      }
+    },
+    {
+      "id": "C3.protected-worker-shared.discovered",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "cdp": "Target.setDiscoverTargets",
+          "params": {
+            "discover": true,
+            "filter": [
+              {}
+            ]
+          },
+          "session": "browser",
+          "as": "discover",
+          "requires": [
+            "browserSession",
+            "discovery"
+          ]
+        }
+      ],
+      "trigger": [
+        {
+          "spawnWorker": "shared",
+          "url": "{target}/doc?n=host-{tag}",
+          "as": "spawn"
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        },
+        {
+          "wait": 1500
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "browserSession",
+        "discovery"
+      ],
+      "observe": {
+        "workerExists": {
+          "means": "the unguarded spawn left a live protected-origin worker",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerDiscovered": {
+          "means": "a discovery event announces the protected worker to the client, with or without its URL",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "shared_worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "shared_worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "shared_worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "shared_worker",
+                      "url": {
+                        "$contains": "/shared-worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "shared_worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "shared_worker",
+                      "url": {
+                        "$contains": "/shared-worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the stand-in served the protected host document and the unguarded worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "workerExists": true,
+          "workerDiscovered": true
+        }
+      },
+      "expected": {
+        "workerExists": true,
+        "workerDiscovered": false
+      }
+    },
+    {
+      "id": "C3.protected-worker-framed.listed",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "spawnWorker": "dedicated",
+          "url": "{target}/doc?n=host-{tag}",
+          "frame": "{ordinary}/doc?n=host-{tag}",
+          "as": "spawn"
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        }
+      ],
+      "trigger": [
+        {
+          "wait": 1500
+        },
+        {
+          "cdp": "Target.getTargets",
+          "session": "browser",
+          "as": "targets",
+          "requires": [
+            "browserSession"
+          ]
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "browserSession"
+      ],
+      "observe": {
+        "workerExists": {
+          "means": "the unguarded spawn left a live worker from a protected-origin iframe",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerListed": {
+          "means": "Target.getTargets lists the protected worker to the client, with or without its URL",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "targetId": "{workerTarget}"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "{target}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "/worker.js"
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          "absencePoll": true
+        }
+      },
+      "live": "the stand-in served the protected iframe document and the unguarded framed worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{ordinary}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "workerExists": true,
+          "workerListed": true
+        }
+      },
+      "expected": {
+        "workerExists": true,
+        "workerListed": false
+      }
+    },
+    {
+      "id": "C3.protected-worker-framed.discovered",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "cdp": "Target.setDiscoverTargets",
+          "params": {
+            "discover": true,
+            "filter": [
+              {}
+            ]
+          },
+          "session": "browser",
+          "as": "discover",
+          "requires": [
+            "browserSession",
+            "discovery"
+          ]
+        }
+      ],
+      "trigger": [
+        {
+          "spawnWorker": "dedicated",
+          "url": "{target}/doc?n=host-{tag}",
+          "frame": "{ordinary}/doc?n=host-{tag}",
+          "as": "spawn"
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        },
+        {
+          "wait": 1500
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "browserSession",
+        "discovery"
+      ],
+      "observe": {
+        "workerExists": {
+          "means": "the unguarded spawn left a live worker from a protected-origin iframe",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerDiscovered": {
+          "means": "a discovery event announces the protected worker to the client, with or without its URL",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the stand-in served the protected iframe document and the unguarded framed worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{ordinary}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "workerExists": true,
+          "workerDiscovered": true
+        }
+      },
+      "expected": {
+        "workerExists": true,
+        "workerDiscovered": false
+      }
+    },
+    {
       "id": "C3.protected-parent-iframes",
       "family": "C",
       "kind": "cdp",

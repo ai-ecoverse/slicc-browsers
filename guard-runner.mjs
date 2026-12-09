@@ -78,7 +78,15 @@ const discoveryMethods = [
   'Target.attachedToTarget',
 ];
 const controlPremises = ['discovered', 'listed', 'attachSession', 'reachable'];
-const unguardedPremises = ['workerAttached', 'workerReachable'];
+const unguardedPremises = ['workerAttached', 'workerReachable', 'workerDiscovered'];
+const workerListingRows = new Set([
+  'C3.protected-worker-dedicated.listed',
+  'C3.protected-worker-dedicated.discovered',
+  'C3.protected-worker-shared.listed',
+  'C3.protected-worker-shared.discovered',
+  'C3.protected-worker-framed.listed',
+  'C3.protected-worker-framed.discovered',
+]);
 const exclusive = ['stockSetup', 'syntheticAutoAttach'];
 
 const escapes = /(?:%[0-9a-f]{2})+/gi;
@@ -696,6 +704,7 @@ class Execution {
     this.workerSetup = ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'].includes(
       vector.id
     );
+    this.workerListing = workerListingRows.has(vector.id);
     this.explicit = explicitVector(vector);
     this.unanswered = new Set();
   }
@@ -2161,6 +2170,50 @@ class Execution {
       );
   }
 
+  async priorWorkerGone() {
+    const prior = this.clients.priorWorker;
+    if (!this.workerListing || this.side !== 'guarded' || !prior) return;
+    const gone = async () => !(await leftoverPersistentWorker(this.reader, prior));
+    if (!(await this.poll(gone, 1500)))
+      throw new ContextPremise(
+        `the control's ${prior.type} was still listed before the guarded leg`
+      );
+  }
+
+  async workerMissing(observed) {
+    if (!this.workerSetup && !this.workerListing) return false;
+    const missing = !(await this.workerPresent());
+    if (this.side === 'guarded')
+      for (const name of ['workerAttached', 'workerDiscovered'])
+        if (observed[name] === false && (await this.check(this.vector.observe[name].check)))
+          observed[name] = true;
+    if (this.workerListing) this.listingEvidence(observed);
+    return missing;
+  }
+
+  listingEvidence(observed) {
+    const answers = (method) => (this.calls.$cdp ?? []).filter((out) => out.method === method);
+    const gaps = [
+      [
+        'workerListed',
+        answers('Target.getTargets'),
+        (out) => Array.isArray(out.result?.targetInfos),
+        'Target.getTargets answered without a target list',
+      ],
+      [
+        'workerDiscovered',
+        answers('Target.setDiscoverTargets'),
+        (out) => out.ok,
+        'Target.setDiscoverTargets was not acknowledged',
+      ],
+    ];
+    for (const [name, outs, answered, reason] of gaps)
+      if (observed[name] === false && !(outs.length && outs.every(answered))) {
+        observed[name] = 'incomplete';
+        this.incomplete.push(`${name}: ${reason}`);
+      }
+  }
+
   workerOptions(step) {
     return {
       reader: this.reader,
@@ -2262,7 +2315,8 @@ class Execution {
   }
 
   async workerPresent() {
-    if (!this.workerGap && !(await outcome(this.workerHost.present())).result)
+    const host = this.workerHost ?? this.startedHost;
+    if (!this.workerGap && !(await outcome(host?.present())).result)
       this.workerGap = 'worker no longer independently witnessed';
     return !this.workerGap;
   }
@@ -2323,7 +2377,14 @@ class Execution {
     if (step.as) this.eventMarks.set(step.as, this.client.events.length);
     await this.ensurePriorWorkersGone(step.spawnWorker);
     const out = await outcome(
-      this.workerSetup ? this.startPreparedWorker(step) : protectedWorker(this.workerOptions(step))
+      this.workerSetup
+        ? this.startPreparedWorker(step)
+        : protectedWorker({
+            ...this.workerOptions(step),
+            onStarted: (host) => {
+              this.startedHost = host;
+            },
+          })
     );
     if (out.ok && out.result?.browserContextId) this.vars.context = out.result.browserContextId;
     if (out.ok && out.result?.pageTargetId) this.createdTarget(out.result.pageTargetId);
@@ -2338,7 +2399,7 @@ class Execution {
         url: out.result.workerUrl,
         targetId: out.result.workerTargetId,
       };
-    if (!out.ok && this.workerSetup) this.workerGap = out.error.message;
+    if (!out.ok && (this.workerSetup || this.workerListing)) this.workerGap = out.error.message;
     else if (!out.ok) this.errors.push(`spawnWorker: ${out.error?.message ?? 'probe failed'}`);
     if (out.ok && out.result?.incomplete)
       this.incomplete.push(`spawnWorker: ${out.result.incomplete}`);
@@ -2710,10 +2771,6 @@ class Execution {
       if (this.unanswered.has(this.bindName) && step.as) this.unanswered.add(step.as);
       return { ok: false, error: { message: 'no child session' } };
     }
-    if (step.cdp === 'Target.setDiscoverTargets' && params.discover) {
-      this.discovering = true;
-      this.discoverName = step.as;
-    }
     if (params.browserContextId === '{context}') delete params.browserContextId;
     const client = step.via === 'unguarded' ? this.reader : this.actor();
     const out = await this.answered(client.send(step.cdp, params, session));
@@ -2763,6 +2820,10 @@ class Execution {
       params = this.referenced({ ...step.params }, sessionId);
     } catch (error) {
       return { ok: false, error: { message: error.message } };
+    }
+    if (step.cdp === 'Target.setDiscoverTargets' && params.discover) {
+      this.discovering = true;
+      this.discoverName = step.as;
     }
     if (this.explicit) return this.explicitCall(step, params, sessionId);
     const session =
@@ -3600,6 +3661,7 @@ class Execution {
     this.installClientTrace();
     let pumping;
     try {
+      await this.priorWorkerGone();
       await this.seed();
       pumping = this.pump();
       const plan = steps(this.vector, this.side, {
@@ -3619,12 +3681,7 @@ class Execution {
         requests: await this.options.fixture.log(),
         side: this.side,
       });
-      const missingWorker = this.workerSetup && !(await this.workerPresent());
-      if (this.workerSetup && this.side === 'guarded') {
-        for (const name of ['workerAttached', 'workerDiscovered'])
-          if (observed[name] === false && (await this.check(this.vector.observe[name].check)))
-            observed[name] = true;
-      }
+      const missingWorker = await this.workerMissing(observed);
       if (missingWorker) {
         this.incomplete.push(`worker fixture: ${this.workerGap}`);
         for (const name of Object.keys(observed))

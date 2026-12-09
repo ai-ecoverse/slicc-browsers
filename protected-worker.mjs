@@ -725,10 +725,12 @@ export async function prepareWorkerHost({
   }
 }
 
-export async function protectedWorker(options) {
+export async function protectedWorker({ onStarted, ...options }) {
   const host = await prepareWorkerHost(options);
   try {
-    return await host.start();
+    const started = await host.start();
+    onStarted?.(host);
+    return started;
   } catch (error) {
     await host.abort();
     throw error;

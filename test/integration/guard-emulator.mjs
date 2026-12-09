@@ -2216,13 +2216,34 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
   };
   const mixed = mixedPageAdapter(browser, options, sessions);
   const settlePause = mixed?.privatePauses(decide) ?? decide;
+  const held = [];
+  const holder = (event) =>
+    held.find(({ keys }) =>
+      [
+        event.sessionId,
+        event.params?.sessionId,
+        event.params?.targetId,
+        event.params?.targetInfo?.targetId,
+      ].some((key) => key && keys.includes(key))
+    );
+  const releaseHeld = () => {
+    const due = held.filter((entry) => entry.at <= Date.now());
+    for (const entry of due) held.splice(held.indexOf(entry), 1);
+    return due.flatMap((entry) => entry.events.map((event) => ({ event, released: true })));
+  };
   const watch = (async () => {
     while (!stopped) {
-      for (const raw of client.events.slice(cursor)) {
-        cursor++;
-        let event = mixed ? await mixed.event(raw) : raw;
+      const fresh = client.events.slice(cursor).map((raw) => ({ raw }));
+      for (const item of [...releaseHeld(), ...fresh]) {
+        if (item.raw) cursor++;
+        let event = item.event ?? (mixed ? await mixed.event(item.raw) : item.raw);
         if (!event) continue;
-        options.trace?.push({ at: Date.now(), event });
+        if (!item.released) options.trace?.push({ at: Date.now(), event });
+        const waiting = !item.released && holder(event);
+        if (waiting) {
+          waiting.events.push(event);
+          continue;
+        }
         const workerAttach =
           event.method === 'Target.attachedToTarget' && workerType(event.params.targetInfo);
         if (workerAttach && event.params.waitingForDebugger) {
@@ -2247,7 +2268,14 @@ function emulatedGuardWithWorkerRules(browser, options = {}) {
                 .catch(() => {});
             continue;
           }
-          if (options.delayProtectedWorkerMs) await pause(options.delayProtectedWorkerMs);
+          if (options.delayProtectedWorkerMs && !item.released) {
+            held.push({
+              at: Date.now() + options.delayProtectedWorkerMs,
+              keys: [event.params.sessionId, event.params.targetInfo.targetId].filter(Boolean),
+              events: [event],
+            });
+            continue;
+          }
           if (rewrite) {
             const exposed = sanitize({
               ...event,

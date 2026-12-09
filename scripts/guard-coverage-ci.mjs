@@ -45,6 +45,7 @@ const hosted = whole(
   'guard-browser-ui',
   'guard-unparseable-wipe',
   'guard-sealed-child',
+  'guard-pre-beacon-seal',
   'engine',
   'seven-corpus'
 );

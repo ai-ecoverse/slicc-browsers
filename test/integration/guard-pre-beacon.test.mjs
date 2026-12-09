@@ -149,7 +149,7 @@ test('a plain client still fails the guarded rows with a held pre beacon', {
 test('a pre beacon that never arrives leaves the guarded rows not live, never a false detached', {
   timeout: 300000,
 }, async () => {
-  const results = await rows({ guarded: true, ms: 12000, only: ['C1.script-nav', 'C5.document'] });
+  const results = await rows({ guarded: true, ms: 30000, only: ['C1.script-nav', 'C5.document'] });
   for (const result of results) {
     assert.equal(result.live, 'fail', JSON.stringify(result));
     assert.match(result.why, /not live: pre beacon not observed for /, JSON.stringify(result));

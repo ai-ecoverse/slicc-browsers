@@ -299,6 +299,7 @@ export function pickRawTarget(infos, { type, openerId, urlPrefix, known = new Se
 }
 const namedResultMs = 10000;
 const observeMs = 5000;
+const preBeaconMs = 2000;
 const reachRetryMs = 250;
 const premises = { chainStarted: 'first hop not observed' };
 const boundedError = (text) =>
@@ -306,6 +307,19 @@ const boundedError = (text) =>
     .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]*/gi, '<url>')
     .replace(/([\w.-]+)=[^\s;,]+/g, '$1=<value>')
     .slice(0, 200);
+const reportKeys = new Set(['n', 'tag', 'step', 'case']);
+function reportURL(value, tag) {
+  const url = parseURL(value);
+  if (!/^(?:https?|wss?):$/.test(url?.protocol)) return url?.protocol ?? 'unparseable';
+  const query = [...url.searchParams].map(([key, item]) =>
+    key === 'to' ? `to=${reportURL(item, tag)}` : reportKeys.has(key) ? `${key}=${item}` : key
+  );
+  const search = query.length ? `?${query.join('&')}` : '';
+  return `${url.origin}${url.pathname}${search}`.replaceAll(tag, '{tag}');
+}
+const listed = (items) =>
+  [...items.slice(0, 12), ...(items.length > 12 ? [`+${items.length - 12}`] : [])].join(', ') ||
+  'none';
 
 function autoAttachSession(events, start, targetId) {
   return events
@@ -624,10 +638,12 @@ class Execution {
     this.probeFailures = new Map();
     this.unsupported = undefined;
     this.preSent = [];
+    this.intercepted = new Set();
     this.notes = [];
     this.sharedNotes = Array.isArray(options.notes) ? options.notes : undefined;
     this.answers = [];
     this.answerEvidence = [];
+    this.answerLog = new Map();
     this.internalSessions = new Set();
     this.attachSettings = new Map();
     this.tabSessions = new Set();
@@ -926,7 +942,31 @@ class Execution {
       return sent.filter((_, index) => !seen[index]);
     };
     await this.poll(async () => (await missing()).length === 0, 5000);
-    return missing();
+    const unseen = await missing();
+    if (unseen.length && this.side === 'guarded') this.note(await this.preBeaconNote());
+    return unseen;
+  }
+
+  async preBeaconNote() {
+    const { tag } = this.vars;
+    const requests = owned((await this.options.fixture.log()).slice(this.requestStart), tag).map(
+      (entry) => [entry.method, reportURL(entry.url, tag)].filter(Boolean).join(' ')
+    );
+    const paused = this.client.events
+      .slice(this.eventStart)
+      .filter(
+        (event) =>
+          event.method === 'Fetch.requestPaused' && String(event.params?.request?.url).includes(tag)
+      )
+      .map(({ method, params, sessionId }) => {
+        const answer = this.answerLog.get(`answer.${params.requestId}.${method}`);
+        const stage =
+          params.responseStatusCode || params.responseErrorReason ? 'Response' : 'Request';
+        const on = Object.keys(this.sessions).find((name) => this.sessions[name] === sessionId);
+        const settled = [answer?.method, answer?.outcome ?? 'unanswered', answer?.error?.message];
+        return `${stage} ${reportURL(params.request.url, tag)} on ${on ?? 'other'}: ${settled.filter(Boolean).join(' ')}`;
+      });
+    return `pre beacon unseen: fixture requests [${listed(requests)}]; paused [${listed(paused)}]`;
   }
 
   async attemptCheck(c) {
@@ -1403,6 +1443,7 @@ class Execution {
     const rule = this.rule(event);
     const name = `answer.${p.requestId}.${event.method}`;
     const entry = { name, event: event.method, sessionId: event.sessionId, requestId: p.requestId };
+    this.answerLog.set(name, entry);
     if (this.vector.id.startsWith('C5.')) this.answerEvidence.push(entry);
     if (rule?.hold) {
       entry.outcome = 'held';
@@ -1555,6 +1596,7 @@ class Execution {
       if (!this.runnableStep(step)) continue;
       if (!childSession && step.session === 'child') await this.childrenSettled();
       const session = childSession ?? this.stepSession(step);
+      this.intercept(step, session);
       const first = await this.operation(step, session, phase);
       this.contextLifecycle.checkPremise();
       if (!first) continue;
@@ -2826,16 +2868,29 @@ class Execution {
     return { ok: true, result: tab };
   }
 
+  intercept(step, session) {
+    if (step.cdp === 'Fetch.enable') this.intercepted.add(session);
+    if (step.cdp === 'Fetch.disable') this.intercepted.delete(session);
+  }
+
+  preBeacon(url, session, phase) {
+    if (phase !== 'trigger' || !url) return { pre: '', wrap: (expression) => expression };
+    const sent = `${q(`${this.vars.log}/live?tag=${this.vars.tag}&step=pre&to=`)} + encodeURIComponent(${q(url)})`;
+    if (!usesPre(this.vector) || !this.intercepted.has(session)) {
+      const pre = `try { navigator.sendBeacon(${sent}); } catch {}`;
+      return { pre, wrap: (expression) => `(() => { ${pre} return (${expression}); })()` };
+    }
+    const pre = `new Promise((resolve) => { setTimeout(resolve, ${this.bound(preBeaconMs)}); try { fetch(${sent}, { method: 'POST', keepalive: true, mode: 'no-cors', credentials: 'include' }).then(resolve, resolve); } catch { resolve(); } })`;
+    return { pre, wrap: (expression) => `${pre}.then(() => (${expression}))` };
+  }
+
   async page(step, session, phase) {
     const client = this.actor();
     this.actionEventStart = client.events.length;
     this.actionRequestStart = (await this.options.fixture.log()).length;
     this.actionDestination = step.hops ? step.url : undefined;
     const url = step.hops ? hop(step.hops, step.url) : step.url;
-    const pre =
-      phase === 'trigger' && url
-        ? `try { navigator.sendBeacon(${q(`${this.vars.log}/live?tag=${this.vars.tag}&step=pre&to=`)} + encodeURIComponent(${q(url)})); } catch {}`
-        : '';
+    const { pre, wrap } = this.preBeacon(url, session, phase);
     if (step.page === 'tab') return this.openTab(step, url, client);
     if (pre && step.page !== 'framed') this.preSent.push(url);
     if (step.page === 'navigate') {
@@ -2850,9 +2905,7 @@ class Execution {
         `${step.from}/framed?tag=${encodeURIComponent(this.vars.tag)}&url=${encodeURIComponent(url)}&log=${encodeURIComponent(this.vars.log)}`
       );
     }
-    let expression = pageExpression(step, url);
-    if (pre) expression = `(() => { ${pre} return (${expression}); })()`;
-    const promise = this.evaluate(expression, session, client);
+    const promise = this.evaluate(wrap(pageExpression(step, url)), session, client);
     if (step.background) {
       const done = promise.then((out) => {
         if (typeof step.as === 'string') this.calls[step.as] = out;

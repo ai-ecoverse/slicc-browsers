@@ -850,21 +850,22 @@ test('stock tab initialization cannot expose or read an actual protected page', 
   }
 });
 
-for (const [mode, mutant] of [
+for (const [mode, mutant, localNetworkAccess] of [
   ['trees', false],
   ['burst', false],
   ['burst', 'Log.entryAdded'],
   ['burst', 'Audits.issueAdded'],
   ['burst', 'Overlay.inspectModeCanceled'],
   ['child', false],
+  ['child', false, true],
   ['puppeteer', false],
 ])
-  test(`sealed document ${mode}: real Chromium${mode === 'puppeteer' ? ' with stock Puppeteer' : ''}${mutant ? ' forwarding ' + mutant : ''}`, {
+  test(`sealed document ${mode}: real Chromium${mode === 'puppeteer' ? ' with stock Puppeteer' : ''}${localNetworkAccess ? ' checking local network access' : ''}${mutant ? ' forwarding ' + mutant : ''}`, {
     timeout: 120000,
   }, async () => {
     const fixture = await fixtureServer();
     try {
-      const browser = await launch(fixture);
+      const browser = await launch(fixture, { localNetworkAccess });
       const guard = emulatedGuard(browser, { protectedOrigins: catalog.protectedOrigins });
       const calls = [];
       const send = guard.client.send;

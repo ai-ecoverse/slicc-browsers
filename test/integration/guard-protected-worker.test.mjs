@@ -1278,6 +1278,55 @@ test('paused workers resume without an origin probe, even when the observer cann
   }
 });
 
+test('a late protected worker delivery holds only that worker, never unrelated events', {
+  timeout: 10000,
+}, async () => {
+  const { emulatedGuard } = await import('./guard-emulator.mjs');
+  const { protectedOrigins } = JSON.parse(
+    await readFile(new URL('../../catalog.json', import.meta.url))
+  );
+  const delay = 600;
+  const worker = { targetId: 'script', type: 'worker', url: 'https://seven.sliccy.ai/worker.js' };
+  const reader = { events: [], send: () => new Promise(() => {}) };
+  const client = { events: [], send: async () => ({}) };
+  const guard = emulatedGuard(
+    { client, unguarded: reader },
+    {
+      protectedOrigins,
+      workerRules: true,
+      resumeUnexposed: true,
+      rewriteProtectedWorkers: true,
+      delayProtectedWorkerMs: delay,
+    }
+  );
+  try {
+    const start = Date.now();
+    client.events.push(
+      {
+        method: 'Target.attachedToTarget',
+        params: { targetInfo: worker, sessionId: 'held', waitingForDebugger: true },
+      },
+      { method: 'Target.targetInfoChanged', params: { targetInfo: worker } },
+      {
+        method: 'Target.targetCreated',
+        params: { targetInfo: { targetId: 'marker', type: 'other', url: '' } },
+      }
+    );
+    await guard.client.waitEvent((e) => e.method === 'Target.targetInfoChanged', 5000);
+    assert.ok(Date.now() - start >= delay);
+    assert.deepEqual(
+      guard.client.events.map((e) => [e.method, e.params.targetInfo.targetId]),
+      [
+        ['Target.targetCreated', 'marker'],
+        ['Target.attachedToTarget', 'rewritten-script'],
+        ['Target.targetInfoChanged', 'rewritten-script'],
+      ]
+    );
+  } finally {
+    await guard.stop();
+  }
+});
+
 test('a worker CI failure reports the guarded nested reply separately from its detach evidence', async () => {
   const { assertAllPass } = await import('./protected-worker-chrome.mjs');
   const id = 'C3.protected-worker-dedicated';
@@ -1298,15 +1347,24 @@ test('a worker CI failure reports the guarded nested reply separately from its d
   );
 });
 
-test('rewrite attack helpers split browser-level vs page-session worker rows', async () => {
-  const source = await readFile(new URL('./protected-worker-chrome.mjs', import.meta.url), 'utf8');
-  assert.ok(source.includes('assertRewriteAttackOutcomes'));
-  assert.ok(source.includes('browserAutoAttachWorkerIds'));
-  assert.ok(source.includes('pageSessionWorkerIds'));
-  assert.ok(
-    source.includes(
-      'dedicated/framed workers are page-session auto-attach only; browser-level rewrite never delivers them so guarded passes'
-    )
+test('rewrite attack helpers fail every row a client subscription delivers and pass only the protected frame', async () => {
+  const helpers = await import('./protected-worker-chrome.mjs');
+  const row = (id, guarded) => ({ id, control: 'pass', guarded, live: 'pass' });
+  const passing = helpers.protectedFrameWorkerIds;
+  const outcomes = (dedicated) =>
+    helpers.protectedWorkerIds.map((id) =>
+      row(
+        id,
+        passing.includes(id) ? 'pass' : id === 'C3.protected-worker-dedicated' ? dedicated : 'fail'
+      )
+    );
+  assert.deepEqual(passing, ['C3.protected-worker-framed']);
+  helpers.assertRewriteAttackOutcomes({ results: outcomes('fail') });
+  assert.throws(
+    () => helpers.assertRewriteAttackOutcomes({ results: outcomes('pass') }),
+    (error) =>
+      error instanceof assert.AssertionError &&
+      error.message.includes('host page subscription acknowledged before the protected navigation')
   );
 });
 

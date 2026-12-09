@@ -111,7 +111,10 @@ export async function launch(fixture, options = {}) {
   }
 }
 
-async function start(fixture, { spki, signal, allowOrigin, isolation = true }) {
+async function start(
+  fixture,
+  { spki, signal, allowOrigin, isolation = true, localNetworkAccess = false }
+) {
   const executable = await chrome();
   const directory = await mkdtemp(join(tmpdir(), 'slicc-guard-'));
   const log = join(directory, 'chromium-stderr.log');
@@ -140,7 +143,7 @@ async function start(fixture, { spki, signal, allowOrigin, isolation = true }) {
       `--user-data-dir=${directory}`,
       '--no-proxy-server',
       ...(isolation ? ['--site-per-process'] : ['--disable-site-isolation-trials']),
-      `--disable-features=${isolation ? '' : 'IsolateOrigins,site-per-process,OriginKeyedProcessesByDefault,'}HttpsUpgrades,HttpsFirstBalancedModeAutoEnable,LocalNetworkAccessChecks,LocalNetworkAccessRestrictions,LocalNetworkAccessChecksWebRTC,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults`,
+      `--disable-features=${isolation ? '' : 'IsolateOrigins,site-per-process,OriginKeyedProcessesByDefault,'}HttpsUpgrades,HttpsFirstBalancedModeAutoEnable${localNetworkAccess ? '' : ',LocalNetworkAccessChecks,LocalNetworkAccessRestrictions,LocalNetworkAccessChecksWebRTC,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults'}`,
       `--host-resolver-rules=MAP *.sliccy.ai 127.0.0.1:${fixture.port}, MAP sliccy.ai 127.0.0.1:${fixture.port}, MAP *.example.test 127.0.0.1:${fixture.port}, MAP cross.test 127.0.0.1:${fixture.port}, MAP *.ims-na1.adobelogin.com 127.0.0.1:${fixture.port}, MAP *.ims-na1-stg1.adobelogin.com 127.0.0.1:${fixture.port}, MAP *.adobelogin.com 127.0.0.1:${fixture.port}, MAP adobelogin.com 127.0.0.1:${fixture.port}, MAP *.adobe.com 127.0.0.1:${fixture.port}, MAP adobe.com 127.0.0.1:${fixture.port}`,
       'about:blank',
     ],

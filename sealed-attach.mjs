@@ -276,6 +276,48 @@ function collectFixtureFrames(root, frameIds) {
   }
 }
 
+const childDocument = '<!doctype html><title>sealed child</title>';
+
+async function insertChild(reader, observer, url, until) {
+  const from = reader.events.length;
+  await reader.send(
+    'Fetch.enable',
+    { patterns: [{ urlPattern: url, resourceType: 'Document' }] },
+    observer
+  );
+  try {
+    const added = await reader.send(
+      'Runtime.evaluate',
+      {
+        expression: `(() => {const f=document.createElement('iframe');f.id='slicc-sealed-child';f.src=${JSON.stringify(url)};document.body.append(f);return true})()`,
+        returnByValue: true,
+      },
+      observer
+    );
+    if (added.result?.value !== true) return 'protected child frame was not inserted';
+    const paused = () =>
+      slice(reader, from, observer).find(
+        (e) => e.method === 'Fetch.requestPaused' && e.params.request.url === url
+      );
+    if (!(await until(paused))) return 'protected child navigation was not intercepted';
+    const fulfilled = await outcome(
+      reader.send(
+        'Fetch.fulfillRequest',
+        {
+          requestId: paused().params.requestId,
+          responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'text/html' }],
+          body: btoa(childDocument),
+        },
+        observer
+      )
+    );
+    return fulfilled.ok ? null : 'protected child navigation was not served';
+  } finally {
+    await outcome(reader.send('Fetch.disable', {}, observer));
+  }
+}
+
 async function sealedChild({ client, reader, observer, targetId, ordinary, until, side, budget }) {
   const url = new URL(
     '/sealed-child',
@@ -286,14 +328,8 @@ async function sealedChild({ client, reader, observer, targetId, ordinary, until
     (await reader.send('Target.getTargets')).targetInfos.map((i) => i.targetId)
   );
   await reader.send('Network.enable', {}, observer);
-  const added = await reader.send(
-    'Runtime.evaluate',
-    {
-      expression: `(() => {const f=document.createElement('iframe');f.id='slicc-sealed-child';f.src=${JSON.stringify(url)};document.body.append(f);return true})()`,
-      returnByValue: true,
-    },
-    observer
-  );
+  const unserved = await insertChild(reader, observer, url, until);
+  if (unserved) return missing(unserved);
   const linked = (info) =>
     info.parentId === targetId ||
     info.parentFrameId === targetId ||
@@ -344,7 +380,7 @@ async function sealedChild({ client, reader, observer, targetId, ordinary, until
       }
     }
   };
-  if (added.result?.value !== true || !(await until(child)))
+  if (!(await until(child)))
     return missing('no independently identified protected child under the sealed root');
   const found = await child();
   if (!found) return missing('protected child did not persist');

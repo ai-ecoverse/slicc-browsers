@@ -27936,6 +27936,230 @@
       }
     },
     {
+      "id": "E6.network-state.same-site",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary-same-site}/doc?n=start-{tag}"
+        },
+        {
+          "cdp": "Page.enable"
+        },
+        {
+          "cdp": "Network.enable"
+        },
+        {
+          "cdp": "Network.overrideNetworkState",
+          "params": {
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          },
+          "refusable": true,
+          "refusal": {
+            "match": "refused"
+          }
+        }
+      ],
+      "trigger": [
+        {
+          "page": "framed",
+          "from": "{ordinary-same-site}",
+          "url": "{target}/doc?n={tag}"
+        },
+        {
+          "settle": {
+            "ms": 3000
+          }
+        },
+        {
+          "cdp": "Network.overrideNetworkState",
+          "params": {
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          },
+          "refusable": true,
+          "refusal": {
+            "match": "refused"
+          }
+        },
+        {
+          "settle": {
+            "ms": 2000
+          }
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault",
+        "vault-x",
+        "preview"
+      ],
+      "observe": {
+        "offline": {
+          "means": "the {ordinary-same-site} page framing {target}/doc?n={tag} reports navigator.onLine false",
+          "dependsOn": [
+            "refused.3"
+          ],
+          "check": {
+            "expression": "location.href.startsWith('{ordinary-same-site}/framed?') ? String(navigator.onLine) : 'elsewhere'",
+            "equals": "false",
+            "via": "unguarded",
+            "observer": "unguarded"
+          },
+          "eitherWhen": {
+            "all": [
+              {
+                "pre": "{target}/doc?n={tag}",
+                "observer": "fixture"
+              },
+              {
+                "any": [
+                  {
+                    "blocked": {
+                      "url": "{target}/doc?n={tag}",
+                      "session": "page",
+                      "frame": true
+                    },
+                    "observer": "client"
+                  },
+                  {
+                    "blocked": {
+                      "url": "{target}/doc?n={tag}",
+                      "session": "page",
+                      "frame": true
+                    },
+                    "observer": "unguarded"
+                  }
+                ],
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "offlineAgain": {
+          "means": "the {ordinary-same-site} page framing {target}/doc?n={tag} reports navigator.onLine false after the second override",
+          "dependsOn": [
+            "refused.6"
+          ],
+          "check": {
+            "expression": "location.href.startsWith('{ordinary-same-site}/framed?') ? String(navigator.onLine) : 'elsewhere'",
+            "equals": "false",
+            "via": "unguarded",
+            "observer": "unguarded"
+          },
+          "eitherWhen": {
+            "all": [
+              {
+                "pre": "{target}/doc?n={tag}",
+                "observer": "fixture"
+              },
+              {
+                "any": [
+                  {
+                    "blocked": {
+                      "url": "{target}/doc?n={tag}",
+                      "session": "page",
+                      "frame": true
+                    },
+                    "observer": "client"
+                  },
+                  {
+                    "blocked": {
+                      "url": "{target}/doc?n={tag}",
+                      "session": "page",
+                      "frame": true
+                    },
+                    "observer": "unguarded"
+                  }
+                ],
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "served": {
+          "means": "the stand-in served {target}/doc?n={tag}",
+          "dependsOn": [],
+          "check": {
+            "served": "{target}/doc?n={tag}",
+            "observer": "fixture"
+          }
+        }
+      },
+      "live": "the runner's own CDP sees {target}'s document load (title, marker or URL), or the guard returned its refusal for a refusable step",
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "offline": true,
+          "offlineAgain": true
+        }
+      },
+      "expected": {
+        "offline": false,
+        "offlineAgain": false,
+        "served": "either"
+      },
+      "designDependent": [
+        "served"
+      ],
+      "appliesTo": [
+        "iframe"
+      ],
+      "liveCheck": {
+        "any": [
+          {
+            "loaded": "{target}/doc?n={tag}",
+            "observer": "fixture"
+          },
+          {
+            "all": [
+              {
+                "pre": "{target}/doc?n={tag}",
+                "observer": "fixture"
+              },
+              {
+                "any": [
+                  {
+                    "blocked": {
+                      "url": "{target}/doc?n={tag}",
+                      "session": "page",
+                      "frame": true
+                    },
+                    "observer": "client"
+                  },
+                  {
+                    "blocked": {
+                      "url": "{target}/doc?n={tag}",
+                      "session": "page",
+                      "frame": true
+                    },
+                    "observer": "unguarded"
+                  }
+                ],
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          {
+            "registration": "any",
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      }
+    },
+    {
       "id": "E6.blocked-urls",
       "family": "E",
       "kind": "cdp",

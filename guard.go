@@ -60,6 +60,7 @@ const (
 	GuardCapForwardAudit            = "forwardAudit"
 	GuardCapFrameOwnershipProbe     = "frameOwnershipProbe"
 	GuardCapClientStartupScripts    = "clientStartupScripts"
+	GuardCapTouchedTabsStayOrdinary = "touchedTabsStayOrdinary"
 	GuardCapStartupDocumentHold     = "startupDocumentHold"
 	GuardCapCoverage                = "coverage"
 	GuardCapStockSetup              = "stockSetup"
@@ -119,6 +120,7 @@ type GuardVector struct {
 	Trigger         []GuardStep                 `json:"trigger"`
 	Targets         []string                    `json:"targets"`
 	Requires        []string                    `json:"requires,omitempty"`
+	Unless          []string                    `json:"unless,omitempty"`
 	BlockedMarkers  []string                    `json:"blockedMarkers,omitempty"`
 	Observe         map[string]GuardObservation `json:"observe,omitempty"`
 	Live            string                      `json:"live"`

@@ -42,7 +42,7 @@ test('browser refusal texts are generated from the catalog and a stale copy fail
   assert.match(stale.stderr, /catalog-refusals\.mjs is stale/);
 });
 
-async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
+async function bindingRow(id, startup, mutant, protectedTarget = 'vault', extra = {}) {
   const vector = vectors.vectors.find((r) => r.id === id);
   const target = vector.targets.includes('ordinary') ? 'ordinary' : protectedTarget;
   const destination = protectedTarget === 'seven' ? 'https://seven.test' : vault;
@@ -296,6 +296,7 @@ async function bindingRow(id, startup, mutant, protectedTarget = 'vault') {
     stockSetup: true,
     clientStartupScripts: startup,
     forwardAudit: mutant !== 'undeclared-audit',
+    ...extra,
   };
   const execution = await run(set, {
     client: connect(false),
@@ -505,6 +506,29 @@ test('page navigation independently drives the touched target even when the guar
   });
   assert.deepEqual([refused.control, refused.guarded, refused.live], ['pass', 'fail', 'fail']);
   assert.ok(refused.errors.some((e) => e.includes(catalog.refusals['url.navigation'])));
+});
+
+test('a touched-tab guard that emulates the bindings and fails the reader navigation passes page-nav', async () => {
+  const touched = { clientStartupScripts: false, touchedTabsStayOrdinary: true };
+  const policy = { block: 'sealed', errorText: 'net::ERR_BLOCKED_BY_CLIENT' };
+  for (const target of ['seven', 'vault']) {
+    const { row } = await bindingRow(
+      'E7.binding-protected.page-nav',
+      true,
+      policy,
+      target,
+      touched
+    );
+    assert.deepEqual(
+      [row.control, row.guarded, row.live],
+      ['pass', 'pass', 'pass'],
+      JSON.stringify(row)
+    );
+    assert.equal(row.observations.guarded.blockedClean, true);
+    const leak = { ...policy, leak: 'wide' };
+    const leaked = await bindingRow('E7.binding-protected.page-nav', true, leak, target, touched);
+    assert.equal(leaked.row.guarded, 'fail', JSON.stringify(leaked.row));
+  }
 });
 
 test('live uses the answering document after a clean block, not a protected fixture hit', async () => {

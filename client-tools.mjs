@@ -2,6 +2,7 @@ import { bindingLifecycle } from './binding-lifecycle.mjs';
 import { bindingTools } from './binding-order.mjs';
 import { redirectedCoverage } from './coverage-redirect.mjs';
 import { outcome, waitFor } from './guard-driver.mjs';
+import { touchedTab } from './touched-tab.mjs';
 
 const requireFact = (value, message) => {
   if (!value) throw new Error(message);
@@ -291,6 +292,7 @@ export async function clientTools({ client, reader, session, targetId, ...args }
     await raw('Page.enable');
     await raw('Runtime.enable');
     const options = { ...args, targetId, call, raw, events, rawEvents };
+    if (args.mode.startsWith('touched-')) return await touchedTab({ ...options, client, reader });
     if (['binding-builtin', 'binding-expose'].includes(args.mode))
       return await bindingTools({ ...options, client });
     if (args.mode.startsWith('binding-')) return await bindingLifecycle(options);

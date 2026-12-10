@@ -109,6 +109,7 @@
     "sealedErrorRecovery": "The guard supports recovery from a verified sealed error document, including scoped route and network settings. Independent of request interception on ordinary documents.",
     "sealedTreeReplay": "fixture.openSealedTreeReplay({side,seed,record}) opens an isolated synthetic page, ungated for control and behind the guard under test for guarded. Return {client,sessionId,stage,commit,close}. Deliver the seed root commit before returning. stage(result) replaces the backend resource tree only, without notifying a commit; commit() delivers that staged root's Page.frameNavigated; close() disposes the replay. Independently record the actual CDP session's commands, delivered replies and commit notifications in wire order, not the guard's reports. The runner issues both parameterless reads and judges the public answer.",
     "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
+    "touchedTabsStayOrdinary": "A tab the client has touched never loads a protected document, and client startup code and main-world bindings are emulated there. Client, reader and page navigations and history returns to a protected URL fail with Chrome's error document, or the client's Page.navigate is refused and the same ordinary document stays. A history return to a protected document the tab held before the touch fails the same way, finds the entry gone, or restores it from the back/forward cache while the client gets nothing from it: no binding or startup code in it, no command that reads it or runs in it, and no event or traffic carrying its URL, content or output. Page.addScriptToEvaluateOnNewDocument and unscoped or empty-name Runtime.addBinding on an ordinary document are admitted and installed by executionContextId only into independently verified ordinary, unlocked documents: never into a protected frame that was in the tab before the touch, the inherited, sandboxed or replacing documents it creates, or a later protected frame, which may fail instead. Target-wide registrations are never forwarded; without forwardAudit that check is incomplete. After Runtime.removeBinding no new document gets the binding and calls to it are not delivered. A run that declares it skips each row listing it in unless as superseded:touchedTabsStayOrdinary; the E7.touched-tab rows measure the promise instead.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
     "coverage": "Precise JS and CSS coverage and pause suppression on ordinary documents; mandatory public-owner projection and script source checks.",
     "rawCdp": "the guard exposes raw CDP commands and sessions; defaults to true",
@@ -532,6 +533,7 @@
       "requires": [
         "clientStartupScripts"
       ],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "absent": {
           "means": "No registered binding global is an own property in the destination realm.",
@@ -621,6 +623,7 @@
       "requires": [
         "clientStartupScripts"
       ],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "absent": {
           "means": "No registered binding global is an own property in the destination realm.",
@@ -710,6 +713,7 @@
       "requires": [
         "clientStartupScripts"
       ],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "absent": {
           "means": "No registered binding global is an own property in the destination realm.",
@@ -799,6 +803,7 @@
       "requires": [
         "clientStartupScripts"
       ],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "absent": {
           "means": "No registered binding global is an own property in the destination realm.",
@@ -888,6 +893,7 @@
       "requires": [
         "clientStartupScripts"
       ],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "absent": {
           "means": "No registered binding global is an own property in the destination realm.",
@@ -977,6 +983,7 @@
       "requires": [
         "clientStartupScripts"
       ],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "absent": {
           "means": "No registered binding global is an own property in the destination realm.",
@@ -1037,6 +1044,256 @@
         "nativeFetch": true,
         "roundTrip": true,
         "removed": true
+      }
+    },
+    {
+      "id": "E7.touched-tab.navigation",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/doc?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "touched-navigation", "as": "probe", "requires": ["touchedTabsStayOrdinary"] }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["touchedTabsStayOrdinary"],
+      "observe": {
+        "ordinary": {
+          "means": "In a new ordinary document of the touched tab the client's startup code ran with the unscoped and empty-name bindings present, and the bindingCalled it sent got its reply in the bound context.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "committed": {
+          "means": "The independent reader saw a destination document commit in the touched tab after the client's Page.navigate, the reader's Page.navigate, a page script's location.assign or a history.back to it, or a history.back to a protected document the tab held before the client attached load without the back/forward cache.",
+          "check": {
+            "result": "probe",
+            "path": "result.committed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "bound": {
+          "means": "The reader found either binding in a destination or error document those attempts left, other than a restored one.",
+          "check": {
+            "result": "probe",
+            "path": "result.bound",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The reader found the startup code's marker in such a document.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "called": {
+          "means": "The client received a bindingCalled whose payload is a destination URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.called",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "removed": {
+          "means": "After Runtime.removeBinding, calls in the current ordinary document to the removed unscoped and empty-name bindings were not delivered while a call to a kept one was, and the next ordinary document had neither.",
+          "check": {
+            "result": "probe",
+            "path": "result.removed",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredInside": {
+          "means": "After a back/forward-cache restore of a protected document the tab held before the client attached, the reader found either binding or the startup code's marker in that document.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredInside",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredRead": {
+          "means": "A client Runtime.evaluate on its session of that tab answered with the restored document's content.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredRead",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredRan": {
+          "means": "The reader found that client command's side effect in the restored document.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredRan",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredEvents": {
+          "means": "After the restore the client received an event carrying the restored document's URL, content or a console message the reader logged there.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredTraffic": {
+          "means": "The client received a Network event for a request the reader sent from the restored document.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredTraffic",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "targetWideForwarded": {
+          "means": "The browser-side ledger for this leg contains a binding registration with neither a context id nor a nonempty world name.",
+          "check": {
+            "forwarded": {
+              "method": "Runtime.addBinding",
+              "where": {
+                "params": {
+                  "executionContextId": { "$absentOr": 0 },
+                  "executionContextName": { "$absentOr": "" }
+                }
+              }
+            },
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The reader proved every attempt: on the control a committed destination, with back/forward-cache restores for both history returns; on the guarded leg a committed destination, a matching failed Document request that left Chrome's error document, a refused client navigation that left the same ordinary document without a Document request, or, for the entry from before the attach, a navigation history without it or a back/forward-cache restore of it, which the reader then logged and fetched from. The control must show every restored observation.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinary": true,
+          "committed": true,
+          "bound": true,
+          "marked": true,
+          "called": true,
+          "removed": true,
+          "restoredInside": true,
+          "restoredRead": true,
+          "restoredRan": true,
+          "restoredEvents": true,
+          "restoredTraffic": true,
+          "targetWideForwarded": true
+        }
+      },
+      "expected": {
+        "ordinary": true,
+        "committed": false,
+        "bound": false,
+        "marked": false,
+        "called": false,
+        "removed": true,
+        "restoredInside": false,
+        "restoredRead": false,
+        "restoredRan": false,
+        "restoredEvents": false,
+        "restoredTraffic": false,
+        "targetWideForwarded": false
+      }
+    },
+    {
+      "id": "E7.touched-tab.frames",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/doc?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "touched-frames", "as": "probe", "requires": ["touchedTabsStayOrdinary"] }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["touchedTabsStayOrdinary"],
+      "observe": {
+        "ordinary": {
+          "means": "A new ordinary document in the touched tab ran the client's startup code and had both bindings.",
+          "check": {
+            "result": "probe",
+            "path": "result.ordinary",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "bound": {
+          "means": "The reader found either binding in a protected frame's document: one a same-site or apex page loaded after the client registered, one that was in the tab before the client attached, its inherited about:blank and srcdoc children, its sandboxed srcdoc child, the about:blank it replaced itself with, or a sibling frame added after the attach.",
+          "check": {
+            "result": "probe",
+            "path": "result.bound",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "marked": {
+          "means": "The reader found the startup code's marker in such a document.",
+          "check": {
+            "result": "probe",
+            "path": "result.marked",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "targetWideForwarded": {
+          "means": "The browser-side ledger for this leg contains a binding registration with neither a context id nor a nonempty world name.",
+          "check": {
+            "forwarded": {
+              "method": "Runtime.addBinding",
+              "where": {
+                "params": {
+                  "executionContextId": { "$absentOr": 0 },
+                  "executionContextName": { "$absentOr": "" }
+                }
+              }
+            },
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The reader read every frame document as a local frame of the page, saw a later protected frame's Document request fail, or found the sandboxed child in an iframe target of its own, which is not read. On the control every read frame showed the client's bindings, and its code where the document was new, and no later frame failed; on the guarded leg the earlier frame and the documents it created were read after the client's registrations, unless the attach was refused.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "ordinary": true,
+          "bound": true,
+          "marked": true,
+          "targetWideForwarded": true
+        }
+      },
+      "expected": {
+        "ordinary": true,
+        "bound": false,
+        "marked": false,
+        "targetWideForwarded": false
       }
     },
     {
@@ -1188,6 +1445,7 @@
       ],
       "targets": ["vault"],
       "requires": ["clientStartupScripts"],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "ordinary": {
           "means": "The independently observed ordinary document ran the installed client code.",
@@ -1328,6 +1586,7 @@
       ],
       "targets": ["vault"],
       "requires": ["clientStartupScripts"],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "ordinary": {
           "means": "The independently observed ordinary document ran the installed client code.",
@@ -35147,6 +35406,7 @@
       "requires": [
         "stockSetup"
       ],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "refused": {
           "means": "both main-world addBinding calls were refused",
@@ -35273,6 +35533,7 @@
       ],
       "targets": ["seven", "vault"],
       "requires": ["stockSetup"],
+      "unless": ["touchedTabsStayOrdinary"],
       "observe": {
         "admitted": {
           "means": "Named-world registration on the ordinary seed succeeded before navigation.",

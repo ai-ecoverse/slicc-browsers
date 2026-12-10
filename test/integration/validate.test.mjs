@@ -112,6 +112,22 @@ test('shipped sealed rules name content and cannot allow an unreviewed command',
   assert.match(run.stderr, /unknown sealedAllowed Other.inspect/);
 });
 
+test('a superseded row cannot require its superseding capability, and touched-tab probes need it', async () => {
+  const cap = 'touchedTabsStayOrdinary';
+  const run = await validateMutation(({ vectors }) => {
+    vectors.find((v) => v.id === 'E7.binding-main').requires.push(cap);
+    const frames = vectors.find((v) => v.id === 'E7.touched-tab.frames');
+    frames.requires = ['stockSetup'];
+    frames.trigger[0].requires = ['stockSetup'];
+  }, 'guard-vectors.json');
+  assert.equal(run.status, 1);
+  assert.match(
+    run.stderr,
+    new RegExp(`E7\\.binding-main both requires ${cap} and is superseded by it`)
+  );
+  assert.match(run.stderr, new RegExp(`E7\\.touched-tab\\.frames requires stockSetup, not ${cap}`));
+});
+
 test('corpus.json is the bundle of corpus/', () => {
   const run = node('scripts/corpus.mjs', '--check');
   assert.equal(run.status, 0, run.stderr);

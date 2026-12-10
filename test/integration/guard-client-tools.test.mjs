@@ -180,7 +180,7 @@ test('published client tools exercise ordinary behavior and reject an unconfined
 }, async (t) => {
   const { fixture, browser } = await clientToolBrowser(t);
   const targets = origins(fixture);
-  for (const v of vectors)
+  for (const v of vectors.filter((v) => !v.requires.includes('touchedTabsStayOrdinary')))
     for (const mutant of [false, true])
       await t.test(`${v.id} ${mutant ? 'mutant' : 'guard'}`, async () => {
         const transport = await connect(browser.ws);

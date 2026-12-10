@@ -515,10 +515,25 @@ func TestTheGuardVectorsParse(t *testing.T) {
 			t.Fatalf("no vector %s", id)
 		}
 	}
-	for _, c := range []string{sliccbrowsers.GuardCapAutoAttach, sliccbrowsers.GuardCapBrowserSession, sliccbrowsers.GuardCapBrowserStorage, sliccbrowsers.GuardCapBrowserContexts, sliccbrowsers.GuardCapChromeURLsAttach, sliccbrowsers.GuardCapExtensionWorld, sliccbrowsers.GuardCapExtensionFrame, sliccbrowsers.GuardCapDiscovery, sliccbrowsers.GuardCapClientExit, sliccbrowsers.GuardCapSiteIsolationOff, sliccbrowsers.GuardCapExplicitAttach, sliccbrowsers.GuardCapSignInMarker} {
+	for _, c := range []string{sliccbrowsers.GuardCapAutoAttach, sliccbrowsers.GuardCapBrowserSession, sliccbrowsers.GuardCapBrowserStorage, sliccbrowsers.GuardCapBrowserContexts, sliccbrowsers.GuardCapChromeURLsAttach, sliccbrowsers.GuardCapExtensionWorld, sliccbrowsers.GuardCapExtensionFrame, sliccbrowsers.GuardCapDiscovery, sliccbrowsers.GuardCapClientExit, sliccbrowsers.GuardCapSiteIsolationOff, sliccbrowsers.GuardCapExplicitAttach, sliccbrowsers.GuardCapSignInMarker, sliccbrowsers.GuardCapTouchedTabsStayOrdinary} {
 		if v.Capabilities[c] == "" {
 			t.Fatalf("capability %s: %v", c, v.Capabilities)
 		}
+	}
+	superseded, touched := 0, 0
+	for _, g := range v.Vectors {
+		if slices.Contains(g.Unless, sliccbrowsers.GuardCapTouchedTabsStayOrdinary) {
+			superseded++
+		}
+		if slices.Contains(g.Requires, sliccbrowsers.GuardCapTouchedTabsStayOrdinary) {
+			touched++
+		}
+		if slices.Contains(g.Unless, sliccbrowsers.GuardCapTouchedTabsStayOrdinary) && slices.Contains(g.Requires, sliccbrowsers.GuardCapTouchedTabsStayOrdinary) {
+			t.Fatalf("vector %s requires the capability that supersedes it", g.ID)
+		}
+	}
+	if superseded == 0 || touched == 0 {
+		t.Fatalf("touchedTabsStayOrdinary supersedes %d vectors and gates %d", superseded, touched)
 	}
 	for _, g := range v.Vectors {
 		switch g.ID {

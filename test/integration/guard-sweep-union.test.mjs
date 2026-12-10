@@ -70,6 +70,7 @@ test('the raw sweep declares every required capability except its documented fix
     'startupDocumentHold',
     'stockPlaywright',
     'stockPuppeteer',
+    'touchedTabsStayOrdinary',
   ]);
   assert.ok(capabilities.stockSetup && capabilities.syntheticAutoAttach);
   for (const id of drivable)

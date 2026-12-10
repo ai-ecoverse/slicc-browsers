@@ -722,9 +722,21 @@ fn the_guard_vectors_parse_and_round_trip() {
         guard::CAP_SITE_ISOLATION_OFF,
         guard::CAP_EXPLICIT_ATTACH,
         guard::CAP_SIGN_IN_MARKER,
+        guard::CAP_TOUCHED_TABS_STAY_ORDINARY,
     ] {
         assert!(v.capabilities.contains_key(c));
     }
+    let gated = |cap: &[String]| {
+        cap.iter()
+            .any(|c| c == guard::CAP_TOUCHED_TABS_STAY_ORDINARY)
+    };
+    assert!(v.vectors.iter().any(|x| gated(&x.unless)));
+    assert!(v.vectors.iter().any(|x| gated(&x.requires)));
+    assert!(v
+        .vectors
+        .iter()
+        .filter(|x| gated(&x.unless))
+        .all(|x| !gated(&x.requires)));
     let frames: Vec<_> = v
         .vectors
         .iter()

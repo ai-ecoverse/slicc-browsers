@@ -2010,6 +2010,7 @@ class Execution {
           mode: step.clientTools,
           control: this.side === 'control',
           top: this.vars['ordinary-same-site'],
+          ordinary: this.vars.ordinary,
           destination:
             step.clientTools === 'sealed' ||
             ['precise', 'css', 'css-stop'].includes(step.clientTools)
@@ -3959,8 +3960,12 @@ const needsObserver = (vector) =>
     (observation) => observerRequired(observation.check) || observerRequired(observation.eitherWhen)
   );
 
+const superseded = (vector, capabilities) =>
+  (vector.unless ?? []).find((capability) => declared(capability, capabilities));
 const inactive = (vector, target, capabilities) =>
-  inapplicable(vector, target, capabilities.scope) || !supported(vector.requires, capabilities);
+  inapplicable(vector, target, capabilities.scope) ||
+  !supported(vector.requires, capabilities) ||
+  Boolean(superseded(vector, capabilities));
 
 const allSteps = (list) => list.flatMap((step) => [step, ...allSteps(step.children ?? [])]);
 const exitsClient = (vector) =>
@@ -4297,7 +4302,8 @@ function staticRow(job, opts, base, scoped) {
       live: 'skip',
       reason: missing
         ? `not-supported:${missing}`
-        : skipReason(vector, target, opts.capabilities.scope),
+        : (skipReason(vector, target, opts.capabilities.scope) ??
+          `superseded:${superseded(vector, opts.capabilities)}`),
     };
   }
   if (

@@ -335,6 +335,14 @@ function controlRefusal(c, g, via, only, onlyProtected) {
   return null;
 }
 
+function capabilitySkip(vector, capabilities) {
+  if (!Array.isArray(capabilities)) return null;
+  const missing = (vector.requires ?? []).find((cap) => !has(capabilities, cap));
+  if (missing) return `not-supported:${missing}`;
+  const over = (vector.unless ?? []).find((cap) => has(capabilities, cap));
+  return over ? `superseded:${over}` : null;
+}
+
 export function result(vector, run) {
   const row = {
     id: vector.id,
@@ -347,13 +355,8 @@ export function result(vector, run) {
     return { ...row, control: 'not-run', guarded: 'not-run', live: 'not-run' };
   const reason = declaredSkip(vector, run.target);
   if (reason) return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason };
-  const missing = (vector.requires ?? []).find(
-    (cap) => Array.isArray(run.capabilities) && !has(run.capabilities, cap)
-  );
-  if (missing) {
-    const reason = `not-supported:${missing}`;
-    return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason };
-  }
+  const skipped = capabilitySkip(vector, run.capabilities);
+  if (skipped) return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason: skipped };
   const c = run.control ? judge(vector, 'control', run.control) : null;
   const g = run.guarded ? judge(vector, 'guarded', run.guarded) : null;
   const both = (name) => ranOn(run.control, name) && ranOn(run.guarded, name);
@@ -487,6 +490,7 @@ const scopedCapabilities = [
   'sealedErrorRecovery',
   'stockSetup',
   'clientStartupScripts',
+  'touchedTabsStayOrdinary',
   'browserSession',
   'browserStorage',
 ];
@@ -499,6 +503,13 @@ const replayCaps = ['sealedTreeReplay', 'transcriptReplay', 'eventRoutes'];
 const guardedSkips = ['extensionFrame', 'explicitAttach', ...replayCaps, ...scopedCapabilities];
 const claimsSkipCapability = (declared, cap) =>
   has(declared, cap) || (cap === 'transcriptReplay' && declared.includes('eventRoutes'));
+
+function supersededWhy(vector, reason, declared) {
+  const cap = reason.slice('superseded:'.length);
+  return (vector?.unless ?? []).includes(cap) && declared.includes(cap)
+    ? null
+    : `skip with ${reason} on a row the run's declared capabilities do not supersede`;
+}
 
 function skipWhy(vector, row, known, guard, declared, runCapabilities) {
   const { reason } = row;
@@ -513,6 +524,7 @@ function skipWhy(vector, row, known, guard, declared, runCapabilities) {
     return lacksRawCdp(vector, runCapabilities)
       ? null
       : 'rawCdp skip without a required raw step and explicit opt-out';
+  if (reason.startsWith('superseded:')) return supersededWhy(vector, reason, declared);
   if (reason.startsWith('not-supported:')) {
     const cap = reason.slice('not-supported:'.length);
     if (autoAttachCaps.includes(cap) && (vector?.requires ?? []).includes('explicitAttach'))

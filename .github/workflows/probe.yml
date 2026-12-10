@@ -43,3 +43,42 @@ jobs:
           name: probe-${{ matrix.chrome }}
           path: probe-*.json
           if-no-files-found: ignore
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        chrome: [159.0.8154.59, 160.0.8195.19]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: npm ci --ignore-scripts
+      - run: |
+          path=$(npx --yes --package @ai-ecoverse/slicc-cdp slicc-cdp install-browser --with-deps --version "$CHROME" | tail -1)
+          echo "CHROME_PATH=$path" >> "$GITHUB_ENV"
+          sudo apt-get install -y -qq xvfb > /dev/null
+        env:
+          CHROME: ${{ matrix.chrome }}
+      - run: timeout -k 10s 70m xvfb-run -a -s '-screen 0 1920x1080x24' node .github/probe/suite.mjs
+        env:
+          CI: 'true'
+          RUSTUP_PERMIT_COPY_RENAME: 1
+          SHARD: ${{ matrix.shard }}
+          SHARDS: 4
+          LABEL: ${{ matrix.chrome }}
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: suite-${{ matrix.chrome }}-${{ matrix.shard }}
+          path: junit/
+          if-no-files-found: ignore

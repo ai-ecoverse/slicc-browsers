@@ -505,6 +505,7 @@ class LegOwnership {
   contexts = new Set();
   tabTargets = new Map();
   baselineTabSessions = new Set();
+  tabSubpages = new Map();
   blocked = new Set();
   links = new Map();
 
@@ -550,6 +551,22 @@ class LegOwnership {
       this.link(targetNode(id), node);
     for (const id of [info?.parentFrameId, info?.openerFrameId]) this.link(frameNode(id), node);
   }
+  baseline(carrier) {
+    this.baselineTabSessions.add(carrier);
+    if (this.tabTargets.has(carrier)) this.blocked.add(this.tabTargets.get(carrier));
+    for (const node of this.tabSubpages.get(carrier) ?? [])
+      if (!this.known.has(node)) this.blocked.add(node);
+  }
+  tabPage(route, sessionId, info, node) {
+    if (info?.type !== 'page' || !sessionId) return;
+    const carrier = tabNode(route, sessionId);
+    if (info.subtype) {
+      if (!this.tabSubpages.has(carrier)) this.tabSubpages.set(carrier, new Set());
+      this.tabSubpages.get(carrier).add(node);
+      if (this.baselineTabSessions.has(carrier)) this.baseline(carrier);
+    } else if (this.blocked.has(node)) this.baseline(carrier);
+    else this.link(node, carrier);
+  }
   event(route, e) {
     const p = e.params ?? {},
       session = sessionNode(route, e.sessionId);
@@ -560,16 +577,10 @@ class LegOwnership {
       if (p.targetInfo?.type === 'tab') {
         const carrier = tabNode(route, p.sessionId);
         this.tabTargets.set(carrier, node);
-        if (this.baselineTabSessions.has(carrier)) this.blocked.add(node);
+        if (this.blocked.has(node) || this.baselineTabSessions.has(carrier)) this.baseline(carrier);
         this.link(carrier, node);
       }
-      if (p.targetInfo?.type === 'page' && !p.targetInfo.subtype && e.sessionId) {
-        const carrier = tabNode(route, e.sessionId);
-        if (this.blocked.has(node)) {
-          this.baselineTabSessions.add(carrier);
-          if (this.tabTargets.has(carrier)) this.blocked.add(this.tabTargets.get(carrier));
-        } else this.link(node, carrier);
-      }
+      this.tabPage(route, e.sessionId, p.targetInfo, node);
     } else if (e.method === 'Page.frameAttached' || e.method === 'Page.frameNavigated') {
       const child = frameNode(p.frame?.id ?? p.frameId);
       this.link(session, child);

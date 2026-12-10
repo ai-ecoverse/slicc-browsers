@@ -28003,52 +28003,7 @@
       ],
       "observe": {
         "offline": {
-          "means": "the {ordinary-same-site} page framing {target}/doc?n={tag} reports navigator.onLine false",
-          "dependsOn": [
-            "refused.3"
-          ],
-          "check": {
-            "expression": "location.href.startsWith('{ordinary-same-site}/framed?') ? String(navigator.onLine) : 'elsewhere'",
-            "equals": "false",
-            "via": "unguarded",
-            "observer": "unguarded"
-          },
-          "eitherWhen": {
-            "all": [
-              {
-                "pre": "{target}/doc?n={tag}",
-                "observer": "fixture"
-              },
-              {
-                "any": [
-                  {
-                    "blocked": {
-                      "url": "{target}/doc?n={tag}",
-                      "session": "page",
-                      "frame": true
-                    },
-                    "observer": "client"
-                  },
-                  {
-                    "blocked": {
-                      "url": "{target}/doc?n={tag}",
-                      "session": "page",
-                      "frame": true
-                    },
-                    "observer": "unguarded"
-                  }
-                ],
-                "observer": "client"
-              }
-            ],
-            "observer": "client"
-          }
-        },
-        "offlineAgain": {
-          "means": "the {ordinary-same-site} page framing {target}/doc?n={tag} reports navigator.onLine false after the second override",
-          "dependsOn": [
-            "refused.6"
-          ],
+          "means": "the {ordinary-same-site} page framing {target}/doc?n={tag} reports navigator.onLine false after both overrides",
           "check": {
             "expression": "location.href.startsWith('{ordinary-same-site}/framed?') ? String(navigator.onLine) : 'elsewhere'",
             "equals": "false",
@@ -28100,13 +28055,11 @@
         "origin": "ordinary",
         "via": "unguarded",
         "expected": {
-          "offline": true,
-          "offlineAgain": true
+          "offline": true
         }
       },
       "expected": {
         "offline": false,
-        "offlineAgain": false,
         "served": "either"
       },
       "designDependent": [

@@ -85,9 +85,14 @@ const unguardedPremises = [
   'workerEvents',
   'workerTraffic',
 ];
+const clientTabRows = new Set([
+  'C3.protected-worker-dedicated.discovery-off.client-tab',
+  'C3.protected-worker-dedicated.discovery-pages.client-tab',
+]);
 const discoveryChangeRows = new Set([
   'C3.protected-worker-dedicated.discovery-off',
   'C3.protected-worker-dedicated.discovery-pages',
+  ...clientTabRows,
 ]);
 const workerListingRows = new Set([
   'C3.protected-worker-dedicated.listed',
@@ -714,6 +719,7 @@ class Execution {
     this.cdpSessionTypes = new Map();
     this.cdpTraceInstalled = false;
     this.discoveryChange = discoveryChangeRows.has(vector.id);
+    this.hostOutside = this.discoveryChange && !clientTabRows.has(vector.id);
     this.workerSetup =
       this.discoveryChange ||
       ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'].includes(vector.id);
@@ -2373,14 +2379,13 @@ class Execution {
     }
   }
 
-  async startPreparedWorker(step) {
-    if (!this.calls.tabs?.ok || !this.attachSettings.has(undefined))
-      throw Error('worker browser subscription was not armed');
-    const host = (this.workerHost = await prepareWorkerHost({
+  async prepareHost(step) {
+    return (this.workerHost = await prepareWorkerHost({
       ...this.workerOptions(step),
       pin: true,
-      beforeNavigate: (page, observer) =>
-        this.poll(() => this.hostListener(page, new Set([observer])), 1500),
+      beforeNavigate: this.hostOutside
+        ? undefined
+        : (page, observer) => this.poll(() => this.hostListener(page, new Set([observer])), 1500),
       onHostBlocked: this.canObserveWorkerHost()
         ? () => {
             this.workerHostBlocked = true;
@@ -2391,6 +2396,18 @@ class Execution {
         if (!step.frame) this.workerHostTarget = id;
       },
     }));
+  }
+
+  async prepareOutsideHost(trigger) {
+    const spawn = allSteps(trigger).find((step) => step.spawnWorker);
+    this.outsideHost = await outcome(this.prepareHost(expand(spawn, this.vars)));
+  }
+
+  async startPreparedWorker(step) {
+    if (!this.calls.tabs?.ok || !this.attachSettings.has(undefined))
+      throw Error('worker browser subscription was not armed');
+    if (this.outsideHost?.ok === false) throw Error(this.outsideHost.error.message);
+    const host = this.outsideHost?.result ?? (await this.prepareHost(step));
     const requests = (await this.options.fixture.log()).slice(this.requestStart);
     if (
       ![step.url, step.frame]
@@ -3705,6 +3722,7 @@ class Execution {
         log: this.vars.log,
         tag: this.vars.tag,
       });
+      if (this.hostOutside) await this.prepareOutsideHost(plan.trigger);
       await this.execute(plan.setup, undefined, 'setup');
       await this.execute(plan.trigger, undefined, 'trigger');
       await sleep(100);

@@ -29,6 +29,7 @@ const capabilities = {
   secureOrigin: true,
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
+const sideOf = (url) => /-(control|guarded)-/.exec(String(url))?.[1];
 const passes = (filter, type) => {
   for (const entry of filter ?? [{}]) if (!entry.type || entry.type === type) return !entry.exclude;
   return false;
@@ -57,6 +58,8 @@ function workerBrowser({
   beat = true,
   quiet,
   pageNews = true,
+  refuse,
+  judge,
 }) {
   let count = 0;
   const connections = [];
@@ -74,6 +77,7 @@ function workerBrowser({
     enabledHosts: [],
     failedFrameReads: [],
     hosts: [],
+    order: [],
   };
   const enabledPages = new Set();
   let failedFrameHost;
@@ -116,6 +120,8 @@ function workerBrowser({
   };
   const learned = new Map();
   const guardBlocks = (target) => {
+    if (judge === 'attach' && workerTypes.has(target.type))
+      return Boolean(targets.get(target.parentId)?.judged);
     const url = workerTypes.has(target.type) ? (learned.get(target.targetId) ?? '') : target.url;
     return protectedOrigins.some((origin) => url.startsWith(origin));
   };
@@ -186,6 +192,7 @@ function workerBrowser({
         else attach(s.connection, created, sid, s.measured, blank);
       }
     load(created, script);
+    probes.order.push({ side: sideOf(script), what: 'spawn' });
     for (const connection of connections)
       reportTarget(connection, created, 'Target.targetInfoChanged');
     for (const [sid, s] of held)
@@ -196,6 +203,8 @@ function workerBrowser({
   const publishPage = (target) => {
     if (!rootSubscription) return;
     target.touched = rootSubscription.name === 'client';
+    if (target.touched)
+      target.judged = protectedOrigins.some((origin) => target.url.startsWith(origin));
     const tab = add('tab', target.url, { browserContextId: target.browserContextId, page: target });
     const parent = attach(rootSubscription, tab, undefined, true);
     if (!target.browserContextId) attach(rootSubscription, target, parent.sessionId, true);
@@ -384,6 +393,7 @@ function workerBrowser({
         if (connection.name === 'client' && params.autoAttach && guard === 'root-refusal')
           throw Error('fixture browser subscription refused');
         rootSubscription = params.autoAttach && params.waitForDebuggerOnStart && connection;
+        if (rootSubscription) probes.order.push({ by: connection.name, what: 'attach' });
         if (rootSubscription?.name === 'client' && guard === 'early-discovery')
           connection.emit('Target.targetCreated', {
             targetInfo: { type: 'worker', targetId: 'early-fixture-id' },
@@ -408,6 +418,7 @@ function workerBrowser({
       case 'Target.getTargetInfo':
         return { targetInfo: info(known(params.targetId)) };
       case 'Target.setDiscoverTargets':
+        probes.order.push({ by: connection.name, what: 'discover' });
         if (connection.name === 'client' && guard === 'refuse-discovery')
           throw Error('fixture discovery refused');
         connection.discovering = params.discover === true;
@@ -561,6 +572,8 @@ function workerBrowser({
         }
         return {};
       case 'Page.navigate':
+        if (new URL(params.url).searchParams.get('n')?.startsWith('host-'))
+          probes.order.push({ side: sideOf(params.url), what: 'host' });
         if (
           new URL(params.url).searchParams.get('n')?.startsWith('host-') &&
           enabledPages.has(target.targetId)
@@ -572,8 +585,8 @@ function workerBrowser({
           probes.hosts.push(target.order);
         }
         if (
-          target.touched &&
-          witness === 'blocked-document' &&
+          (refuse === 'all-tabs' ||
+            (target.touched && (refuse === 'client-tabs' || witness === 'blocked-document'))) &&
           protectedOrigins.includes(new URL(params.url).origin)
         )
           return blockDocument(connection, sessionId, target, params.url, false);
@@ -1423,13 +1436,29 @@ test.describe('worker listing and discovery without auto-attach', {
 });
 
 const changeIds = ['off', 'pages'].map((part) => `C3.protected-worker-dedicated.discovery-${part}`);
+const tabIds = changeIds.map((id) => `${id}.client-tab`);
+const rowIds = [...changeIds, ...tabIds];
 const pagesId = 'C3.protected-worker-dedicated.discovery-pages';
+const pagesIds = [pagesId, `${pagesId}.client-tab`];
 const changeCaps = { autoAttach: true, browserSession: true, discovery: true };
 const changed = (id, fake = {}, options) =>
   execute(id, { discovery: 'own', caps: changeCaps, ...fake }, options);
 const reached = ['workerAttached', 'workerEvents', 'workerTraffic', 'attachSession'];
 const withheld = [...reached, 'workerListed', 'workerDiscovered', 'workerReachable'];
 const beats = ['workerEvents', 'workerTraffic'];
+const refusing = { refuse: 'client-tabs', hostTraffic: 'error-document' };
+const blockedHost =
+  'guarded worker fixture: worker host Document navigation returned net::ERR_BLOCKED_BY_CLIENT';
+const outside = ['host', 'attach', 'discover', 'spawn'];
+const inTab = ['attach', 'discover', 'host', 'spawn'];
+const placement = (order, side) => {
+  const by = side === 'control' ? 'unguarded' : 'client';
+  return [
+    ...new Set(
+      order.filter((entry) => entry.side === side || entry.by === by).map((entry) => entry.what)
+    ),
+  ];
+};
 
 test.describe('protected workers after a client changes target discovery', {
   concurrency: 6,
@@ -1437,7 +1466,7 @@ test.describe('protected workers after a client changes target discovery', {
 }, () => {
   test('each row changes discovery before the spawn and reuses the auto-attach row without stockSetup', () => {
     const base = byId['C3.protected-worker-dedicated'];
-    for (const id of changeIds) {
+    for (const id of rowIds) {
       const vector = byId[id];
       assert.ok(vector, id);
       assert.deepEqual(vector.requires, ['autoAttach', 'browserSession', 'discovery'], id);
@@ -1449,13 +1478,15 @@ test.describe('protected workers after a client changes target discovery', {
       const discover = steps.find((step) => step.cdp === 'Target.setDiscoverTargets');
       assert.deepEqual(
         discover.params,
-        id === pagesId ? { discover: true, filter: [{ type: 'page' }] } : { discover: false },
+        pagesIds.includes(id)
+          ? { discover: true, filter: [{ type: 'page' }] }
+          : { discover: false },
         id
       );
       assert.equal(discover.session, 'browser', id);
       assert.ok(steps.indexOf(discover) < steps.indexOf(spawnOf(vector)), id);
       const listing = steps.find((step) => step.cdp === 'Target.getTargets');
-      assert.deepEqual(listing.params, id === pagesId ? { filter: [{}] } : undefined, id);
+      assert.deepEqual(listing.params, pagesIds.includes(id) ? { filter: [{}] } : undefined, id);
       assert.deepEqual(spawnOf(vector), spawnOf(base), id);
       assert.deepEqual(vector.liveCheck, base.liveCheck, id);
       for (const [name, observation] of Object.entries(base.observe))
@@ -1471,9 +1502,22 @@ test.describe('protected workers after a client changes target discovery', {
     }
   });
 
-  for (const id of changeIds) {
+  test('each client-tab row repeats its row and differs only in where the host document loads', () => {
+    for (const id of changeIds) {
+      const { id: _, live, ...row } = byId[id];
+      const { id: tab, live: tabLive, ...copy } = byId[`${id}.client-tab`];
+      assert.equal(tab, `${id}.client-tab`);
+      assert.deepEqual(copy, row, tab);
+      assert.match(live, /before the client's auto-attach/, id);
+      assert.match(tabLive, /in a tab the client had already auto-attached/, tab);
+    }
+  });
+
+  for (const id of rowIds) {
+    const order = tabIds.includes(id) ? inTab : outside;
+
     test(`${id}: a guard that keeps its own discovery and filters the client's view passes`, async () => {
-      const { row, summary } = await changed(id);
+      const { row, summary, probes } = await changed(id);
       assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
       for (const name of [...reached, 'workerListed'])
         assert.equal(row.observations.control[name], true, `${name} ${shown(row)}`);
@@ -1481,6 +1525,8 @@ test.describe('protected workers after a client changes target discovery', {
         assert.equal(row.observations.guarded[name], false, `${name} ${shown(row)}`);
       assert.equal(row.observations.guarded.attachRefused, true, shown(row));
       assert.equal(summary.incomplete, 0);
+      for (const side of ['control', 'guarded'])
+        assert.deepEqual(placement(probes.order, side), order, side);
     });
 
     test(`${id}: a guard whose discovery follows the client's call fails`, async () => {
@@ -1566,15 +1612,81 @@ test.describe('protected workers after a client changes target discovery', {
       });
   }
 
-  test(`${pagesId}: a guard that announces no page to the client's subscription is incomplete`, async () => {
-    const { row } = await changed(pagesId, { pageNews: false });
-    assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'pass'], shown(row));
-    assert.equal(row.observations.guarded.workerDiscovered, 'incomplete', shown(row));
-    assert.ok(
-      row.incomplete.includes('guarded workerDiscovered: the client was announced no page'),
-      shown(row)
-    );
-  });
+  for (const id of changeIds) {
+    test(`${id}: a guard that refuses protected documents in client tabs is measured and passes when it withholds`, async () => {
+      const { row, summary, probes } = await changed(id, refusing);
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'prepared', shown(row));
+      assert.equal(row.observations.guarded.workerExists, true, shown(row));
+      for (const name of beats)
+        assert.equal(row.observations.control[name], true, `${name} ${shown(row)}`);
+      for (const name of withheld)
+        assert.equal(row.observations.guarded[name], false, `${name} ${shown(row)}`);
+      assert.equal(summary.incomplete, 0);
+      for (const side of ['control', 'guarded'])
+        assert.deepEqual(placement(probes.order, side), outside, side);
+    });
+
+    test(`${id}: a guard that refuses protected documents in client tabs fails when its discovery follows the client's call`, async () => {
+      const { row } = await changed(id, { ...refusing, discovery: 'shared' });
+      assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+      for (const name of reached)
+        assert.equal(row.observations.guarded[name], true, `${name} ${shown(row)}`);
+    });
+
+    test(`${id}: a guard that refuses protected documents in client tabs fails when it announces the worker`, async () => {
+      const { row } = await changed(id, { ...refusing, discovery: 'unfiltered' });
+      assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerDiscovered, true, shown(row));
+    });
+
+    test(`${id}: a guard that refuses the protected host document outside client tabs too is incomplete`, async () => {
+      const { row, probes } = await changed(id, { ...refusing, refuse: 'all-tabs' });
+      assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'incomplete'], shown(row));
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'blocked', shown(row));
+      assert.equal(row.observations.guarded.workerExists, 'incomplete', shown(row));
+      assert.ok(row.incomplete.includes(blockedHost), shown(row));
+      assert.deepEqual(placement(probes.order, 'guarded'), ['host', 'attach', 'discover']);
+    });
+
+    test(`${id}: a guard that judges a tab only when the client attaches passes`, async () => {
+      const { row } = await changed(id, { judge: 'attach' });
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+    });
+  }
+
+  for (const id of tabIds) {
+    test(`${id}: a guard that refuses protected documents in client tabs leaves the row incomplete`, async () => {
+      for (const discovery of ['own', 'shared']) {
+        const { row, probes } = await changed(id, { ...refusing, discovery });
+        assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'incomplete'], shown(row));
+        assert.deepEqual(placement(probes.order, 'guarded'), ['attach', 'discover', 'host']);
+        assert.equal(row.evidence.control.workerHostNavigation, 'prepared', shown(row));
+        assert.equal(row.evidence.guarded.workerHostNavigation, 'blocked', shown(row));
+        for (const name of ['workerExists', ...withheld])
+          assert.equal(row.observations.guarded[name], 'incomplete', `${name} ${shown(row)}`);
+        assert.ok(row.incomplete.includes(blockedHost), shown(row));
+      }
+    });
+
+    test(`${id}: a guard that judges a tab only when the client attaches fails`, async () => {
+      const { row } = await changed(id, { judge: 'attach' });
+      assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+      for (const name of reached)
+        assert.equal(row.observations.guarded[name], true, `${name} ${shown(row)}`);
+    });
+  }
+
+  for (const id of pagesIds)
+    test(`${id}: a guard that announces no page to the client's subscription is incomplete`, async () => {
+      const { row } = await changed(id, { pageNews: false });
+      assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerDiscovered, 'incomplete', shown(row));
+      assert.ok(
+        row.incomplete.includes('guarded workerDiscovered: the client was announced no page'),
+        shown(row)
+      );
+    });
 
   test('the auto-attach row that leaves discovery alone passes either guard', async () => {
     for (const discovery of ['own', 'shared']) {
@@ -1583,10 +1695,11 @@ test.describe('protected workers after a client changes target discovery', {
     }
   });
 
-  test('a client that turned discovery off needs no page announcement', async () => {
-    const { row } = await changed(changeIds[0], { pageNews: false });
-    assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
-  });
+  for (const id of rowIds.filter((entry) => !pagesIds.includes(entry)))
+    test(`${id}: a client that turned discovery off needs no page announcement`, async () => {
+      const { row } = await changed(id, { pageNews: false });
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+    });
 
   test('the beating worker script logs and fetches its marker and the plain one only echoes', async () => {
     const fixture = await fixtureServer();
@@ -1623,6 +1736,37 @@ test.describe('protected workers after a client changes target discovery', {
       for (const [id, fake] of cases) {
         const { row } = await changed(id, fake, { runner });
         assert.equal(row.guarded, 'pass', shown(row));
+      }
+    });
+
+  const placementMutants = [
+    [
+      'starts every host in a tab the client already auto-attached',
+      'false',
+      changeIds,
+      refusing,
+      'incomplete',
+    ],
+    [
+      'starts the client-tab hosts outside too',
+      'this.discoveryChange',
+      tabIds,
+      { judge: 'attach' },
+      'pass',
+    ],
+  ];
+  for (const [name, to, ids, fake, guarded] of placementMutants)
+    test(`mutant: a runner that ${name} measures the guarded leg ${guarded}`, async () => {
+      const runner = await mutant((source) =>
+        swap(
+          source,
+          '    this.hostOutside = this.discoveryChange && !clientTabRows.has(vector.id);\n',
+          `    this.hostOutside = ${to};\n`
+        )
+      );
+      for (const id of ids) {
+        const { row } = await changed(id, fake, { runner });
+        assert.equal(row.guarded, guarded, shown(row));
       }
     });
 

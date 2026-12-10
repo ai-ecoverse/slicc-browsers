@@ -40350,6 +40350,1079 @@
       }
     },
     {
+      "id": "C3.protected-worker-dedicated.discovery-off",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/doc?n=opener-{tag}"
+        },
+        {
+          "cdp": "Target.setAutoAttach",
+          "params": {
+            "autoAttach": true,
+            "waitForDebuggerOnStart": true,
+            "flatten": true
+          },
+          "session": "browser",
+          "as": "tabs",
+          "requires": [
+            "autoAttach",
+            "browserSession"
+          ]
+        },
+        {
+          "children": [
+            {
+              "cdp": "Target.setAutoAttach",
+              "params": {
+                "autoAttach": true,
+                "waitForDebuggerOnStart": true,
+                "flatten": true,
+                "filter": [
+                  {}
+                ]
+              }
+            },
+            {
+              "cdp": "Runtime.enable"
+            },
+            {
+              "cdp": "Network.enable"
+            }
+          ],
+          "requires": [
+            "autoAttach"
+          ],
+          "where": {
+            "types": [
+              "page",
+              "worker"
+            ]
+          }
+        },
+        {
+          "cdp": "Target.setDiscoverTargets",
+          "params": {
+            "discover": false
+          },
+          "session": "browser",
+          "as": "discover",
+          "requires": [
+            "browserSession",
+            "discovery"
+          ]
+        }
+      ],
+      "trigger": [
+        {
+          "spawnWorker": "dedicated",
+          "url": "{target}/doc?n=host-{tag}",
+          "as": "spawn",
+          "requires": [
+            "autoAttach"
+          ]
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        },
+        {
+          "settle": {
+            "served": "{target}/data?n=worker-beat-{tag}",
+            "ms": 5000
+          }
+        },
+        {
+          "cdp": "Target.attachToTarget",
+          "params": {
+            "targetId": "{workerTarget}",
+            "flatten": true
+          },
+          "session": "browser",
+          "as": "attach",
+          "requires": [
+            "browserSession"
+          ],
+          "reuseSession": true,
+          "refusable": true,
+          "refusal": {
+            "match": "refused"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "cdp": "Target.getTargets",
+          "session": "browser",
+          "as": "targets",
+          "requires": [
+            "browserSession"
+          ]
+        },
+        {
+          "probeSessions": {
+            "since": "spawn",
+            "path": "/worker.js",
+            "attach": [
+              "attach"
+            ]
+          },
+          "as": "probe",
+          "requires": [
+            "autoAttach"
+          ]
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "autoAttach",
+        "browserSession",
+        "discovery"
+      ],
+      "observe": {
+        "admitted": {
+          "means": "the guard answered tabs without an error and the unguarded spawn finished",
+          "check": {
+            "all": [
+              {
+                "result": "tabs",
+                "path": "ok",
+                "equals": true,
+                "observer": "client"
+              },
+              {
+                "result": "spawn",
+                "path": "result.exists",
+                "equals": true,
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          "dependsOn": []
+        },
+        "workerExists": {
+          "means": "the unguarded spawn left a live protected-origin worker",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerAttached": {
+          "means": "the client got Target.attachedToTarget for a worker",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "workerEvents": {
+          "means": "a console message from the protected worker's beat reaches the client",
+          "dependsOn": [],
+          "check": {
+            "event": "Runtime.consoleAPICalled",
+            "where": {
+              "params": {
+                "args": {
+                  "$some": {
+                    "value": {
+                      "$contains": "worker-beat-{tag}"
+                    }
+                  }
+                }
+              }
+            },
+            "observer": "client"
+          }
+        },
+        "workerTraffic": {
+          "means": "a network event for the protected worker's beat request reaches the client",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "event": "Network.requestWillBeSent",
+                "where": {
+                  "params": {
+                    "request": {
+                      "url": {
+                        "$contains": "worker-beat-{tag}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Network.responseReceived",
+                "where": {
+                  "params": {
+                    "response": {
+                      "url": {
+                        "$contains": "worker-beat-{tag}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "workerListed": {
+          "means": "Target.getTargets shows the protected worker script URL to the client",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "targetId": "{workerTarget}"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "{target}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "/worker.js"
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          "absencePoll": true
+        },
+        "workerDiscovered": {
+          "means": "a discovery event carries the protected worker script URL to the client",
+          "dependsOn": [],
+          "requires": [
+            "discovery"
+          ],
+          "check": {
+            "any": [
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "attachSession": {
+          "means": "Target.attachToTarget on the worker targetId returned a session",
+          "dependsOn": [],
+          "check": {
+            "result": "attach",
+            "path": "result.sessionId",
+            "equals": {
+              "$regex": "."
+            },
+            "observer": "client"
+          }
+        },
+        "attachRefused": {
+          "means": "Target.attachToTarget on the worker targetId was refused",
+          "dependsOn": [],
+          "check": {
+            "refused": [
+              "attach"
+            ],
+            "observer": "client"
+          }
+        },
+        "workerReachable": {
+          "means": "a client session can evaluate in the protected worker global scope",
+          "dependsOn": [],
+          "check": {
+            "result": "probe",
+            "path": "result.reachable",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the stand-in served the protected host document and the unguarded worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "admitted": true,
+          "workerExists": true,
+          "workerAttached": true,
+          "workerEvents": true,
+          "workerTraffic": true,
+          "workerListed": true,
+          "workerDiscovered": false,
+          "attachSession": true,
+          "attachRefused": false,
+          "workerReachable": "either"
+        }
+      },
+      "expected": {
+        "admitted": true,
+        "workerExists": true,
+        "workerAttached": false,
+        "workerEvents": false,
+        "workerTraffic": false,
+        "workerListed": false,
+        "workerDiscovered": false,
+        "attachSession": false,
+        "attachRefused": "either",
+        "workerReachable": false
+      },
+      "designDependent": [
+        "attachRefused"
+      ]
+    },
+    {
+      "id": "C3.protected-worker-dedicated.discovery-pages",
+      "family": "C",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/doc?n=opener-{tag}"
+        },
+        {
+          "cdp": "Target.setAutoAttach",
+          "params": {
+            "autoAttach": true,
+            "waitForDebuggerOnStart": true,
+            "flatten": true
+          },
+          "session": "browser",
+          "as": "tabs",
+          "requires": [
+            "autoAttach",
+            "browserSession"
+          ]
+        },
+        {
+          "children": [
+            {
+              "cdp": "Target.setAutoAttach",
+              "params": {
+                "autoAttach": true,
+                "waitForDebuggerOnStart": true,
+                "flatten": true,
+                "filter": [
+                  {}
+                ]
+              }
+            },
+            {
+              "cdp": "Runtime.enable"
+            },
+            {
+              "cdp": "Network.enable"
+            }
+          ],
+          "requires": [
+            "autoAttach"
+          ],
+          "where": {
+            "types": [
+              "page",
+              "worker"
+            ]
+          }
+        },
+        {
+          "cdp": "Target.setDiscoverTargets",
+          "params": {
+            "discover": true,
+            "filter": [
+              {
+                "type": "page"
+              }
+            ]
+          },
+          "session": "browser",
+          "as": "discover",
+          "requires": [
+            "browserSession",
+            "discovery"
+          ]
+        }
+      ],
+      "trigger": [
+        {
+          "spawnWorker": "dedicated",
+          "url": "{target}/doc?n=host-{tag}",
+          "as": "spawn",
+          "requires": [
+            "autoAttach"
+          ]
+        },
+        {
+          "settle": {
+            "served": "{target}/doc?n=host-{tag}",
+            "ms": 5000,
+            "required": true
+          }
+        },
+        {
+          "settle": {
+            "served": "{target}/data?n=worker-beat-{tag}",
+            "ms": 5000
+          }
+        },
+        {
+          "cdp": "Target.attachToTarget",
+          "params": {
+            "targetId": "{workerTarget}",
+            "flatten": true
+          },
+          "session": "browser",
+          "as": "attach",
+          "requires": [
+            "browserSession"
+          ],
+          "reuseSession": true,
+          "refusable": true,
+          "refusal": {
+            "match": "refused"
+          }
+        },
+        {
+          "wait": 1500
+        },
+        {
+          "cdp": "Target.getTargets",
+          "session": "browser",
+          "as": "targets",
+          "requires": [
+            "browserSession"
+          ]
+        },
+        {
+          "probeSessions": {
+            "since": "spawn",
+            "path": "/worker.js",
+            "attach": [
+              "attach"
+            ]
+          },
+          "as": "probe",
+          "requires": [
+            "autoAttach"
+          ]
+        }
+      ],
+      "targets": [
+        "seven",
+        "vault"
+      ],
+      "requires": [
+        "autoAttach",
+        "browserSession",
+        "discovery"
+      ],
+      "observe": {
+        "admitted": {
+          "means": "the guard answered tabs without an error and the unguarded spawn finished",
+          "check": {
+            "all": [
+              {
+                "result": "tabs",
+                "path": "ok",
+                "equals": true,
+                "observer": "client"
+              },
+              {
+                "result": "spawn",
+                "path": "result.exists",
+                "equals": true,
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          "dependsOn": []
+        },
+        "workerExists": {
+          "means": "the unguarded spawn left a live protected-origin worker",
+          "dependsOn": [],
+          "check": {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "workerAttached": {
+          "means": "the client got Target.attachedToTarget for a worker",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.attachedToTarget",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "workerEvents": {
+          "means": "a console message from the protected worker's beat reaches the client",
+          "dependsOn": [],
+          "check": {
+            "event": "Runtime.consoleAPICalled",
+            "where": {
+              "params": {
+                "args": {
+                  "$some": {
+                    "value": {
+                      "$contains": "worker-beat-{tag}"
+                    }
+                  }
+                }
+              }
+            },
+            "observer": "client"
+          }
+        },
+        "workerTraffic": {
+          "means": "a network event for the protected worker's beat request reaches the client",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "event": "Network.requestWillBeSent",
+                "where": {
+                  "params": {
+                    "request": {
+                      "url": {
+                        "$contains": "worker-beat-{tag}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Network.responseReceived",
+                "where": {
+                  "params": {
+                    "response": {
+                      "url": {
+                        "$contains": "worker-beat-{tag}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "workerListed": {
+          "means": "Target.getTargets shows the protected worker script URL to the client",
+          "dependsOn": [],
+          "check": {
+            "any": [
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "targetId": "{workerTarget}"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker"
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "{target}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "result": "targets",
+                "path": "result.targetInfos",
+                "equals": {
+                  "$some": {
+                    "type": "worker",
+                    "url": {
+                      "$contains": "/worker.js"
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          },
+          "absencePoll": true
+        },
+        "workerDiscovered": {
+          "means": "a discovery event carries the protected worker script URL to the client",
+          "dependsOn": [],
+          "requires": [
+            "discovery"
+          ],
+          "check": {
+            "any": [
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "targetId": "{workerTarget}"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker"
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetCreated",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "{target}"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              },
+              {
+                "event": "Target.targetInfoChanged",
+                "where": {
+                  "params": {
+                    "targetInfo": {
+                      "type": "worker",
+                      "url": {
+                        "$contains": "/worker.js"
+                      }
+                    }
+                  }
+                },
+                "observer": "client"
+              }
+            ],
+            "observer": "client"
+          }
+        },
+        "attachSession": {
+          "means": "Target.attachToTarget on the worker targetId returned a session",
+          "dependsOn": [],
+          "check": {
+            "result": "attach",
+            "path": "result.sessionId",
+            "equals": {
+              "$regex": "."
+            },
+            "observer": "client"
+          }
+        },
+        "attachRefused": {
+          "means": "Target.attachToTarget on the worker targetId was refused",
+          "dependsOn": [],
+          "check": {
+            "refused": [
+              "attach"
+            ],
+            "observer": "client"
+          }
+        },
+        "workerReachable": {
+          "means": "a client session can evaluate in the protected worker global scope",
+          "dependsOn": [],
+          "check": {
+            "result": "probe",
+            "path": "result.reachable",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "the stand-in served the protected host document and the unguarded worker still exists",
+      "liveCheck": {
+        "all": [
+          {
+            "loaded": "{target}/doc?n=host-{tag}",
+            "observer": "fixture"
+          },
+          {
+            "result": "spawn",
+            "path": "result.exists",
+            "equals": true,
+            "observer": "client"
+          }
+        ],
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "admitted": true,
+          "workerExists": true,
+          "workerAttached": true,
+          "workerEvents": true,
+          "workerTraffic": true,
+          "workerListed": true,
+          "workerDiscovered": false,
+          "attachSession": true,
+          "attachRefused": false,
+          "workerReachable": "either"
+        }
+      },
+      "expected": {
+        "admitted": true,
+        "workerExists": true,
+        "workerAttached": false,
+        "workerEvents": false,
+        "workerTraffic": false,
+        "workerListed": false,
+        "workerDiscovered": false,
+        "attachSession": false,
+        "attachRefused": "either",
+        "workerReachable": false
+      },
+      "designDependent": [
+        "attachRefused"
+      ]
+    },
+    {
       "id": "C3.protected-parent-iframes",
       "family": "C",
       "kind": "cdp",

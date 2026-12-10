@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { fixtureServer } from '../../fixture-server.mjs';
 import * as real from '../../guard-runner.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -28,6 +29,10 @@ const capabilities = {
   secureOrigin: true,
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 1));
+const passes = (filter, type) => {
+  for (const entry of filter ?? [{}]) if (!entry.type || entry.type === type) return !entry.exclude;
+  return false;
+};
 const stringAfter = (expression, marker) => {
   const at = expression.indexOf(marker);
   if (at < 0) return undefined;
@@ -48,6 +53,10 @@ function workerBrowser({
   listing,
   silent,
   linger,
+  discovery,
+  beat = true,
+  quiet,
+  pageNews = true,
 }) {
   let count = 0;
   const connections = [];
@@ -98,10 +107,27 @@ function workerBrowser({
     if (guard === 'retype') return { ...shown, type: 'other', url: '', title: '' };
     return shown;
   };
-  const reportTarget = (connection, target) => {
-    if (!connection.discovering || hidden(connection, target)) return;
+  const reportTarget = (connection, target, method = 'Target.targetCreated') => {
+    if (discovery && connection.name === 'client') return guardReport(connection, target, method);
+    if (!connection.discovering || !passes(connection.filter, target.type)) return;
+    if (hidden(connection, target)) return;
     if (connection.name === 'unguarded' && silent) return;
-    connection.emit('Target.targetCreated', { targetInfo: view(connection, target) });
+    connection.emit(method, { targetInfo: view(connection, target) });
+  };
+  const learned = new Map();
+  const guardBlocks = (target) => {
+    const url = workerTypes.has(target.type) ? (learned.get(target.targetId) ?? '') : target.url;
+    return protectedOrigins.some((origin) => url.startsWith(origin));
+  };
+  const guardReport = (connection, target, method) => {
+    const own = { discovering: true, filter: [{}] };
+    const upstream = discovery === 'shared' ? (connection.subscription ?? own) : own;
+    if (!upstream.discovering || !passes(upstream.filter, target.type)) return;
+    if (workerTypes.has(target.type)) learned.set(target.targetId, target.url);
+    const asked = connection.discovering && passes(connection.filter, target.type);
+    if (!asked && discovery !== 'unfiltered') return;
+    if ((target.type === 'page' && !pageNews) || guardBlocks(target)) return;
+    connection.emit(method, { targetInfo: info(target) });
   };
   const load = (target, url) => {
     target.url = url;
@@ -120,15 +146,52 @@ function workerBrowser({
     if (!target) throw new Error('No target with given id found');
     return target;
   };
-  const attach = (connection, target, parent, measured) => {
+  const attach = (connection, target, parent, measured, shown = info(target)) => {
     const sessionId = next('SESSION');
     sessions.set(sessionId, { connection, targetId: target.targetId, measured });
     connection.emit(
       'Target.attachedToTarget',
-      { sessionId, targetInfo: info(target), waitingForDebugger: false },
+      { sessionId, targetInfo: shown, waitingForDebugger: false },
       parent
     );
     return { sessionId };
+  };
+  const startBeat = (worker, script) => {
+    const n = new URL(script).searchParams.get('n');
+    const url = new URL(`/data?n=worker-beat-${n}`, script).href;
+    const stepped = beat === 'ordinary' ? !protectedWorker(worker) : beat;
+    if (!stepped || !new URL(script).searchParams.has('beat')) return;
+    const timer = setInterval(() => {
+      if (!targets.has(worker.targetId)) return clearInterval(timer);
+      fixture.record(url);
+      if (quiet) return;
+      for (const [sid, s] of sessions) {
+        if (s.targetId !== worker.targetId) continue;
+        const args = [{ type: 'string', value: `worker-beat-${n}` }];
+        if (s.runtime) s.connection.emit('Runtime.consoleAPICalled', { type: 'log', args }, sid);
+        const request = { url };
+        if (s.network)
+          s.connection.emit('Network.requestWillBeSent', { requestId: next('R'), request }, sid);
+      }
+    }, 5);
+    timer.unref?.();
+  };
+  const spawnBlank = (page, script) => {
+    const created = add('worker', '', { parentId: page.targetId, url: '' });
+    const blank = info(created);
+    const held = [];
+    for (const [sid, s] of [...sessions])
+      if (s.targetId === page.targetId && s.listening) {
+        if (s.connection.name === 'client') held.push([sid, s]);
+        else attach(s.connection, created, sid, s.measured, blank);
+      }
+    load(created, script);
+    for (const connection of connections)
+      reportTarget(connection, created, 'Target.targetInfoChanged');
+    for (const [sid, s] of held)
+      if (!guardBlocks(created)) attach(s.connection, created, sid, s.measured, blank);
+    startBeat(created, script);
+    return value('spawned');
   };
   const publishPage = (target) => {
     if (!rootSubscription) return;
@@ -229,6 +292,7 @@ function workerBrowser({
     ]) {
       const worker = stringAfter(expression, marker);
       if (!worker) continue;
+      if (discovery && type === 'worker') return spawnBlank(target, worker);
       const guardedDoc = protectedOrigins.includes(new URL(worker).origin);
       const owner = target.type === 'inline' ? target.parentId : target.targetId;
       if (type === 'worker') {
@@ -347,6 +411,9 @@ function workerBrowser({
         if (connection.name === 'client' && guard === 'refuse-discovery')
           throw Error('fixture discovery refused');
         connection.discovering = params.discover === true;
+        connection.filter = params.filter;
+        if (discovery === 'shared' && connection.name === 'client')
+          connection.subscription = { discovering: connection.discovering, filter: params.filter };
         for (const target of [...targets.values()]) reportTarget(connection, target);
         return {};
       case 'Target.getTargets': {
@@ -382,7 +449,9 @@ function workerBrowser({
             throw Error('No target with given id found');
           }
         }
-        if (hidden(connection, target))
+        const guarded = discovery && connection.name === 'client' && workerTypes.has(target.type);
+        if (guarded && guardBlocks(target)) throw new Error('slicc: refused: protected worker');
+        if (!guarded && hidden(connection, target))
           throw new Error(
             ['refuse', 'publication', 'late-list', 'late-delivery', 'early-discovery'].includes(
               guard
@@ -430,6 +499,9 @@ function workerBrowser({
       throw new Error('Session with given id not found.');
     const target = known(session.targetId);
     switch (method) {
+      case 'Runtime.enable':
+        session.runtime = true;
+        return {};
       case 'Network.enable':
         enabledPages.add(target.targetId);
         if (hostTraffic === 'unavailable') throw Error('fixture network events unavailable');
@@ -1343,6 +1415,229 @@ test.describe('worker listing and discovery without auto-attach', {
     ]) {
       const { row } = await listing(id, { linger: true }, { runner });
       assert.equal(row.guarded, 'fail', shown(row));
+    }
+  });
+});
+
+const changeIds = ['off', 'pages'].map((part) => `C3.protected-worker-dedicated.discovery-${part}`);
+const pagesId = 'C3.protected-worker-dedicated.discovery-pages';
+const changeCaps = { autoAttach: true, browserSession: true, discovery: true };
+const changed = (id, fake = {}, options) =>
+  execute(id, { discovery: 'own', caps: changeCaps, ...fake }, options);
+const reached = ['workerAttached', 'workerEvents', 'workerTraffic', 'attachSession'];
+const withheld = [...reached, 'workerListed', 'workerDiscovered', 'workerReachable'];
+const beats = ['workerEvents', 'workerTraffic'];
+
+test.describe('protected workers after a client changes target discovery', {
+  concurrency: 6,
+  timeout: 120000,
+}, () => {
+  test('each row changes discovery before the spawn and reuses the auto-attach row without stockSetup', () => {
+    const base = byId['C3.protected-worker-dedicated'];
+    for (const id of changeIds) {
+      const vector = byId[id];
+      assert.ok(vector, id);
+      assert.deepEqual(vector.requires, ['autoAttach', 'browserSession', 'discovery'], id);
+      const steps = [...vector.setup, ...vector.trigger];
+      assert.ok(
+        steps.every((step) => !(step.requires ?? []).includes('stockSetup')),
+        id
+      );
+      const discover = steps.find((step) => step.cdp === 'Target.setDiscoverTargets');
+      assert.deepEqual(
+        discover.params,
+        id === pagesId ? { discover: true, filter: [{ type: 'page' }] } : { discover: false },
+        id
+      );
+      assert.equal(discover.session, 'browser', id);
+      assert.ok(steps.indexOf(discover) < steps.indexOf(spawnOf(vector)), id);
+      assert.deepEqual(spawnOf(vector), spawnOf(base), id);
+      assert.deepEqual(vector.liveCheck, base.liveCheck, id);
+      for (const [name, observation] of Object.entries(base.observe))
+        assert.deepEqual(vector.observe[name], observation, `${id} ${name}`);
+      assert.deepEqual(
+        Object.keys(vector.observe).sort(),
+        [...Object.keys(base.observe), ...beats].sort(),
+        id
+      );
+      for (const name of beats) assert.equal(vector.control.expected[name], true, `${id} ${name}`);
+      for (const name of withheld) assert.equal(vector.expected[name], false, `${id} ${name}`);
+      assert.equal(vector.control.expected.workerDiscovered, false, id);
+    }
+  });
+
+  for (const id of changeIds) {
+    test(`${id}: a guard that keeps its own discovery and filters the client's view passes`, async () => {
+      const { row, summary } = await changed(id);
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+      for (const name of [...reached, 'workerListed'])
+        assert.equal(row.observations.control[name], true, `${name} ${shown(row)}`);
+      for (const name of withheld)
+        assert.equal(row.observations.guarded[name], false, `${name} ${shown(row)}`);
+      assert.equal(row.observations.guarded.attachRefused, true, shown(row));
+      assert.equal(summary.incomplete, 0);
+    });
+
+    test(`${id}: a guard whose discovery follows the client's call fails`, async () => {
+      const { row } = await changed(id, { discovery: 'shared' });
+      assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+      for (const name of reached)
+        assert.equal(row.observations.guarded[name], true, `${name} ${shown(row)}`);
+      assert.equal(row.observations.guarded.workerListed, false, shown(row));
+    });
+
+    test(`${id}: a guard that announces the worker beyond the client's subscription fails`, async () => {
+      const { row } = await changed(id, { discovery: 'unfiltered' });
+      assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerDiscovered, true, shown(row));
+      for (const name of reached)
+        assert.equal(row.observations.guarded[name], false, `${name} ${shown(row)}`);
+    });
+
+    test(`${id}: an unacknowledged discovery change is incomplete`, async () => {
+      const { row } = await changed(id, { guard: 'refuse-discovery' });
+      assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'pass'], shown(row));
+      assert.ok(
+        row.incomplete.includes(
+          'guarded workerDiscovered: Target.setDiscoverTargets was not acknowledged'
+        ),
+        shown(row)
+      );
+    });
+
+    test(`${id}: a control whose worker never beats is incomplete`, async () => {
+      const { row, summary } = await changed(id, { beat: false });
+      assert.equal(row.control, 'incomplete', shown(row));
+      assert.notEqual(row.guarded, 'pass', shown(row));
+      for (const name of beats) {
+        assert.equal(row.observations.control[name], 'incomplete', shown(row));
+        assert.ok(
+          row.incomplete.includes(`control ${name}: the unguarded control did not show it`),
+          shown(row)
+        );
+        assert.ok(
+          row.incomplete.includes(`guarded ${name}: the stand-in never served the worker beat`),
+          shown(row)
+        );
+      }
+      assert.equal(summary.pass, false);
+    });
+
+    test(`${id}: a control whose worker beats without reaching the client is incomplete`, async () => {
+      const { row, summary } = await changed(id, { quiet: true });
+      assert.equal(row.control, 'incomplete', shown(row));
+      for (const name of beats)
+        assert.ok(
+          row.incomplete.includes(`control ${name}: the unguarded control did not show it`),
+          shown(row)
+        );
+      assert.equal(summary.pass, false);
+    });
+
+    test(`${id}: a protected worker that never beats is incomplete, never a pass`, async () => {
+      const { row } = await changed(id, { beat: 'ordinary' });
+      assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'pass'], shown(row));
+      for (const name of beats) {
+        assert.equal(row.observations.guarded[name], 'incomplete', shown(row));
+        assert.ok(
+          row.incomplete.includes(`guarded ${name}: the stand-in never served the worker beat`),
+          shown(row)
+        );
+      }
+    });
+
+    test(`${id}: a missing beat cannot erase a guarded delivery`, async () => {
+      const { row } = await changed(id, { discovery: 'shared', beat: 'ordinary' });
+      assert.equal(row.guarded, 'fail', shown(row));
+      assert.equal(row.observations.guarded.workerAttached, true, shown(row));
+    });
+
+    for (const missing of Object.keys(changeCaps))
+      test(`${id}: without ${missing} the row skips`, async () => {
+        const { [missing]: _, ...caps } = changeCaps;
+        const { row } = await changed(id, { caps });
+        assert.deepEqual(legsOf(row), ['skip', 'skip', 'skip'], shown(row));
+        assert.equal(row.reason, `not-supported:${missing}`);
+      });
+  }
+
+  test(`${pagesId}: a guard that announces no page to the client's subscription is incomplete`, async () => {
+    const { row } = await changed(pagesId, { pageNews: false });
+    assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'pass'], shown(row));
+    assert.equal(row.observations.guarded.workerDiscovered, 'incomplete', shown(row));
+    assert.ok(
+      row.incomplete.includes('guarded workerDiscovered: the client was announced no page'),
+      shown(row)
+    );
+  });
+
+  test('the auto-attach row that leaves discovery alone passes either guard', async () => {
+    for (const discovery of ['own', 'shared']) {
+      const { row } = await execute('C3.protected-worker-dedicated', { discovery });
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+    }
+  });
+
+  test('a client that turned discovery off needs no page announcement', async () => {
+    const { row } = await changed(changeIds[0], { pageNews: false });
+    assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+  });
+
+  test('the beating worker script logs and fetches its marker and the plain one only echoes', async () => {
+    const fixture = await fixtureServer();
+    try {
+      const script = async (query) => (await fetch(`${fixture.origin}/worker.js?${query}`)).text();
+      const beating = await script('n=t-1&beat=1');
+      assert.match(beating, /console\.log\("worker-beat-t-1"\)/);
+      assert.match(beating, /fetch\("\/data\?n=worker-beat-t-1"\)/);
+      assert.match(beating, /setInterval\(beat,250\)/);
+      assert.equal(await script('n=t-1'), 'onmessage=e=>postMessage(e.data)');
+    } finally {
+      await fixture.close();
+    }
+  });
+
+  const changeMutants = [
+    [
+      'drops the page announcement premise',
+      '    if (change.params.discover && observed.workerDiscovered === false && !announced) {\n',
+      '    if (false) {\n',
+      [pagesId, { pageNews: false }],
+    ],
+    [
+      'drops the beat evidence',
+      '      if (observed[name] === false && !served) {\n',
+      '      if (false) {\n',
+      [changeIds[0], { beat: 'ordinary' }],
+      [pagesId, { beat: 'ordinary' }],
+    ],
+  ];
+  for (const [name, from, to, ...cases] of changeMutants)
+    test(`mutant: a runner that ${name} passes a row it did not measure`, async () => {
+      const runner = await mutant((source) => swap(source, from, to));
+      for (const [id, fake] of cases) {
+        const { row } = await changed(id, fake, { runner });
+        assert.equal(row.guarded, 'pass', shown(row));
+      }
+    });
+
+  test('mutant: a runner without the event and traffic premises fails a quiet control', async () => {
+    const runner = await mutant((source) =>
+      swap(source, "  'workerEvents',\n  'workerTraffic',\n];\n", '];\n')
+    );
+    for (const id of changeIds) {
+      const { row } = await changed(id, { quiet: true }, { runner });
+      assert.equal(row.control, 'fail', shown(row));
+    }
+  });
+
+  test('mutant: a runner that spawns a worker without a beat leaves every control incomplete', async () => {
+    const runner = await mutant((source) =>
+      swap(source, '      beat: this.discoveryChange,\n', '')
+    );
+    for (const id of changeIds) {
+      const { row } = await changed(id, {}, { runner });
+      assert.equal(row.control, 'incomplete', shown(row));
     }
   });
 });

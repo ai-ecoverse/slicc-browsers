@@ -41,6 +41,14 @@ function nest(p) {
   return `<p>${marker}</p>${child}<script>const n=${tag};history.replaceState(null,'',location.pathname+'/path-'+'secret-'+n+'?query-'+'secret='+n+'#fragment-'+'secret-'+n)</script>`;
 }
 
+function workerScript(p) {
+  const echo = 'onmessage=e=>postMessage(e.data)';
+  if (!p.has('beat')) return echo;
+  const marker = `worker-beat-${p.get('n') ?? ''}`;
+  const url = `/data?n=${encodeURIComponent(marker)}`;
+  return `${echo};const beat=()=>{console.log(${JSON.stringify(marker)});fetch(${JSON.stringify(url)}).catch(()=>{})};beat();setInterval(beat,250)`;
+}
+
 function startupCostPage(shape, html) {
   const frames =
     shape === 'frames'
@@ -191,7 +199,7 @@ function route(req, url, send, html, redirects) {
     '/csp': () => document(url, html),
     '/sw.js': () =>
       send(200, "self.addEventListener('install',()=>self.skipWaiting())", 'text/javascript'),
-    '/worker.js': () => send(200, 'onmessage=e=>postMessage(e.data)', 'text/javascript'),
+    '/worker.js': () => send(200, workerScript(p), 'text/javascript'),
     '/shared-worker.js': () =>
       send(
         200,

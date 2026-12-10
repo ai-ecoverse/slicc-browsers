@@ -573,7 +573,8 @@ async function spawnAndFind(
   owners,
   evaluate,
   ownerSession,
-  pin
+  pin,
+  beat
 ) {
   const beforeListed = await outcome(reader.send('Target.getTargets', {}));
   if (!Array.isArray(beforeListed.result?.targetInfos))
@@ -582,6 +583,7 @@ async function spawnAndFind(
   const beforeIds = new Set(beforeInfos.map((info) => info.targetId).filter(Boolean));
   const script = new URL(spec.path, pageUrl);
   script.searchParams.set('n', tag);
+  if (beat) script.searchParams.set('beat', '1');
   const from = reader.events.length;
   const find = async () => {
     const listed = await outcome(reader.send('Target.getTargets', {}));
@@ -621,6 +623,7 @@ export async function prepareWorkerHost({
   ownedContexts,
   contextLifecycle,
   pin = false,
+  beat = false,
   onCreate,
   onHostBlocked,
   beforeNavigate,
@@ -696,7 +699,8 @@ export async function prepareWorkerHost({
           owners,
           evaluate,
           sessions.at(-1) ?? sessionId,
-          pin
+          pin,
+          beat
         );
         witnessed = async () =>
           (!pin || (await current())) && (await find())?.targetId === found.targetId;
@@ -713,6 +717,12 @@ export async function prepareWorkerHost({
           workerUrl: found.url,
           type: spec.type,
           framed: Boolean(hostUrl),
+          ...(beat
+            ? {
+                beatUrl: new URL(`/data?n=${encodeURIComponent(`worker-beat-${tag}`)}`, pageUrl)
+                  .href,
+              }
+            : {}),
           ...(ownsContext ? { browserContextId } : {}),
         };
       },

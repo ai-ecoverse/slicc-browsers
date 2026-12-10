@@ -566,7 +566,8 @@ class LegOwnership {
       if (!this.known.has(node)) this.blocked.add(node);
   }
   tabPage(route, sessionId, info, node) {
-    if (info?.type !== 'page' || !sessionId) return;
+    if (info?.type !== 'page' || !sessionId || (info.subtype && info.subtype !== 'prerender'))
+      return;
     const carrier = tabNode(route, sessionId);
     if (info.subtype) {
       if (!this.tabSubpages.has(carrier)) this.tabSubpages.set(carrier, new Set());

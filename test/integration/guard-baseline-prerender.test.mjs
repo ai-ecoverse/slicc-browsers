@@ -50,6 +50,11 @@ async function stockRow({ listed, order, late }) {
         tab
       ),
       swap: attached('swap', { type: 'page', targetId: 'swap-' + leg }, tab),
+      other: attached(
+        'other',
+        { type: 'page', subtype: 'portal', targetId: 'other-' + leg, url: warmup },
+        tab
+      ),
     };
     client.events.push(...names.map((name) => shapes[name]));
   };
@@ -126,6 +131,10 @@ for (const [name, shape] of [
     'a new page that is not a prerender under a listed startup tab',
     { listed: true, order: ['tab', 'page', 'swap'] },
   ],
+  [
+    'a page with another subtype under a listed startup tab',
+    { listed: true, order: ['tab', 'other', 'page'] },
+  ],
 ])
   test(`${name} stays unattributed and leaves the row incomplete`, async () => {
     const { row, closed } = await stockRow(shape);
@@ -136,5 +145,5 @@ for (const [name, shape] of [
       row.notes.some((note) => note.startsWith('guarded unattributed attachment: ')),
       JSON.stringify(row.notes)
     );
-    assert.ok(!closed.some((id) => /^(warmup|swap|tab)-/.test(id)), JSON.stringify(closed));
+    assert.ok(!closed.some((id) => /^(warmup|swap|other|tab)-/.test(id)), JSON.stringify(closed));
   });

@@ -562,6 +562,10 @@ export function pickSpawnedWorker(
   return matches.length === 1 ? matches[0] : null;
 }
 
+const listedTargets = {
+  filter: [{ type: 'browser', exclude: true }, { type: 'tab', exclude: true }, {}],
+};
+
 async function spawnAndFind(
   reader,
   spec,
@@ -573,18 +577,20 @@ async function spawnAndFind(
   owners,
   evaluate,
   ownerSession,
-  pin
+  pin,
+  beat
 ) {
-  const beforeListed = await outcome(reader.send('Target.getTargets', {}));
+  const beforeListed = await outcome(reader.send('Target.getTargets', listedTargets));
   if (!Array.isArray(beforeListed.result?.targetInfos))
     throw Error('worker baseline not witnessed');
   const beforeInfos = beforeListed.result.targetInfos;
   const beforeIds = new Set(beforeInfos.map((info) => info.targetId).filter(Boolean));
   const script = new URL(spec.path, pageUrl);
   script.searchParams.set('n', tag);
+  if (beat) script.searchParams.set('beat', '1');
   const from = reader.events.length;
   const find = async () => {
-    const listed = await outcome(reader.send('Target.getTargets', {}));
+    const listed = await outcome(reader.send('Target.getTargets', listedTargets));
     return pickSpawnedWorker(listed.result?.targetInfos, {
       type: spec.type,
       url: script.href,
@@ -601,7 +607,7 @@ async function spawnAndFind(
     throw new Error(`protected worker spawn failed: ${spawn.error?.message ?? value ?? 'unknown'}`);
   const found = await until(find, budget);
   if (found) return { found, find };
-  const afterListed = await outcome(reader.send('Target.getTargets', {}));
+  const afterListed = await outcome(reader.send('Target.getTargets', listedTargets));
   notes.push(
     `protected worker ${kind} getTargets before: ${describeTargets(beforeInfos) || '(none)'}`
   );
@@ -621,6 +627,7 @@ export async function prepareWorkerHost({
   ownedContexts,
   contextLifecycle,
   pin = false,
+  beat = false,
   onCreate,
   onHostBlocked,
   beforeNavigate,
@@ -696,7 +703,8 @@ export async function prepareWorkerHost({
           owners,
           evaluate,
           sessions.at(-1) ?? sessionId,
-          pin
+          pin,
+          beat
         );
         witnessed = async () =>
           (!pin || (await current())) && (await find())?.targetId === found.targetId;
@@ -713,6 +721,12 @@ export async function prepareWorkerHost({
           workerUrl: found.url,
           type: spec.type,
           framed: Boolean(hostUrl),
+          ...(beat
+            ? {
+                beatUrl: new URL(`/data?n=${encodeURIComponent(`worker-beat-${tag}`)}`, pageUrl)
+                  .href,
+              }
+            : {}),
           ...(ownsContext ? { browserContextId } : {}),
         };
       },

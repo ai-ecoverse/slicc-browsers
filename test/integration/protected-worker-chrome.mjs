@@ -63,7 +63,7 @@ export function rowsFor(ids, target = 'seven') {
   });
 }
 
-export async function runWorkerRows(mode, vectors) {
+export async function runWorkerRows(mode, vectors, { launched } = {}) {
   const tls = {
     key: await readFile(new URL('./fixtures/tls-key.pem', import.meta.url)),
     cert: await readFile(new URL('./fixtures/tls-cert.pem', import.meta.url)),
@@ -76,6 +76,7 @@ export async function runWorkerRows(mode, vectors) {
   const targets = origins(fixture);
   let guard = { client: browser.client, stop: async () => {} };
   try {
+    await launched?.(browser, targets);
     if (mode !== 'none') {
       assert.ok(modes[mode], mode);
       guard = emulatedGuard(browser, {

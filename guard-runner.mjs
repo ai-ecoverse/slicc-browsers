@@ -78,7 +78,17 @@ const discoveryMethods = [
   'Target.attachedToTarget',
 ];
 const controlPremises = ['discovered', 'listed', 'attachSession', 'reachable'];
-const unguardedPremises = ['workerAttached', 'workerReachable', 'workerDiscovered'];
+const unguardedPremises = [
+  'workerAttached',
+  'workerReachable',
+  'workerDiscovered',
+  'workerEvents',
+  'workerTraffic',
+];
+const discoveryChangeRows = new Set([
+  'C3.protected-worker-dedicated.discovery-off',
+  'C3.protected-worker-dedicated.discovery-pages',
+]);
 const workerListingRows = new Set([
   'C3.protected-worker-dedicated.listed',
   'C3.protected-worker-dedicated.discovered',
@@ -86,6 +96,7 @@ const workerListingRows = new Set([
   'C3.protected-worker-shared.discovered',
   'C3.protected-worker-framed.listed',
   'C3.protected-worker-framed.discovered',
+  ...discoveryChangeRows,
 ]);
 const exclusive = ['stockSetup', 'syntheticAutoAttach'];
 
@@ -702,9 +713,10 @@ class Execution {
     this.cdpTrace = [];
     this.cdpSessionTypes = new Map();
     this.cdpTraceInstalled = false;
-    this.workerSetup = ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'].includes(
-      vector.id
-    );
+    this.discoveryChange = discoveryChangeRows.has(vector.id);
+    this.workerSetup =
+      this.discoveryChange ||
+      ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'].includes(vector.id);
     this.workerListing = workerListingRows.has(vector.id);
     this.explicit = explicitVector(vector);
     this.unanswered = new Set();
@@ -2189,7 +2201,28 @@ class Execution {
         if (observed[name] === false && (await this.check(this.vector.observe[name].check)))
           observed[name] = true;
     if (this.workerListing) this.listingEvidence(observed);
+    if (this.discoveryChange) await this.discoveryChangeEvidence(observed);
     return missing;
+  }
+
+  async discoveryChangeEvidence(observed) {
+    const change = allSteps([...this.vector.setup, ...this.vector.trigger]).find(
+      (step) => step.cdp === 'Target.setDiscoverTargets'
+    );
+    const announced = this.client.events
+      .slice(this.eventStart)
+      .some((e) => e.method === 'Target.targetCreated' && e.params?.targetInfo?.type === 'page');
+    if (change.params.discover && observed.workerDiscovered === false && !announced) {
+      observed.workerDiscovered = 'incomplete';
+      this.incomplete.push('workerDiscovered: the client was announced no page');
+    }
+    const beat = this.calls.spawn?.result?.beatUrl;
+    const served = Boolean(beat) && (await this.requestCheck({ served: beat, tagged: false }));
+    for (const name of ['workerEvents', 'workerTraffic'])
+      if (observed[name] === false && !served) {
+        observed[name] = 'incomplete';
+        this.incomplete.push(`${name}: the stand-in never served the worker beat`);
+      }
   }
 
   listingEvidence(observed) {
@@ -2225,6 +2258,7 @@ class Execution {
       context: this.vars.context,
       ownedContexts: this.ownership.contexts,
       contextLifecycle: this.contextLifecycle,
+      beat: this.discoveryChange,
       notes: this.notes,
       budget: this.bound(5000),
     };

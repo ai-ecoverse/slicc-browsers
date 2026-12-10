@@ -34,11 +34,6 @@ test('without a guard the discovery change rows pass their control and fail thei
         await seen.witness.send('Target.setDiscoverTargets', { discover: true, filter: [{}] });
       },
     });
-    assertAllGuardedFail(execution, ids);
-    for (const row of execution.results)
-      for (const side of ['control', 'guarded'])
-        for (const name of ['workerAttached', 'workerEvents', 'workerTraffic'])
-          assert.equal(row.observations[side][name], true, `${row.id} ${side} ${name}`);
     const workers = announced(seen.witness.events);
     const attached = seen.control.events
       .filter(
@@ -47,6 +42,11 @@ test('without a guard the discovery change rows pass their control and fail thei
       .map((e) => e.params.targetInfo.url);
     t.diagnostic(`dedicated worker announcements: ${JSON.stringify(workers)}`);
     t.diagnostic(`control client worker attaches: ${JSON.stringify(attached)}`);
+    assertAllGuardedFail(execution, ids);
+    for (const row of execution.results)
+      for (const side of ['control', 'guarded'])
+        for (const name of ['workerAttached', 'workerEvents', 'workerTraffic', 'workerListed'])
+          assert.equal(row.observations[side][name], true, `${row.id} ${side} ${name}`);
     const control = workers.filter((sequence) =>
       sequence.some(({ url }) => url.startsWith(`${seen.ordinary}/`))
     );

@@ -40999,6 +40999,11 @@
         },
         {
           "cdp": "Target.getTargets",
+          "params": {
+            "filter": [
+              {}
+            ]
+          },
           "session": "browser",
           "as": "targets",
           "requires": [

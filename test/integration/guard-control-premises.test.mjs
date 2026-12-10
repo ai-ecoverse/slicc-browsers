@@ -423,8 +423,11 @@ function workerBrowser({
           for (const target of [...targets.values()])
             if (protectedWorker(target) && (target.listings = (target.listings ?? 0) + 1) > 2)
               targets.delete(target.targetId);
+        const filter = params.filter ?? (connection.discovering ? connection.filter : undefined);
         const listed = [...targets.values()]
-          .filter((target) => !hidden(connection, target))
+          .filter(
+            (target) => !hidden(connection, target) && (!filter || passes(filter, target.type))
+          )
           .map((target) => view(connection, target));
         if (explicitWorker && connection.name === 'client' && ++lateReads >= 2) {
           if (guard === 'late-list') listed.push(info(explicitWorker));
@@ -1451,6 +1454,8 @@ test.describe('protected workers after a client changes target discovery', {
       );
       assert.equal(discover.session, 'browser', id);
       assert.ok(steps.indexOf(discover) < steps.indexOf(spawnOf(vector)), id);
+      const listing = steps.find((step) => step.cdp === 'Target.getTargets');
+      assert.deepEqual(listing.params, id === pagesId ? { filter: [{}] } : undefined, id);
       assert.deepEqual(spawnOf(vector), spawnOf(base), id);
       assert.deepEqual(vector.liveCheck, base.liveCheck, id);
       for (const [name, observation] of Object.entries(base.observe))

@@ -589,3 +589,56 @@ test('a vector skip reason survives run() into a passing summary, and a bare one
   assert.equal(forged.pass, false);
   assert.equal(forged.forged.length, bare.length);
 });
+
+test('a superseded skip is valid only on a row that lists a declared capability in unless', async () => {
+  const cap = 'touchedTabsStayOrdinary';
+  const byId = (id) => full.vectors.find((v) => v.id === id);
+  const main = byId('E7.binding-main');
+  const touched = byId('E7.touched-tab.navigation');
+  const one = { ...full, vectors: [main, touched], variants: { prompt: 0 } };
+  const client = { transport: 'cdp', events: [], messages: [], send: async () => ({}) };
+  const execution = await run(
+    { ...one, vectors: [main] },
+    { client, capabilities: ['stockSetup', cap], targets, fixture: { log: async () => [] } }
+  );
+  assert.equal(execution.results[0].reason, `superseded:${cap}`);
+  const results = [main, touched].flatMap((v) =>
+    v.targets.map((target) => ({
+      id: v.id,
+      target,
+      variant: 'prompt',
+      transport: 'cdp',
+      control: 'skip',
+      guarded: 'skip',
+      live: 'skip',
+      reason: `superseded:${cap}`,
+    }))
+  );
+  const why = (caps) =>
+    driverSummary({
+      guard: 'reference',
+      sha: 'test',
+      set: one,
+      capabilities: caps,
+      results,
+    }).forged.map((f) => [f.id, f.why]);
+  const refused = `skip with superseded:${cap} on a row the run's declared capabilities do not supersede`;
+  assert.deepEqual(why(['stockSetup', 'forwardAudit', cap]), [
+    ['E7.touched-tab.navigation', refused],
+    ['E7.touched-tab.navigation', refused],
+  ]);
+  assert.deepEqual(
+    why(['stockSetup', 'forwardAudit']),
+    results.map((r) => [r.id, refused])
+  );
+  const row = { id: main.id, target: 'ordinary', variant: 'prompt', transport: 'cdp' };
+  assert.equal(
+    result(main, { ...row, capabilities: ['stockSetup', cap] }).reason,
+    `superseded:${cap}`
+  );
+  assert.equal(result(main, { ...row, capabilities: [cap] }).reason, 'not-supported:stockSetup');
+  assert.equal(
+    result(main, { ...row, capabilities: { stockSetup: true, [cap]: true } }).reason,
+    undefined
+  );
+});

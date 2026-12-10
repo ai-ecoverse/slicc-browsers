@@ -802,7 +802,9 @@ for (const v of guard.vectors ?? []) {
           'breakpoints',
         ].includes(st.clientTools)
           ? 'coverage'
-          : 'clientStartupScripts'
+          : st.clientTools.startsWith('touched-')
+            ? 'touchedTabsStayOrdinary'
+            : 'clientStartupScripts'
       );
       if (st.clientTools === 'binding-expose') needs.add('stockPuppeteer');
       if (['unreleased', 'forged', 'unlock'].includes(st.clientTools))
@@ -836,6 +838,8 @@ for (const v of guard.vectors ?? []) {
     for (const c of st.requires ?? []) needs.add(c);
   }
   const requires = new Set(v.requires ?? []);
+  for (const c of v.unless ?? [])
+    if (requires.has(c)) gv(`${v.id} both requires ${c} and is superseded by it`);
   const recovery = 'C8.sealed-recovery.';
   if (
     v.id.startsWith(recovery) &&

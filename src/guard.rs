@@ -47,6 +47,7 @@ pub const CAP_SECURE_ORIGIN: &str = "secureOrigin";
 pub const CAP_FORWARD_AUDIT: &str = "forwardAudit";
 pub const CAP_FRAME_OWNERSHIP_PROBE: &str = "frameOwnershipProbe";
 pub const CAP_CLIENT_STARTUP_SCRIPTS: &str = "clientStartupScripts";
+pub const CAP_TOUCHED_TABS_STAY_ORDINARY: &str = "touchedTabsStayOrdinary";
 pub const CAP_STARTUP_DOCUMENT_HOLD: &str = "startupDocumentHold";
 pub const CAP_COVERAGE: &str = "coverage";
 pub const CAP_STOCK_SETUP: &str = "stockSetup";
@@ -118,6 +119,8 @@ pub struct Vector {
     pub targets: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unless: Vec<String>,
     #[serde(
         default,
         rename = "blockedMarkers",

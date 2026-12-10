@@ -22,6 +22,7 @@ const hosted = whole(
   'validate',
   'guard-mixed-page',
   'guard-binding-capabilities',
+  'guard-touched-tab',
   'guard-snapshot-settle',
   'guard-recovery-subscription',
   'guard-cookie-plant-jar-audit',

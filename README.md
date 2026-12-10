@@ -171,7 +171,7 @@ Sign-in hosts are ordinary. `credentialOrigins.origins` is empty for compatibili
 
 ## Guard vectors
 
-A guard sits between a CDP client and the browser and keeps the client away from protected origins. `guard-vectors.json` holds the attacks every guard must pass.
+A guard sits between a CDP client and the browser and keeps the client away from protected origins.
 
 Each vector runs twice. The **control** runs against an ordinary origin and must work. The **guarded** leg runs through the guard against a protected target and must be refused or have no effect. A **liveness** check outside the guard proves the target was really there. All three must pass.
 
@@ -185,7 +185,7 @@ For stock Playwright, Puppeteer and raw CDP clients, a guard that declares `stoc
 - `Page.createIsolatedWorld` on a frame the guard already classifies as ordinary: strip `grantUniveralAccess` and `contentSecurityPolicy`, return no `executionContextId` for any other frame; `Runtime.addBinding` scoped to such a world by a non-empty `executionContextName` or its `executionContextId`, with `Runtime.bindingCalled` only from those worlds;
 - `Target.setAutoAttach`: either narrow the filter to tab targets or hide per target; no protected-origin page, iframe or worker may reach the client; ordinary-origin children of a protected parent do reach it. A reported inherited origin is the frame’s own; pages under the tab are held like pages (same URL redaction in `targetInfo`); a transport that synthesizes it declares `syntheticAutoAttach`.
 
-Clear admitted overrides and no-code scripts before protected navigation, or refuse it. With `clientStartupScripts` or `coverage`, guards release code and disclose scripts and styles only for verified ordinary, unlocked documents.
+Clear admitted overrides and no-code scripts before protected navigation, or refuse it. With `clientStartupScripts`, `touchedTabsStayOrdinary` or `coverage`, guards release code and disclose scripts and styles only for verified ordinary, unlocked documents.
 
 ### Running them
 
@@ -212,7 +212,7 @@ Supply a guarded client (`send`, `waitEvent`, `events`) and a raw observer on th
 
 Identify pooled browsers by `browserInstance(row)` or raw WebSocket URL. Contexts require corroborated creation and owner cleanup. For post-exit measurement, a factory may grant `disposableBrowser: {instance, retire}` only for a fresh browser exclusive to one leg, never a user or shared browser. Match `instance` to `browserInstance(row)`; `await retire()` must confirm destruction, not socket closure. The factory cleans up failed handovers. Unsafe cleanup leaves the leg incomplete.
 
-Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`.
+Map seven, vault, ordinary and cross-site `{cross}` hosts to the fixture with `--host-resolver-rules`; never use the real seven. Undeclared capabilities skip a row or witness as `not-supported:<capability>`; a declared one a row lists in `unless` skips it as `superseded:<capability>`.
 
 | capability | means the transport can |
 | --- | --- |
@@ -254,7 +254,7 @@ GUARD-PASS my-guard@1a2b3c4 (vectors @ai-ecoverse/slicc-browsers@1.18.5)
 
 Every row must pass or have a valid skip. Missing rows fail; impossible skip reasons are forged. The summary counts skipped and incomplete rows.
 
-To find out what a vector checks, read it in `guard-vectors.json`: each one lists its steps, each observation's `means`, its `live` condition and its expected outcome. [`schema/guard-vectors.schema.json`](schema/guard-vectors.schema.json) defines the format.
+Each vector in `guard-vectors.json` lists its steps, each observation's `means`, its `live` condition and its expected outcome. [`schema/guard-vectors.schema.json`](schema/guard-vectors.schema.json) defines the format.
 
 ## Development
 

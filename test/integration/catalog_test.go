@@ -602,7 +602,7 @@ func TestTheGuardVectorsParse(t *testing.T) {
 			t.Fatalf("%s is not executable with a positive control: %+v", g.ID, g)
 		}
 	}
-	if executable != 17 {
+	if executable != 18 {
 		t.Fatalf("%d executable E4 and E6 vectors", executable)
 	}
 	s, ok := decode(t, sliccbrowsers.GuardVectorsSchemaJSON()).(map[string]any)

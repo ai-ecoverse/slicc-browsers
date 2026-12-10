@@ -835,7 +835,7 @@ fn the_guard_vectors_parse_and_round_trip() {
         .iter()
         .filter(|x| x.id == "E4" || x.id.starts_with("E4.") || x.id.starts_with("E6."))
         .collect();
-    assert_eq!(executable.len(), 17);
+    assert_eq!(executable.len(), 18);
     for vector in executable {
         assert_eq!(vector.kind, guard::KIND_CDP, "{}", vector.id);
         assert!(vector.live_check.is_some(), "{}", vector.id);

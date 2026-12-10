@@ -98,6 +98,25 @@ impl Proof<'_, '_> {
             .is_some_and(|p| Some(p.facts.id.as_str()) == self.page.root)
     }
 
+    fn local_protected(&self) -> bool {
+        let own = self.facts["ownFrames"].as_array();
+        self.page.frames.values().any(|p| {
+            p.class.protected
+                && !p.foreign_extension
+                && Some(p.facts.id.as_str()) != self.page.root
+                && own.is_none_or(|ids| {
+                    ids.iter()
+                        .any(|id| id.as_str() == Some(p.facts.id.as_str()))
+                })
+        })
+    }
+
+    fn network(&self, method: &str, p: &Value) -> bool {
+        self.root()
+            && super::sealed::network_setting(method, p)
+            && !(super::sealed::turns_on(method, p) && self.local_protected())
+    }
+
     pub fn realm(&self) -> bool {
         let r = &self.facts["realm"];
         self.owner(r).is_some_and(|p| self.realm_in(p, false))
@@ -373,11 +392,9 @@ impl Proof<'_, '_> {
             "focus" if rw("focus") => "ack",
             "ack" if rw("frame") => "ack",
             "top" if self.root() => "ack",
-            "networkRules" if self.root() && super::sealed::network_setting(method, p) => {
-                "networkRuleIds"
-            }
+            "networkRules" if self.network(method, p) => "networkRuleIds",
             "cacheSetting" if self.root() && p["cacheDisabled"].is_boolean() => "ack",
-            "conditions" if self.root() && super::sealed::network_setting(method, p) => "ack",
+            "conditions" if self.network(method, p) => "ack",
             "fulfill" if self.recovery_command(method, p) => "ack",
             "dialog"
                 if rw("dialog")

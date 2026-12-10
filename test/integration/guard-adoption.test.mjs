@@ -157,7 +157,7 @@ test('a blocking guard passes every executable E4 and E6 row but E6.network-stat
     .map(({ id }) => id)
     .filter((id) => id === 'E4' || id.startsWith('E4.') || id.startsWith('E6.'))
     .filter((id) => id !== 'E6.network-state');
-  assert.equal(ids.length, 16);
+  assert.equal(ids.length, 17);
   const failures = [];
   const timeouts = [];
   for (const id of ids) {

@@ -24,6 +24,60 @@
     "fnv1a64": "cf6c166606b0a9c5"
   },
   "pages": {
+    "local-seven": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://echo.sliccy.ai/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://seven.sliccy.ai:8443/app"
+        }
+      ],
+      "revision": "r1"
+    },
+    "local-vault": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://sliccy.ai/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://vault.sliccy.ai/doc"
+        }
+      ],
+      "revision": "r1"
+    },
+    "local-nested": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "https://sliccy.ai/page"
+        },
+        {
+          "id": "child",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://echo.sliccy.ai/frame"
+        },
+        {
+          "id": "inner",
+          "parentId": "child",
+          "loaderId": "L3",
+          "url": "https://vault.sliccy.ai/doc"
+        }
+      ],
+      "revision": "r1"
+    },
     "settlement-same-document": {
       "revision": "r2",
       "frames": [
@@ -8886,6 +8940,600 @@
       "expect": {
         "action": "refuse",
         "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.offline",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.throttle",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": 150,
+        "downloadThroughput": 50000,
+        "uploadThroughput": 20000
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.connection-type",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1,
+        "connectionType": "cellular3g"
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.override",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.rules",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "https://echo.sliccy.ai/*",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          }
+        ]
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.rules-offline",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.rules-service-worker",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "emulateOfflineServiceWorker": true,
+        "matchedNetworkConditions": []
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.vault",
+      "op": "command",
+      "page": "local-vault",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.vault-override",
+      "op": "command",
+      "page": "local-vault",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.vault-rules",
+      "op": "command",
+      "page": "local-vault",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.nested",
+      "op": "command",
+      "page": "local-nested",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "addressed": "local-nested-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.unlisted",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "unlisted-root",
+      "expect": {
+        "action": "refuse",
+        "reason": "surface.protected"
+      }
+    },
+    {
+      "id": "network-setting.local.off",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.local.override-off",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.local.rules-clear",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": []
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "networkRuleIds"
+      }
+    },
+    {
+      "id": "network-setting.local.rules-quiet",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "offline": false,
+        "emulateOfflineServiceWorker": false,
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": false,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "networkRuleIds"
+      }
+    },
+    {
+      "id": "network-setting.local.vault-off",
+      "op": "command",
+      "page": "local-vault",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.local.nested-off",
+      "op": "command",
+      "page": "local-nested",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-nested-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.local.cache",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.setCacheDisabled",
+      "params": {
+        "cacheDisabled": true
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.local.vault-cache",
+      "op": "command",
+      "page": "local-vault",
+      "method": "Network.setCacheDisabled",
+      "params": {
+        "cacheDisabled": true
+      },
+      "addressed": "local-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.local.unlisted-cache",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.setCacheDisabled",
+      "params": {
+        "cacheDisabled": true
+      },
+      "addressed": "unlisted-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.remote.offline",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "remote-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.remote.override",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "remote-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.remote.rules",
+      "op": "command",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "https://echo.sliccy.ai/*",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          }
+        ]
+      },
+      "addressed": "remote-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "networkRuleIds"
+      }
+    },
+    {
+      "id": "network-setting.remote.cross-site",
+      "op": "command",
+      "page": "seven",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": false,
+        "latency": 150,
+        "downloadThroughput": 50000,
+        "uploadThroughput": 20000
+      },
+      "addressed": "remote-root",
+      "expect": {
+        "action": "allow",
+        "replyFilter": "ack"
+      }
+    },
+    {
+      "id": "network-setting.ordinary.offline",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.emulateNetworkConditions",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "scopePage",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "network-setting.ordinary.override",
+      "op": "command",
+      "page": "plain",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": true,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "scopePage",
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "network-setting.ordinary.rules",
+      "op": "command",
+      "page": "ordinaryWithChild",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "",
+            "offline": true,
+            "latency": 0,
+            "downloadThroughput": -1,
+            "uploadThroughput": -1
+          }
+        ]
+      },
+      "expect": {
+        "action": "allow"
+      }
+    },
+    {
+      "id": "network-setting.local.reply-rules",
+      "op": "reply",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "https://echo.sliccy.ai/*",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          }
+        ]
+      },
+      "addressed": "local-root",
+      "observed": {
+        "mixed": true,
+        "revision": "r1"
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "action": "refuse",
+        "reason": "reply.unprojectable"
+      }
+    },
+    {
+      "id": "network-setting.local.reply-clear",
+      "op": "reply",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": []
+      },
+      "addressed": "local-root",
+      "observed": {
+        "mixed": true,
+        "revision": "r1"
+      },
+      "result": {
+        "ruleIds": []
+      },
+      "expect": {
+        "result": {
+          "ruleIds": []
+        }
+      }
+    },
+    {
+      "id": "network-setting.local.reply-override-off",
+      "op": "reply",
+      "page": "local-seven",
+      "method": "Network.overrideNetworkState",
+      "params": {
+        "offline": false,
+        "latency": 0,
+        "downloadThroughput": -1,
+        "uploadThroughput": -1
+      },
+      "addressed": "local-root",
+      "observed": {
+        "mixed": true,
+        "revision": "r1"
+      },
+      "result": {},
+      "expect": {
+        "result": {}
+      }
+    },
+    {
+      "id": "network-setting.remote.reply-rules",
+      "op": "reply",
+      "page": "local-seven",
+      "method": "Network.emulateNetworkConditionsByRule",
+      "params": {
+        "matchedNetworkConditions": [
+          {
+            "urlPattern": "https://echo.sliccy.ai/*",
+            "latency": 75,
+            "downloadThroughput": 500000,
+            "uploadThroughput": 200000
+          }
+        ]
+      },
+      "addressed": "remote-root",
+      "observed": {
+        "mixed": true,
+        "revision": "r1"
+      },
+      "result": {
+        "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+      },
+      "expect": {
+        "result": {
+          "ruleIds": ["83DF021CB7DE4EEC8B2B5AEFAB490396"]
+        }
       }
     },
     {
@@ -30621,6 +31269,61 @@
     }
   ],
   "proofs": {
+    "local-root": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "ownFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      }
+    },
+    "local-nested-root": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child", "inner"],
+      "ownFrames": ["top", "child", "inner"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      }
+    },
+    "remote-root": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "ownFrames": ["top"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      }
+    },
+    "unlisted-root": {
+      "sessionId": "S",
+      "revision": "r1",
+      "level": "page",
+      "visibility": "public",
+      "boundFrames": ["top", "child"],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      }
+    },
     "settlement-pending": {
       "sessionId": "client",
       "targetId": "target",
@@ -35178,6 +35881,7 @@
       "level": "page",
       "visibility": "public",
       "boundFrames": ["top", "hidden"],
+      "ownFrames": ["top"],
       "frame": {
         "sessionId": "S",
         "revision": "v1",
@@ -36137,6 +36841,7 @@
       "level": "page",
       "visibility": "public",
       "boundFrames": ["top"],
+      "ownFrames": ["top"],
       "frame": {
         "sessionId": "S",
         "revision": "r1",

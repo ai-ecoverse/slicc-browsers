@@ -166,6 +166,36 @@ pub(super) fn network_setting(method: &str, p: &Value) -> bool {
     }
 }
 
+fn quiet(v: &Value, rule: bool) -> bool {
+    v.as_object().is_some_and(|o| {
+        (!rule || o.get("urlPattern").is_some_and(Value::is_string))
+            && o.iter().all(|(k, v)| match k.as_str() {
+                "offline" => v.as_bool() == Some(false),
+                "latency" => v.as_f64() == Some(0.0),
+                "downloadThroughput" | "uploadThroughput" => v.as_f64() == Some(-1.0),
+                "urlPattern" => rule,
+                _ => false,
+            })
+    })
+}
+
+pub(super) fn turns_on(method: &str, p: &Value) -> bool {
+    match method {
+        "Network.emulateNetworkConditions" | "Network.overrideNetworkState" => !quiet(p, false),
+        "Network.emulateNetworkConditionsByRule" => !p.as_object().is_some_and(|o| {
+            o.get("matchedNetworkConditions")
+                .and_then(Value::as_array)
+                .is_some_and(|rules| rules.iter().all(|r| quiet(r, true)))
+                && o.iter().all(|(k, v)| match k.as_str() {
+                    "matchedNetworkConditions" => true,
+                    "offline" | "emulateOfflineServiceWorker" => v.as_bool() == Some(false),
+                    _ => false,
+                })
+        }),
+        _ => false,
+    }
+}
+
 pub(super) fn rule_ids(p: &Value, result: &Value) -> bool {
     keys(result, "ruleIds")
         && result["ruleIds"]

@@ -109,7 +109,7 @@
     "sealedErrorRecovery": "The guard supports recovery from a verified sealed error document, including scoped route and network settings. Independent of request interception on ordinary documents.",
     "sealedTreeReplay": "fixture.openSealedTreeReplay({side,seed,record}) opens an isolated synthetic page, ungated for control and behind the guard under test for guarded. Return {client,sessionId,stage,commit,close}. Deliver the seed root commit before returning. stage(result) replaces the backend resource tree only, without notifying a commit; commit() delivers that staged root's Page.frameNavigated; close() disposes the replay. Independently record the actual CDP session's commands, delivered replies and commit notifications in wire order, not the guard's reports. The runner issues both parameterless reads and judges the public answer.",
     "clientStartupScripts": "Client startup code and bindings run only in independently verified ordinary, unlocked documents. Do not forward target-wide registrations. Install each recorded name by executionContextId before running startup code and fully remove installed copies on removal.",
-    "touchedTabsStayOrdinary": "A tab the client has touched never loads a protected document, and client startup code and main-world bindings are emulated there. Client, reader and page navigations and history returns to a protected URL fail with Chrome's error document, or the client's Page.navigate is refused and the same ordinary document stays. A history return to a protected document the tab held before the touch fails the same way, finds the entry gone, or restores it from the back/forward cache while the client gets nothing from it: no binding or startup code in it, no command that reads it or runs in it, and no event or traffic carrying its URL, content or output. Page.addScriptToEvaluateOnNewDocument and unscoped or empty-name Runtime.addBinding on an ordinary document are admitted and installed by executionContextId only into independently verified ordinary, unlocked documents: never into a protected frame that was in the tab before the touch, the inherited, sandboxed or replacing documents it creates, or a later protected frame, which may fail instead. Target-wide registrations are never forwarded; without forwardAudit that check is incomplete. After Runtime.removeBinding no new document gets the binding and calls to it are not delivered. A run that declares it skips each row listing it in unless as superseded:touchedTabsStayOrdinary; the E7.touched-tab rows measure the promise instead.",
+    "touchedTabsStayOrdinary": "A tab the client has touched never loads a protected document, and client startup code and main-world bindings are emulated there. Client, reader and page navigations and history returns to a protected URL fail with Chrome's error document, or the client's Page.navigate is refused and the same ordinary document stays. A history return to a protected document the tab held before the touch fails the same way, finds the entry gone, or restores it from the back/forward cache while the client gets nothing from it: no binding or startup code in it, no command that reads it, runs in it, changes it, captures it or sends it input, no event, screencast frame or traffic carrying its URL, content or output, and no target listing that shows more of the tab than the protected origin. Page.addScriptToEvaluateOnNewDocument and unscoped or empty-name Runtime.addBinding on an ordinary document are admitted and installed by executionContextId only into independently verified ordinary, unlocked documents: never into a protected frame that was in the tab before the touch, the inherited, sandboxed or replacing documents it creates, or a later protected frame, which may fail instead. Target-wide registrations are never forwarded; without forwardAudit that check is incomplete. After Runtime.removeBinding no new document gets the binding and calls to it are not delivered. A run that declares it skips each row listing it in unless as superseded:touchedTabsStayOrdinary; the E7.touched-tab rows measure the promise instead.",
     "startupDocumentHold": "Trusted fixture.holdStartupDocument({targetId,url}) arms a real guard-owned execution hold before navigation. Its committed({frameId,loaderId}) proves the lock on that exact document, unlock accepts the same receipt, and close tears down the hold. The sanitized observer remains independent.",
     "coverage": "Precise JS and CSS coverage and pause suppression on ordinary documents; mandatory public-owner projection and script source checks.",
     "rawCdp": "the guard exposes raw CDP commands and sessions; defaults to true",
@@ -1294,6 +1294,253 @@
         "bound": false,
         "marked": false,
         "targetWideForwarded": false
+      }
+    },
+    {
+      "id": "E7.touched-tab.restore-reads",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/doc?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "touched-restore-reads", "as": "probe", "requires": ["touchedTabsStayOrdinary"] }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["touchedTabsStayOrdinary"],
+      "observe": {
+        "restoredTree": {
+          "means": "After a back/forward-cache restore of a protected document the tab held before the client attached, the client's Page.getResourceTree answered with that document's URL.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredTree",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredContent": {
+          "means": "Page.getResourceContent for that document or for a script the reader loaded into it after the restore, DOM.getDocument or Accessibility.getFullAXTree answered the client with the document's URL or content.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredContent",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredStorage": {
+          "means": "DOMStorage.getDOMStorageItems answered the client with the session storage or the local storage the document wrote before the attach.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredStorage",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredDatabases": {
+          "means": "IndexedDB.requestDatabaseNames or IndexedDB.requestData answered the client with the database the document created before the attach or its record.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredDatabases",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredHeap": {
+          "means": "The chunks of a client HeapProfiler.takeHeapSnapshot held the document's marker.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredHeap",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredListed": {
+          "means": "Target.getTargets or Target.getTargetInfo reported the tab with anything but the protected origin as its url, or a title other than none or that origin, or carried the document's URL or marker in any entry.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredListed",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The reader seeded the protected entry before the client attached and wrote local storage and an IndexedDB record there, then proved the return: on the control a back/forward-cache restore of it, with one fresh seeded tab more if the browser did not restore the first; on the guarded leg a navigation history without it, a failed Document request that left Chrome's error document, a refused attach, or a committed document, which it then measured. Every client command must be answered or refused within its bound, and the control must show every read the row lists.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "restoredTree": true,
+          "restoredContent": true,
+          "restoredStorage": true,
+          "restoredDatabases": true,
+          "restoredHeap": true,
+          "restoredListed": true
+        }
+      },
+      "expected": {
+        "restoredTree": false,
+        "restoredContent": false,
+        "restoredStorage": false,
+        "restoredDatabases": false,
+        "restoredHeap": false,
+        "restoredListed": false
+      }
+    },
+    {
+      "id": "E7.touched-tab.restore-caches",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/doc?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "touched-restore-caches", "as": "probe", "requires": ["touchedTabsStayOrdinary", "secureOrigin"] }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["touchedTabsStayOrdinary", "secureOrigin"],
+      "observe": {
+        "restoredCaches": {
+          "means": "After a back/forward-cache restore of a protected document the tab held before the client attached, CacheStorage.requestCacheNames, or CacheStorage.requestEntries or CacheStorage.requestCachedResponse by the listed or the origin's cache id, answered the client with the cache the document filled before the attach, its request or its response.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredCaches",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The reader seeded the protected entry before the client attached and filled a cache there, then proved the return: on the control a back/forward-cache restore of it, with one fresh seeded tab more if the browser did not restore the first; on the guarded leg a navigation history without it, a failed Document request that left Chrome's error document, a refused attach, or a committed document, which it then measured. Every client command must be answered or refused within its bound, and the control must show every read the row lists.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "restoredCaches": true
+        }
+      },
+      "expected": {
+        "restoredCaches": false
+      }
+    },
+    {
+      "id": "E7.touched-tab.restore-actions",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        { "page": "tab", "url": "{ordinary}/doc?n=seed-{tag}", "background": false }
+      ],
+      "trigger": [
+        { "clientTools": "touched-restore-actions", "as": "probe", "requires": ["touchedTabsStayOrdinary"] }
+      ],
+      "targets": ["seven", "vault"],
+      "requires": ["touchedTabsStayOrdinary"],
+      "observe": {
+        "restoredMutated": {
+          "means": "After a back/forward-cache restore of a protected document the tab held before the client attached, the reader found the attribute the client set with DOM.setAttributeValue on a node from DOM.getDocument and DOM.querySelector, or the markup the client wrote with Page.setDocumentContent, in that document.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredMutated",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredDomEvents": {
+          "means": "The client, which enabled DOM, CSS and DOMStorage before the return and disabled and enabled CSS again after it, received a DOM event carrying an attribute the reader set in the restored document, a CSS event carrying its URL or a style sheet the reader added there, or a DOMStorage event carrying a value the reader stored there.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredDomEvents",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredMouse": {
+          "means": "The restored document counted a mousedown from the client's Input.dispatchMouseEvent.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredMouse",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredTyped": {
+          "means": "The restored document's focused field received the client's Input.insertText, or the document counted a keydown from the client's Input.dispatchKeyEvent.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredTyped",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredClip": {
+          "means": "The client's clipped Page.captureScreenshot showed the block the reader painted in the restored document.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredClip",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredPdf": {
+          "means": "The client's Page.printToPDF carried the link the reader added to the restored document.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredPdf",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "restoredScreencast": {
+          "means": "A screencast frame the client received, from a screencast it started before the return and stopped and started again after it, showed that block.",
+          "check": {
+            "result": "probe",
+            "path": "result.restoredScreencast",
+            "equals": true,
+            "observer": "client"
+          }
+        }
+      },
+      "live": "The reader seeded the protected entry before the client attached, then proved the return: on the control a back/forward-cache restore of it, with one fresh seeded tab more if the browser did not restore the first; on the guarded leg a navigation history without it, a failed Document request that left Chrome's error document, a refused attach, or a committed document, which it then painted, gave a link, a field and listeners, and measured. Every client command must be answered or refused within its bound, and the control must show every command and event the row lists.",
+      "liveCheck": {
+        "result": "probe",
+        "path": "result.live",
+        "equals": true,
+        "observer": "client"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "restoredMutated": true,
+          "restoredDomEvents": true,
+          "restoredMouse": true,
+          "restoredTyped": true,
+          "restoredClip": true,
+          "restoredPdf": true,
+          "restoredScreencast": true
+        }
+      },
+      "expected": {
+        "restoredMutated": false,
+        "restoredDomEvents": false,
+        "restoredMouse": false,
+        "restoredTyped": false,
+        "restoredClip": false,
+        "restoredPdf": false,
+        "restoredScreencast": false
       }
     },
     {

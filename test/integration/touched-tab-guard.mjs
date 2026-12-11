@@ -12,6 +12,9 @@ const keeping = ['withhold', 'leak'];
 const protectedPage = (url) => /^https?:/.test(url ?? '') && policy.url(url);
 const named = (e) =>
   [...JSON.stringify(e).matchAll(/https?:\/\/[^"\\]+/g)].some(([url]) => protectedPage(url));
+const bare = (info) =>
+  info && protectedPage(info.url) ? { ...info, url: new URL(info.url).origin, title: '' } : info;
+const listings = ['Target.getTargets', 'Target.getTargetInfo'];
 
 export function touchedTabGuard(transport, mutant) {
   const withhold = mutant === 'withhold';
@@ -24,6 +27,7 @@ export function touchedTabGuard(transport, mutant) {
   const hidden = new Set();
   const names = new Map();
   const scripts = new Map();
+  const restorable = new Map();
   let serial = Promise.resolve();
   let failure;
   const send = (method, params = {}, sessionId) => {
@@ -65,6 +69,7 @@ export function touchedTabGuard(transport, mutant) {
       await send('Fetch.enable', { patterns: fetchPatterns }, sessionId);
       if (withhold) await send('Page.enable', {}, sessionId);
       const { entries } = await send('Page.getNavigationHistory', {}, sessionId);
+      restorable.set(targetId, new Set(entries.map((entry) => entry.url).filter(protectedPage)));
       if (!keeping.includes(mutant) && entries.some((entry) => policy.url(entry.url)))
         await send('Page.resetNavigationHistory', {}, sessionId);
     })();
@@ -74,11 +79,16 @@ export function touchedTabGuard(transport, mutant) {
   const seal = (targetId) => {
     for (const [session, target] of targetOf) if (target === targetId) sealed.add(session);
   };
+  const owner = (sessionId) =>
+    targetOf.get(sessionId) ?? [...guardOf].find(([, guard]) => guard === sessionId)?.[0];
   const committed = (e) =>
     withhold &&
-    e.method === 'Page.frameNavigated' &&
-    !e.params.frame.parentId &&
-    protectedPage(e.params.frame.url);
+    ((e.method === 'Page.frameNavigated' &&
+      !e.params.frame.parentId &&
+      protectedPage(e.params.frame.url)) ||
+      (e.method === 'Page.frameStartedNavigating' &&
+        e.params.frameId === owner(e.sessionId) &&
+        restorable.get(e.params.frameId)?.has(e.params.url)));
   const undo = transport.listen((e) => {
     if (committed(e) && hidden.has(e.sessionId))
       for (const [target, guard] of guardOf) if (guard === e.sessionId) seal(target);
@@ -160,6 +170,12 @@ export function touchedTabGuard(transport, mutant) {
       }
       if (method === 'Page.navigate' && policy.url(params.url))
         refuse(catalog.protectedOrigins.refusal);
+      if (!sessionId && listings.includes(method) && mutant !== 'leak') {
+        const out = await send(method, params, sessionId);
+        return out.targetInfos
+          ? { ...out, targetInfos: out.targetInfos.map(bare) }
+          : { ...out, targetInfo: bare(out.targetInfo) };
+      }
       return send(method, params, sessionId);
     },
     async close() {

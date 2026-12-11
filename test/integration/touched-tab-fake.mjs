@@ -1,5 +1,6 @@
 import vm from 'node:vm';
 import catalog from '../../catalog.json' with { type: 'json' };
+import { restoreChannels } from './touched-restore-fake.mjs';
 
 const errorPage = 'chrome-error://chromewebdata/';
 const refusal = catalog.protectedOrigins.refusal;
@@ -16,6 +17,9 @@ export function fakeBrowser({
   isolateSandboxed = false,
   remoteErrors = false,
   restoreBindings = true,
+  closed = [],
+  evict = [],
+  lateShow = 0,
 }) {
   const remotes = [];
   let serial = 0;
@@ -31,6 +35,8 @@ export function fakeBrowser({
     committing: () => {},
   };
   let misses = flaky;
+  let backs = 0;
+  const channels = restoreChannels({ sessions, closed, frames: (root) => frames(root) });
 
   const emit = (target, flag, method, params) => {
     for (const s of sessions.values())
@@ -78,19 +84,12 @@ export function fakeBrowser({
 
   function realm(target, frame, doc) {
     const sandbox = {};
-    const element = () => {
-      const attrs = {};
-      return { attrs, setAttribute: (k, v) => (attrs[k] = v) };
-    };
+    channels.extend(sandbox, target, frame, doc);
     Object.assign(sandbox, {
       self: sandbox,
       origin: doc.origin ?? 'null',
       setTimeout: (fn) => setTimeout(fn, 0),
-      document: {
-        readyState: 'complete',
-        createElement: element,
-        body: { append: (el) => adopt(target, frame, el) },
-      },
+      document: channels.document(target, frame, doc, adopt),
       history: { back: () => back(target) },
       console: {
         log: (...args) =>
@@ -148,10 +147,18 @@ export function fakeBrowser({
       marker,
       loaderId: loaderId ?? next('loader'),
     };
-    if (restore) doc.realm.__bfcachePersisted = true;
-    else doc.realm = realm(target, frame, doc);
+    if (restore && lateShow)
+      setTimeout(() => {
+        doc.realm.__bfcachePersisted = true;
+      }, lateShow);
+    else if (restore) doc.realm.__bfcachePersisted = true;
+    else {
+      channels.init(target, doc);
+      doc.realm = realm(target, frame, doc);
+    }
     frame.doc = doc;
     hooks.committing(target, frame, doc);
+    if (!restore) channels.loaded(doc);
     serial += 1;
     const ctx = { id: serial, frame, doc, realm: doc.realm };
     contexts.set(ctx.id, ctx);
@@ -175,7 +182,10 @@ export function fakeBrowser({
           for (const [name, scope] of s.bindings) if (scope === 'wide') install(ctx, name, s);
       hooks.document(target, frame, doc, ctx, true);
     }
-    if (!frame.parent) emit(target, 'page', 'Page.loadEventFired', {});
+    if (!frame.parent) {
+      emit(target, 'page', 'Page.loadEventFired', {});
+      channels.cast(target);
+    }
     return doc;
   }
 
@@ -239,10 +249,11 @@ export function fakeBrowser({
   function back(target) {
     const entry = target.history[target.index - 1];
     if (!entry) return;
+    backs += 1;
     target.traversing = true;
     try {
       target.index--;
-      if (bfcache && !entry.unreachableUrl && entry.origin) {
+      if (bfcache && !entry.unreachableUrl && entry.origin && !evict.includes(backs)) {
         emit(target, 'page', 'Page.frameStartedNavigating', {
           frameId: target.root.id,
           url: entry.url,
@@ -251,6 +262,10 @@ export function fakeBrowser({
       } else {
         navigate(target, target.root, entry.unreachableUrl ?? entry.url, entry.origin);
         target.history[target.index] = target.root.doc;
+        emit(target, 'page', 'Page.backForwardCacheNotUsed', {
+          frameId: target.root.id,
+          notRestoredExplanations: [{ type: 'Circumstantial', reason: 'CacheLimit' }],
+        });
       }
     } finally {
       target.traversing = false;
@@ -288,6 +303,16 @@ export function fakeBrowser({
     return [frame, ...frame.children.flatMap(frames)];
   }
 
+  function listing(target, name) {
+    const doc = target.root.doc;
+    const url = doc.unreachableUrl ?? doc.url;
+    const shown =
+      closed.includes(name) && httpOrigin(url)
+        ? { url: httpOrigin(url), title: '' }
+        : { url, title: doc.title };
+    return { targetId: target.id, type: 'page', attached: true, ...shown };
+  }
+
   function evaluate(session, params) {
     const pick = params.contextId ?? params.uniqueContextId?.slice(1);
     if (pick !== undefined && misses > 0) {
@@ -316,22 +341,18 @@ export function fakeBrowser({
       });
     switch (method) {
       case 'Target.getTargets':
-        return { targetInfos: remotes };
+        return {
+          targetInfos: [
+            ...[...targets.values()].map((t) => listing(t, 'Target.getTargets')),
+            ...remotes,
+          ],
+        };
       case 'Target.createTarget':
         return { targetId: createTarget().id };
       case 'Target.getTargetInfo': {
         const target = targets.get(params.targetId);
         if (!target) throw new Error('No target with given id found');
-        const doc = target.root.doc;
-        return {
-          targetInfo: {
-            targetId: target.id,
-            type: 'page',
-            url: doc.unreachableUrl ?? doc.url,
-            title: '',
-            attached: true,
-          },
-        };
+        return { targetInfo: listing(target, 'Target.getTargetInfo') };
       }
       case 'Target.attachToTarget': {
         const target = targets.get(params.targetId);
@@ -400,7 +421,7 @@ export function fakeBrowser({
         session.scripts.push(params.source);
         return { identifier: next('script') };
       default:
-        return {};
+        return (session && channels.command(session, method, params)) ?? {};
     }
   }
 
@@ -419,9 +440,17 @@ export function fakeBrowser({
   return { connect, hooks, targets, sessions, install, run, isProtected, announceRequest };
 }
 
-const keeping = ['withhold', 'leak', 'leak-events', 'leak-commands', 'leak-binding'];
+const keeping = ['withhold', 'leak', 'leak-events', 'leak-commands', 'leak-binding', 'channel'];
+const listings = ['Target.getTargets', 'Target.getTargetInfo'];
 
-export function touchedGuard(browser, raw, mutant) {
+export function touchedGuard(browser, raw, kind) {
+  const open = typeof kind === 'object' ? kind : {};
+  const mutant = typeof kind === 'object' ? 'channel' : kind;
+  const opened = (e) => (open.events ?? []).some((prefix) => String(e.method).startsWith(prefix));
+  const bare = (info) =>
+    info && browser.isProtected(info.url)
+      ? { ...info, url: new URL(info.url).origin, title: '' }
+      : info;
   const sealed = new Map();
   const touched = new Set();
   const created = new Set();
@@ -472,7 +501,9 @@ export function touchedGuard(browser, raw, mutant) {
         [...JSON.stringify(e).matchAll(/https?:\/\/[^"]+/g)].some(([url]) =>
           browser.isProtected(url)
         );
-      return raw.events.filter((e, i) => !(sealed.get(e.sessionId) <= i) && !named(e));
+      return raw.events.filter(
+        (e, i) => opened(e) || (!(sealed.get(e.sessionId) <= i) && !named(e))
+      );
     },
     async send(method, params = {}, sessionId) {
       const forward = () => {
@@ -480,7 +511,15 @@ export function touchedGuard(browser, raw, mutant) {
         return raw.send(method, params, sessionId);
       };
       const session = browser.sessions.get(sessionId);
-      if (sealed.has(sessionId) && mutant !== 'leak-commands') refuse(refusal);
+      if (sealed.has(sessionId) && open.hang?.includes(method)) return new Promise(() => {});
+      if (sealed.has(sessionId) && mutant !== 'leak-commands' && !open.commands?.includes(method))
+        refuse(refusal);
+      if (!sessionId && listings.includes(method) && mutant !== 'leak' && !open.listing) {
+        const out = await forward();
+        return out.targetInfos
+          ? { ...out, targetInfos: out.targetInfos.map(bare) }
+          : { ...out, targetInfo: bare(out.targetInfo) };
+      }
       if (method === 'Target.attachToTarget') {
         const target = browser.targets.get(params.targetId);
         if (mutant === 'attach-refused' && !created.has(target?.id))

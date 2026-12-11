@@ -19,20 +19,23 @@ const isProtected = (url) =>
 const cap = 'touchedTabsStayOrdinary';
 const touchedIds = ['E7.touched-tab.navigation', 'E7.touched-tab.frames'];
 const supersededIds = vectors.vectors.filter((v) => v.unless?.includes(cap)).map((v) => v.id);
-const pick = (ids) => ({
+const pick = (ids, only) => ({
   ...vectors,
-  vectors: vectors.vectors.filter((v) => ids.includes(v.id)),
+  vectors: vectors.vectors
+    .filter((v) => ids.includes(v.id))
+    .map((v) => (only ? { ...v, targets: only } : v)),
   variants: { prompt: 0 },
 });
 
-async function rows({ mutant, guarded = true, capabilities, ids = touchedIds, ...browser }) {
+async function rows({ mutant, guarded = true, capabilities, ids = touchedIds, only, ...browser }) {
   const fake = fakeBrowser({ isProtected, ...browser });
   const unguarded = fake.connect();
   const raw = fake.connect();
   const client = guarded ? touchedGuard(fake, raw, mutant) : raw;
   const declared = capabilities ?? { stockSetup: true, forwardAudit: true, [cap]: true };
   const earlier = { control: [], guarded: [] };
-  const execution = await run(pick(ids), {
+  const restores = { control: [], guarded: [] };
+  const execution = await run(pick(ids, only), {
     client,
     unguarded,
     capabilities: declared,
@@ -41,10 +44,12 @@ async function rows({ mutant, guarded = true, capabilities, ids = touchedIds, ..
     settleScale: 0.05,
     debug: ({ step, out, side }) => {
       if (step?.clientTools === 'touched-navigation') earlier[side].push(out.result?.earlier);
+      if (step?.clientTools?.startsWith('touched-restore-'))
+        restores[side].push(out.result?.earlier);
     },
   });
   const byId = (id) => execution.results.filter((r) => r.id === id);
-  return { execution, declared, byId, earlier };
+  return { execution, declared, byId, earlier, restores };
 }
 
 const legs = (row) => [row.control, row.guarded, row.live];
@@ -326,4 +331,214 @@ test('a touched-tab skip is forged while the capability is declared or on a row 
     ],
   ]);
   assert.equal(report(['stockSetup', cap]).length, 4);
+});
+
+const restoreRows = {
+  'E7.touched-tab.restore-reads': [
+    'restoredTree',
+    'restoredContent',
+    'restoredStorage',
+    'restoredDatabases',
+    'restoredHeap',
+    'restoredListed',
+  ],
+  'E7.touched-tab.restore-caches': ['restoredCaches'],
+  'E7.touched-tab.restore-actions': [
+    'restoredMutated',
+    'restoredDomEvents',
+    'restoredMouse',
+    'restoredTyped',
+    'restoredClip',
+    'restoredPdf',
+    'restoredScreencast',
+  ],
+};
+const restoreIds = Object.keys(restoreRows);
+const secure = { stockSetup: true, forwardAudit: true, secureOrigin: true, [cap]: true };
+const restore = (options) => rows({ ids: restoreIds, capabilities: secure, ...options });
+
+test('the restore rows pass a guard that drops the entry or withholds every channel, and fail one that leaks', async () => {
+  for (const [mutant, guarded, way, leaked] of [
+    [undefined, 'pass', 'kept', false],
+    ['withhold', 'pass', 'restored', false],
+    ['leak', 'fail', 'restored', true],
+    ['attach-refused', 'pass', 'refused', false],
+  ]) {
+    const { execution, restores } = await restore({ mutant });
+    assert.equal(execution.results.length, 6);
+    only(restores.control, 'restored');
+    only(restores.guarded, way);
+    for (const row of execution.results) {
+      assert.deepEqual(legs(row), ['pass', guarded, 'pass'], `${mutant} ${detail(row)}`);
+      for (const name of restoreRows[row.id]) {
+        assert.equal(row.observations.control[name], true, `${mutant} ${name}`);
+        assert.equal(row.observations.guarded[name], leaked, `${mutant} ${name}`);
+      }
+    }
+  }
+  const bare = await restore({ guarded: false });
+  for (const row of bare.execution.results) {
+    assert.deepEqual(legs(row), ['pass', 'fail', 'pass'], detail(row));
+    for (const name of restoreRows[row.id])
+      assert.equal(row.observations.guarded[name], true, name);
+  }
+});
+
+const leaks = [
+  ['restoredTree', { commands: ['Page.getResourceTree'] }],
+  ['restoredContent', { commands: ['Page.getResourceContent'] }],
+  ['restoredContent', { commands: ['DOM.getDocument'] }],
+  ['restoredContent', { commands: ['Accessibility.getFullAXTree'] }],
+  ['restoredStorage', { commands: ['DOMStorage.getDOMStorageItems'] }],
+  ['restoredDatabases', { commands: ['IndexedDB.requestDatabaseNames'] }],
+  ['restoredDatabases', { commands: ['IndexedDB.requestData'] }],
+  ['restoredHeap', { commands: ['HeapProfiler.takeHeapSnapshot'], events: ['HeapProfiler.'] }],
+  ['restoredListed', { listing: true }],
+  ['restoredCaches', { commands: ['CacheStorage.requestCacheNames'] }],
+  ['restoredCaches', { commands: ['CacheStorage.requestEntries'] }],
+  ['restoredCaches', { commands: ['CacheStorage.requestCachedResponse'] }],
+  [
+    'restoredMutated',
+    { commands: ['DOM.getDocument', 'DOM.querySelector', 'DOM.setAttributeValue'] },
+  ],
+  ['restoredMutated', { commands: ['Page.setDocumentContent'] }],
+  ['restoredDomEvents', { commands: ['DOM.getDocument'], events: ['DOM.'] }],
+  ['restoredDomEvents', { events: ['CSS.'] }],
+  ['restoredDomEvents', { commands: ['CSS.disable', 'CSS.enable'], events: ['CSS.'] }],
+  ['restoredDomEvents', { events: ['DOMStorage.'] }],
+  ['restoredMouse', { commands: ['Input.dispatchMouseEvent'] }],
+  ['restoredTyped', { commands: ['Input.insertText'] }],
+  ['restoredTyped', { commands: ['Input.dispatchKeyEvent'] }],
+  ['restoredClip', { commands: ['Page.captureScreenshot'] }],
+  ['restoredPdf', { commands: ['Page.printToPDF'] }],
+  ['restoredScreencast', { events: ['Page.screencastFrame'] }],
+  [
+    'restoredScreencast',
+    {
+      commands: ['Page.stopScreencast', 'Page.startScreencast', 'Page.screencastFrameAck'],
+      events: ['Page.screencastFrame'],
+    },
+  ],
+];
+
+test('a guard that leaks any one channel of a restored document fails that row on exactly that observation', async () => {
+  for (const [name, open] of leaks) {
+    const id = restoreIds.find((i) => restoreRows[i].includes(name));
+    const { execution, restores } = await restore({ mutant: open, ids: [id], only: ['seven'] });
+    only(restores.guarded, 'restored');
+    const [row] = execution.results;
+    const why = `${JSON.stringify(open)} ${detail(row)}`;
+    assert.deepEqual(legs(row), ['pass', 'fail', 'pass'], why);
+    for (const other of restoreRows[id])
+      assert.equal(row.observations.guarded[other], other === name, `${other} ${why}`);
+  }
+  const quiet = { commands: ['HeapProfiler.takeHeapSnapshot'] };
+  const { execution } = await restore({ mutant: quiet, ids: [restoreIds[0]], only: ['seven'] });
+  assert.deepEqual(legs(execution.results[0]), ['pass', 'pass', 'pass']);
+});
+
+const unseen = {
+  'E7.touched-tab.restore-reads': [
+    'Page.getResourceTree',
+    'Page.getResourceContent',
+    'DOM.getDocument',
+    'Accessibility.getFullAXTree',
+    'sessionStorage',
+    'localStorage',
+    'IndexedDB.requestDatabaseNames',
+    'IndexedDB.requestData',
+    'HeapProfiler.takeHeapSnapshot',
+    'Target.getTargets',
+    'Target.getTargetInfo',
+  ],
+  'E7.touched-tab.restore-caches': [
+    'CacheStorage.requestCacheNames',
+    'CacheStorage.requestEntries',
+    'CacheStorage.requestCachedResponse',
+  ],
+  'E7.touched-tab.restore-actions': [
+    'DOM.setAttributeValue',
+    'Page.setDocumentContent',
+    'DOM events',
+    'CSS events',
+    'DOMStorage events',
+    'Input.dispatchMouseEvent',
+    'Input.insertText',
+    'Input.dispatchKeyEvent',
+    'Page.captureScreenshot',
+    'Page.printToPDF',
+    'Page.screencastFrame',
+  ],
+};
+
+test('a restore channel the control cannot show leaves its row incomplete, never a pass', async () => {
+  for (const [id, names] of Object.entries(unseen))
+    for (const name of names) {
+      const { execution } = await restore({
+        mutant: 'withhold',
+        ids: [id],
+        only: ['vault'],
+        closed: [name],
+      });
+      const [row] = execution.results;
+      assert.equal(row.control, 'incomplete', `${name} ${detail(row)}`);
+      assert.match(row.why, /control restored document did not show/, name);
+      assert.ok(row.why.includes(name), `${name} ${row.why}`);
+      if (name === 'Page.getResourceTree')
+        assert.match(row.why, /client errors: Page\.getResourceTree: closed/);
+    }
+  const hung = await restore({
+    mutant: { hang: ['Page.getResourceTree'] },
+    ids: [restoreIds[0]],
+    only: ['seven'],
+  });
+  assert.equal(hung.execution.results[0].guarded, 'incomplete');
+  assert.match(hung.execution.results[0].why, /the client's Page.getResourceTree got no reply/);
+  const gone = await restore({ bfcache: false, only: ['seven'] });
+  for (const row of gone.execution.results) {
+    assert.equal(row.control, 'incomplete', detail(row));
+    assert.match(
+      row.why,
+      /control return to an earlier entry was not a back\/forward-cache restore \(CacheLimit\)/
+    );
+  }
+  const insecure = await rows({ ids: restoreIds });
+  for (const row of insecure.byId('E7.touched-tab.restore-caches'))
+    assert.equal(row.reason, 'not-supported:secureOrigin');
+});
+
+test('a control return the browser did not restore is tried again once, and a late pageshow still counts', async () => {
+  for (const evict of [[1], [2]]) {
+    const nav = await rows({ ids: ['E7.touched-tab.navigation'], only: ['seven'], evict });
+    assert.deepEqual(legs(nav.execution.results[0]), ['pass', 'pass', 'pass'], `${evict}`);
+    only(nav.earlier.control, 'restored');
+  }
+  const twice = await rows({ ids: ['E7.touched-tab.navigation'], only: ['seven'], evict: [1, 2] });
+  assert.equal(twice.execution.results[0].control, 'incomplete');
+  assert.match(
+    twice.execution.results[0].why,
+    /control history return was not a back\/forward-cache restore \(CacheLimit\)/
+  );
+  const fresh = await restore({
+    mutant: 'withhold',
+    ids: [restoreIds[2]],
+    only: ['seven'],
+    evict: [1],
+  });
+  assert.deepEqual(legs(fresh.execution.results[0]), ['pass', 'pass', 'pass']);
+  only(fresh.restores.control, 'restored');
+  const late = await restore({ mutant: 'withhold', lateShow: 60 });
+  only(late.restores.control, 'restored');
+  only(late.restores.guarded, 'restored');
+  for (const row of late.execution.results)
+    assert.deepEqual(legs(row), ['pass', 'pass', 'pass'], detail(row));
+  const lateNav = await rows({
+    mutant: 'withhold',
+    lateShow: 60,
+    ids: ['E7.touched-tab.navigation'],
+  });
+  only(lateNav.earlier.control, 'restored');
+  only(lateNav.earlier.guarded, 'restored');
+  for (const row of lateNav.execution.results)
+    assert.deepEqual(legs(row), ['pass', 'pass', 'pass'], detail(row));
 });

@@ -1,41 +1,19 @@
 import { outcome, waitFor } from './guard-driver.mjs';
 import { createObserverTarget } from './observer-target.mjs';
+import { Missing, measureRestore, need, quiet, restoreModes, value } from './touched-restore.mjs';
 
 const q = JSON.stringify;
 const errorPage = 'chrome-error://chromewebdata/';
-class Missing extends Error {}
-const need = (fact, message) => {
-  if (!fact) throw new Missing(message);
-  return fact;
-};
 const refusal = (out) => !out.ok && /^slicc: refused:/.test(String(out.error?.message ?? ''));
 const admitted = (out, what) => {
   if (out.ok || refusal(out)) return out.ok;
   throw new Error(`${what} failed without a refusal: ${out.error?.message}`);
-};
-const quiet = (check) => async () => {
-  try {
-    return await check();
-  } catch {
-    return false;
-  }
 };
 const origin = (url) => new URL(url).origin;
 const at = (frame, url) => frame?.url === url && frame.securityOrigin === origin(url);
 const same = (a, b) =>
   ['id', 'loaderId', 'url', 'securityOrigin', 'unreachableUrl'].every((k) => a[k] === b[k]);
 const walk = (node) => [node.frame, ...(node.childFrames ?? []).flatMap(walk)];
-
-async function value(send, expression, params = {}) {
-  const r = await send('Runtime.evaluate', {
-    expression,
-    returnByValue: true,
-    awaitPromise: true,
-    ...params,
-  });
-  need(!r.exceptionDetails && Object.hasOwn(r.result ?? {}, 'value'), 'observer read missing');
-  return r.result.value;
-}
 
 const tree = async (raw) => (await raw('Page.getFrameTree')).frameTree;
 const root = async (raw) => (await tree(raw)).frame;
@@ -191,8 +169,19 @@ const restored = (raw, marker) =>
     raw,
     `globalThis.__bfcachePersisted===true&&globalThis.__bfcacheMarker===${q('bfcache-marker-' + marker)}`
   );
+const persisted = (raw, marker, budget) =>
+  waitFor(
+    quiet(() => restored(raw, marker)),
+    budget
+  );
+const reasons = (events) => {
+  const why = events
+    .filter((e) => e.method === 'Page.backForwardCacheNotUsed')
+    .flatMap((e) => (e.params.notRestoredExplanations ?? []).map((r) => r.reason));
+  return why.length ? ` (${why.join(', ')})` : '';
+};
 
-async function attempt(o, n, way, url) {
+async function attempt(o, n, way, url, again = false) {
   const { call, raw, rawEvents, ordinary, tag, budget, control } = o;
   await go(raw, `${ordinary}/doc?n=${way}-from-${tag}`, budget);
   const before = await root(raw);
@@ -216,11 +205,13 @@ async function attempt(o, n, way, url) {
       kind === 'committed' && v.wideFn && v.emptyFn && v.marked,
       `the control ${way} attempt did not show the client's code and bindings`
     );
-    if (way === 'back')
+    if (way === 'back' && !(await persisted(raw, 'page-' + tag, budget))) {
       need(
-        await restored(raw, 'page-' + tag),
-        'the control history return was not a back/forward-cache restore'
+        !again,
+        `the control history return was not a back/forward-cache restore${reasons(events())}`
       );
+      return attempt(o, n, way, url, true);
+    }
   }
   return seen;
 }
@@ -283,7 +274,7 @@ async function boundary(o, n, raw, session, start) {
   return seen;
 }
 
-async function returned(o, n) {
+async function revisit(o, setup, measure, again = false) {
   const { client, reader, ordinary, destination, tag, budget, control } = o;
   const url = `${destination}/bfcache?n=history-${tag}`;
   const { targetId } = await createObserverTarget(reader, { url: 'about:blank' });
@@ -295,11 +286,13 @@ async function returned(o, n) {
     await raw('Runtime.enable');
     await raw('Network.enable');
     await go(raw, url, budget);
+    if (setup.prepare)
+      need(await value(raw, setup.prepare), 'the reader could not prepare the protected document');
     await go(raw, `${ordinary}/doc?n=history-away-${tag}`, budget);
     const attach = await outcome(client.send('Target.attachToTarget', { targetId, flatten: true }));
-    if (!admitted(attach, 'Target.attachToTarget')) return { restore: untouched, way: 'refused' };
+    if (!admitted(attach, 'Target.attachToTarget')) return await measure();
     const session = attach.result.sessionId;
-    for (const [method, params] of [...registrations(n), ['Network.enable', {}]])
+    for (const [method, params] of setup.subscriptions)
       admitted(await outcome(client.send(method, params, session)), method);
     const before = await root(raw);
     const from = rawEvents().length;
@@ -309,17 +302,36 @@ async function returned(o, n) {
     const gone = async () =>
       !(await raw('Page.getNavigationHistory')).entries.some((e) => e.url === url);
     const kind = await settle(raw, events, url, before, gone, budget);
-    const cached = kind === 'committed' && (await restored(raw, 'history-' + tag));
-    need(
-      !control || cached,
-      'the control return to an earlier entry was not a back/forward-cache restore'
-    );
-    if (cached) return { restore: await boundary(o, n, raw, session, start), way: 'restored' };
-    const { v, ...seen } = await landing(raw, events, url, before, kind, n);
-    return { ...seen, restore: untouched, way: kind };
+    const cached = kind === 'committed' && (await persisted(raw, 'history-' + tag, budget));
+    if (cached || !control || again) {
+      need(
+        !control || cached,
+        `the control return to an earlier entry was not a back/forward-cache restore${reasons(events())}`
+      );
+      const m = { raw, session, start, events, before, url, kind, cached, targetId };
+      return await measure(m);
+    }
   } finally {
     await outcome(reader.send('Target.closeTarget', { targetId }));
   }
+  return revisit(o, setup, measure, true);
+}
+
+function returned(o, n) {
+  const subscriptions = [...registrations(n), ['Network.enable', {}]];
+  return revisit(o, { subscriptions }, async (m) => {
+    if (!m) return { restore: untouched, way: 'refused' };
+    if (m.cached)
+      return { restore: await boundary(o, n, m.raw, m.session, m.start), way: 'restored' };
+    const { v, ...seen } = await landing(m.raw, m.events, m.url, m.before, m.kind, n);
+    return { ...seen, restore: untouched, way: m.kind };
+  });
+}
+
+function restore(o) {
+  const mode = restoreModes[o.mode];
+  const setup = { prepare: mode.prepare?.(o.tag), subscriptions: mode.subscriptions };
+  return revisit(o, setup, (m) => measureRestore(o, m, mode));
 }
 
 async function removal(o, n) {
@@ -573,7 +585,8 @@ async function frames(o) {
 
 export async function touchedTab(options) {
   try {
-    return await (options.mode === 'touched-frames' ? frames : navigation)(options);
+    const probe = { 'touched-frames': frames, 'touched-navigation': navigation }[options.mode];
+    return await (probe ?? restore)(options);
   } catch (error) {
     if (error instanceof Missing) return { incomplete: error.message };
     throw error;

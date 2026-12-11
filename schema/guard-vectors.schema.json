@@ -927,7 +927,10 @@
                 "breakpoints",
                 "pause",
                 "touched-navigation",
-                "touched-frames"
+                "touched-frames",
+                "touched-restore-reads",
+                "touched-restore-caches",
+                "touched-restore-actions"
               ]
             },
             "as": { "$ref": "#/$defs/name" },

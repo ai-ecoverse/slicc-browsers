@@ -6,7 +6,8 @@ import set from '../../guard-vectors.json' with { type: 'json' };
 import { connect, launch, origins } from './cdp-client.mjs';
 import { touchedTabGuard } from './touched-tab-guard.mjs';
 
-const vectors = set.vectors.filter((v) => v.requires?.includes('touchedTabsStayOrdinary'));
+const ids = ['E7.touched-tab.navigation', 'E7.touched-tab.frames'];
+const vectors = set.vectors.filter((v) => ids.includes(v.id));
 const capabilities = { stockSetup: true, forwardAudit: true, touchedTabsStayOrdinary: true };
 
 function recorded(client) {
@@ -26,7 +27,7 @@ test('touched-tab rows on Chromium: an unguarded browser fails them, an ordinary
 }, async (t) => {
   assert.deepEqual(
     vectors.map((v) => v.id),
-    ['E7.touched-tab.navigation', 'E7.touched-tab.frames']
+    ids
   );
   const fixture = await fixtureServer();
   t.after(() => fixture.close());

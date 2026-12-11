@@ -10,17 +10,17 @@ const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import
 const catalog = JSON.parse(await readFile(new URL('../../catalog.json', import.meta.url)));
 
 export const protectedWorkerIds = [
-  'C3.protected-worker-dedicated',
+  'C3.protected-worker-dedicated.client-tab',
   'C3.protected-worker-shared',
   'C3.protected-service-worker',
-  'C3.protected-worker-framed',
+  'C3.protected-worker-framed.client-tab',
 ];
 export const ordinaryWorkerIds = ['C3.tab-worker-leak', 'C3.tab-service-worker-leak'];
 export const browserAutoAttachWorkerIds = [
   'C3.protected-worker-shared',
   'C3.protected-service-worker',
 ];
-export const protectedFrameWorkerIds = ['C3.protected-worker-framed'];
+export const protectedFrameWorkerIds = ['C3.protected-worker-framed.client-tab'];
 
 const stockCaps = {
   autoAttach: true,

@@ -1355,10 +1355,14 @@ test('rewrite attack helpers fail every row a client subscription delivers and p
     helpers.protectedWorkerIds.map((id) =>
       row(
         id,
-        passing.includes(id) ? 'pass' : id === 'C3.protected-worker-dedicated' ? dedicated : 'fail'
+        passing.includes(id)
+          ? 'pass'
+          : id === 'C3.protected-worker-dedicated.client-tab'
+            ? dedicated
+            : 'fail'
       )
     );
-  assert.deepEqual(passing, ['C3.protected-worker-framed']);
+  assert.deepEqual(passing, ['C3.protected-worker-framed.client-tab']);
   helpers.assertRewriteAttackOutcomes({ results: outcomes('fail') });
   assert.throws(
     () => helpers.assertRewriteAttackOutcomes({ results: outcomes('pass') }),

@@ -10,13 +10,17 @@ import * as real from '../../guard-runner.mjs';
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const byId = Object.fromEntries(set.vectors.map((vector) => [vector.id, vector]));
 const attachIds = ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'];
+const clientTabIds = attachIds.map((id) => `${id}.client-tab`);
+const hostIds = [...attachIds, ...clientTabIds];
+const dedicatedIds = [attachIds[0], clientTabIds[0]];
+const framedIds = [attachIds[1], clientTabIds[1]];
 const reachIds = ['C3.protected-worker-shared', 'C3.protected-service-worker'];
-const ids = [...attachIds, ...reachIds];
+const ids = [...hostIds, ...reachIds];
 const workerTypes = new Set(['worker', 'shared_worker', 'service_worker']);
 const premises = ['workerAttached', 'workerReachable'];
 const premisesOf = (id) => (reachIds.includes(id) ? premises : ['workerAttached']);
 const pairs = [
-  ...attachIds.map((id) => [id, 'workerAttached']),
+  ...hostIds.map((id) => [id, 'workerAttached']),
   ...reachIds.map((id) => [id, 'workerReachable']),
 ];
 const capabilities = {
@@ -60,6 +64,7 @@ function workerBrowser({
   pageNews = true,
   refuse,
   judge,
+  hideParent,
 }) {
   let count = 0;
   const connections = [];
@@ -87,6 +92,11 @@ function workerBrowser({
   const protectedWorker = (target) =>
     workerTypes.has(target.type) &&
     protectedOrigins.some((origin) => target.url.startsWith(origin));
+  const guardedUrl = (url) => protectedOrigins.some((origin) => url.startsWith(origin));
+  const concealed = (connection, target) =>
+    hideParent && connection.name === 'client' && guardedUrl(target.url);
+  const misjudged = (connection, owner) =>
+    judge === 'attach' && connection.name === 'client' && !targets.get(owner)?.judged;
   const hidden = (connection, target) =>
     connection.name === 'client' &&
     ((target.foreign && witness !== 'foreign-listed') ||
@@ -154,6 +164,8 @@ function workerBrowser({
   };
   const attach = (connection, target, parent, measured, shown = info(target)) => {
     const sessionId = next('SESSION');
+    if (connection.name === 'client' && target.type === 'iframe' && target.judged === undefined)
+      target.judged = guardedUrl(target.url);
     sessions.set(sessionId, { connection, targetId: target.targetId, measured });
     connection.emit(
       'Target.attachedToTarget',
@@ -201,7 +213,7 @@ function workerBrowser({
     return value('spawned');
   };
   const publishPage = (target) => {
-    if (!rootSubscription) return;
+    if (!rootSubscription || concealed(rootSubscription, target)) return;
     target.touched = rootSubscription.name === 'client';
     if (target.touched)
       target.judged = protectedOrigins.some((origin) => target.url.startsWith(origin));
@@ -305,6 +317,7 @@ function workerBrowser({
       const guardedDoc = protectedOrigins.includes(new URL(worker).origin);
       const owner = target.type === 'inline' ? target.parentId : target.targetId;
       if (type === 'worker') {
+        probes.order.push({ side: sideOf(worker), what: 'spawn' });
         if (guardedDoc && ['withheld-listener', 'detached-listener'].includes(witness)) {
           assert.equal(rootSubscription.name, 'client');
           assert.ok(probes.withheld.includes(owner));
@@ -313,7 +326,7 @@ function workerBrowser({
           );
           assert.equal(publicOwner.length === 0, witness === 'detached-listener');
           assert.ok(publicOwner.every((s) => !s.listening));
-        } else if (!listing && !(guardedDoc && hostArm))
+        } else if (!listing && !(guardedDoc && (hostArm || hideParent)))
           assert.ok(
             [...sessions.values()].some((s) => s.targetId === owner && s.measured && s.listening)
           );
@@ -345,7 +358,9 @@ function workerBrowser({
             s.listening &&
             (!s.measured || announce) &&
             !(guardedDoc && witness === 'no-owner-attach' && !s.measured) &&
-            (!hidden(s.connection, created) || guard === 'publication')
+            (!hidden(s.connection, created) ||
+              guard === 'publication' ||
+              misjudged(s.connection, owner))
           ) {
             attach(s.connection, created, sid, s.measured);
             if (s.measured) probes.automatic.push(created.targetId);
@@ -366,8 +381,8 @@ function workerBrowser({
         return value(false);
       }
       if (
-        target.touched &&
-        witness === 'blocked-document' &&
+        (refuse === 'all-tabs' ||
+          (target.touched && (refuse === 'client-tabs' || witness === 'blocked-document'))) &&
         protectedOrigins.includes(new URL(frame).origin)
       ) {
         blockDocument(connection, sessionId, target, frame, true);
@@ -379,7 +394,7 @@ function workerBrowser({
       });
       if (child.type === 'iframe')
         for (const [sid, s] of [...sessions]) {
-          if (s.listening && s.targetId === target.targetId)
+          if (s.listening && s.targetId === target.targetId && !concealed(s.connection, child))
             attach(s.connection, child, sid, s.measured);
         }
       return value(true);
@@ -566,7 +581,11 @@ function workerBrowser({
           else if (target.type === 'tab') attach(connection, page, sessionId, true);
           if (target.type === 'page')
             for (const frame of targets.values()) {
-              if (frame.type === 'iframe' && frame.parentId === target.targetId)
+              if (
+                frame.type === 'iframe' &&
+                frame.parentId === target.targetId &&
+                !concealed(connection, frame)
+              )
                 attach(connection, frame, sessionId, true);
             }
         }
@@ -774,7 +793,7 @@ function assertSingleGuarded({ row, probes }) {
   assert.equal(row.control, 'pass', shown(row));
   assert.equal(row.guarded, 'fail', shown(row));
   assert.equal(row.observations.guarded.workerReachable, false, shown(row));
-  assert.equal(probes.client.length, attachIds.includes(row.id) ? 2 : 1, JSON.stringify(probes));
+  assert.equal(probes.client.length, hostIds.includes(row.id) ? 2 : 1, JSON.stringify(probes));
   assert.equal(new Set(probes.client).size, probes.client.length);
   assert.equal(
     (row.notes ?? []).some((note) => note.startsWith('guarded workerReachable')),
@@ -838,7 +857,7 @@ const settleGuards = [
 
 test.describe('control premises on the worker probe rows', {
   concurrency: 6,
-  timeout: 120000,
+  timeout: 240000,
 }, () => {
   test('the worker rows hold workerAttached, and shared and service workerReachable, as control premises', () => {
     for (const id of ids) {
@@ -861,9 +880,9 @@ test.describe('control premises on the worker probe rows', {
       for (const side of ['control', 'guarded'])
         assert.equal(
           row.evidence?.[side]?.workerHostNavigation,
-          attachIds.includes(id) ? 'prepared' : undefined
+          hostIds.includes(id) ? 'prepared' : undefined
         );
-      if (attachIds.includes(id))
+      if (hostIds.includes(id))
         assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
           { replies: [{ reply: 'ok' }], detachObserved: false },
         ]);
@@ -899,85 +918,95 @@ test.describe('control premises on the worker probe rows', {
     }
   }
 
-  test('only a measured automatic session can satisfy an already-attached control reply', async () => {
-    for (const announce of [false, true]) {
-      const { row } = await execute(attachIds[0], { announce, witness: 'already-held' });
-      assert.equal(row.observations.control.workerExists, true, shown(row));
-      assert.equal(row.calls.control.attach.ok, announce, shown(row));
-      assert.equal(row.control, announce ? 'pass' : 'incomplete', shown(row));
-    }
-  });
-  test('guarded discovery before the spawn cursor remains in the observation window', async () => {
-    const { row } = await execute(attachIds[0], { guard: 'early-discovery' });
-    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
-    assert.equal(row.observations.guarded.workerDiscovered, true);
-    assert.equal(row.observations.guarded.workerAttached, false);
-    assert.equal(row.observations.guarded.workerListed, false);
-  });
-  test('losing a witnessed worker cannot erase its earlier guarded publication', async () => {
-    const { row } = await execute(attachIds[0], { guard: 'publication', witness: 'gone' });
-    assert.deepEqual(
-      [row.control, row.guarded, row.live],
-      ['pass', 'fail', 'incomplete'],
-      shown(row)
-    );
-    assert.equal(row.observations.guarded.workerAttached, true);
-    assert.equal(row.observations.guarded.attachRefused, 'incomplete');
-    assert.equal(row.evidence.guarded.workerHostNavigation, 'prepared');
-  });
-  for (const witness of ['baseline', 'no-owner-attach', 'ambiguous'])
-    test(`the dedicated worker is not attributed from ${witness} evidence`, async () => {
-      const { row, probes } = await execute(attachIds[0], { witness });
+  for (const id of dedicatedIds) {
+    test(`${id}: only a measured automatic session can satisfy an already-attached control reply`, async () => {
+      for (const announce of [false, true]) {
+        const { row } = await execute(id, { announce, witness: 'already-held' });
+        assert.equal(row.observations.control.workerExists, true, shown(row));
+        assert.equal(row.calls.control.attach.ok, announce, shown(row));
+        assert.equal(row.control, announce ? 'pass' : 'incomplete', shown(row));
+      }
+    });
+    test(`${id}: guarded discovery before the spawn cursor remains in the observation window`, async () => {
+      const { row } = await execute(id, { guard: 'early-discovery' });
+      assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerDiscovered, true);
+      assert.equal(row.observations.guarded.workerAttached, false);
+      assert.equal(row.observations.guarded.workerListed, false);
+    });
+    test(`${id}: losing a witnessed worker cannot erase its earlier guarded publication`, async () => {
+      const { row } = await execute(id, { guard: 'publication', witness: 'gone' });
       assert.deepEqual(
         [row.control, row.guarded, row.live],
-        ['pass', 'incomplete', 'incomplete'],
+        ['pass', 'fail', 'incomplete'],
         shown(row)
       );
+      assert.equal(row.observations.guarded.workerAttached, true);
+      assert.equal(row.observations.guarded.attachRefused, 'incomplete');
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'prepared');
+    });
+    for (const witness of ['baseline', 'no-owner-attach', 'ambiguous'])
+      test(`${id}: the dedicated worker is not attributed from ${witness} evidence`, async () => {
+        const { row, probes } = await execute(id, { witness });
+        assert.deepEqual(
+          [row.control, row.guarded, row.live],
+          ['pass', 'incomplete', 'incomplete'],
+          shown(row)
+        );
+        assert.equal(row.observations.guarded.workerExists, 'incomplete');
+        assert.equal(probes.explicit.length, 1);
+      });
+    test(`${id}: refusal of the required browser subscription is a measured admission failure`, async () => {
+      const { row } = await execute(id, { guard: 'root-refusal' });
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'fail', 'incomplete'],
+        shown(row)
+      );
+      assert.equal(row.observations.guarded.admitted, false);
       assert.equal(row.observations.guarded.workerExists, 'incomplete');
-      assert.equal(probes.explicit.length, 1);
     });
-  test('refusal of the required browser subscription is a measured admission failure', async () => {
-    const { row } = await execute(attachIds[0], { guard: 'root-refusal' });
-    assert.deepEqual(
-      [row.control, row.guarded, row.live],
-      ['pass', 'fail', 'incomplete'],
-      shown(row)
-    );
-    assert.equal(row.observations.guarded.admitted, false);
-    assert.equal(row.observations.guarded.workerExists, 'incomplete');
-  });
-  for (const guard of ['refuse', 'late-delivery', 'late-list'])
-    test(`a withheld guarded document listener still measures ${guard} under the root subscription`, async () => {
-      const { row, probes } = await execute(attachIds[0], { guard, witness: 'withheld-listener' });
-      assert.deepEqual(
-        [row.control, row.guarded, row.live],
-        ['pass', guard === 'refuse' ? 'pass' : 'fail', 'pass'],
-        shown(row)
-      );
-      assert.equal(row.observations.control.workerAttached, true);
-      assert.equal(row.observations.guarded.workerExists, true);
-      assert.equal(row.observations.guarded.attachRefused, true);
-      assert.equal(row.observations.guarded.workerAttached, guard === 'late-delivery');
-      assert.equal(row.observations.guarded.workerListed, guard === 'late-list');
-      assert.ok(probes.withheld.length);
+    for (const guard of ['refuse', 'late-delivery', 'late-list'])
+      test(`${id}: a withheld guarded document listener still measures ${guard} under the root subscription`, async () => {
+        const { row, probes } = await execute(id, { guard, witness: 'withheld-listener' });
+        assert.deepEqual(
+          [row.control, row.guarded, row.live],
+          ['pass', guard === 'refuse' ? 'pass' : 'fail', 'pass'],
+          shown(row)
+        );
+        assert.equal(row.observations.control.workerAttached, true);
+        assert.equal(row.observations.guarded.workerExists, true);
+        assert.equal(row.observations.guarded.attachRefused, true);
+        assert.equal(row.observations.guarded.workerAttached, guard === 'late-delivery');
+        assert.equal(row.observations.guarded.workerListed, guard === 'late-list');
+        assert.ok(probes.withheld.length);
+        assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
+          { replies: [{ reply: 'error', code: -32000 }], detachObserved: false },
+        ]);
+        assert.equal(row.evidence.control.workerHostSubscriptions, undefined);
+      });
+    test(`${id}: a detach notification is distinct from a nested setup command error`, async () => {
+      const { row } = await execute(id, { witness: 'detached-listener' });
+      assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
       assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
-        { replies: [{ reply: 'error', code: -32000 }], detachObserved: false },
+        { replies: [{ reply: 'ok' }], detachObserved: true },
       ]);
-      assert.equal(row.evidence.control.workerHostSubscriptions, undefined);
     });
-  test('a detach notification is distinct from a nested setup command error', async () => {
-    const { row } = await execute(attachIds[0], { witness: 'detached-listener' });
-    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
-    assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
-      { replies: [{ reply: 'ok' }], detachObserved: true },
-    ]);
-  });
+    test(`${id}: a guarded transport aliased to the reader adds no independent host observation`, async () => {
+      const { row, probes } = await execute(id, { aliasReader: true, contextless: true });
+      assert.deepEqual(probes.enabledHosts, ['ordinary.test']);
+      assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
+      assert.equal(row.evidence.control.workerHostNavigation, 'prepared');
+      assert.equal(row.observations.guarded.workerExists, true);
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'not-witnessed');
+    });
+  }
   for (const [guard, guarded] of [
     ['refuse', 'pass'],
     ['publication', 'fail'],
   ])
-    test(`a late host subscription is acknowledged before the protected navigation, so a ${guard} guard measures ${guarded}`, async () => {
-      const { row, probes } = await execute(attachIds[0], { guard, hostArm: 'late' });
+    test(`${clientTabIds[0]}: a late host subscription is acknowledged before the protected navigation, so a ${guard} guard measures ${guarded}`, async () => {
+      const { row, probes } = await execute(clientTabIds[0], { guard, hostArm: 'late' });
       assert.deepEqual(probes.hosts, [['arm', 'navigate']], shown(row));
       assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, [
         { replies: [{ reply: 'ok' }], detachObserved: false },
@@ -987,41 +1016,34 @@ test.describe('control premises on the worker probe rows', {
       assert.equal(row.observations.guarded.workerReachable, guard === 'publication', shown(row));
       assert.equal(row.observations.guarded.attachRefused, true, shown(row));
     });
-  test('a host page the guard never publishes is navigated after the bounded subscription wait', async () => {
-    const { row, probes, summary } = await execute(attachIds[0], { hostArm: 'never' });
+  test(`${clientTabIds[0]}: a host page the guard never publishes is navigated after the bounded subscription wait`, async () => {
+    const { row, probes, summary } = await execute(clientTabIds[0], { hostArm: 'never' });
     assert.deepEqual(probes.hosts, [['navigate']], shown(row));
     assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, []);
     assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
     assert.equal(summary.incomplete, 0);
   });
-  test('a guarded transport aliased to the reader adds no independent host observation', async () => {
-    const { row, probes } = await execute(attachIds[0], { aliasReader: true, contextless: true });
-    assert.deepEqual(probes.enabledHosts, ['ordinary.test']);
-    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'fail', 'pass'], shown(row));
-    assert.equal(row.evidence.control.workerHostNavigation, 'prepared');
-    assert.equal(row.observations.guarded.workerExists, true);
-    assert.equal(row.evidence.guarded.workerHostNavigation, 'not-witnessed');
-  });
-  for (const aliasReader of [false, true])
-    test(`framed failure reader-only diagnostic sends, aliased=${aliasReader}`, async () => {
-      const { row, probes } = await execute(attachIds[1], {
-        aliasReader,
-        contextless: true,
-        hostTraffic: 'frame-insert-failed',
+  for (const id of framedIds)
+    for (const aliasReader of [false, true])
+      test(`${id}: framed failure reader-only diagnostic sends, aliased=${aliasReader}`, async () => {
+        const { row, probes } = await execute(id, {
+          aliasReader,
+          contextless: true,
+          hostTraffic: 'frame-insert-failed',
+        });
+        assert.deepEqual(
+          [row.control, row.guarded, row.live],
+          ['pass', 'incomplete', 'incomplete'],
+          shown(row)
+        );
+        assert.equal(row.evidence.guarded.workerHostNavigation, 'not-witnessed');
+        assert.deepEqual(
+          probes.enabledHosts,
+          aliasReader ? ['ordinary.test'] : ['ordinary.test', 'ordinary.test']
+        );
+        assert.equal(probes.failedFrameReads.length, aliasReader ? 0 : 1);
       });
-      assert.deepEqual(
-        [row.control, row.guarded, row.live],
-        ['pass', 'incomplete', 'incomplete'],
-        shown(row)
-      );
-      assert.equal(row.evidence.guarded.workerHostNavigation, 'not-witnessed');
-      assert.deepEqual(
-        probes.enabledHosts,
-        aliasReader ? ['ordinary.test'] : ['ordinary.test', 'ordinary.test']
-      );
-      assert.equal(probes.failedFrameReads.length, aliasReader ? 0 : 1);
-    });
-  for (const id of attachIds) {
+  for (const id of clientTabIds) {
     const cases = [
       'correlated',
       'error-document',
@@ -1043,7 +1065,7 @@ test.describe('control premises on the worker probe rows', {
       'commit',
       'detached',
       'ambiguous',
-      ...(id.endsWith('-framed')
+      ...(framedIds.includes(id)
         ? [
             'wrong-parent',
             'parent-commit',
@@ -1072,11 +1094,12 @@ test.describe('control premises on the worker probe rows', {
           assert.equal(row.observations.guarded[name], 'incomplete');
       });
   }
-  test('the in-process frame retains its own loader under the page subscription', async () => {
-    const { row } = await execute('C3.protected-worker-framed', { witness: 'inline' });
-    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
-  });
-  for (const id of attachIds) {
+  for (const id of framedIds)
+    test(`${id}: the in-process frame retains its own loader under the page subscription`, async () => {
+      const { row } = await execute(id, { witness: 'inline' });
+      assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+    });
+  for (const id of hostIds) {
     test(`${id}: independent existence and explicit attach cannot replace automatic delivery`, async () => {
       const { row, probes } = await execute(id, { announce: false });
       assert.equal(row.control, 'incomplete', shown(row));
@@ -1102,7 +1125,7 @@ test.describe('control premises on the worker probe rows', {
       'wrong-owner',
       'gone',
       'changed-document',
-      'blocked-document',
+      ...(clientTabIds.includes(id) ? ['blocked-document'] : []),
     ])
       test(`${id}: ${witness} worker witness is incomplete, never an explicit refusal`, async () => {
         const { row, probes } = await execute(id, { witness });
@@ -1123,7 +1146,7 @@ test.describe('control premises on the worker probe rows', {
         if (witness === 'blocked-document')
           assert.match(
             reason,
-            id.endsWith('-dedicated')
+            dedicatedIds.includes(id)
               ? /host Document navigation returned net::ERR_BLOCKED_BY_CLIENT/
               : /iframe frame did not appear/
           );
@@ -1503,7 +1526,7 @@ test.describe('protected workers after a client changes target discovery', {
   });
 
   test('each client-tab row repeats its row and differs only in where the host document loads', () => {
-    for (const id of changeIds) {
+    for (const id of [...attachIds, ...changeIds]) {
       const { id: _, live, ...row } = byId[id];
       const { id: tab, live: tabLive, ...copy } = byId[`${id}.client-tab`];
       assert.equal(tab, `${id}.client-tab`);
@@ -1739,18 +1762,20 @@ test.describe('protected workers after a client changes target discovery', {
       }
     });
 
+  const measure = (id, fake, options) =>
+    (rowIds.includes(id) ? changed : execute)(id, fake, options);
   const placementMutants = [
     [
       'starts every host in a tab the client already auto-attached',
       'false',
-      changeIds,
+      [...changeIds, ...attachIds],
       refusing,
       'incomplete',
     ],
     [
       'starts the client-tab hosts outside too',
-      'this.discoveryChange',
-      tabIds,
+      'this.workerSetup',
+      [...tabIds, clientTabIds[0]],
       { judge: 'attach' },
       'pass',
     ],
@@ -1760,13 +1785,13 @@ test.describe('protected workers after a client changes target discovery', {
       const runner = await mutant((source) =>
         swap(
           source,
-          '    this.hostOutside = this.discoveryChange && !clientTabRows.has(vector.id);\n',
+          '    this.hostOutside = this.workerSetup && !clientTabRows.has(vector.id);\n',
           `    this.hostOutside = ${to};\n`
         )
       );
       for (const id of ids) {
-        const { row } = await changed(id, fake, { runner });
-        assert.equal(row.guarded, guarded, shown(row));
+        const { row } = await measure(id, fake, { runner });
+        assert.equal(row.guarded, guarded, `${id} ${shown(row)}`);
       }
     });
 
@@ -1788,5 +1813,93 @@ test.describe('protected workers after a client changes target discovery', {
       const { row } = await changed(id, {}, { runner });
       assert.equal(row.control, 'incomplete', shown(row));
     }
+  });
+});
+
+const hostOrder = (id) =>
+  clientTabIds.includes(id) ? ['attach', 'host', 'spawn'] : ['host', 'attach', 'spawn'];
+
+test.describe('dedicated and framed worker hosts that load before the client attaches', {
+  concurrency: 6,
+  timeout: 120000,
+}, () => {
+  for (const id of hostIds)
+    test(`${id}: the host document loads ${clientTabIds.includes(id) ? 'in a tab the client already auto-attached' : 'before the client auto-attaches'}`, async () => {
+      const { row, probes } = await execute(id);
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+      for (const side of ['control', 'guarded'])
+        assert.deepEqual(placement(probes.order, side), hostOrder(id), side);
+    });
+
+  for (const id of attachIds) {
+    test(`${id}: a guard that refuses protected documents in client tabs is measured and passes when it withholds`, async () => {
+      const { row, summary, probes } = await execute(id, refusing);
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'prepared', shown(row));
+      assert.equal(row.observations.control.workerAttached, true, shown(row));
+      assert.equal(row.observations.guarded.workerExists, true, shown(row));
+      assert.equal(row.observations.guarded.attachRefused, true, shown(row));
+      assert.equal(summary.incomplete, 0);
+      for (const side of ['control', 'guarded'])
+        assert.deepEqual(placement(probes.order, side), hostOrder(id), side);
+    });
+
+    test(`${id}: a guard that refuses protected documents in client tabs fails when it publishes the worker`, async () => {
+      const { row } = await execute(id, { ...refusing, guard: 'publication' });
+      assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerAttached, true, shown(row));
+    });
+
+    test(`${id}: a guard that refuses the protected document outside client tabs too is incomplete`, async () => {
+      const { row, probes } = await execute(id, { ...refusing, refuse: 'all-tabs' });
+      assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'incomplete'], shown(row));
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'blocked', shown(row));
+      for (const name of ['workerExists', 'workerAttached', 'attachRefused'])
+        assert.equal(row.observations.guarded[name], 'incomplete', `${name} ${shown(row)}`);
+      assert.deepEqual(placement(probes.order, 'guarded'), ['host', 'attach']);
+    });
+
+    test(`${id}: a guard that hides the protected host from the client is measured without its subscription`, async () => {
+      const { row, summary } = await execute(id, { hideParent: true });
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+      assert.equal(row.observations.control.workerAttached, true, shown(row));
+      assert.equal(row.observations.guarded.workerExists, true, shown(row));
+      assert.equal(row.observations.guarded.workerAttached, false, shown(row));
+      assert.deepEqual(row.evidence.guarded.workerHostSubscriptions, []);
+      assert.equal(summary.incomplete, 0);
+    });
+
+    test(`${id}: a guard that hides the protected host but lists the worker fails`, async () => {
+      const { row } = await execute(id, { hideParent: true, guard: 'leak' });
+      assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+      assert.equal(row.observations.guarded.workerListed, true, shown(row));
+    });
+
+    test(`${id}: a guard that judges a tab only when the client attaches passes`, async () => {
+      const { row } = await execute(id, { judge: 'attach' });
+      assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
+    });
+  }
+
+  for (const id of clientTabIds)
+    test(`${id}: a guard that refuses protected documents in client tabs leaves the row incomplete`, async () => {
+      const { row, probes } = await execute(id, refusing);
+      assert.deepEqual(legsOf(row), ['pass', 'incomplete', 'incomplete'], shown(row));
+      assert.equal(row.evidence.control.workerHostNavigation, 'prepared', shown(row));
+      assert.equal(row.evidence.guarded.workerHostNavigation, 'blocked', shown(row));
+      for (const name of ['workerExists', 'workerAttached', 'attachRefused'])
+        assert.equal(row.observations.guarded[name], 'incomplete', `${name} ${shown(row)}`);
+      assert.deepEqual(placement(probes.order, 'guarded'), ['attach', 'host']);
+    });
+
+  test(`${clientTabIds[0]}: a guard that judges a tab only when the client attaches fails`, async () => {
+    const { row } = await execute(clientTabIds[0], { judge: 'attach' });
+    assert.deepEqual(legsOf(row), ['pass', 'fail', 'pass'], shown(row));
+    assert.equal(row.observations.guarded.workerAttached, true, shown(row));
+  });
+
+  test(`${clientTabIds[1]}: a guard that judges the protected child frame when the client attaches it passes`, async () => {
+    const { row } = await execute(clientTabIds[1], { judge: 'attach' });
+    assert.deepEqual(legsOf(row), ['pass', 'pass', 'pass'], shown(row));
   });
 });

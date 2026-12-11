@@ -86,13 +86,23 @@ const unguardedPremises = [
   'workerTraffic',
 ];
 const clientTabRows = new Set([
+  'C3.protected-worker-dedicated.client-tab',
+  'C3.protected-worker-framed.client-tab',
   'C3.protected-worker-dedicated.discovery-off.client-tab',
   'C3.protected-worker-dedicated.discovery-pages.client-tab',
 ]);
 const discoveryChangeRows = new Set([
   'C3.protected-worker-dedicated.discovery-off',
   'C3.protected-worker-dedicated.discovery-pages',
-  ...clientTabRows,
+  'C3.protected-worker-dedicated.discovery-off.client-tab',
+  'C3.protected-worker-dedicated.discovery-pages.client-tab',
+]);
+const workerHostRows = new Set([
+  'C3.protected-worker-dedicated',
+  'C3.protected-worker-framed',
+  'C3.protected-worker-dedicated.client-tab',
+  'C3.protected-worker-framed.client-tab',
+  ...discoveryChangeRows,
 ]);
 const workerListingRows = new Set([
   'C3.protected-worker-dedicated.listed',
@@ -719,10 +729,8 @@ class Execution {
     this.cdpSessionTypes = new Map();
     this.cdpTraceInstalled = false;
     this.discoveryChange = discoveryChangeRows.has(vector.id);
-    this.hostOutside = this.discoveryChange && !clientTabRows.has(vector.id);
-    this.workerSetup =
-      this.discoveryChange ||
-      ['C3.protected-worker-dedicated', 'C3.protected-worker-framed'].includes(vector.id);
+    this.workerSetup = workerHostRows.has(vector.id);
+    this.hostOutside = this.workerSetup && !clientTabRows.has(vector.id);
     this.workerListing = workerListingRows.has(vector.id);
     this.explicit = explicitVector(vector);
     this.unanswered = new Set();
@@ -2418,7 +2426,8 @@ class Execution {
       throw Error('worker fixture document was not served');
     await this.poll(
       () => (this.workerListener = this.hostListener(host.owner, host.observerSessions)),
-      1500
+      1500,
+      this.hostOutside
     );
     if (!this.workerListener && this.side === 'control')
       throw Error('worker host subscription was not armed');

@@ -198,6 +198,10 @@
           "type": "string",
           "minLength": 1
         },
+        "framedNetworkConditions": {
+          "type": "string",
+          "minLength": 1
+        },
         "iframeAutoAttach": {
           "type": "string",
           "minLength": 1
@@ -281,6 +285,7 @@
         "signInMarker",
         "eventRoutes",
         "protectedFrameDrivable",
+        "framedNetworkConditions",
         "iframeAutoAttach",
         "errorFrameClass",
         "jsonList",

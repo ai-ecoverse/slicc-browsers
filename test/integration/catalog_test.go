@@ -515,7 +515,7 @@ func TestTheGuardVectorsParse(t *testing.T) {
 			t.Fatalf("no vector %s", id)
 		}
 	}
-	for _, c := range []string{sliccbrowsers.GuardCapAutoAttach, sliccbrowsers.GuardCapBrowserSession, sliccbrowsers.GuardCapBrowserStorage, sliccbrowsers.GuardCapBrowserContexts, sliccbrowsers.GuardCapChromeURLsAttach, sliccbrowsers.GuardCapExtensionWorld, sliccbrowsers.GuardCapExtensionFrame, sliccbrowsers.GuardCapDiscovery, sliccbrowsers.GuardCapClientExit, sliccbrowsers.GuardCapSiteIsolationOff, sliccbrowsers.GuardCapExplicitAttach, sliccbrowsers.GuardCapSignInMarker, sliccbrowsers.GuardCapTouchedTabsStayOrdinary} {
+	for _, c := range []string{sliccbrowsers.GuardCapAutoAttach, sliccbrowsers.GuardCapBrowserSession, sliccbrowsers.GuardCapBrowserStorage, sliccbrowsers.GuardCapBrowserContexts, sliccbrowsers.GuardCapChromeURLsAttach, sliccbrowsers.GuardCapExtensionWorld, sliccbrowsers.GuardCapExtensionFrame, sliccbrowsers.GuardCapDiscovery, sliccbrowsers.GuardCapClientExit, sliccbrowsers.GuardCapSiteIsolationOff, sliccbrowsers.GuardCapExplicitAttach, sliccbrowsers.GuardCapSignInMarker, sliccbrowsers.GuardCapTouchedTabsStayOrdinary, sliccbrowsers.GuardCapFramedNetworkConditions} {
 		if v.Capabilities[c] == "" {
 			t.Fatalf("capability %s: %v", c, v.Capabilities)
 		}
@@ -534,6 +534,15 @@ func TestTheGuardVectorsParse(t *testing.T) {
 	}
 	if superseded == 0 || touched == 0 {
 		t.Fatalf("touchedTabsStayOrdinary supersedes %d vectors and gates %d", superseded, touched)
+	}
+	var network []string
+	for _, g := range v.Vectors {
+		if slices.Contains(g.Requires, sliccbrowsers.GuardCapFramedNetworkConditions) {
+			network = append(network, g.ID)
+		}
+	}
+	if !slices.Equal(network, []string{"E6.network-state.same-site"}) {
+		t.Fatalf("framedNetworkConditions gates %v", network)
 	}
 	for _, g := range v.Vectors {
 		switch g.ID {

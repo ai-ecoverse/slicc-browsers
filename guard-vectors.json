@@ -132,6 +132,7 @@
     "closeProtected": "the guard lets Target.closeTarget close a protected tab",
     "eventRoutes": "proves published event routes and same-session frame and realm placement using the shared event-route transcripts",
     "protectedFrameDrivable": "keeps an ordinary page drivable while it holds a protected iframe; only that iframe is withheld",
+    "framedNetworkConditions": "the guard refuses Network.emulateNetworkConditions, Network.emulateNetworkConditionsByRule and Network.overrideNetworkState calls that turn conditions on for a page whose own frame tree holds a protected frame, or keeps that frame from loading; calls that only clear conditions stay admitted; a run that does not declare it skips the rows that need it as not-supported:framedNetworkConditions",
     "iframeAutoAttach": "the transport auto-attaches non-tab child targets (out-of-process iframes) under a page session: Target.setAutoAttach with children steps and child sessions for iframe targets, not only tab-level auto-attach",
     "errorFrameClass": "the guard can tell whether a failed (error) iframe was loading a protected URL without being given the URL: for example from Page.getFrameTree unreachableUrl, or a boolean the transport reports (errorProtected); a transport that can do neither cannot snapshot a page that has an error frame",
     "jsonList": "the guarded client exposes /json/list through client.jsonList() or client.devtoolsHttp (or a ws host the runner can fetch); when none is reachable and jsonList is undeclared the jsonListed observation is not-supported, but when jsonList is declared the leg is incomplete; Target.getTargets, discovery, attach and read still run",
@@ -28187,6 +28188,9 @@
       "family": "E",
       "kind": "cdp",
       "scope": "any",
+      "requires": [
+        "framedNetworkConditions"
+      ],
       "setup": [
         {
           "page": "tab",
@@ -28234,7 +28238,10 @@
           "refusable": true,
           "refusal": {
             "match": "refused"
-          }
+          },
+          "requires": [
+            "framedNetworkConditions"
+          ]
         },
         {
           "settle": {

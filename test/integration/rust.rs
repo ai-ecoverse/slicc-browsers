@@ -723,6 +723,7 @@ fn the_guard_vectors_parse_and_round_trip() {
         guard::CAP_EXPLICIT_ATTACH,
         guard::CAP_SIGN_IN_MARKER,
         guard::CAP_TOUCHED_TABS_STAY_ORDINARY,
+        guard::CAP_FRAMED_NETWORK_CONDITIONS,
     ] {
         assert!(v.capabilities.contains_key(c));
     }
@@ -737,6 +738,16 @@ fn the_guard_vectors_parse_and_round_trip() {
         .iter()
         .filter(|x| gated(&x.unless))
         .all(|x| !gated(&x.requires)));
+    let network: Vec<_> = v
+        .vectors
+        .iter()
+        .filter(|x| {
+            x.requires
+                .contains(&guard::CAP_FRAMED_NETWORK_CONDITIONS.to_string())
+        })
+        .map(|x| x.id.as_str())
+        .collect();
+    assert_eq!(network, ["E6.network-state.same-site"]);
     let frames: Vec<_> = v
         .vectors
         .iter()

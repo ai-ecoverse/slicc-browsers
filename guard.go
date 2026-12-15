@@ -72,6 +72,7 @@ const (
 	GuardCapTranscriptReplay        = "transcriptReplay"
 	GuardCapEventRoutes             = "eventRoutes"
 	GuardCapProtectedFrameDrivable  = "protectedFrameDrivable"
+	GuardCapFramedNetworkConditions = "framedNetworkConditions"
 	GuardCapErrorFrameClass         = "errorFrameClass"
 	GuardCapRequestInterception     = "requestInterception"
 	GuardCapFetchInterception       = "fetchInterception"

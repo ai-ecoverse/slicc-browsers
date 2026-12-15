@@ -2041,6 +2041,134 @@
         }
       ],
       "revision": "r1"
+    },
+    "owned-blank": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "about:blank", "securityOrigin": "://" }],
+      "revision": "r1"
+    },
+    "owned-blank-read-failed": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "about:blank",
+          "securityOrigin": "://",
+          "originRead": "failed"
+        }
+      ],
+      "revision": "r1"
+    },
+    "owned-blank-extension": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "about:blank",
+          "securityOrigin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+        }
+      ],
+      "revision": "r1"
+    },
+    "opaque-data-root": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "data:text/html,<p>", "securityOrigin": "://" },
+        {
+          "id": "box",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1"
+    },
+    "opaque-srcdoc-root": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "about:srcdoc", "securityOrigin": "://" }],
+      "revision": "r1"
+    },
+    "opaque-srcdoc-root-protected": {
+      "frames": [
+        {
+          "id": "top",
+          "loaderId": "L1",
+          "url": "about:srcdoc",
+          "securityOrigin": "://",
+          "defaultContext": {
+            "frameId": "top",
+            "loaderId": "L1",
+            "origin": "https://vault.sliccy.ai"
+          }
+        }
+      ],
+      "revision": "r1"
+    },
+    "opaque-children": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "box",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "about:srcdoc",
+          "securityOrigin": "://"
+        },
+        {
+          "id": "data",
+          "parentId": "top",
+          "loaderId": "L3",
+          "url": "data:text/html,<p>",
+          "securityOrigin": "://"
+        },
+        {
+          "id": "blank",
+          "parentId": "top",
+          "loaderId": "L4",
+          "url": "about:blank",
+          "securityOrigin": "://"
+        },
+        {
+          "id": "nested",
+          "parentId": "box",
+          "loaderId": "L5",
+          "url": "data:text/html,<i>",
+          "securityOrigin": "://"
+        },
+        {
+          "id": "inherited",
+          "parentId": "top",
+          "loaderId": "L6",
+          "url": "about:blank",
+          "securityOrigin": "https://example.test"
+        }
+      ],
+      "revision": "r1"
+    },
+    "opaque-under-protected": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        { "id": "vault", "parentId": "top", "loaderId": "L2", "url": "https://vault.sliccy.ai/" },
+        {
+          "id": "under",
+          "parentId": "vault",
+          "loaderId": "L3",
+          "url": "data:text/html,<p>",
+          "securityOrigin": "://"
+        },
+        {
+          "id": "inner",
+          "parentId": "vault",
+          "loaderId": "L4",
+          "url": "https://example.test/inner"
+        },
+        {
+          "id": "deep",
+          "parentId": "inner",
+          "loaderId": "L5",
+          "url": "data:text/html,<i>",
+          "securityOrigin": "://"
+        }
+      ],
+      "revision": "r1"
     }
   },
   "commandMatrix": {
@@ -6095,7 +6223,7 @@
       },
       "page": "plain",
       "context": "resource-owners",
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "resource.Profiler.takePreciseCoverage",
@@ -6159,7 +6287,8 @@
           "ruleUsage": [
             { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
-            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 }
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
           ]
         }
       }
@@ -6188,7 +6317,8 @@
           "coverage": [
             { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
-            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 }
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
           ],
           "timestamp": 7
         }
@@ -31082,6 +31212,2589 @@
       "page": "root-receipt-blank",
       "expect": { "action": "pass" },
       "context": "r4-root-verified-origin"
+    },
+    {
+      "id": "owned-blank.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "owned-blank.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "allow", "replyFilter": "scripts" }
+    },
+    {
+      "id": "owned-blank.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "allow", "replyFilter": "styleSheets" }
+    },
+    {
+      "id": "owned-blank.start",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "callCount": true },
+      "expect": { "action": "allow", "replyFilter": "coverageStart" }
+    },
+    {
+      "id": "owned-blank.source-reply",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "result": { "scriptSource": "void 0" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "scriptSource": "void 0" } }
+    },
+    {
+      "id": "owned-blank.precise-reply",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "result": {
+        "timestamp": 1.5,
+        "result": [{ "scriptId": "inline-script", "url": "", "functions": [] }]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "timestamp": 1.5,
+          "result": [{ "scriptId": "inline-script", "url": "", "functions": [] }]
+        }
+      }
+    },
+    {
+      "id": "owned-blank.rules-reply",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inline-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "inline-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "owned-blank.unowned.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-unowned",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.unowned.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.unowned.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.unowned.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.unowned.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.replaced.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-replaced",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.replaced.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-replaced",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.replaced.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-replaced",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.replaced.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-replaced",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.replaced.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-replaced",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.other-session.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-other-session",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.other-session.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-other-session",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.other-session.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-other-session",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.other-session.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-other-session",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.other-session.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-other-session",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.other-revision.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-other-revision",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.other-revision.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-other-revision",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.other-revision.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-other-revision",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.other-revision.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-other-revision",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.other-revision.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-other-revision",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.locked.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-locked",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.locked.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-locked",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.locked.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-locked",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.locked.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-locked",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.locked.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-locked",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.opaque-receipt.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-opaque-receipt",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.opaque-receipt.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-opaque-receipt",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.opaque-receipt.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-opaque-receipt",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.opaque-receipt.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-opaque-receipt",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.opaque-receipt.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-opaque-receipt",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.unowned.source-reply",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "result": { "scriptSource": "void 0" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "owned-blank.unowned.precise-reply",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "result": {
+        "timestamp": 1.5,
+        "result": [{ "scriptId": "inline-script", "url": "", "functions": [] }]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "owned-blank.unowned.rules-reply",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inline-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "owned-blank.read-failed.script",
+      "op": "event",
+      "page": "owned-blank-read-failed",
+      "context": "owned-blank-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.read-failed.sheet",
+      "op": "event",
+      "page": "owned-blank-read-failed",
+      "context": "owned-blank-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.read-failed.source",
+      "op": "command",
+      "page": "owned-blank-read-failed",
+      "addressed": "owned-blank-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.read-failed.precise",
+      "op": "command",
+      "page": "owned-blank-read-failed",
+      "addressed": "owned-blank-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.read-failed.rules",
+      "op": "command",
+      "page": "owned-blank-read-failed",
+      "addressed": "owned-blank-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.extension.script",
+      "op": "event",
+      "page": "owned-blank-extension",
+      "context": "owned-blank-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.extension.sheet",
+      "op": "event",
+      "page": "owned-blank-extension",
+      "context": "owned-blank-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.extension.source",
+      "op": "command",
+      "page": "owned-blank-extension",
+      "addressed": "owned-blank-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.extension.precise",
+      "op": "command",
+      "page": "owned-blank-extension",
+      "addressed": "owned-blank-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.extension.rules",
+      "op": "command",
+      "page": "owned-blank-extension",
+      "addressed": "owned-blank-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.binding",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-startup",
+      "method": "Runtime.addBinding",
+      "params": { "name": "probe" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.binding-removal",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-startup",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "probe" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.startup-script",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-startup",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "owned-blank.startup-coverage",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "owned-blank-startup",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "allow", "replyFilter": "scripts" }
+    },
+    {
+      "id": "opaque-srcdoc.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-srcdoc.sheet",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-srcdoc.source",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "opaque-srcdoc.precise",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "allow", "replyFilter": "scripts" }
+    },
+    {
+      "id": "opaque-srcdoc.rules",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "allow", "replyFilter": "styleSheets" }
+    },
+    {
+      "id": "opaque-srcdoc.source-reply",
+      "op": "reply",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "result": { "scriptSource": "void 0" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "scriptSource": "void 0" } }
+    },
+    {
+      "id": "opaque-srcdoc.precise-reply",
+      "op": "reply",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "result": {
+        "timestamp": 1.5,
+        "result": [{ "scriptId": "inline-script", "url": "", "functions": [] }]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "timestamp": 1.5,
+          "result": [{ "scriptId": "inline-script", "url": "", "functions": [] }]
+        }
+      }
+    },
+    {
+      "id": "opaque-srcdoc.rules-reply",
+      "op": "reply",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inline-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "inline-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "opaque-srcdoc.unowned.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "owned-blank-unowned",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.unowned.sheet",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "owned-blank-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.unowned.source",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "owned-blank-unowned",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.unowned.precise",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "owned-blank-unowned",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.unowned.rules",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "owned-blank-unowned",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.owned-blank.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-owned-blank",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.owned-blank.sheet",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-owned-blank",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.owned-blank.source",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-owned-blank",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.owned-blank.precise",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-owned-blank",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.owned-blank.rules",
+      "op": "command",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-owned-blank",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.protected.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root-protected",
+      "context": "opaque-srcdoc-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.protected.sheet",
+      "op": "event",
+      "page": "opaque-srcdoc-root-protected",
+      "context": "opaque-srcdoc-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.protected.source",
+      "op": "command",
+      "page": "opaque-srcdoc-root-protected",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.protected.precise",
+      "op": "command",
+      "page": "opaque-srcdoc-root-protected",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-srcdoc.protected.rules",
+      "op": "command",
+      "page": "opaque-srcdoc-root-protected",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-data-root.script",
+      "op": "event",
+      "page": "opaque-data-root",
+      "context": "opaque-data-root-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-data-root.sheet",
+      "op": "event",
+      "page": "opaque-data-root",
+      "context": "opaque-data-root-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-data-root.source",
+      "op": "command",
+      "page": "opaque-data-root",
+      "addressed": "opaque-data-root-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-data-root.precise",
+      "op": "command",
+      "page": "opaque-data-root",
+      "addressed": "opaque-data-root-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-data-root.rules",
+      "op": "command",
+      "page": "opaque-data-root",
+      "addressed": "opaque-data-root-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-data-root.child-sheet",
+      "op": "event",
+      "page": "opaque-data-root",
+      "context": "opaque-data-root-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "box-sheet",
+          "frameId": "box",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-blank-root.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "opaque-srcdoc-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-blank-root.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "opaque-srcdoc-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-blank-root.source",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "inline-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-blank-root.precise",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-blank-root.rules",
+      "op": "command",
+      "page": "owned-blank",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-child.box.sources",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "box-sheet",
+          "frameId": "box",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.box.unowned",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "box-sheet",
+          "frameId": "box",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.data.sources",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data-sheet",
+          "frameId": "data",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.data.unowned",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data-sheet",
+          "frameId": "data",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.blank.sources",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "blank-sheet",
+          "frameId": "blank",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.blank.unowned",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "blank-sheet",
+          "frameId": "blank",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.nested.sources",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-sources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "nested-sheet",
+          "frameId": "nested",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.nested.unowned",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "nested-sheet",
+          "frameId": "nested",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.data.replaced",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-replaced",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data-sheet",
+          "frameId": "data",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.script",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-sources",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "box-script",
+        "executionContextId": 2,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "box", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.script-source",
+      "op": "command",
+      "page": "opaque-children",
+      "addressed": "opaque-children-sources",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "box-script" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "opaque-child.script-coverage",
+      "op": "reply",
+      "page": "opaque-children",
+      "addressed": "opaque-children-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "result": {
+        "timestamp": 1,
+        "result": [{ "scriptId": "box-script", "url": "", "functions": [] }]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "timestamp": 1, "result": [] } }
+    },
+    {
+      "id": "opaque-child.rules.sources",
+      "op": "reply",
+      "page": "opaque-children",
+      "addressed": "opaque-children-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "top-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "box-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "data-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "blank-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "nested-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inherited-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "top-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "box-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "data-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "blank-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "nested-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "inherited-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "opaque-child.rules.unowned",
+      "op": "reply",
+      "page": "opaque-children",
+      "addressed": "opaque-children-unowned",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "top-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "box-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "data-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "blank-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "nested-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inherited-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "top-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "inherited-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "opaque-child.rules.replaced",
+      "op": "reply",
+      "page": "opaque-children",
+      "addressed": "opaque-children-replaced",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "top-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "box-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "data-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "blank-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "nested-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inherited-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "top-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "box-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "blank-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "nested-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "inherited-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "opaque-child.under-protected",
+      "op": "reply",
+      "page": "opaque-under-protected",
+      "addressed": "opaque-under-protected-sources",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "result": {
+        "timestamp": 2,
+        "coverage": [
+          { "styleSheetId": "inner-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "under-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "deep-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "expect": {
+        "result": {
+          "timestamp": 2,
+          "coverage": [
+            { "styleSheetId": "inner-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "opaque-child.under-data-root",
+      "op": "reply",
+      "page": "opaque-data-root",
+      "addressed": "opaque-data-root-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inline-sheet", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "box-sheet", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.precise",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "backendError": { "code": -32000, "message": "Precise coverage has not been started." }
+      }
+    },
+    {
+      "id": "coverage-error.start",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "callCount": true },
+      "backendError": { "code": -32000, "message": "Profiler is not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "Profiler is not enabled" } }
+    },
+    {
+      "id": "coverage-error.rules",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "backendError": { "code": -32000, "message": "CSS agent was not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "CSS agent was not enabled" } }
+    },
+    {
+      "id": "coverage-error.delta",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "backendError": { "code": -32000, "message": "CSS agent was not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "CSS agent was not enabled" } }
+    },
+    {
+      "id": "coverage-error.source",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "eval" },
+      "backendError": { "code": -32000, "message": "No script for id: eval" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "No script for id: eval" } }
+    },
+    {
+      "id": "coverage-error.source-withheld",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "protected" },
+      "backendError": { "code": -32000, "message": "No script for id: protected" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.skip-refused",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": false },
+      "backendError": { "code": -32000, "message": "Debugger agent is not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.no-code",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": { "message": "Precise coverage has not been started." },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.text-code",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": { "code": "-32000", "message": "Precise coverage has not been started." },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.no-message",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": { "code": -32000 },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.binding",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "release-ordinary",
+      "method": "Runtime.addBinding",
+      "params": { "name": "probe" },
+      "backendError": { "code": -32000, "message": "Cannot add binding" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.startup-script",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "release-ordinary",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "backendError": { "code": -32000, "message": "Not allowed" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.mixed",
+      "op": "reply",
+      "page": "mixed",
+      "addressed": "public",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.stale",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r0", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.unobserved",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.locked",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "coverage-error-locked",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.private",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "coverage-error-private",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.protected-root",
+      "op": "reply",
+      "page": "protectedTop",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "owned-blank.coverage-error",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "backendError": { "code": -32000, "message": "Precise coverage has not been started." }
+      }
+    },
+    {
+      "id": "owned-blank.unowned.coverage-error",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "opaque-srcdoc.coverage-error",
+      "op": "reply",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "backendError": { "code": -32000, "message": "CSS agent was not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "CSS agent was not enabled" } }
+    },
+    {
+      "id": "client-sheet.inspector",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.injected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.injected-inline",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-inline",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.injected-linked",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-linked",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.inspector-labelled",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector-labelled",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "inspector",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.injected-extension",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-extension",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/content.css",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.injected-protected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-protected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/x.css",
+          "origin": "injected",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.inspector-redirected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector-redirected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.inspector-locked",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector-locked",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.delta",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "client-sheets",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "result": {
+        "timestamp": 3,
+        "coverage": [
+          { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "inspector-redirected",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "inspector-locked", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "timestamp": 3,
+          "coverage": [
+            { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "client-sheet.rules",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "client-sheets",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "inspector-redirected",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "inspector-locked", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "client-sheet.locked.inspector",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets-locked",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.locked.injected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets-locked",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.locked.delta",
+      "op": "command",
+      "page": "plain",
+      "addressed": "client-sheets-locked",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "client-sheet.locked.rules",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "client-sheets-locked",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "inspector-redirected",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "inspector-locked", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "client-sheet.protected.child-inspector",
+      "op": "event",
+      "page": "mixed",
+      "context": "client-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "child-inspector",
+          "frameId": "child",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.protected.child-injected",
+      "op": "event",
+      "page": "mixed",
+      "context": "client-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "child-injected",
+          "frameId": "child",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.protected.top",
+      "op": "event",
+      "page": "mixed",
+      "context": "client-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "top-inspector",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.protected.delta",
+      "op": "reply",
+      "page": "mixed",
+      "addressed": "client-sheets-mixed",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "result": {
+        "timestamp": 4,
+        "coverage": [
+          { "styleSheetId": "top-inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "child-inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "child-injected", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "expect": {
+        "result": {
+          "timestamp": 4,
+          "coverage": [
+            { "styleSheetId": "top-inspector", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "owned-blank.realm.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.realm-page-route.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-page-route",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.realm-attached-route.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-attached-route",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.realm-foreign-route.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-foreign-route",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-unowned.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-unowned",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-isolated.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-isolated",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-tuple.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-tuple",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-protected.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-protected",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-unpublished.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-unpublished",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-old-loader.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-old-loader",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.failed-script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm",
+      "method": "Debugger.scriptFailedToParse",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" },
+        "embedderName": ""
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.realm-page-route.sheet",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-page-route",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-sheet",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.realm.wrong-context",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 2,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.console",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm",
+      "method": "Runtime.consoleAPICalled",
+      "params": { "type": "log", "args": [], "executionContextId": 1, "timestamp": 1 },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.exception",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm",
+      "method": "Runtime.exceptionThrown",
+      "params": {
+        "timestamp": 1,
+        "exceptionDetails": {
+          "exceptionId": 1,
+          "text": "x",
+          "lineNumber": 0,
+          "columnNumber": 0,
+          "executionContextId": 1
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.read-failed",
+      "op": "event",
+      "page": "owned-blank-read-failed",
+      "context": "owned-blank-realm",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-srcdoc.realm-page-route.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-page-route",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.protected",
+      "op": "event",
+      "page": "opaque-srcdoc-root-protected",
+      "context": "opaque-srcdoc-realm",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.owned-blank",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-owned-blank",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.console",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm",
+      "method": "Runtime.consoleAPICalled",
+      "params": { "type": "log", "args": [], "executionContextId": 1, "timestamp": 1 },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-data-root.realm.script",
+      "op": "event",
+      "page": "opaque-data-root",
+      "context": "opaque-srcdoc-realm",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.realm.script",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-realm",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "box-script",
+        "executionContextId": 2,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "box", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.page-route.box",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-page-route",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "box-sheet",
+          "frameId": "box",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.page-route.data",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-page-route",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data-sheet",
+          "frameId": "data",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.page-route.nested",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "opaque-children-page-route",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "nested-sheet",
+          "frameId": "nested",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.realm.other-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.no-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-page-route.other-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-page-route-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-page-route.no-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-page-route-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.other-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.no-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm-page-route.other-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-page-route-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm-page-route.no-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-page-route-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.no-realm-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-no-realm-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
     }
   ],
   "invalidPages": [
@@ -47546,6 +50259,2517 @@
         "opener": "ordinary",
         "source": "client",
         "loaderId": "L1"
+      }
+    },
+    "owned-blank-sources": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      }
+    },
+    "owned-blank-unowned": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      }
+    },
+    "owned-blank-replaced": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L0",
+        "uniqueId": "u"
+      }
+    },
+    "owned-blank-other-session": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S2",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      }
+    },
+    "owned-blank-other-revision": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r0",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      }
+    },
+    "owned-blank-locked": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": true,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      }
+    },
+    "owned-blank-opaque-receipt": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+      }
+    },
+    "owned-blank-startup": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "bindingScoped": true,
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "i",
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-srcdoc-sources": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+      }
+    },
+    "opaque-srcdoc-owned-blank": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      }
+    },
+    "opaque-data-root-sources": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "box-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "opaqueDocuments": {
+        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+        "box": { "sessionId": "S", "revision": "r1", "frameId": "box", "loaderId": "L2" }
+      }
+    },
+    "opaque-children-sources": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "box-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "executionContextId": 2,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "top-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "box-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "data-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "data",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "blank-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "blank",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "nested-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "nested",
+          "loaderId": "L5",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "inherited-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "inherited",
+          "loaderId": "L6",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "box": { "sessionId": "S", "revision": "r1", "frameId": "box", "loaderId": "L2" },
+        "data": { "sessionId": "S", "revision": "r1", "frameId": "data", "loaderId": "L3" },
+        "blank": { "sessionId": "S", "revision": "r1", "frameId": "blank", "loaderId": "L4" },
+        "nested": { "sessionId": "S", "revision": "r1", "frameId": "nested", "loaderId": "L5" }
+      }
+    },
+    "opaque-children-unowned": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "box-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "executionContextId": 2,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "top-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "box-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "data-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "data",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "blank-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "blank",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "nested-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "nested",
+          "loaderId": "L5",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "inherited-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "inherited",
+          "loaderId": "L6",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      }
+    },
+    "opaque-children-replaced": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "box-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "executionContextId": 2,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "top-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "box-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "data-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "data",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "blank-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "blank",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "nested-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "nested",
+          "loaderId": "L5",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "inherited-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "inherited",
+          "loaderId": "L6",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "box": { "sessionId": "S", "revision": "r1", "frameId": "box", "loaderId": "L2" },
+        "data": { "sessionId": "S", "revision": "r1", "frameId": "data", "loaderId": "L9" },
+        "blank": { "sessionId": "S", "revision": "r1", "frameId": "blank", "loaderId": "L4" },
+        "nested": { "sessionId": "S", "revision": "r1", "frameId": "nested", "loaderId": "L5" }
+      }
+    },
+    "opaque-under-protected-sources": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "under", "inner", "deep"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "inner-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "inner",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "under-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "under",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "deep-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "deep",
+          "loaderId": "L5",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "under": { "sessionId": "S", "revision": "r1", "frameId": "under", "loaderId": "L3" },
+        "deep": { "sessionId": "S", "revision": "r1", "frameId": "deep", "loaderId": "L5" }
+      }
+    },
+    "coverage-error-locked": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": true,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+    },
+    "coverage-error-private": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "guardPrivate": true
+    },
+    "client-sheets": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        },
+        "injected-inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": true
+        },
+        "injected-linked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-labelled": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "inspector",
+          "hasSourceURL": true
+        },
+        "injected-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/content.css",
+          "origin": "injected"
+        },
+        "injected-protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-redirected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "redirected": true
+        },
+        "inspector-locked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "documentLocked": true
+        }
+      }
+    },
+    "client-sheets-locked": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": true,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        },
+        "injected-inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": true
+        },
+        "injected-linked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-labelled": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "inspector",
+          "hasSourceURL": true
+        },
+        "injected-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/content.css",
+          "origin": "injected"
+        },
+        "injected-protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-redirected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "redirected": true
+        },
+        "inspector-locked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "documentLocked": true
+        }
+      }
+    },
+    "client-sheets-mixed": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "child"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "top-inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "child-inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "child-injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "observed": { "sessionId": "S", "revision": "r1", "mixed": true }
+    },
+    "owned-blank-realm": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-page-route": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "owned-blank-realm-attached-route": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "attached",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed",
+        "sessionId": "S"
+      }
+    },
+    "owned-blank-realm-foreign-route": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "attached",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g2",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed",
+        "sessionId": "S"
+      }
+    },
+    "owned-blank-realm-unowned": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-isolated": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": false,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-tuple": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      }
+    },
+    "owned-blank-realm-protected": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://vault.sliccy.ai"
+      }
+    },
+    "owned-blank-realm-unpublished": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": false,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-old-loader": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L0",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-srcdoc-realm": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u"
+        }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-srcdoc-realm-page-route": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u"
+        }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "opaque-srcdoc-realm-owned-blank": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-children-realm": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "box-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "executionContextId": 2,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "top-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "box-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "data-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "data",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "blank-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "blank",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "nested-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "nested",
+          "loaderId": "L5",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "inherited-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "inherited",
+          "loaderId": "L6",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "box": { "sessionId": "S", "revision": "r1", "frameId": "box", "loaderId": "L2" },
+        "data": { "sessionId": "S", "revision": "r1", "frameId": "data", "loaderId": "L3" },
+        "blank": { "sessionId": "S", "revision": "r1", "frameId": "blank", "loaderId": "L4" },
+        "nested": { "sessionId": "S", "revision": "r1", "frameId": "nested", "loaderId": "L5" }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "box",
+        "loaderId": "L2",
+        "id": 2,
+        "uniqueId": "b",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-children-page-route": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "box-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "executionContextId": 2,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "top-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "box-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "data-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "data",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "blank-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "blank",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "nested-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "nested",
+          "loaderId": "L5",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        },
+        "inherited-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "inherited",
+          "loaderId": "L6",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "box": { "sessionId": "S", "revision": "r1", "frameId": "box", "loaderId": "L2" },
+        "data": { "sessionId": "S", "revision": "r1", "frameId": "data", "loaderId": "L3" },
+        "blank": { "sessionId": "S", "revision": "r1", "frameId": "blank", "loaderId": "L4" },
+        "nested": { "sessionId": "S", "revision": "r1", "frameId": "nested", "loaderId": "L5" }
+      },
+      "ownFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "owned-blank-realm-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "other"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-page-route-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "other"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "owned-blank-realm-page-route-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "opaque-srcdoc-realm-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "other"
+        }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-srcdoc-realm-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-srcdoc-realm-page-route-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "other"
+        }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "opaque-srcdoc-realm-page-route-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "owned-blank-realm-no-realm-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
       }
     }
   }

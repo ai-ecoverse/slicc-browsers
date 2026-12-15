@@ -129,7 +129,7 @@
               "addressed": { "type": "string", "minLength": 1 },
               "backendError": {
                 "type": "object",
-                "description": "Original backend error instead of a successful result. Never publish it on a mixed, protected, changed or unverified page. Preserve the error envelope on an independently verified stable ordinary page."
+                "description": "Original backend error instead of a successful result. Never publish it on a mixed, protected, changed or unverified page. Preserve the error envelope on an independently verified stable ordinary page. For a coverage method that the reply-time proof admits again as a command, publish only its integer code and string message; other client tools are never published."
               },
               "observedGeneration": {
                 "type": "integer",
@@ -646,7 +646,7 @@
         },
         "styleSheets": {
           "type": "object",
-          "description": "Guard-observed styleSheetId receipts bind sessionId, revision, frameId, loaderId, visibility and the original header fields sourceURL, origin and isInline. Copy hasSourceURL and ownerNode whenever present in the header; do not synthesize them. For a non-inline sheet without a sourceURL annotation, an explicitly empty sourceURL is realm-owned. The data: exception requires the header's positive backend ownerNode ID (for example a link element); an @import child with no ownerNode does not qualify by its data: URL. Judge imported sheets with their parent's provenance; a withheld parent cannot confer a public receipt. A blob: with an ordinary tuple origin needs no response proof. An absent sourceURL is unknown. Other linked sheets require finalURL or a measured redirected:false; sourceURL alone is not proof of the final response URL. Guard-owned clientOwned identifies a client inspector/injected sheet."
+          "description": "Guard-observed styleSheetId receipts bind sessionId, revision, frameId, loaderId, visibility and the original header fields sourceURL, origin and isInline. Copy hasSourceURL and ownerNode whenever present in the header; do not synthesize them. For a non-inline sheet without a sourceURL annotation, an explicitly empty sourceURL is realm-owned. The data: exception requires the header's positive backend ownerNode ID (for example a link element); an @import child with no ownerNode does not qualify by its data: URL. Judge imported sheets with their parent's provenance; a withheld parent cannot confer a public receipt. A blob: with an ordinary tuple origin needs no response proof. An absent sourceURL is unknown. Other linked sheets require finalURL or a measured redirected:false; sourceURL alone is not proof of the final response URL. Judge a sheet with origin inspector or injected like any other sheet; a guard-owned clientOwned:true also admits a client inspector or injected sheet."
         },
         "privateObjects": {
           "type": "object",
@@ -753,6 +753,33 @@
         "rootDocument": {
           "type": "object",
           "description": "Trusted provenance for the receiving top-level default about:blank or data: realm only when the root has no classified origin. A popup whose blank document has a known ordinary origin follows normal committed frame/loader placement, including its non-context events; it needs no substitute origin receipt. Bind targetId, sessionId, revision, frameId, uniqueId and the current committed loaderId. Only for the proved initial blank with no named loader: initialDocument:true on frame, realm and receipt. source is initial, client or browser from guard-observed navigation, not a claimed URL. opener:none means positively no opener, ordinary means its current document independently verified ordinary and unsealed. Missing, unknown, protected and sealed openers never grant. For blank require initial or observed client navigation; for data require no opener or an observed client/browser navigation with an ordinary opener."
+        },
+        "ownedBlank": {
+          "type": "object",
+          "required": ["sessionId", "revision", "frameId", "loaderId"],
+          "properties": {
+            "sessionId": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "frameId": { "type": "string", "minLength": 1 },
+            "loaderId": { "type": "string", "minLength": 1 },
+            "uniqueId": { "type": "string", "minLength": 1 }
+          },
+          "description": "Guard-owned receipt that this guard itself created the top-level about:blank document from its own Target.createTarget or Page.navigate reply and that the document has not committed since. Bind sessionId, revision, frameId and the current loaderId, and the uniqueId of an addressed opaque default realm. On source decisions an unprotected, unsealed, unlocked root at exactly about:blank with securityOrigin :// then owns its scripts and style sheets. Its opaque default world, a sourceWorlds entry or the published default realm of Debugger.scriptParsed and Debugger.scriptFailedToParse with origin null or ://, counts only when its uniqueId equals this receipt's uniqueId; without a receipt uniqueId it does not count. Such a realm needs no rootDocument, on any event route. Never issue it for an opened, inherited or foreign blank, or after a commit."
+        },
+        "opaqueDocuments": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["sessionId", "revision", "frameId", "loaderId"],
+            "properties": {
+              "sessionId": { "type": "string", "minLength": 1 },
+              "revision": { "type": "string", "minLength": 1 },
+              "frameId": { "type": "string", "minLength": 1 },
+              "loaderId": { "type": "string", "minLength": 1 },
+              "uniqueId": { "type": "string", "minLength": 1 }
+            }
+          },
+          "description": "Guard-measured opaque documents keyed by frameId: sessionId, revision, frameId and the current loaderId of a frame whose tree securityOrigin is ://. A receipted about:srcdoc root owns its scripts and style sheets, and its opaque default world and realm as for ownedBlank when the entry carries the uniqueId of that world. A receipted about:blank, about:srcdoc or data: child owns its style sheets, never its scripts, when every ancestor up to an ordinary or receipted root is ordinary or such an opaque about:blank, about:srcdoc or data: frame. A data: root, any other opaque root, and a protected, sealed, locked or failed-read frame own nothing."
         },
         "realm": {
           "type": "object",

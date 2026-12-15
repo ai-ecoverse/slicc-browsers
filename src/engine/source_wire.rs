@@ -218,12 +218,15 @@ fn metadata_adverse(
     Some(None)
 }
 
-fn observed_world(engine: &Engine, w: &Value) -> bool {
+fn observed_world(engine: &Engine, w: &Value, opaque_root: bool) -> bool {
     let (Some(origin), Some(default)) = (w["origin"].as_str(), w["isDefault"].as_bool()) else {
         return false;
     };
     if !matches!(origin, "" | "null" | "://" | "about://") {
         return !engine.url(origin) && !engine.foreign_world(origin);
+    }
+    if opaque_root && default && matches!(origin, "null" | "://") {
+        return true;
     }
     let created = &w["createdWorld"];
     !default
@@ -350,7 +353,7 @@ impl Proof<'_, '_> {
             && self
                 .owner_if(&a["frame"], |id| bound.contains(id))
                 .is_some_and(|p| {
-                    Some(p.facts.id.as_str()) == self.page.root && super::client_tools::ordinary(p)
+                    Some(p.facts.id.as_str()) == self.page.root && self.source_owner(p, false)
                 })
             && !self.page.missing_placement()
     }
@@ -380,7 +383,7 @@ impl Proof<'_, '_> {
         let doc = &raw["current"]["subject"]["document"];
         let Some(placed) = self
             .owner_if(r, |id| bound.contains(id))
-            .filter(|p| super::client_tools::ordinary(p))
+            .filter(|p| self.source_owner(p, s.namespace == Namespace::StyleSheet))
         else {
             return Ok(UNMATCHED);
         };
@@ -409,7 +412,11 @@ impl Proof<'_, '_> {
                     || !["sessionId", "frameId", "loaderId", "revision"]
                         .iter()
                         .all(|k| same(r, w, k))
-                    || !observed_world(engine, w)
+                    || !observed_world(
+                        engine,
+                        w,
+                        self.opaque_root_world(placed, text(w, "uniqueId")),
+                    )
                 {
                     return Ok(UNMATCHED);
                 }
@@ -425,11 +432,6 @@ impl Proof<'_, '_> {
                 }
             }
             Namespace::StyleSheet => {
-                if matches!(text(r, "origin"), Some("inspector" | "injected"))
-                    && r["clientOwned"] != true
-                {
-                    return Ok(UNMATCHED);
-                }
                 let Some(label) = r["sourceURL"].as_str() else {
                     return Ok(UNMATCHED);
                 };

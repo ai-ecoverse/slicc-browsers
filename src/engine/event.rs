@@ -19,6 +19,7 @@ impl Proof<'_, '_> {
         let worker = self.worker_realm(r);
         if !self.current()
             || !(worker
+                || matches!(class, "script" | "failedScript") && self.source_realm(r)
                 || text(r, "frameId")
                     .and_then(|id| self.page.frames.get(id))
                     .is_some_and(|frame| {

@@ -6,7 +6,7 @@ use super::source_evidence::{
 use super::{Engine, MeasuredPage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
 const LIMIT: usize = 65536;
@@ -283,28 +283,61 @@ impl Engine {
     }
 }
 
+pub(super) struct SourceIndex<'v> {
+    bound: BTreeSet<&'v str>,
+    active: bool,
+    scripts: BTreeMap<&'v str, Option<&'v Value>>,
+    sheets: BTreeMap<&'v str, Option<&'v Value>>,
+}
+
+impl<'a> Proof<'a, '_> {
+    pub(super) fn source_index(&self) -> SourceIndex<'a> {
+        let facts: &'a Value = self.facts;
+        let bound = bound_frames(facts);
+        let active = self.source_active(&bound);
+        let mut index = SourceIndex {
+            bound,
+            active,
+            scripts: BTreeMap::new(),
+            sheets: BTreeMap::new(),
+        };
+        let items = facts["sourceEvidence"]
+            .as_array()
+            .filter(|items| items.len() <= LIMIT);
+        for item in items.into_iter().flatten() {
+            let s = &item["current"]["subject"];
+            let map = match s["kind"].as_str() {
+                Some("script") => &mut index.scripts,
+                Some("styleSheet") => &mut index.sheets,
+                _ => continue,
+            };
+            if let Some(id) = s["id"].as_str() {
+                map.entry(id)
+                    .and_modify(|unique| *unique = None)
+                    .or_insert(Some(item));
+            }
+        }
+        index
+    }
+}
+
 impl Proof<'_, '_> {
-    pub(super) fn assessed_source(&self, kind: &str, id: &str, want: RecordState) -> bool {
-        let namespace = match kind {
-            "scripts" => "script",
-            "styleSheets" => "styleSheet",
+    pub(super) fn assessed_source(
+        &self,
+        index: &SourceIndex<'_>,
+        kind: &str,
+        id: &str,
+        want: RecordState,
+    ) -> bool {
+        let map = match kind {
+            "scripts" => &index.scripts,
+            "styleSheets" => &index.sheets,
             _ => return false,
         };
-        let Some(items) = self.facts["sourceEvidence"]
-            .as_array()
-            .filter(|items| items.len() <= LIMIT)
-        else {
+        let Some(Some(item)) = map.get(id) else {
             return false;
         };
-        let mut matching = items.iter().filter(|item| {
-            let s = &item["current"]["subject"];
-            s["kind"] == namespace && s["id"] == id
-        });
-        let (Some(item), None) = (matching.next(), matching.next()) else {
-            return false;
-        };
-        let bound = bound_frames(self.facts);
-        self.assess_source(&bound, self.source_active(&bound), item)
+        self.assess_source(&index.bound, index.active, item)
             .is_ok_and(|a| usable(&a, want))
     }
 

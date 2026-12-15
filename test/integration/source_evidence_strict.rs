@@ -315,3 +315,64 @@ fn a_script_named_only_by_its_display_url_needs_an_accepted_assessment() {
     a["scripts"]["s"].as_object_mut().unwrap().remove("url");
     assert_eq!(command(&e, &a), allowed());
 }
+
+#[test]
+fn each_coverage_row_uses_its_own_assessment_and_duplicates_still_refuse() {
+    let e = engine();
+    let mut a = addressed(&[]);
+    let mut items = vec![];
+    let mut rows = vec![];
+    for n in 0..300 {
+        let id = format!("s{n}");
+        a["scripts"][id.as_str()] = a["scripts"]["s"].clone();
+        let mut item = script_use();
+        item["captured"]["id"] = json!(id);
+        item["current"]["subject"]["id"] = json!(id);
+        if n % 3 == 0 {
+            items.push(item.clone());
+        }
+        if n % 5 != 4 {
+            items.push(item);
+        }
+        rows.push(json!({"scriptId":id,"url":URL,"functions":[]}));
+    }
+    let mut sheet = sheet_use();
+    sheet["captured"]["id"] = json!("s1");
+    sheet["current"]["subject"]["id"] = json!("s1");
+    items.push(sheet.clone());
+    items.push(sheet);
+    a["sourceEvidence"] = json!(items);
+    let kept: Vec<_> = reply(
+        &e,
+        &a,
+        "Profiler.takePreciseCoverage",
+        json!({}),
+        json!({"timestamp":1,"result":rows}),
+    )["result"]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["scriptId"].as_str().unwrap().to_owned())
+        .collect();
+    let expected: Vec<_> = (0..300)
+        .filter(|n| (n % 3 == 0) != (n % 5 != 4))
+        .map(|n| format!("s{n}"))
+        .collect();
+    assert_eq!(kept, expected);
+    for n in [1, 3, 4, 9] {
+        let mut one = a.clone();
+        one["sourceEvidence"] = json!(a["sourceEvidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["current"]["subject"]["id"] == format!("s{n}").as_str())
+            .collect::<Vec<_>>());
+        let f: DispatchFacts = serde_json::from_value(json!({"method":"Debugger.getScriptSource","params":{"scriptId":format!("s{n}")},"page":fixture()["page"],"addressed":one})).unwrap();
+        let decision = serde_json::to_value(e.command(&f).unwrap()).unwrap();
+        assert_eq!(
+            decision == allowed(),
+            expected.contains(&format!("s{n}")),
+            "s{n}"
+        );
+    }
+}

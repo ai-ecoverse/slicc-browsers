@@ -1,9 +1,10 @@
 use super::dispatch::{bool_at, keys, same, text, Proof};
 use super::page::Placed;
 use super::source_evidence::{script_name, RecordState, ScriptName};
-use super::source_wire::{field_bool, field_str};
+use super::source_wire::{field_bool, field_str, SourceIndex};
 use super::{Command, Engine};
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 
 pub(super) fn private_reference(value: &Value, facts: &Value) -> bool {
     if facts.get("scripts").is_none() && facts.get("privateObjects").is_none() {
@@ -83,7 +84,7 @@ impl Engine {
     }
 }
 
-impl Proof<'_, '_> {
+impl<'a> Proof<'a, '_> {
     fn real_url(&self, v: &Value, empty: bool) -> bool {
         v.as_str().is_some_and(|url| {
             (empty && url.is_empty()) || (url::Url::parse(url).is_ok() && !self.engine.url(url))
@@ -184,10 +185,17 @@ impl Proof<'_, '_> {
                 && self.final_resource(r, "sourceURL", false, assessed))
     }
 
-    fn public_resource(&self, kind: &str, id: &str, want: RecordState) -> Option<&Value> {
+    fn public_resource(
+        &self,
+        kind: &str,
+        id: &str,
+        want: RecordState,
+        index: &OnceCell<SourceIndex<'a>>,
+    ) -> Option<&Value> {
         let resource = self.facts[kind].get(id)?;
         let owner = self.owner(resource)?;
-        let assessed = || self.assessed_source(kind, id, want);
+        let assessed =
+            || self.assessed_source(index.get_or_init(|| self.source_index()), kind, id, want);
         (resource["visibility"] == "public"
             && !bool_at(resource, "documentLocked")
             && ordinary(owner)
@@ -290,7 +298,9 @@ impl Proof<'_, '_> {
     pub(super) fn resource_event(&self, method: &str, p: &Value) -> bool {
         match method {
             "Debugger.scriptParsed" | "Debugger.scriptFailedToParse" => text(p, "scriptId")
-                .and_then(|id| self.public_resource("scripts", id, RecordState::Announcement))
+                .and_then(|id| {
+                    self.public_resource("scripts", id, RecordState::Announcement, &OnceCell::new())
+                })
                 .is_some_and(|r| {
                     (!self.routed() && self.facts.get("realm").is_none()
                         || same(r, &self.facts["realm"], "frameId"))
@@ -303,7 +313,12 @@ impl Proof<'_, '_> {
                 let h = &p["header"];
                 text(h, "styleSheetId")
                     .and_then(|id| {
-                        self.public_resource("styleSheets", id, RecordState::Announcement)
+                        self.public_resource(
+                            "styleSheets",
+                            id,
+                            RecordState::Announcement,
+                            &OnceCell::new(),
+                        )
                     })
                     .is_some_and(|r| {
                         same(r, h, "frameId")
@@ -385,7 +400,14 @@ impl Proof<'_, '_> {
             "Debugger.getScriptSource"
                 if keys(p, "scriptId")
                     && text(p, "scriptId")
-                        .and_then(|id| self.public_resource("scripts", id, RecordState::Published))
+                        .and_then(|id| {
+                            self.public_resource(
+                                "scripts",
+                                id,
+                                RecordState::Published,
+                                &OnceCell::new(),
+                            )
+                        })
                         .is_some() =>
             {
                 "publicScriptSource"
@@ -439,6 +461,7 @@ impl Proof<'_, '_> {
                     "CSS.stopRuleUsageTracking" => ("ruleUsage", "styleSheetId"),
                     _ => return None,
                 };
+                let index = OnceCell::new();
                 let mut out = json!({});
                 if list != "ruleUsage" {
                     v["timestamp"].as_f64()?;
@@ -451,7 +474,7 @@ impl Proof<'_, '_> {
                         .filter(|row| {
                             text(row, key)
                                 .and_then(|id| {
-                                    self.public_resource(filter, id, RecordState::Published)
+                                    self.public_resource(filter, id, RecordState::Published, &index)
                                 })
                                 .is_some_and(|r| key != "scriptId" || row["url"] == r["url"])
                         })

@@ -284,3 +284,130 @@ fn inspector_and_injected_sheets_take_an_assessment_like_other_sheets() {
         assert_eq!(assess(&e, &protected)[2], unmatched(), "{origin}");
     }
 }
+
+fn annotated(mut v: Value) -> Value {
+    let sheet = &mut v["addressed"]["styleSheets"]["h"];
+    sheet["hasSourceURL"] = json!(true);
+    sheet["sourceURL"] = json!("https://restricted.invalid/style.css");
+    v
+}
+
+fn annotated_header(flag: Value) -> Value {
+    json!({"header":{"styleSheetId":"h","frameId":"F","sourceURL":"https://restricted.invalid/style.css","origin":"regular","isInline":false,"hasSourceURL":flag}})
+}
+
+fn contrary(reason: &str) -> Value {
+    json!({"record":"published","observation":{"kind":"contrary","reason":reason}})
+}
+
+#[test]
+fn a_sheet_named_by_a_source_url_comment_is_judged_like_an_inline_sheet() {
+    let e = engine();
+    let mut v = annotated(fixture());
+    let added = |v: &Value, flag| event(&e, v, "CSS.styleSheetAdded", annotated_header(flag));
+    assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1);
+    assert_eq!(added(&v, json!(true)), json!({"action":"pass"}));
+    assert_eq!(added(&v, json!(false)), json!({"action":"drop"}));
+    let sources = v["sources"].clone();
+    v["addressed"]["sourceEvidence"] = json!([sources[2]]);
+    assert_eq!(assess(&e, &v)[2], published());
+    assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1);
+    let mut inline = v.clone();
+    inline["addressed"]["styleSheets"]["h"]["isInline"] = json!(true);
+    assert_eq!(assess(&e, &inline), assess(&e, &v));
+    let mut redirected = v.clone();
+    redirected["addressed"]["styleSheets"]["h"]["redirected"] = json!(true);
+    assert_eq!(assess(&e, &redirected)[2], published());
+    assert_eq!(sheet_rows(&e, &redirected).as_array().unwrap().len(), 1);
+    for (key, value, reason) in [
+        (
+            "finalURL",
+            json!("https://restricted.invalid/end"),
+            "resource",
+        ),
+        (
+            "sourceMapURL",
+            json!("https://restricted.invalid/map"),
+            "sourceMap",
+        ),
+    ] {
+        let mut marked = v.clone();
+        marked["addressed"]["styleSheets"]["h"][key] = value;
+        assert_eq!(assess(&e, &marked)[2], contrary(reason), "{key}");
+    }
+    let mut marked = v.clone();
+    marked["sources"][2]["adverse"] =
+        json!({"subject":marked["sources"][2]["captured"],"reason":"resource"});
+    assert_eq!(assess(&e, &marked)[2], contrary("resource"));
+}
+
+#[test]
+fn a_sheet_named_by_a_source_url_comment_keeps_every_other_sheet_check() {
+    let e = engine();
+    let mut v = annotated(fixture());
+    let sources = v["sources"].clone();
+    v["addressed"]["sourceEvidence"] = json!([sources[2]]);
+    for (key, value) in [
+        ("hasSourceURL", json!("true")),
+        ("hasSourceURL", Value::Null),
+        ("isInline", json!("false")),
+        ("visibility", json!("private")),
+        ("documentLocked", json!(true)),
+        ("loaderId", json!("L9")),
+        ("sessionId", json!("other")),
+    ] {
+        let mut c = v.clone();
+        c["addressed"]["styleSheets"]["h"][key] = value.clone();
+        assert_eq!(assess(&e, &c)[2], unmatched(), "{key} {value}");
+        assert_eq!(sheet_rows(&e, &c), json!([]), "{key} {value}");
+    }
+    let mut absent = v.clone();
+    absent["addressed"]["styleSheets"]["h"]
+        .as_object_mut()
+        .unwrap()
+        .remove("isInline");
+    assert_eq!(assess(&e, &absent)[2], unmatched());
+    assert_eq!(sheet_rows(&e, &absent), json!([]));
+    let mut protected = v.clone();
+    protected["page"]["frames"][1]["url"] = json!("https://vault.sliccy.ai/");
+    protected["page"]["frames"][1]["securityOrigin"] = json!("https://vault.sliccy.ai");
+    assert_eq!(assess(&e, &protected)[2], unmatched());
+    let mut locked = v.clone();
+    locked["addressed"]["documentLocked"] = json!(true);
+    assert_eq!(assess(&e, &locked)[2], unmatched());
+    let mut script = v.clone();
+    let s = &mut script["addressed"]["scripts"]["s"];
+    s["hasSourceURL"] = json!(true);
+    s.as_object_mut().unwrap().remove("embedderName");
+    script["addressed"]["sourceEvidence"] = json!([sources[1]]);
+    assert_eq!(assess(&e, &script)[1], unmatched());
+    assert_eq!(
+        command(&e, &script),
+        json!({"action":"refuse","reason":"surface.protected"})
+    );
+    assert_eq!(script_rows(&e, &script), json!([]));
+}
+
+#[test]
+fn a_receipted_opaque_child_owns_a_sheet_named_by_a_source_url_comment() {
+    let e = engine();
+    let mut v = opaque("about:blank");
+    v["addressed"]["styleSheets"]["h"]["hasSourceURL"] = json!(true);
+    assert_eq!(assess(&e, &v)[2], published());
+    assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1);
+    let header = json!({"header":{"styleSheetId":"h","frameId":"F","sourceURL":"https://frame.invalid/style.css","origin":"regular","isInline":false,"hasSourceURL":true}});
+    assert_eq!(
+        event(&e, &v, "CSS.styleSheetAdded", header.clone()),
+        json!({"action":"pass"})
+    );
+    v["addressed"]["opaqueDocuments"]
+        .as_object_mut()
+        .unwrap()
+        .remove("F");
+    assert_eq!(assess(&e, &v)[2], unmatched());
+    assert_eq!(sheet_rows(&e, &v), json!([]));
+    assert_eq!(
+        event(&e, &v, "CSS.styleSheetAdded", header),
+        json!({"action":"drop"})
+    );
+}

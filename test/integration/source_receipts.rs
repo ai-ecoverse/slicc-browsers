@@ -110,7 +110,7 @@ fn every_source_receipt_row_has_a_control_without_receipts() {
             }
         }
     }
-    assert_eq!(granted, 36);
+    assert_eq!(granted, 39);
 }
 
 #[test]

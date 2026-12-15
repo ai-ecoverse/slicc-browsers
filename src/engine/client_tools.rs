@@ -266,8 +266,9 @@ impl<'a> Proof<'a, '_> {
         }
         r["isInline"] == true
             || (r["isInline"] == false
-                && r.get("hasSourceURL").is_none_or(|v| v == false)
-                && self.final_resource(r, "sourceURL", false, assessed))
+                && (r["hasSourceURL"] == true
+                    || (r.get("hasSourceURL").is_none_or(|v| v == false)
+                        && self.final_resource(r, "sourceURL", false, assessed))))
     }
 
     fn public_resource(

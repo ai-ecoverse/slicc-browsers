@@ -240,7 +240,7 @@ fn present_response_facts_and_the_other_checks_still_decide() {
     for (key, value) in [
         ("finalURL", json!("https://restricted.invalid/end")),
         ("redirected", json!(true)),
-        ("hasSourceURL", json!(true)),
+        ("hasSourceURL", json!("true")),
         ("visibility", json!("private")),
     ] {
         let mut a = addressed(&[sheet_use()]);

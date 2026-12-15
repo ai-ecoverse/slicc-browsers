@@ -137,6 +137,17 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         }
         "command" => return Ok(json!(e.command(&facts(request)?)?)),
         "event" => return Ok(json!(e.event(&facts(request)?)?)),
+        "sourceEvidence" => {
+            let mut envelope = request;
+            if envelope.as_object().map(|o| o.len()) != Some(2) {
+                return Err("invalid source evidence request".into());
+            }
+            let body = envelope
+                .get_mut("facts")
+                .ok_or("missing source evidence facts")?
+                .take();
+            return Ok(json!(e.source_evidence(&facts(body)?)?));
+        }
         "projectSealedPayload" => {
             return Ok(json!(slicc_browsers::engine::project_sealed_payload(
                 field("method")?,

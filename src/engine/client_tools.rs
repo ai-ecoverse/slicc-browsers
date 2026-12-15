@@ -52,7 +52,7 @@ pub(super) fn trim_private_stack(method: &str, p: &Value, c: &Value) -> Option<V
     Some(out)
 }
 
-fn ordinary(p: &Placed<'_>) -> bool {
+pub(super) fn ordinary(p: &Placed<'_>) -> bool {
     !p.class.protected && !p.class.sealed && !p.failed_read && p.class.origin.is_some()
 }
 

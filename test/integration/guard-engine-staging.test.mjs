@@ -61,9 +61,12 @@ test('schema changes outside the engine decision vectors keep guard-module check
 });
 
 test('engine build inputs include the staged Rust modules, bundlers and only relevant npm changes', () => {
-  const modules = { ':src/engine/mod.rs': 'mod scope;\nmod settlement;\n' };
+  const modules = {
+    ':src/engine/mod.rs': 'mod scope;\nmod settlement;\npub mod source_evidence;\n',
+  };
   for (const f of [
     'src/engine/scope.rs',
+    'src/engine/source_evidence.rs',
     'src/origin_policy.rs',
     'src/engine/event.table',
     'origin-wasm/src/lib.rs',

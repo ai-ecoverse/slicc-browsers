@@ -28,6 +28,42 @@ const roles = [
 const captureDecision = (v) => v === 'allow' || v === 'blank';
 const record = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+function sourceAssessment(r) {
+  if (
+    !record(r) ||
+    Object.keys(r).length !== 2 ||
+    !Object.hasOwn(r, 'record') ||
+    !Object.hasOwn(r, 'observation') ||
+    !includes(
+      ['unmatched', 'announcement', 'unissued', 'ambiguous', 'afterCut', 'published'],
+      r.record
+    )
+  )
+    return false;
+  const o = r.observation;
+  if (
+    !record(o) ||
+    !Object.hasOwn(o, 'kind') ||
+    (r.record === 'unmatched') !== (o.kind === 'unmatched')
+  )
+    return false;
+  return o.kind === 'contrary'
+    ? Object.keys(o).length === 2 &&
+        Object.hasOwn(o, 'reason') &&
+        includes(['resource', 'sourceMap', 'debugSymbols'], o.reason)
+    : Object.keys(o).length === 1 &&
+        includes(['unmatched', 'unattributed', 'documentWatch'], o.kind);
+}
+
+function validSourceBatch(facts, result) {
+  return (
+    Array.isArray(facts?.sources) &&
+    Array.isArray(result) &&
+    result.length === facts.sources.length &&
+    every(result, sourceAssessment)
+  );
+}
+
 function valid(request, result) {
   switch (request.op) {
     case 'targetClass':
@@ -58,6 +94,8 @@ function valid(request, result) {
             Object.keys(result).length === 2 &&
             typeof result.reason === 'string'))
       );
+    case 'sourceEvidence':
+      return validSourceBatch(request.facts, result);
     case 'projectSealedPayload':
     case 'event':
       return (
@@ -167,6 +205,7 @@ export function engine(config = {}) {
     target: (facts) => call({ ...facts, op: 'target' }),
     command: (facts) => call({ ...facts, op: 'command' }),
     event: (facts) => call({ ...facts, op: 'event' }),
+    sourceEvidence: (facts) => call({ op: 'sourceEvidence', facts }),
     projectSealedPayload: (method, params) =>
       call({ op: 'projectSealedPayload', method, params }).params ?? null,
     page: (facts) => call({ ...facts, op: 'page' }),

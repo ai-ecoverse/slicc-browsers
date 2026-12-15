@@ -78,15 +78,21 @@ impl Proof<'_, '_> {
     }
 
     pub fn owner(&self, v: &Value) -> Option<&Placed<'_>> {
+        self.owner_if(v, |id| {
+            self.facts["boundFrames"]
+                .as_array()
+                .is_some_and(|frames| frames.iter().any(|f| f.as_str() == Some(id)))
+        })
+    }
+
+    pub(super) fn owner_if(
+        &self,
+        v: &Value,
+        bound: impl FnOnce(&str) -> bool,
+    ) -> Option<&Placed<'_>> {
         let p = self.page.frames.get(text(v, "frameId")?)?;
-        if !self.facts["boundFrames"]
-            .as_array()?
-            .iter()
-            .any(|id| id.as_str() == Some(p.facts.id.as_str()))
-        {
-            return None;
-        }
-        (same(self.facts, v, "sessionId")
+        (bound(&p.facts.id)
+            && same(self.facts, v, "sessionId")
             && same(self.facts, v, "revision")
             && !p.class.protected
             && text(v, "loaderId").is_some_and(|l| Some(l) == p.facts.loader_id.as_deref()))

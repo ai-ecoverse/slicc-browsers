@@ -1,0 +1,355 @@
+{
+  "facts": {
+    "page": {
+      "revision": "rev",
+      "frames": [
+        {
+          "id": "main",
+          "loaderId": "loader",
+          "url": "https://content.example/",
+          "securityOrigin": "https://content.example"
+        }
+      ]
+    },
+    "addressed": {
+      "level": "page",
+      "targetId": "target",
+      "visibility": "public",
+      "sessionId": "caller",
+      "revision": "rev",
+      "documentLocked": false,
+      "frame": {
+        "sessionId": "caller",
+        "frameId": "main",
+        "loaderId": "loader",
+        "revision": "rev"
+      },
+      "boundFrames": ["main"],
+      "scripts": {
+        "js1": {
+          "sessionId": "caller",
+          "frameId": "main",
+          "loaderId": "loader",
+          "revision": "rev",
+          "visibility": "public",
+          "url": "https://content.example/unit.js",
+          "executionContextId": 3
+        }
+      },
+      "styleSheets": {
+        "css1": {
+          "sessionId": "caller",
+          "frameId": "main",
+          "loaderId": "loader",
+          "revision": "rev",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "https://content.example/theme.css"
+        }
+      },
+      "sourceWorlds": {
+        "public-world": {
+          "sessionId": "caller",
+          "frameId": "main",
+          "loaderId": "loader",
+          "revision": "rev",
+          "visibility": "public",
+          "id": 3,
+          "uniqueId": "public-world",
+          "generation": "7",
+          "origin": "https://content.example",
+          "isDefault": true
+        }
+      }
+    },
+    "sources": [
+      {
+        "stage": "announcement",
+        "captured": {
+          "kind": "script",
+          "id": "js1",
+          "document": {
+            "sessionId": "caller",
+            "targetId": "target",
+            "frameId": "main",
+            "loaderId": "loader",
+            "revision": "rev"
+          },
+          "executionContextId": 3,
+          "uniqueId": "public-world",
+          "generation": "7"
+        },
+        "current": {
+          "subject": {
+            "kind": "script",
+            "id": "js1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            },
+            "executionContextId": 3,
+            "uniqueId": "public-world",
+            "generation": "7"
+          },
+          "ambiguous": false,
+          "published": null
+        }
+      },
+      {
+        "stage": "use",
+        "through": "0",
+        "captured": {
+          "kind": "script",
+          "id": "js1",
+          "document": {
+            "sessionId": "caller",
+            "targetId": "target",
+            "frameId": "main",
+            "loaderId": "loader",
+            "revision": "rev"
+          },
+          "executionContextId": 3,
+          "uniqueId": "public-world",
+          "generation": "7"
+        },
+        "current": {
+          "subject": {
+            "kind": "script",
+            "id": "js1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            },
+            "executionContextId": 3,
+            "uniqueId": "public-world",
+            "generation": "7"
+          },
+          "published": null,
+          "ambiguous": false
+        }
+      },
+      {
+        "stage": "use",
+        "through": "1",
+        "captured": {
+          "kind": "script",
+          "id": "js1",
+          "document": {
+            "sessionId": "caller",
+            "targetId": "target",
+            "frameId": "main",
+            "loaderId": "loader",
+            "revision": "rev"
+          },
+          "executionContextId": 3,
+          "uniqueId": "public-world",
+          "generation": "7"
+        },
+        "current": {
+          "subject": {
+            "kind": "script",
+            "id": "js1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            },
+            "executionContextId": 3,
+            "uniqueId": "public-world",
+            "generation": "7"
+          },
+          "published": "1",
+          "ambiguous": false
+        }
+      },
+      {
+        "stage": "use",
+        "through": "18446744073709551614",
+        "captured": {
+          "kind": "styleSheet",
+          "id": "css1",
+          "document": {
+            "sessionId": "caller",
+            "targetId": "target",
+            "frameId": "main",
+            "loaderId": "loader",
+            "revision": "rev"
+          }
+        },
+        "current": {
+          "subject": {
+            "kind": "styleSheet",
+            "id": "css1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            }
+          },
+          "published": "18446744073709551615",
+          "ambiguous": false
+        }
+      },
+      {
+        "stage": "use",
+        "through": "2",
+        "captured": {
+          "kind": "styleSheet",
+          "id": "css1",
+          "document": {
+            "sessionId": "caller",
+            "targetId": "target",
+            "frameId": "main",
+            "loaderId": "loader",
+            "revision": "rev"
+          }
+        },
+        "current": {
+          "subject": {
+            "kind": "styleSheet",
+            "id": "css1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            }
+          },
+          "published": "2",
+          "ambiguous": true
+        }
+      },
+      {
+        "stage": "use",
+        "through": "2",
+        "captured": {
+          "kind": "styleSheet",
+          "id": "css1",
+          "document": {
+            "sessionId": "caller",
+            "targetId": "target",
+            "frameId": "main",
+            "loaderId": "loader",
+            "revision": "rev"
+          }
+        },
+        "current": {
+          "subject": {
+            "kind": "styleSheet",
+            "id": "css1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            }
+          },
+          "published": "2",
+          "ambiguous": false
+        },
+        "adverse": {
+          "subject": {
+            "kind": "styleSheet",
+            "id": "css1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            }
+          },
+          "reason": "sourceMap"
+        }
+      },
+      {
+        "stage": "use",
+        "through": "2",
+        "captured": {
+          "kind": "styleSheet",
+          "id": "other",
+          "document": {
+            "sessionId": "caller",
+            "targetId": "target",
+            "frameId": "main",
+            "loaderId": "loader",
+            "revision": "rev"
+          }
+        },
+        "current": {
+          "subject": {
+            "kind": "styleSheet",
+            "id": "css1",
+            "document": {
+              "sessionId": "caller",
+              "targetId": "target",
+              "frameId": "main",
+              "loaderId": "loader",
+              "revision": "rev"
+            }
+          },
+          "published": "2",
+          "ambiguous": false
+        }
+      }
+    ]
+  },
+  "expected": [
+    {
+      "record": "announcement",
+      "observation": {
+        "kind": "unattributed"
+      }
+    },
+    {
+      "record": "unissued",
+      "observation": {
+        "kind": "unattributed"
+      }
+    },
+    {
+      "record": "published",
+      "observation": {
+        "kind": "unattributed"
+      }
+    },
+    {
+      "record": "afterCut",
+      "observation": {
+        "kind": "unattributed"
+      }
+    },
+    {
+      "record": "ambiguous",
+      "observation": {
+        "kind": "unattributed"
+      }
+    },
+    {
+      "record": "published",
+      "observation": {
+        "kind": "contrary",
+        "reason": "sourceMap"
+      }
+    },
+    {
+      "record": "unmatched",
+      "observation": {
+        "kind": "unmatched"
+      }
+    }
+  ]
+}

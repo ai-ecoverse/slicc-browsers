@@ -49,3 +49,8 @@ required-features = ["corpus"]
 name = "engine"
 path = "test/integration/engine.rs"
 required-features = ["engine", "corpus"]
+
+[[test]]
+name = "source_evidence"
+path = "test/integration/source_evidence.rs"
+required-features = ["engine"]

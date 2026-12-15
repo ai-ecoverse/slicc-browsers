@@ -129,7 +129,7 @@
               "addressed": { "type": "string", "minLength": 1 },
               "backendError": {
                 "type": "object",
-                "description": "Original backend error instead of a successful result. Never publish it on a mixed, protected, changed or unverified page. Preserve the error envelope on an independently verified stable ordinary page."
+                "description": "Original backend error instead of a successful result. Never publish it on a mixed, protected, changed or unverified page. Preserve the error envelope on an independently verified stable ordinary page. For a coverage method that the reply-time proof admits again as a command, publish only its integer code and string message; other client tools are never published."
               },
               "observedGeneration": {
                 "type": "integer",

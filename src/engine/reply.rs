@@ -479,9 +479,23 @@ impl Engine {
             return Err("invalid backend error envelope".into());
         }
         let page = self.partition(&facts.page, facts.addressed["documentLocked"] == true)?;
+        let tool = self.client_tool(&facts.method, &facts.params);
+        let coverage = tool && self.coverage_method(&facts.method);
+        let admitted = || {
+            matches!(
+                super::dispatch::Proof {
+                    engine: self,
+                    page: &page,
+                    facts: &facts.addressed,
+                    revision: &facts.page.revision,
+                }
+                .client_command(&facts.method, &facts.params),
+                super::dispatch::Command::Allow { .. }
+            )
+        };
         if page.protected_root()
             || super::dispatch::bool_at(&facts.addressed, "guardPrivate")
-            || self.client_tool(&facts.method, &facts.params)
+            || tool && !(coverage && admitted())
             || super::client_tools::private_reference(&facts.params, &facts.addressed)
             || super::client_tools::private_reference(&error, &facts.addressed)
             || self.settlement_reply(&page, &facts) == Some(false)
@@ -501,6 +515,14 @@ impl Engine {
                 .is_some_and(|v| v != "public")
         {
             return Ok(Projection::Reply(refuse("reply.unprojectable")));
+        }
+        if coverage {
+            return Ok(match (error["code"].as_i64(), error["message"].as_str()) {
+                (Some(code), Some(message)) => Projection::BackendError {
+                    backend_error: json!({"code": code, "message": message}),
+                },
+                _ => Projection::Reply(refuse("reply.unprojectable")),
+            });
         }
         Ok(Projection::BackendError {
             backend_error: error,

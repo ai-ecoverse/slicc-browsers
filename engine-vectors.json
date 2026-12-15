@@ -32619,6 +32619,276 @@
       },
       "observed": { "revision": "r1", "mixed": false },
       "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.precise",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "backendError": { "code": -32000, "message": "Precise coverage has not been started." }
+      }
+    },
+    {
+      "id": "coverage-error.start",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.startPreciseCoverage",
+      "params": { "callCount": true },
+      "backendError": { "code": -32000, "message": "Profiler is not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "Profiler is not enabled" } }
+    },
+    {
+      "id": "coverage-error.rules",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "backendError": { "code": -32000, "message": "CSS agent was not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "CSS agent was not enabled" } }
+    },
+    {
+      "id": "coverage-error.delta",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "backendError": { "code": -32000, "message": "CSS agent was not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "CSS agent was not enabled" } }
+    },
+    {
+      "id": "coverage-error.source",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "eval" },
+      "backendError": { "code": -32000, "message": "No script for id: eval" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "No script for id: eval" } }
+    },
+    {
+      "id": "coverage-error.source-withheld",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "protected" },
+      "backendError": { "code": -32000, "message": "No script for id: protected" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.skip-refused",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Debugger.setSkipAllPauses",
+      "params": { "skip": false },
+      "backendError": { "code": -32000, "message": "Debugger agent is not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.no-code",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": { "message": "Precise coverage has not been started." },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.text-code",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": { "code": "-32000", "message": "Precise coverage has not been started." },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.no-message",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": { "code": -32000 },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.binding",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "release-ordinary",
+      "method": "Runtime.addBinding",
+      "params": { "name": "probe" },
+      "backendError": { "code": -32000, "message": "Cannot add binding" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.startup-script",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "release-ordinary",
+      "method": "Page.addScriptToEvaluateOnNewDocument",
+      "params": { "source": "void 1" },
+      "backendError": { "code": -32000, "message": "Not allowed" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.mixed",
+      "op": "reply",
+      "page": "mixed",
+      "addressed": "public",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.stale",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r0", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.unobserved",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.locked",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "coverage-error-locked",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.private",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "coverage-error-private",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "coverage-error.protected-root",
+      "op": "reply",
+      "page": "protectedTop",
+      "addressed": "resource-owners",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "owned-blank.coverage-error",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-sources",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "backendError": { "code": -32000, "message": "Precise coverage has not been started." }
+      }
+    },
+    {
+      "id": "owned-blank.unowned.coverage-error",
+      "op": "reply",
+      "page": "owned-blank",
+      "addressed": "owned-blank-unowned",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "backendError": {
+        "code": -32000,
+        "message": "Precise coverage has not been started.",
+        "data": "detail"
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "opaque-srcdoc.coverage-error",
+      "op": "reply",
+      "page": "opaque-srcdoc-root",
+      "addressed": "opaque-srcdoc-sources",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "backendError": { "code": -32000, "message": "CSS agent was not enabled" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "backendError": { "code": -32000, "message": "CSS agent was not enabled" } }
     }
   ],
   "invalidPages": [
@@ -49858,6 +50128,27 @@
         "under": { "sessionId": "S", "revision": "r1", "frameId": "under", "loaderId": "L3" },
         "deep": { "sessionId": "S", "revision": "r1", "frameId": "deep", "loaderId": "L5" }
       }
+    },
+    "coverage-error-locked": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": true,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+    },
+    "coverage-error-private": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "guardPrivate": true
     }
   }
 }

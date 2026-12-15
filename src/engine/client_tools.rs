@@ -1,6 +1,7 @@
 use super::dispatch::{bool_at, keys, same, text, Proof};
 use super::page::Placed;
-use super::source_evidence::RecordState;
+use super::source_evidence::{script_name, RecordState, ScriptName};
+use super::source_wire::{field_bool, field_str};
 use super::{Command, Engine};
 use serde_json::{json, Value};
 
@@ -145,8 +146,25 @@ impl Proof<'_, '_> {
                     .iter()
                     .all(|k| same(proof, r, k))
         });
+        let named = script_name(
+            r["url"].as_str().unwrap_or_default(),
+            field_str(r.get("embedderName")),
+            field_bool(r.get("hasSourceURL")),
+        );
         r["executionContextId"].as_u64().is_some_and(|id| id > 0)
-            && (r["embedderName"] == "" || self.final_resource(r, "embedderName", inline, assessed))
+            && match named {
+                Some(ScriptName::ExplicitEmpty) => true,
+                Some(ScriptName::Embedder(_)) => {
+                    self.final_resource(r, "embedderName", inline, assessed)
+                }
+                Some(ScriptName::DisplayLabel(_)) => {
+                    ["finalURL", "redirected", "inlineProof"]
+                        .iter()
+                        .all(|k| r.get(*k).is_none())
+                        && assessed()
+                }
+                None => false,
+            }
             && r.get("debugSymbols").is_none_or(|v| {
                 v.as_array().is_some_and(|entries| {
                     entries.iter().all(|s| {

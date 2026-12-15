@@ -101,13 +101,13 @@ fn adverse(v: &Value) -> Option<ScopedAdverse<'_>> {
     })
 }
 
-fn field_str(v: Option<&Value>) -> Field<&str> {
+pub(super) fn field_str(v: Option<&Value>) -> Field<&str> {
     v.map_or(Field::Absent, |v| {
         v.as_str().map_or(Field::Malformed, Field::Reported)
     })
 }
 
-fn field_bool(v: Option<&Value>) -> Field<bool> {
+pub(super) fn field_bool(v: Option<&Value>) -> Field<bool> {
     v.map_or(Field::Absent, |v| {
         v.as_bool().map_or(Field::Malformed, Field::Reported)
     })

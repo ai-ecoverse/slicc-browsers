@@ -261,3 +261,57 @@ fn present_response_facts_and_the_other_checks_still_decide() {
         drop()
     );
 }
+
+#[test]
+fn a_script_named_only_by_its_display_url_needs_an_accepted_assessment() {
+    let e = engine();
+    let unnamed = |evidence: &[Value]| {
+        let mut a = addressed(evidence);
+        a["scripts"]["s"]
+            .as_object_mut()
+            .unwrap()
+            .remove("embedderName");
+        a
+    };
+    let unannounced = |c: &Value| {
+        event(
+            &e,
+            c,
+            "Debugger.scriptParsed",
+            json!({"scriptId":"s","executionContextId":8,"url":URL}),
+        )
+    };
+    assert_eq!(command(&e, &unnamed(&[])), refused());
+    assert_eq!(unannounced(&unnamed(&[])), drop());
+    let a = unnamed(&[script_use()]);
+    assert_eq!(command(&e, &a), allowed());
+    assert_eq!(
+        script_rows(&e, &a),
+        json!([{"scriptId":"s","url":URL,"functions":[]}])
+    );
+    assert_eq!(unannounced(&unnamed(&[script_announcement()])), pass());
+    let mut unissued = script_use();
+    unissued["current"]["published"] = Value::Null;
+    assert_eq!(command(&e, &unnamed(&[unissued])), refused());
+    for (key, value) in [
+        ("finalURL", json!(URL)),
+        ("redirected", json!(false)),
+        ("inlineProof", json!({})),
+        ("hasSourceURL", json!(true)),
+        ("hasSourceURL", json!("x")),
+        ("url", json!("https://restricted.invalid/a")),
+        ("url", json!("not a URL")),
+    ] {
+        let mut a = unnamed(&[script_use()]);
+        a["scripts"]["s"][key] = value;
+        assert_eq!(command(&e, &a), refused(), "{key}");
+    }
+    let mut a = addressed(&[script_use()]);
+    a["scripts"]["s"]["embedderName"] = json!(1);
+    assert_eq!(command(&e, &a), refused());
+    let mut a = addressed(&[]);
+    a["scripts"]["s"]["embedderName"] = json!("");
+    assert_eq!(command(&e, &a), allowed());
+    a["scripts"]["s"].as_object_mut().unwrap().remove("url");
+    assert_eq!(command(&e, &a), allowed());
+}

@@ -6,7 +6,10 @@ use super::source_evidence::{
 use super::{Engine, MeasuredPage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::num::NonZeroU64;
+
+const LIMIT: usize = 65536;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -238,12 +241,29 @@ fn observed_world(engine: &Engine, w: &Value) -> bool {
         .all(|k| same(w, created, k))
 }
 
+fn bound_frames(a: &Value) -> BTreeSet<&str> {
+    a["boundFrames"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+fn usable(a: &SourceAssessment, want: RecordState) -> bool {
+    a.record == want
+        && matches!(
+            a.observation,
+            source::Observation::Unattributed | source::Observation::DocumentWatch
+        )
+}
+
 impl Engine {
     pub fn source_evidence(
         &self,
         f: &SourceEvidenceFacts,
     ) -> Result<Vec<SourceAssessment>, String> {
-        if f.sources.len() > 65536 {
+        if f.sources.len() > LIMIT {
             return Err("too many source records".into());
         }
         let a = &f.addressed;
@@ -254,125 +274,154 @@ impl Engine {
             facts: a,
             revision: &f.page.revision,
         };
-        let bound: std::collections::BTreeSet<&str> = a["boundFrames"]
+        let bound = bound_frames(a);
+        let active = proof.source_active(&bound);
+        f.sources
+            .iter()
+            .map(|raw| proof.assess_source(&bound, active, raw))
+            .collect()
+    }
+}
+
+impl Proof<'_, '_> {
+    pub(super) fn assessed_source(&self, kind: &str, id: &str, want: RecordState) -> bool {
+        let namespace = match kind {
+            "scripts" => "script",
+            "styleSheets" => "styleSheet",
+            _ => return false,
+        };
+        let Some(items) = self.facts["sourceEvidence"]
             .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        let active = proof.current()
+            .filter(|items| items.len() <= LIMIT)
+        else {
+            return false;
+        };
+        let mut matching = items.iter().filter(|item| {
+            let s = &item["current"]["subject"];
+            s["kind"] == namespace && s["id"] == id
+        });
+        let (Some(item), None) = (matching.next(), matching.next()) else {
+            return false;
+        };
+        let bound = bound_frames(self.facts);
+        self.assess_source(&bound, self.source_active(&bound), item)
+            .is_ok_and(|a| usable(&a, want))
+    }
+
+    fn source_active(&self, bound: &BTreeSet<&str>) -> bool {
+        let a = self.facts;
+        self.current()
             && a["level"] == "page"
             && a.get("guardPrivate").is_none_or(|v| v == false)
             && a["documentLocked"] == false
-            && proof
+            && self
                 .owner_if(&a["frame"], |id| bound.contains(id))
                 .is_some_and(|p| {
-                    Some(p.facts.id.as_str()) == page.root && super::client_tools::ordinary(p)
+                    Some(p.facts.id.as_str()) == self.page.root && super::client_tools::ordinary(p)
                 })
-            && !page.missing_placement();
-        f.sources
-            .iter()
-            .map(|raw| {
-                let item = sample(raw).ok_or_else(|| "invalid source evidence".to_owned())?;
-                if !active {
-                    return Ok(UNMATCHED);
-                }
-                let s = item.current.subject;
-                let state = source::record_state(item.captured, item.current, item.stage);
-                if state == RecordState::Unmatched || text(a, "targetId") != Some(s.document.target)
-                {
-                    return Ok(UNMATCHED);
-                }
-                let group = match s.namespace {
-                    Namespace::Script { .. } => "scripts",
-                    Namespace::StyleSheet => "styleSheets",
-                };
-                let r = &a[group][s.id];
-                let doc = &raw["current"]["subject"]["document"];
-                let Some(placed) = proof
-                    .owner_if(r, |id| bound.contains(id))
-                    .filter(|p| super::client_tools::ordinary(p))
-                else {
-                    return Ok(UNMATCHED);
-                };
-                if r["visibility"] != "public"
-                    || r.get("documentLocked").is_some_and(|v| v != false)
+            && !self.page.missing_placement()
+    }
+
+    fn assess_source(
+        &self,
+        bound: &BTreeSet<&str>,
+        active: bool,
+        raw: &Value,
+    ) -> Result<SourceAssessment, String> {
+        let engine = self.engine;
+        let a = self.facts;
+        let item = sample(raw).ok_or_else(|| "invalid source evidence".to_owned())?;
+        if !active {
+            return Ok(UNMATCHED);
+        }
+        let s = item.current.subject;
+        let state = source::record_state(item.captured, item.current, item.stage);
+        if state == RecordState::Unmatched || text(a, "targetId") != Some(s.document.target) {
+            return Ok(UNMATCHED);
+        }
+        let group = match s.namespace {
+            Namespace::Script { .. } => "scripts",
+            Namespace::StyleSheet => "styleSheets",
+        };
+        let r = &a[group][s.id];
+        let doc = &raw["current"]["subject"]["document"];
+        let Some(placed) = self
+            .owner_if(r, |id| bound.contains(id))
+            .filter(|p| super::client_tools::ordinary(p))
+        else {
+            return Ok(UNMATCHED);
+        };
+        if r["visibility"] != "public"
+            || r.get("documentLocked").is_some_and(|v| v != false)
+            || !["sessionId", "frameId", "loaderId", "revision"]
+                .iter()
+                .all(|key| same(doc, r, key))
+        {
+            return Ok(UNMATCHED);
+        }
+        let embedder = field_str(r.get("embedderName"));
+        let resource = match s.namespace {
+            Namespace::Script {
+                context,
+                unique_world,
+                generation,
+            } => {
+                let w = &a["sourceWorlds"][unique_world];
+                if !(1..=9_007_199_254_740_991).contains(&context)
+                    || r["executionContextId"].as_i64() != Some(context)
+                    || w["id"].as_i64() != Some(context)
+                    || text(w, "uniqueId") != Some(unique_world)
+                    || counter(&w["generation"]) != Some(generation)
+                    || w["visibility"] != "public"
                     || !["sessionId", "frameId", "loaderId", "revision"]
                         .iter()
-                        .all(|key| same(doc, r, key))
+                        .all(|k| same(r, w, k))
+                    || !observed_world(engine, w)
                 {
                     return Ok(UNMATCHED);
                 }
-                let embedder = field_str(r.get("embedderName"));
-                let resource = match s.namespace {
-                    Namespace::Script {
-                        context,
-                        unique_world,
-                        generation,
-                    } => {
-                        let w = &a["sourceWorlds"][unique_world];
-                        if !(1..=9_007_199_254_740_991).contains(&context)
-                            || r["executionContextId"].as_i64() != Some(context)
-                            || w["id"].as_i64() != Some(context)
-                            || text(w, "uniqueId") != Some(unique_world)
-                            || counter(&w["generation"]) != Some(generation)
-                            || w["visibility"] != "public"
-                            || !["sessionId", "frameId", "loaderId", "revision"]
-                                .iter()
-                                .all(|k| same(r, w, k))
-                            || !observed_world(self, w)
-                        {
-                            return Ok(UNMATCHED);
-                        }
-                        let Some(display) = r["url"].as_str() else {
-                            return Ok(UNMATCHED);
-                        };
-                        match source::script_name(
-                            display,
-                            embedder,
-                            field_bool(r.get("hasSourceURL")),
-                        ) {
-                            Some(
-                                source::ScriptName::Embedder(u)
-                                | source::ScriptName::DisplayLabel(u),
-                            ) => u,
-                            Some(source::ScriptName::ExplicitEmpty) => "",
-                            None => return Ok(UNMATCHED),
-                        }
-                    }
-                    Namespace::StyleSheet => {
-                        if matches!(text(r, "origin"), Some("inspector" | "injected"))
-                            && r["clientOwned"] != true
-                        {
-                            return Ok(UNMATCHED);
-                        }
-                        let Some(label) = r["sourceURL"].as_str() else {
-                            return Ok(UNMATCHED);
-                        };
-                        match (
-                            field_bool(r.get("isInline")),
-                            field_bool(r.get("hasSourceURL")),
-                        ) {
-                            (Field::Reported(true), Field::Absent | Field::Reported(_)) => "",
-                            (
-                                Field::Absent | Field::Reported(false),
-                                Field::Absent | Field::Reported(false),
-                            ) => label,
-                            _ => return Ok(UNMATCHED),
-                        }
-                    }
-                };
-                let Some(mark) = metadata_adverse(self, r, resource, &placed.facts.url) else {
+                let Some(display) = r["url"].as_str() else {
                     return Ok(UNMATCHED);
                 };
-                let adverse = mark
-                    .map(|reason| ScopedAdverse { subject: s, reason })
-                    .or(item.adverse);
-                Ok(SourceAssessment {
-                    record: state,
-                    observation: source::observation(s, embedder, item.watch, adverse),
-                })
-            })
-            .collect()
+                match source::script_name(display, embedder, field_bool(r.get("hasSourceURL"))) {
+                    Some(source::ScriptName::Embedder(u) | source::ScriptName::DisplayLabel(u)) => {
+                        u
+                    }
+                    Some(source::ScriptName::ExplicitEmpty) => "",
+                    None => return Ok(UNMATCHED),
+                }
+            }
+            Namespace::StyleSheet => {
+                if matches!(text(r, "origin"), Some("inspector" | "injected"))
+                    && r["clientOwned"] != true
+                {
+                    return Ok(UNMATCHED);
+                }
+                let Some(label) = r["sourceURL"].as_str() else {
+                    return Ok(UNMATCHED);
+                };
+                match (
+                    field_bool(r.get("isInline")),
+                    field_bool(r.get("hasSourceURL")),
+                ) {
+                    (Field::Reported(true), Field::Absent | Field::Reported(_)) => "",
+                    (
+                        Field::Absent | Field::Reported(false),
+                        Field::Absent | Field::Reported(false),
+                    ) => label,
+                    _ => return Ok(UNMATCHED),
+                }
+            }
+        };
+        let Some(mark) = metadata_adverse(engine, r, resource, &placed.facts.url) else {
+            return Ok(UNMATCHED);
+        };
+        let adverse = mark
+            .map(|reason| ScopedAdverse { subject: s, reason })
+            .or(item.adverse);
+        Ok(SourceAssessment {
+            record: state,
+            observation: source::observation(s, embedder, item.watch, adverse),
+        })
     }
 }

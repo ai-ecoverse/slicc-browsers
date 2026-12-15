@@ -1,5 +1,6 @@
 use super::dispatch::{bool_at, keys, same, text, Proof};
 use super::page::Placed;
+use super::source_evidence::RecordState;
 use super::{Command, Engine};
 use serde_json::{json, Value};
 
@@ -88,7 +89,13 @@ impl Proof<'_, '_> {
         })
     }
 
-    fn final_resource(&self, r: &Value, field: &str, realm_owned: bool) -> bool {
+    fn final_resource(
+        &self,
+        r: &Value,
+        field: &str,
+        realm_owned: bool,
+        assessed: impl FnOnce() -> bool,
+    ) -> bool {
         let Some(source) = r[field].as_str() else {
             return false;
         };
@@ -113,6 +120,7 @@ impl Proof<'_, '_> {
                         }
                         _ => false,
                     })
+                    || (r.get("inlineProof").is_none() && assessed())
             }
         }
     }
@@ -126,7 +134,7 @@ impl Proof<'_, '_> {
         Some(document.split_once('#').map_or(document, |(url, _)| url))
     }
 
-    fn public_script(&self, r: &Value) -> bool {
+    fn public_script(&self, r: &Value, assessed: impl FnOnce() -> bool) -> bool {
         let proof = &r["inlineProof"];
         let inline = self.committed_url(r).is_some_and(|document| {
             r["embedderName"] == document
@@ -138,7 +146,7 @@ impl Proof<'_, '_> {
                     .all(|k| same(proof, r, k))
         });
         r["executionContextId"].as_u64().is_some_and(|id| id > 0)
-            && (r["embedderName"] == "" || self.final_resource(r, "embedderName", inline))
+            && (r["embedderName"] == "" || self.final_resource(r, "embedderName", inline, assessed))
             && r.get("debugSymbols").is_none_or(|v| {
                 v.as_array().is_some_and(|entries| {
                     entries.iter().all(|s| {
@@ -148,25 +156,26 @@ impl Proof<'_, '_> {
             })
     }
 
-    fn public_sheet(&self, r: &Value) -> bool {
+    fn public_sheet(&self, r: &Value, assessed: impl FnOnce() -> bool) -> bool {
         if matches!(text(r, "origin"), Some("inspector" | "injected")) {
             return bool_at(r, "clientOwned");
         }
         r["isInline"] == true
             || (r["isInline"] == false
                 && r.get("hasSourceURL").is_none_or(|v| v == false)
-                && self.final_resource(r, "sourceURL", false))
+                && self.final_resource(r, "sourceURL", false, assessed))
     }
 
-    fn public_resource(&self, kind: &str, id: &str) -> Option<&Value> {
+    fn public_resource(&self, kind: &str, id: &str, want: RecordState) -> Option<&Value> {
         let resource = self.facts[kind].get(id)?;
         let owner = self.owner(resource)?;
+        let assessed = || self.assessed_source(kind, id, want);
         (resource["visibility"] == "public"
             && !bool_at(resource, "documentLocked")
             && ordinary(owner)
             && match kind {
-                "scripts" => self.public_script(resource),
-                "styleSheets" => self.public_sheet(resource),
+                "scripts" => self.public_script(resource, assessed),
+                "styleSheets" => self.public_sheet(resource, assessed),
                 _ => false,
             })
         .then_some(resource)
@@ -263,7 +272,7 @@ impl Proof<'_, '_> {
     pub(super) fn resource_event(&self, method: &str, p: &Value) -> bool {
         match method {
             "Debugger.scriptParsed" | "Debugger.scriptFailedToParse" => text(p, "scriptId")
-                .and_then(|id| self.public_resource("scripts", id))
+                .and_then(|id| self.public_resource("scripts", id, RecordState::Announcement))
                 .is_some_and(|r| {
                     (!self.routed() && self.facts.get("realm").is_none()
                         || same(r, &self.facts["realm"], "frameId"))
@@ -275,7 +284,9 @@ impl Proof<'_, '_> {
             "CSS.styleSheetAdded" => {
                 let h = &p["header"];
                 text(h, "styleSheetId")
-                    .and_then(|id| self.public_resource("styleSheets", id))
+                    .and_then(|id| {
+                        self.public_resource("styleSheets", id, RecordState::Announcement)
+                    })
                     .is_some_and(|r| {
                         same(r, h, "frameId")
                             && r.get("ownerNode")
@@ -356,7 +367,7 @@ impl Proof<'_, '_> {
             "Debugger.getScriptSource"
                 if keys(p, "scriptId")
                     && text(p, "scriptId")
-                        .and_then(|id| self.public_resource("scripts", id))
+                        .and_then(|id| self.public_resource("scripts", id, RecordState::Published))
                         .is_some() =>
             {
                 "publicScriptSource"
@@ -421,7 +432,9 @@ impl Proof<'_, '_> {
                         .iter()
                         .filter(|row| {
                             text(row, key)
-                                .and_then(|id| self.public_resource(filter, id))
+                                .and_then(|id| {
+                                    self.public_resource(filter, id, RecordState::Published)
+                                })
                                 .is_some_and(|r| key != "scriptId" || row["url"] == r["url"])
                         })
                         .cloned()

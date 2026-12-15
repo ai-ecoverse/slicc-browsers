@@ -19,7 +19,7 @@ fn source(s: &Value, phase: &str, publication: Value) -> Value {
     row
 }
 
-fn fixture() -> Value {
+pub(crate) fn fixture() -> Value {
     let d = json!({"frameId":"T","loaderId":"L0","revision":"r0","sessionId":"A1"});
     let mut script = d.clone();
     script["visibility"] = json!("public");
@@ -58,7 +58,7 @@ fn unmatched() -> Value {
 fn set(v: &mut Value, path: &str, new: Value) {
     *v.pointer_mut(path).unwrap() = new;
 }
-fn engine() -> Engine {
+pub(crate) fn engine() -> Engine {
     Engine::embedded()
         .unwrap()
         .try_with_extra_origins(&["https://restricted.invalid".into()])

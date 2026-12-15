@@ -1,3 +1,4 @@
+mod source_evidence_strict;
 mod source_evidence_wire;
 
 use slicc_browsers::engine::source_evidence::*;

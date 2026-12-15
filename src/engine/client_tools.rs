@@ -252,8 +252,9 @@ impl<'a> Proof<'a, '_> {
     }
 
     fn public_sheet(&self, r: &Value, assessed: impl FnOnce() -> bool) -> bool {
-        if matches!(text(r, "origin"), Some("inspector" | "injected")) {
-            return bool_at(r, "clientOwned");
+        if matches!(text(r, "origin"), Some("inspector" | "injected")) && bool_at(r, "clientOwned")
+        {
+            return true;
         }
         r["isInline"] == true
             || (r["isInline"] == false

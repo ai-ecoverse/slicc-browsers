@@ -428,11 +428,6 @@ impl Proof<'_, '_> {
                 }
             }
             Namespace::StyleSheet => {
-                if matches!(text(r, "origin"), Some("inspector" | "injected"))
-                    && r["clientOwned"] != true
-                {
-                    return Ok(UNMATCHED);
-                }
                 let Some(label) = r["sourceURL"].as_str() else {
                     return Ok(UNMATCHED);
                 };

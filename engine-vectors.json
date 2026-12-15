@@ -6223,7 +6223,7 @@
       },
       "page": "plain",
       "context": "resource-owners",
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "resource.Profiler.takePreciseCoverage",
@@ -6287,7 +6287,8 @@
           "ruleUsage": [
             { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
-            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 }
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
           ]
         }
       }
@@ -6316,7 +6317,8 @@
           "coverage": [
             { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
-            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 }
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
           ],
           "timestamp": 7
         }
@@ -32889,6 +32891,386 @@
       "backendError": { "code": -32000, "message": "CSS agent was not enabled" },
       "observed": { "revision": "r1", "mixed": false },
       "expect": { "backendError": { "code": -32000, "message": "CSS agent was not enabled" } }
+    },
+    {
+      "id": "client-sheet.inspector",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.injected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.injected-inline",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-inline",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.injected-linked",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-linked",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.inspector-labelled",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector-labelled",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "inspector",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.injected-extension",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-extension",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/content.css",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.injected-protected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-protected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/x.css",
+          "origin": "injected",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.inspector-redirected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector-redirected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.inspector-locked",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector-locked",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.delta",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "client-sheets",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "result": {
+        "timestamp": 3,
+        "coverage": [
+          { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "inspector-redirected",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "inspector-locked", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "timestamp": 3,
+          "coverage": [
+            { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "client-sheet.rules",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "client-sheets",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "inspector-redirected",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "inspector-locked", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "client-sheet.locked.inspector",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets-locked",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inspector",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.locked.injected",
+      "op": "event",
+      "page": "plain",
+      "context": "client-sheets-locked",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.locked.delta",
+      "op": "command",
+      "page": "plain",
+      "addressed": "client-sheets-locked",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "client-sheet.locked.rules",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "client-sheets-locked",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "inspector-redirected",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "inspector-locked", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "client-sheet.protected.child-inspector",
+      "op": "event",
+      "page": "mixed",
+      "context": "client-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "child-inspector",
+          "frameId": "child",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.protected.child-injected",
+      "op": "event",
+      "page": "mixed",
+      "context": "client-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "child-injected",
+          "frameId": "child",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "client-sheet.protected.top",
+      "op": "event",
+      "page": "mixed",
+      "context": "client-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "top-inspector",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "client-sheet.protected.delta",
+      "op": "reply",
+      "page": "mixed",
+      "addressed": "client-sheets-mixed",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "result": {
+        "timestamp": 4,
+        "coverage": [
+          { "styleSheetId": "top-inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "child-inspector", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "child-injected", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "expect": {
+        "result": {
+          "timestamp": 4,
+          "coverage": [
+            { "styleSheetId": "top-inspector", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
     }
   ],
   "invalidPages": [
@@ -50149,6 +50531,269 @@
       "boundFrames": ["top"],
       "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
       "guardPrivate": true
+    },
+    "client-sheets": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        },
+        "injected-inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": true
+        },
+        "injected-linked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-labelled": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "inspector",
+          "hasSourceURL": true
+        },
+        "injected-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/content.css",
+          "origin": "injected"
+        },
+        "injected-protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-redirected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "redirected": true
+        },
+        "inspector-locked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "documentLocked": true
+        }
+      }
+    },
+    "client-sheets-locked": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": true,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        },
+        "injected-inline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": true
+        },
+        "injected-linked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-labelled": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://example.test/x.css",
+          "origin": "inspector",
+          "hasSourceURL": true
+        },
+        "injected-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/content.css",
+          "origin": "injected"
+        },
+        "injected-protected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/x.css",
+          "origin": "injected",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "inspector-redirected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "redirected": true
+        },
+        "inspector-locked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector",
+          "documentLocked": true
+        }
+      }
+    },
+    "client-sheets-mixed": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "child"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "top-inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "child-inspector": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "inspector"
+        },
+        "child-injected": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": false,
+          "sourceURL": "",
+          "origin": "injected"
+        }
+      },
+      "observed": { "sessionId": "S", "revision": "r1", "mixed": true }
     }
   }
 }

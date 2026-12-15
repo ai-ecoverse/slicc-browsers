@@ -220,3 +220,32 @@ fn an_opaque_child_never_owns_a_script() {
     assert_eq!(script_rows(&e, &v), json!([]));
     assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn inspector_and_injected_sheets_take_an_assessment_like_other_sheets() {
+    let e = engine();
+    for origin in ["inspector", "injected"] {
+        let mut v = fixture();
+        v["addressed"]["styleSheets"]["h"]["origin"] = json!(origin);
+        let sources = v["sources"].clone();
+        v["addressed"]["sourceEvidence"] = json!([sources[2]]);
+        assert_eq!(assess(&e, &v)[2], published(), "{origin}");
+        assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1, "{origin}");
+        let mut announced = announce(v.clone());
+        announced["addressed"]["styleSheets"]["h"]["origin"] = json!(origin);
+        let header = json!({"header":{"styleSheetId":"h","frameId":"F","sourceURL":"https://frame.invalid/style.css","origin":origin,"isInline":false}});
+        assert_eq!(
+            event(&e, &announced, "CSS.styleSheetAdded", header.clone()),
+            json!({"action":"pass"}),
+            "{origin}"
+        );
+        v["addressed"]["styleSheets"]["h"]["documentLocked"] = json!(true);
+        assert_eq!(assess(&e, &v)[2], unmatched(), "{origin}");
+        assert_eq!(sheet_rows(&e, &v), json!([]), "{origin}");
+        let mut protected = v.clone();
+        protected["addressed"]["styleSheets"]["h"]["documentLocked"] = json!(false);
+        protected["page"]["frames"][1]["url"] = json!("https://vault.sliccy.ai/");
+        protected["page"]["frames"][1]["securityOrigin"] = json!("https://vault.sliccy.ai");
+        assert_eq!(assess(&e, &protected)[2], unmatched(), "{origin}");
+    }
+}

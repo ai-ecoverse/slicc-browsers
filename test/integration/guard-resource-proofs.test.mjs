@@ -9,13 +9,13 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const mutants = [
   [
-    'self.final_resource(r, "embedderName", inline)',
-    'self.final_resource(r, "embedderName", false)',
+    'self.final_resource(r, "embedderName", inline, assessed)',
+    'self.final_resource(r, "embedderName", false, assessed)',
     ['script.document', 'parsed.document', 'Profiler.takePreciseCoverage'],
   ],
   [
-    'self.final_resource(r, "embedderName", inline)',
-    'self.final_resource(r, "embedderName", self.committed_url(r).is_some_and(|url| r["embedderName"] == url))',
+    'self.final_resource(r, "embedderName", inline, assessed)',
+    'self.final_resource(r, "embedderName", self.committed_url(r).is_some_and(|url| r["embedderName"] == url), assessed)',
     ['script.fetched-document'],
   ],
   [
@@ -99,8 +99,8 @@ const mutants = [
   ['origin.is_tuple() &&', '', ['script.opaque-blob']],
   ['|| source.is_empty()', '', ['sheet.constructed', 'CSS.takeCoverageDelta']],
   [
-    'self.final_resource(r, "sourceURL", false)',
-    'self.final_resource(r, "sourceURL", true)',
+    'self.final_resource(r, "sourceURL", false, assessed)',
+    'self.final_resource(r, "sourceURL", true, assessed)',
     ['sheet.linked'],
   ],
   ['r[field].as_str() else', 'r[field].as_str().or(Some("")) else', ['sheet.absent']],

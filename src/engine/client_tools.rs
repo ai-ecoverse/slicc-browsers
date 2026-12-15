@@ -2,7 +2,7 @@ use super::dispatch::{bool_at, keys, same, text, Proof};
 use super::page::Placed;
 use super::source_evidence::{script_name, RecordState, ScriptName};
 use super::source_wire::{field_bool, field_str, SourceIndex};
-use super::{Command, Engine};
+use super::{Command, Engine, Role};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 
@@ -59,6 +59,23 @@ pub(super) fn ordinary(p: &Placed<'_>) -> bool {
     !p.class.protected && !p.class.sealed && !p.failed_read && p.class.origin.is_some()
 }
 
+fn opaque(p: &Placed<'_>) -> bool {
+    !p.class.protected
+        && !p.class.sealed
+        && !p.failed_read
+        && !p.foreign_extension
+        && !p.initial_document
+        && p.class.role == Role::Ordinary
+        && p.class.origin.is_none()
+        && p.facts.security_origin.as_deref() == Some("://")
+        && p.facts.unreachable_url.is_none()
+}
+
+fn opaque_child_url(url: &str) -> bool {
+    matches!(url, "about:blank" | "about:srcdoc")
+        || url::Url::parse(url).is_ok_and(|u| u.scheme() == "data")
+}
+
 fn stock_source(p: &Value) -> bool {
     p["source"].as_str().is_some_and(|s| {
         s.split('\n').all(|line| {
@@ -70,13 +87,18 @@ fn stock_source(p: &Value) -> bool {
 }
 
 impl Engine {
+    pub(super) fn coverage_method(&self, method: &str) -> bool {
+        self.rules()
+            .coverage
+            .as_ref()
+            .is_some_and(|c| super::has(&c.methods, method))
+    }
+
     pub(super) fn client_tool(&self, method: &str, params: &Value) -> bool {
         let r = self.rules();
         method == "Runtime.addBinding"
             || method == "Runtime.removeBinding"
-            || r.coverage
-                .as_ref()
-                .is_some_and(|c| super::has(&c.methods, method))
+            || self.coverage_method(method)
             || r.client_startup_scripts.as_ref().is_some_and(|s| {
                 super::has(&s.methods, method)
                     && !(method == "Page.addScriptToEvaluateOnNewDocument" && stock_source(params))
@@ -85,6 +107,60 @@ impl Engine {
 }
 
 impl<'a> Proof<'a, '_> {
+    fn document_receipt(&self, v: &Value, p: &Placed<'_>) -> bool {
+        same(v, self.facts, "sessionId")
+            && same(v, self.facts, "revision")
+            && text(v, "frameId") == Some(p.facts.id.as_str())
+            && text(v, "loaderId").is_some_and(|l| Some(l) == p.facts.loader_id.as_deref())
+    }
+
+    fn opaque_document(&self, p: &Placed<'_>) -> bool {
+        opaque(p)
+            && self.facts["opaqueDocuments"]
+                .get(p.facts.id.as_str())
+                .is_some_and(|v| self.document_receipt(v, p))
+    }
+
+    pub(super) fn opaque_root(&self, p: &Placed<'_>) -> bool {
+        Some(p.facts.id.as_str()) == self.page.root
+            && match p.facts.url.as_str() {
+                "about:blank" => opaque(p) && self.document_receipt(&self.facts["ownedBlank"], p),
+                "about:srcdoc" => self.opaque_document(p),
+                _ => false,
+            }
+    }
+
+    fn opaque_child(&self, p: &Placed<'_>) -> bool {
+        if p.facts.parent_id.is_none()
+            || !opaque_child_url(&p.facts.url)
+            || !self.opaque_document(p)
+        {
+            return false;
+        }
+        let mut next = p.facts.parent_id.as_deref();
+        while let Some(id) = next {
+            let Some(a) = self.page.frames.get(id) else {
+                return false;
+            };
+            if Some(id) == self.page.root {
+                return ordinary(a) || self.opaque_root(a);
+            }
+            if !(ordinary(a) || opaque(a) && opaque_child_url(&a.facts.url)) {
+                return false;
+            }
+            next = a.facts.parent_id.as_deref();
+        }
+        false
+    }
+
+    pub(super) fn opaque_source_owner(&self, p: &Placed<'_>, sheet: bool) -> bool {
+        self.opaque_root(p) || sheet && self.opaque_child(p)
+    }
+
+    pub(super) fn source_owner(&self, p: &Placed<'_>, sheet: bool) -> bool {
+        ordinary(p) || self.opaque_source_owner(p, sheet)
+    }
+
     fn real_url(&self, v: &Value, empty: bool) -> bool {
         v.as_str().is_some_and(|url| {
             (empty && url.is_empty()) || (url::Url::parse(url).is_ok() && !self.engine.url(url))
@@ -198,7 +274,7 @@ impl<'a> Proof<'a, '_> {
             || self.assessed_source(index.get_or_init(|| self.source_index()), kind, id, want);
         (resource["visibility"] == "public"
             && !bool_at(resource, "documentLocked")
-            && ordinary(owner)
+            && self.source_owner(owner, kind == "styleSheets")
             && match kind {
                 "scripts" => self.public_script(resource, assessed),
                 "styleSheets" => self.public_sheet(resource, assessed),
@@ -342,7 +418,9 @@ impl<'a> Proof<'a, '_> {
         if !self.current()
             || a["level"] == "browser"
             || !self.root()
-            || !self.owner(&a["frame"]).is_some_and(ordinary)
+            || !self.owner(&a["frame"]).is_some_and(|p| {
+                ordinary(p) || self.engine.coverage_method(method) && self.opaque_root(p)
+            })
             || self.page.missing_placement()
         {
             return deny;

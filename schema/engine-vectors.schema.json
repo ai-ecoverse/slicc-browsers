@@ -754,6 +754,32 @@
           "type": "object",
           "description": "Trusted provenance for the receiving top-level default about:blank or data: realm only when the root has no classified origin. A popup whose blank document has a known ordinary origin follows normal committed frame/loader placement, including its non-context events; it needs no substitute origin receipt. Bind targetId, sessionId, revision, frameId, uniqueId and the current committed loaderId. Only for the proved initial blank with no named loader: initialDocument:true on frame, realm and receipt. source is initial, client or browser from guard-observed navigation, not a claimed URL. opener:none means positively no opener, ordinary means its current document independently verified ordinary and unsealed. Missing, unknown, protected and sealed openers never grant. For blank require initial or observed client navigation; for data require no opener or an observed client/browser navigation with an ordinary opener."
         },
+        "ownedBlank": {
+          "type": "object",
+          "required": ["sessionId", "revision", "frameId", "loaderId"],
+          "properties": {
+            "sessionId": { "type": "string", "minLength": 1 },
+            "revision": { "type": "string", "minLength": 1 },
+            "frameId": { "type": "string", "minLength": 1 },
+            "loaderId": { "type": "string", "minLength": 1 },
+            "uniqueId": { "type": "string", "minLength": 1 }
+          },
+          "description": "Guard-owned receipt that this guard itself created the top-level about:blank document from its own Target.createTarget or Page.navigate reply and that the document has not committed since. Bind sessionId, revision, frameId and the current loaderId, and the uniqueId of an addressed opaque default realm. On source decisions an unprotected, unsealed, unlocked root at exactly about:blank with securityOrigin :// then owns its scripts, style sheets and opaque default world. Never issue it for an opened, inherited or foreign blank, or after a commit."
+        },
+        "opaqueDocuments": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["sessionId", "revision", "frameId", "loaderId"],
+            "properties": {
+              "sessionId": { "type": "string", "minLength": 1 },
+              "revision": { "type": "string", "minLength": 1 },
+              "frameId": { "type": "string", "minLength": 1 },
+              "loaderId": { "type": "string", "minLength": 1 }
+            }
+          },
+          "description": "Guard-measured opaque documents keyed by frameId: sessionId, revision, frameId and the current loaderId of a frame whose tree securityOrigin is ://. A receipted about:srcdoc root owns its scripts, style sheets and opaque default world. A receipted about:blank, about:srcdoc or data: child owns its style sheets, never its scripts, when every ancestor up to an ordinary or receipted root is ordinary or such an opaque about:blank, about:srcdoc or data: frame. A data: root, any other opaque root, and a protected, sealed, locked or failed-read frame own nothing."
+        },
         "realm": {
           "type": "object",
           "description": "For a context-attributed event on any page, resolve its numeric ID on the receiving public session to one live uniqueId, bound to that sessionId, revision, frameId, loaderId, origin and isDefault. Verify the current document is ordinary. A non-default realm also needs its matching confinedWorld receipt. published:true means the guard actually delivered that unique executionContextCreated to this client on this session; private discovery or publication on a sibling session is not publication here. The created event itself checks placement before publication. Pin an observed event to the original frameId, loaderId and uniqueId. For queued content from an already published realm also retain observed.published:true from that moment. Never promote an event from an unpublished or unplaced realm when placement later arrives; a placement or publication change invalidates the old revision. Retire publication on destruction, clear, detach and document replacement, including when the numeric ID is reused. Binding registration or startup release does not substitute for placement."

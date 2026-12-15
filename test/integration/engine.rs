@@ -1,3 +1,5 @@
+mod source_receipts;
+
 use serde_json::json;
 use slicc_browsers::engine::{Engine, FrameFacts, Har, Role, TargetFacts, ABI};
 use slicc_browsers::{protected, CATALOG};

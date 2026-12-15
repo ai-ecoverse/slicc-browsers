@@ -134,11 +134,7 @@ impl Proof<'_, '_> {
         let Some(frame) = id.as_str().and_then(|id| self.page.frames.get(id)) else {
             return false;
         };
-        if !self.on_event_route(frame)
-            || !self.facts.get("boundFrames").map_or(!self.routed(), |a| {
-                a.as_array().is_some_and(|ids| ids.contains(id))
-            })
-        {
+        if !self.on_event_route(frame) || !self.event_frame_bound(id) {
             return false;
         }
         if frame.class.sealed || frame.class.protected || frame.failed_read {
@@ -156,6 +152,22 @@ impl Proof<'_, '_> {
                 || (self.facts["realm"]["frameId"] == *id
                     && self.owner(&self.facts["realm"]).is_some()
                     && self.realm_in(frame, true)))
+    }
+
+    fn event_frame_bound(&self, id: &Value) -> bool {
+        self.facts.get("boundFrames").map_or(!self.routed(), |a| {
+            a.as_array().is_some_and(|ids| ids.contains(id))
+        })
+    }
+
+    fn source_event_frame(&self, id: &Value, sheet: bool) -> bool {
+        id.as_str()
+            .and_then(|id| self.page.frames.get(id))
+            .is_some_and(|frame| {
+                self.on_event_route(frame)
+                    && self.event_frame_bound(id)
+                    && self.opaque_source_owner(frame, sheet)
+            })
     }
 
     pub(super) fn event_claims(&self, method: &str, params: &Value, rewritten: bool) -> bool {
@@ -210,6 +222,10 @@ impl Proof<'_, '_> {
                         | "Page.frameStartedNavigating"
                 ));
         let mut todo = vec![params];
+        let source = matches!(
+            method,
+            "Debugger.scriptParsed" | "Debugger.scriptFailedToParse" | "CSS.styleSheetAdded"
+        );
         while let Some(raw) = todo.pop() {
             match raw {
                 Value::Array(items) => todo.extend(items),
@@ -217,7 +233,9 @@ impl Proof<'_, '_> {
                     if map.get("frameId").is_some_and(|id| {
                         let direct = std::ptr::eq(params, raw);
                         !(transition && direct && method != "Page.frameNavigated"
-                            || self.ordinary_event_frame(id, envelope && direct))
+                            || self.ordinary_event_frame(id, envelope && direct)
+                            || source
+                                && self.source_event_frame(id, method == "CSS.styleSheetAdded"))
                     }) {
                         return false;
                     }

@@ -1,0 +1,222 @@
+use super::source_evidence_wire::{engine, fixture};
+use serde_json::{json, Value};
+use slicc_browsers::engine::{DispatchFacts, Engine, MeasuredReply, SourceEvidenceFacts};
+
+const URL: &str = "https://example.test/script.js";
+
+fn receipt(frame: &str, loader: &str) -> Value {
+    json!({"sessionId":"A1","revision":"r0","frameId":frame,"loaderId":loader})
+}
+
+fn opaque(root: &str) -> Value {
+    let mut v = fixture();
+    v["page"]["frames"][0]["url"] = json!(root);
+    v["page"]["frames"][0]["securityOrigin"] = json!("://");
+    v["page"]["frames"][1]["url"] = json!("data:text/html,<p>");
+    v["page"]["frames"][1]["securityOrigin"] = json!("://");
+    v["addressed"]["sourceWorlds"]["page-world"]["origin"] = json!("null");
+    v["addressed"]["opaqueDocuments"] = json!({"F":receipt("F","L2")});
+    if root == "about:blank" {
+        v["addressed"]["ownedBlank"] = receipt("T", "L0");
+    } else {
+        v["addressed"]["opaqueDocuments"]["T"] = receipt("T", "L0");
+    }
+    let sources = v["sources"].clone();
+    v["addressed"]["sourceEvidence"] = json!([sources[1], sources[2]]);
+    v
+}
+
+fn assess(e: &Engine, v: &Value) -> Value {
+    let f: SourceEvidenceFacts = serde_json::from_value(
+        json!({"page":v["page"],"addressed":v["addressed"],"sources":v["sources"]}),
+    )
+    .unwrap();
+    serde_json::to_value(e.source_evidence(&f).unwrap()).unwrap()
+}
+
+fn command(e: &Engine, v: &Value) -> Value {
+    let f: DispatchFacts = serde_json::from_value(json!({"method":"Debugger.getScriptSource","params":{"scriptId":"s"},"page":v["page"],"addressed":v["addressed"]})).unwrap();
+    serde_json::to_value(e.command(&f).unwrap()).unwrap()
+}
+
+fn event(e: &Engine, v: &Value, method: &str, params: Value) -> Value {
+    let f: DispatchFacts = serde_json::from_value(
+        json!({"method":method,"params":params,"page":v["page"],"context":v["addressed"]}),
+    )
+    .unwrap();
+    serde_json::to_value(e.event(&f).unwrap()).unwrap()
+}
+
+fn rows(e: &Engine, v: &Value, method: &str, list: &str, row: Value) -> Value {
+    let f: MeasuredReply = serde_json::from_value(json!({"method":method,"params":{},"result":{"timestamp":1,list:[row]},"page":v["page"],"observed":{"revision":"r0","mixed":false},"addressed":v["addressed"]})).unwrap();
+    serde_json::to_value(e.measured_reply(f).unwrap()).unwrap()["result"][list].clone()
+}
+
+fn script_rows(e: &Engine, v: &Value) -> Value {
+    rows(
+        e,
+        v,
+        "Profiler.takePreciseCoverage",
+        "result",
+        json!({"scriptId":"s","url":URL,"functions":[]}),
+    )
+}
+
+fn sheet_rows(e: &Engine, v: &Value) -> Value {
+    rows(
+        e,
+        v,
+        "CSS.takeCoverageDelta",
+        "coverage",
+        json!({"styleSheetId":"h","startOffset":0,"endOffset":1,"used":true}),
+    )
+}
+
+fn parsed(e: &Engine, v: &Value) -> Value {
+    event(
+        e,
+        v,
+        "Debugger.scriptParsed",
+        json!({"scriptId":"s","executionContextId":8,"url":URL,"embedderName":URL,"executionContextAuxData":{"frameId":"T","isDefault":true,"type":"default"}}),
+    )
+}
+
+fn sheet_added(e: &Engine, v: &Value) -> Value {
+    event(
+        e,
+        v,
+        "CSS.styleSheetAdded",
+        json!({"header":{"styleSheetId":"h","frameId":"F","sourceURL":"https://frame.invalid/style.css","origin":"regular","isInline":false}}),
+    )
+}
+
+fn published() -> Value {
+    json!({"record":"published","observation":{"kind":"unattributed"}})
+}
+
+fn unmatched() -> Value {
+    json!({"record":"unmatched","observation":{"kind":"unmatched"}})
+}
+
+fn announce(mut v: Value) -> Value {
+    let sources = v["sources"].clone();
+    let mut sheet = sources[2].clone();
+    sheet["stage"] = json!("announcement");
+    sheet.as_object_mut().unwrap().remove("through");
+    v["addressed"]["sourceEvidence"] = json!([sources[0], sheet]);
+    v
+}
+
+fn remove(v: &mut Value, key: &str) {
+    v["addressed"].as_object_mut().unwrap().remove(key);
+}
+
+#[test]
+fn an_opaque_root_with_its_receipt_owns_assessed_sources() {
+    let e = engine();
+    for root in ["about:blank", "about:srcdoc"] {
+        let v = opaque(root);
+        assert_eq!(
+            assess(&e, &v),
+            json!([
+                {"record":"announcement","observation":{"kind":"unattributed"}},
+                published(),
+                published()
+            ]),
+            "{root}"
+        );
+        assert_eq!(
+            command(&e, &v),
+            json!({"action":"allow","replyFilter":"publicScriptSource"}),
+            "{root}"
+        );
+        assert_eq!(script_rows(&e, &v).as_array().unwrap().len(), 1, "{root}");
+        assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1, "{root}");
+        let announced = announce(v);
+        assert_eq!(parsed(&e, &announced), json!({"action":"pass"}), "{root}");
+        assert_eq!(
+            sheet_added(&e, &announced),
+            json!({"action":"pass"}),
+            "{root}"
+        );
+    }
+}
+
+#[test]
+fn without_its_receipt_an_opaque_document_owns_nothing() {
+    let e = engine();
+    for (root, key) in [
+        ("about:blank", "ownedBlank"),
+        ("about:srcdoc", "opaqueDocuments"),
+    ] {
+        let mut v = opaque(root);
+        remove(&mut v, key);
+        assert_eq!(
+            assess(&e, &v),
+            json!([unmatched(), unmatched(), unmatched()])
+        );
+        assert_eq!(
+            command(&e, &v),
+            json!({"action":"refuse","reason":"surface.protected"})
+        );
+        assert_eq!(parsed(&e, &announce(v)), json!({"action":"drop"}));
+    }
+    let mut v = opaque("about:blank");
+    v["addressed"]["opaqueDocuments"] = json!({"T":receipt("T","L0")});
+    assert_eq!(
+        assess(&e, &v),
+        json!([
+            {"record":"announcement","observation":{"kind":"unattributed"}},
+            published(),
+            unmatched()
+        ])
+    );
+    assert_eq!(sheet_rows(&e, &v), json!([]));
+    assert_eq!(sheet_added(&e, &announce(v)), json!({"action":"drop"}));
+}
+
+#[test]
+fn an_opaque_world_counts_only_as_the_default_world_of_a_receipted_root() {
+    let e = engine();
+    let mut v = opaque("about:blank");
+    v["addressed"]["sourceWorlds"]["page-world"]["isDefault"] = json!(false);
+    assert_eq!(assess(&e, &v)[1], unmatched());
+    assert_eq!(
+        command(&e, &v),
+        json!({"action":"refuse","reason":"surface.protected"})
+    );
+    let mut v = opaque("about:blank");
+    v["page"]["frames"][0]["url"] = json!("data:text/html,<p>");
+    assert_eq!(assess(&e, &v)[1], unmatched());
+    let mut v = fixture();
+    v["addressed"]["sourceWorlds"]["page-world"]["origin"] = json!("null");
+    v["addressed"]["ownedBlank"] = receipt("T", "L0");
+    v["addressed"]["opaqueDocuments"] = json!({"T":receipt("T","L0")});
+    assert_eq!(assess(&e, &v)[1], unmatched());
+}
+
+#[test]
+fn an_opaque_child_never_owns_a_script() {
+    let e = engine();
+    let mut v = opaque("about:blank");
+    for k in ["frameId", "loaderId"] {
+        let to = v["addressed"]["styleSheets"]["h"][k].clone();
+        v["addressed"]["scripts"]["s"][k] = to.clone();
+        v["addressed"]["sourceWorlds"]["page-world"][k] = to.clone();
+        for i in 0..2 {
+            for at in ["captured", "current/subject"] {
+                *v.pointer_mut(&format!("/sources/{i}/{at}/document/{k}"))
+                    .unwrap() = to.clone();
+            }
+        }
+    }
+    let sources = v["sources"].clone();
+    v["addressed"]["sourceEvidence"] = json!([sources[1], sources[2]]);
+    assert_eq!(assess(&e, &v)[1], unmatched());
+    assert_eq!(
+        command(&e, &v),
+        json!({"action":"refuse","reason":"surface.protected"})
+    );
+    assert_eq!(script_rows(&e, &v), json!([]));
+    assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1);
+}

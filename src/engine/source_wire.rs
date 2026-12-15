@@ -412,7 +412,11 @@ impl Proof<'_, '_> {
                     || !["sessionId", "frameId", "loaderId", "revision"]
                         .iter()
                         .all(|k| same(r, w, k))
-                    || !observed_world(engine, w, self.opaque_root(placed))
+                    || !observed_world(
+                        engine,
+                        w,
+                        self.opaque_root_world(placed, text(w, "uniqueId")),
+                    )
                 {
                     return Ok(UNMATCHED);
                 }

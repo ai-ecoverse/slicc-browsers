@@ -16,10 +16,12 @@ fn opaque(root: &str) -> Value {
     v["page"]["frames"][1]["securityOrigin"] = json!("://");
     v["addressed"]["sourceWorlds"]["page-world"]["origin"] = json!("null");
     v["addressed"]["opaqueDocuments"] = json!({"F":receipt("F","L2")});
+    let mut root_receipt = receipt("T", "L0");
+    root_receipt["uniqueId"] = json!("page-world");
     if root == "about:blank" {
-        v["addressed"]["ownedBlank"] = receipt("T", "L0");
+        v["addressed"]["ownedBlank"] = root_receipt;
     } else {
-        v["addressed"]["opaqueDocuments"]["T"] = receipt("T", "L0");
+        v["addressed"]["opaqueDocuments"]["T"] = root_receipt;
     }
     let sources = v["sources"].clone();
     v["addressed"]["sourceEvidence"] = json!([sources[1], sources[2]]);
@@ -193,6 +195,39 @@ fn an_opaque_world_counts_only_as_the_default_world_of_a_receipted_root() {
     v["addressed"]["ownedBlank"] = receipt("T", "L0");
     v["addressed"]["opaqueDocuments"] = json!({"T":receipt("T","L0")});
     assert_eq!(assess(&e, &v)[1], unmatched());
+}
+
+#[test]
+fn an_opaque_world_is_bound_to_the_root_receipt_unique_id() {
+    let e = engine();
+    for (root, at) in [
+        ("about:blank", "/addressed/ownedBlank"),
+        ("about:srcdoc", "/addressed/opaqueDocuments/T"),
+    ] {
+        for unique in [Some(json!("other-world")), None] {
+            let mut v = opaque(root);
+            let receipt = v.pointer_mut(at).unwrap();
+            match &unique {
+                Some(u) => receipt["uniqueId"] = u.clone(),
+                None => {
+                    receipt.as_object_mut().unwrap().remove("uniqueId");
+                }
+            }
+            assert_eq!(assess(&e, &v)[1], unmatched(), "{root} {unique:?}");
+            assert_eq!(assess(&e, &v)[2], published(), "{root} {unique:?}");
+            assert_eq!(
+                command(&e, &v),
+                json!({"action":"refuse","reason":"surface.protected"}),
+                "{root} {unique:?}"
+            );
+            assert_eq!(script_rows(&e, &v), json!([]), "{root} {unique:?}");
+            assert_eq!(
+                parsed(&e, &announce(v)),
+                json!({"action":"drop"}),
+                "{root} {unique:?}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -163,9 +163,10 @@ impl Proof<'_, '_> {
     pub(super) fn source_realm(&self, r: &Value) -> bool {
         r["isDefault"] == true
             && matches!(r["origin"].as_str(), Some("null" | "://"))
-            && text(r, "uniqueId").is_some()
             && r["id"].as_u64().is_some_and(|n| n > 0)
-            && self.owner(r).is_some_and(|p| self.opaque_root(p))
+            && self
+                .owner(r)
+                .is_some_and(|p| self.opaque_root_world(p, text(r, "uniqueId")))
             && self.source_event_frame(&r["frameId"], false)
             && self.anchor().is_some_and(|id| {
                 let id = Value::from(id);

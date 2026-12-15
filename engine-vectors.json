@@ -33660,6 +33660,141 @@
         }
       },
       "expect": { "action": "pass" }
+    },
+    {
+      "id": "owned-blank.realm.other-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.no-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-page-route.other-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-page-route-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm-page-route.no-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-page-route-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.other-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm.no-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm-page-route.other-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-page-route-other-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-srcdoc.realm-page-route.no-unique.script",
+      "op": "event",
+      "page": "opaque-srcdoc-root",
+      "context": "opaque-srcdoc-realm-page-route-no-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "owned-blank.realm.no-realm-unique.script",
+      "op": "event",
+      "page": "owned-blank",
+      "context": "owned-blank-realm-no-realm-unique",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "inline-script",
+        "executionContextId": 1,
+        "url": "",
+        "embedderName": "",
+        "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
+      },
+      "expect": { "action": "drop" }
     }
   ],
   "invalidPages": [
@@ -51778,7 +51913,13 @@
         }
       },
       "opaqueDocuments": {
-        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u"
+        }
       },
       "realm": {
         "sessionId": "S",
@@ -51826,7 +51967,13 @@
         }
       },
       "opaqueDocuments": {
-        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "u"
+        }
       },
       "realm": {
         "sessionId": "S",
@@ -52112,6 +52259,517 @@
         "generation": "g1",
         "targetId": "T",
         "method": "Debugger.scriptParsed"
+      }
+    },
+    "owned-blank-realm-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "other"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "owned-blank-realm-page-route-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "other"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "owned-blank-realm-page-route-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "opaque-srcdoc-realm-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "other"
+        }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-srcdoc-realm-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      }
+    },
+    "opaque-srcdoc-realm-page-route-other-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "uniqueId": "other"
+        }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "opaque-srcdoc-realm-page-route-no-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "opaqueDocuments": {
+        "top": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" }
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
+      },
+      "eventRoute": {
+        "kind": "pageRoot",
+        "published": true,
+        "generation": "g1",
+        "sessionId": "S",
+        "targetId": "T",
+        "revision": "r1",
+        "frameId": "top"
+      },
+      "eventArrival": {
+        "published": true,
+        "generation": "g1",
+        "targetId": "T",
+        "method": "Debugger.scriptParsed"
+      }
+    },
+    "owned-blank-realm-no-realm-unique": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "inline-script": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 1,
+          "url": "",
+          "embedderName": ""
+        }
+      },
+      "styleSheets": {
+        "inline-sheet": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "sourceURL": "",
+          "origin": "regular"
+        }
+      },
+      "ownedBlank": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 1,
+        "isDefault": true,
+        "published": true,
+        "origin": "null"
       }
     }
   }

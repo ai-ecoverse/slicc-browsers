@@ -130,6 +130,14 @@ impl<'a> Proof<'a, '_> {
             }
     }
 
+    pub(super) fn opaque_root_world(&self, p: &Placed<'_>, unique: Option<&str>) -> bool {
+        let receipt = match p.facts.url.as_str() {
+            "about:blank" => &self.facts["ownedBlank"],
+            _ => &self.facts["opaqueDocuments"][p.facts.id.as_str()],
+        };
+        self.opaque_root(p) && unique.is_some_and(|u| text(receipt, "uniqueId") == Some(u))
+    }
+
     fn opaque_child(&self, p: &Placed<'_>) -> bool {
         if p.facts.parent_id.is_none()
             || !opaque_child_url(&p.facts.url)

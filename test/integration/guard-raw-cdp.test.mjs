@@ -111,3 +111,34 @@ test('only an explicit opt-out skips raw commands and CDP probes, not page opera
       vectors.map((v) => v.id)
     );
 });
+
+test('a command-scope probe sends raw CDP, so only an explicit opt-out skips its row', async () => {
+  const corpus = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
+  const probes = corpus.vectors.filter((v) =>
+    lacksRawCdp(
+      { kind: v.kind, trigger: [...v.setup, ...v.trigger].filter((step) => step.observer) },
+      { rawCdp: false }
+    )
+  );
+  assert.deepEqual(
+    probes.map((v) => v.id),
+    ['E8.scope-escape']
+  );
+  const row = { ...probes[0], targets: ['seven'] };
+  for (const caps of [undefined, [], {}, { rawCdp: true }])
+    assert.equal(lacksRawCdp(row, caps), false);
+  assert.equal(
+    lacksRawCdp({ kind: 'cdp', trigger: [{ observer: 'binding-history' }] }, { rawCdp: false }),
+    false
+  );
+  const capabilities = { rawCdp: false };
+  const report = (await execute(capabilities, [row])).summary();
+  assert.deepEqual(
+    report.results.map((r) => [r.id, r.control, r.guarded, r.reason]),
+    [['E8.scope-escape', 'skip', 'skip', 'not-supported:rawCdp']]
+  );
+  assert.deepEqual(
+    summary({ set: { ...set, vectors: [row] }, capabilities, results: report.results }).forged,
+    []
+  );
+});

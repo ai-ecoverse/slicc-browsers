@@ -6,7 +6,9 @@ import embedded from '../../engine/engine-wasm.mjs';
 import { engine, loadEngine } from '../../engine.mjs';
 import vectors from '../../protected.json' with { type: 'json' };
 import { credentialOrigins, protectedOrigins } from '../../protected.mjs';
+import * as standalone from '../../protected-js.mjs';
 import invalidRules from './fixtures/invalid-engine-rules.json' with { type: 'json' };
+import sourceRow from './testdata/source-evidence.json' with { type: 'json' };
 
 const disk = readFileSync(new URL('../../engine/engine.wasm', import.meta.url));
 const config = { extraOrigins: vectors.origins };
@@ -432,4 +434,80 @@ test('a wasm trap throws and the next decision uses a fresh instance with the or
   assert.throws(() => e.url(vectors.origins[0]), WebAssembly.RuntimeError);
   assert.equal(e.url(vectors.origins[0]), true);
   assert.equal(count, 2);
+});
+
+test('source assessments report state and leave the command decision unchanged', () => {
+  const { page, addressed } = sourceRow.facts;
+  const command = {
+    method: 'Debugger.getScriptSource',
+    params: { scriptId: 'js1' },
+    page,
+    addressed,
+  };
+  for (const e of [
+    engine(),
+    protectedOrigins(catalog.protectedOrigins, []),
+    standalone.protectedOrigins(catalog.protectedOrigins, []),
+  ]) {
+    const prior = e.command(command);
+    assert.equal(prior.action, 'refuse');
+    assert.deepEqual(e.sourceEvidence(sourceRow.facts), sourceRow.expected);
+    assert.deepEqual(e.command(command), prior);
+    const bad = structuredClone(sourceRow.facts);
+    bad.sources[2].through = 1;
+    assert.throws(() => e.sourceEvidence(bad), /invalid source evidence/);
+  }
+});
+
+test('source assessments must match the request in count and shape', (t) => {
+  const instantiate = WebAssembly.Instance;
+  let answer;
+  t.mock.method(WebAssembly, 'Instance', function (module) {
+    const { exports } = new instantiate(module);
+    const engine_call = (ptr, size) => {
+      if (answer === undefined) return exports.engine_call(ptr, size);
+      const bytes = new TextEncoder().encode(JSON.stringify({ ok: answer }));
+      const at = exports.engine_alloc(bytes.length) >>> 0;
+      new Uint8Array(exports.memory.buffer, at, bytes.length).set(bytes);
+      return (BigInt(at) << 32n) | BigInt(bytes.length);
+    };
+    return { exports: { ...exports, engine_call } };
+  });
+  const e = engine();
+  const facts = { ...sourceRow.facts, sources: sourceRow.facts.sources.slice(0, 1) };
+  const ok = { record: 'published', observation: { kind: 'unattributed' } };
+  const contrary = { record: 'published', observation: { kind: 'contrary', reason: 'resource' } };
+  answer = [contrary];
+  assert.deepEqual(e.sourceEvidence(facts), [contrary]);
+  for (const bad of [
+    null,
+    {},
+    [],
+    [ok, ok],
+    [null],
+    [[]],
+    [{ record: 'published' }],
+    [{ observation: ok.observation, extra: true }],
+    [{ ...ok, allow: true }],
+    [{ record: 'allowed', observation: ok.observation }],
+    [{ record: 'published', observation: null }],
+    [{ record: 'published', observation: {} }],
+    [{ record: 'unmatched', observation: ok.observation }],
+    [{ record: 'published', observation: { kind: 'unmatched' } }],
+    [{ record: 'published', observation: { kind: 'contrary' } }],
+    [{ record: 'published', observation: { kind: 'contrary', reason: 'other' } }],
+    [{ record: 'published', observation: { kind: 'contrary', reason: 'resource', extra: 1 } }],
+    [{ record: 'published', observation: { kind: 'unattributed', reason: 'resource' } }],
+    [{ record: 'published', observation: { kind: 'allowed' } }],
+  ]) {
+    answer = bad;
+    assert.throws(
+      () => e.sourceEvidence(facts),
+      /invalid engine result for sourceEvidence/,
+      JSON.stringify(bad)
+    );
+  }
+  answer = undefined;
+  assert.throws(() => e.sourceEvidence({ ...facts, sources: null }), /invalid engine facts/);
+  assert.deepEqual(e.sourceEvidence(sourceRow.facts), sourceRow.expected);
 });

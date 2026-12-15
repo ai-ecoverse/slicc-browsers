@@ -87,7 +87,7 @@ function buildManifest(json) {
 function engineChange(files, read, parentRead) {
   if (files.some((f) => inputs.has(f))) return true;
   if (files.some((f) => /^src\/engine\/\w+\.rs$/.test(f))) {
-    const modules = [...read('src/engine/mod.rs').matchAll(/^mod (\w+);$/gm)].map(
+    const modules = [...read('src/engine/mod.rs').matchAll(/^(?:pub )?mod (\w+);$/gm)].map(
       (m) => `src/engine/${m[1]}.rs`
     );
     if (files.some((f) => modules.includes(f))) return true;

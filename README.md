@@ -79,7 +79,7 @@ Only `./fixture` requires Node. MV3 pages using wasm need `'wasm-unsafe-eval'`. 
 
 ## Engine
 
-One engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. Default JS and Go share import-free wasm up to 1 MiB; macOS Go defaults to wazero’s interpreter for hardened runtimes. Bindings check ABI 1; only incompatible requests or answers bump it. Treat errors as refusals. Invalid extra origins fail configuration: use Rust’s `try_with_extra_origins`, not the lossy `with_extra_origins`. Go’s `NewChecked` validates eagerly. `refusal(key)` returns catalog text or errors on unknown keys.
+The engine classifies origins, targets, cookie domains, storage keys and HAR URLs. Rust: `slicc_browsers::engine::Engine::embedded()?` (feature `engine`). JS: `engine` or async `loadEngine` from `@ai-ecoverse/slicc-browsers/engine`. Go: `engine.Default()` in `github.com/ai-ecoverse/slicc-browsers/engine`. JS and Go share import-free wasm (≤1 MiB); macOS Go uses wazero’s interpreter by default. Incompatible requests or answers require a new ABI (currently 1). Treat errors as refusals. For checked extra origins use Rust’s `try_with_extra_origins` or Go’s `NewChecked`. `refusal(key)` errors on unknown keys. `sourceEvidence` assesses source records; a proof's `sourceEvidence` items can replace only missing response facts.
 
 Command admission enforces the catalog’s `commandScope` on ordinary pages too. An inheriting document’s origin is its default execution context’s `contextOrigin`.
 

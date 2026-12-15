@@ -59,6 +59,7 @@ pub const CAP_IFRAME_AUTO_ATTACH: &str = "iframeAutoAttach";
 pub const CAP_TRANSCRIPT_REPLAY: &str = "transcriptReplay";
 pub const CAP_EVENT_ROUTES: &str = "eventRoutes";
 pub const CAP_PROTECTED_FRAME_DRIVABLE: &str = "protectedFrameDrivable";
+pub const CAP_FRAMED_NETWORK_CONDITIONS: &str = "framedNetworkConditions";
 pub const CAP_REQUEST_INTERCEPTION: &str = "requestInterception";
 pub const CAP_FETCH_INTERCEPTION: &str = "fetchInterception";
 pub const CAP_LEGACY_INTERCEPTION: &str = "legacyInterception";

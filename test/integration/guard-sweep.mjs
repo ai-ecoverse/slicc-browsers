@@ -62,6 +62,7 @@ export const capabilities = {
   closeProtected: true,
   signInHold: true,
   signInMarker: true,
+  framedNetworkConditions: true,
   iframeAutoAttach: true,
   requestInterception: true,
   fetchInterception: true,

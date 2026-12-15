@@ -14,6 +14,7 @@ import pages from '../../engine-vectors.json' with { type: 'json' };
 import vectors from '../../protected.json' with { type: 'json' };
 import { buildEngineJS } from '../../scripts/engine-js.mjs';
 import { fixture, pilot } from './fixtures/kept-origins.mjs';
+import sourceRow from './testdata/source-evidence.json' with { type: 'json' };
 
 test('the JS artifacts require no dynamic code; the standalone file fits in 2 MiB', () => {
   for (const path of ['engine/engine-js.mjs', 'protected-js.mjs']) {
@@ -126,6 +127,7 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     reply: mixed('reply'),
     command: mixed('command'),
     event: mixed('event'),
+    sourceEvidence: [[sourceRow.facts]],
     projectSealedPayload: [
       ...pages.rows
         .filter((row) => row.op === 'event')

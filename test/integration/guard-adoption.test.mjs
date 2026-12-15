@@ -12,6 +12,7 @@ const capabilities = {
   browserSession: true,
   browserStorage: true,
   browserContexts: true,
+  framedNetworkConditions: true,
 };
 const { protectedOrigins } = JSON.parse(
   await readFile(new URL('../../catalog.json', import.meta.url))

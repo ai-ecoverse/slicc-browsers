@@ -342,6 +342,43 @@ fn a_sheet_named_by_a_source_url_comment_is_judged_like_an_inline_sheet() {
 }
 
 #[test]
+fn a_measured_final_url_still_decides_a_sheet_named_by_a_source_url_comment() {
+    let e = engine();
+    let mut v = annotated(fixture());
+    let sources = v["sources"].clone();
+    v["addressed"]["sourceEvidence"] = json!([sources[2]]);
+    for redirected in [None, Some(true), Some(false)] {
+        for (url, kept) in [
+            (json!("https://example.test/end.css"), true),
+            (json!("https://restricted.invalid/end"), false),
+            (json!("not a URL"), false),
+            (json!(""), false),
+            (json!(7), false),
+        ] {
+            let mut c = v.clone();
+            let sheet = &mut c["addressed"]["styleSheets"]["h"];
+            sheet["finalURL"] = url.clone();
+            if let Some(flag) = redirected {
+                sheet["redirected"] = json!(flag);
+            }
+            let label = format!("{url} {redirected:?}");
+            let action = if kept { "pass" } else { "drop" };
+            assert_eq!(
+                sheet_rows(&e, &c).as_array().unwrap().len(),
+                usize::from(kept),
+                "{label}"
+            );
+            assert_eq!(
+                event(&e, &c, "CSS.styleSheetAdded", annotated_header(json!(true))),
+                json!({ "action": action }),
+                "{label}"
+            );
+            assert_eq!(assess(&e, &c)[2] == published(), kept, "{label}");
+        }
+    }
+}
+
+#[test]
 fn a_sheet_named_by_a_source_url_comment_keeps_every_other_sheet_check() {
     let e = engine();
     let mut v = annotated(fixture());

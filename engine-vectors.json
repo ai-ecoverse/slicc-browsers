@@ -5498,6 +5498,24 @@
       "expect": { "action": "drop" }
     },
     {
+      "id": "realm.sheet.annotated-protected-final",
+      "op": "event",
+      "page": "mixed",
+      "context": "realm-resources",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-protected-final",
+          "frameId": "leaf",
+          "isInline": false,
+          "sourceURL": "https://ordinary.test/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
       "id": "realm.sheet.annotated-inline-flag",
       "op": "event",
       "page": "mixed",
@@ -33405,6 +33423,96 @@
       "expect": { "action": "pass" }
     },
     {
+      "id": "annotated-sheet.annotated-final",
+      "op": "event",
+      "page": "plain",
+      "context": "annotated-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "annotated-sheet.annotated-redirected-final",
+      "op": "event",
+      "page": "plain",
+      "context": "annotated-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-redirected-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "annotated-sheet.annotated-protected-final",
+      "op": "event",
+      "page": "plain",
+      "context": "annotated-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-protected-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "annotated-sheet.annotated-redirected-protected-final",
+      "op": "event",
+      "page": "plain",
+      "context": "annotated-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-redirected-protected-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "annotated-sheet.annotated-unparseable-final",
+      "op": "event",
+      "page": "plain",
+      "context": "annotated-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-unparseable-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
       "id": "annotated-sheet.annotated-flag-string",
       "op": "event",
       "page": "plain",
@@ -33683,6 +33791,31 @@
             "startOffset": 0,
             "endOffset": 2
           },
+          { "styleSheetId": "annotated-final", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "annotated-redirected-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          {
+            "styleSheetId": "annotated-protected-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          {
+            "styleSheetId": "annotated-redirected-protected-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          {
+            "styleSheetId": "annotated-unparseable-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
           {
             "styleSheetId": "annotated-flag-string",
             "used": true,
@@ -33745,6 +33878,13 @@
               "used": true,
               "startOffset": 0,
               "endOffset": 2
+            },
+            { "styleSheetId": "annotated-final", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "annotated-redirected-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
             }
           ]
         }
@@ -33775,6 +33915,31 @@
           },
           {
             "styleSheetId": "annotated-redirected",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "annotated-final", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "annotated-redirected-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          {
+            "styleSheetId": "annotated-protected-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          {
+            "styleSheetId": "annotated-redirected-protected-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          {
+            "styleSheetId": "annotated-unparseable-final",
             "used": true,
             "startOffset": 0,
             "endOffset": 2
@@ -33837,6 +34002,13 @@
             },
             {
               "styleSheetId": "annotated-redirected",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            { "styleSheetId": "annotated-final", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "annotated-redirected-final",
               "used": true,
               "startOffset": 0,
               "endOffset": 2
@@ -38226,6 +38398,18 @@
           "isInline": false,
           "sourceURL": "data:text/css,body%7B%7D",
           "hasSourceURL": "true"
+        },
+        "annotated-protected-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "origin": "regular",
+          "isInline": false,
+          "sourceURL": "https://ordinary.test/theme.css",
+          "hasSourceURL": true,
+          "finalURL": "https://vault.sliccy.ai/theme.css"
         },
         "annotated-inline-flag": {
           "sessionId": "S",
@@ -53735,6 +53919,68 @@
           "sourceURL": "https://example.test/src/theme.css",
           "origin": "regular",
           "redirected": true
+        },
+        "annotated-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "finalURL": "https://example.test/theme.css"
+        },
+        "annotated-redirected-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "redirected": true,
+          "finalURL": "https://example.test/theme.css"
+        },
+        "annotated-protected-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "finalURL": "https://vault.sliccy.ai/theme.css"
+        },
+        "annotated-redirected-protected-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/theme.css"
+        },
+        "annotated-unparseable-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "hasSourceURL": true,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "finalURL": "not a URL"
         },
         "annotated-flag-string": {
           "sessionId": "S",

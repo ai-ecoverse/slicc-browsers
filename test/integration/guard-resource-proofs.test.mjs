@@ -109,6 +109,11 @@ const mutants = [
   ['r["hasSourceURL"] == true', 'r.get("hasSourceURL").is_some()', ['sheet.annotated-flag']],
   ['r["isInline"] == false', 'true', ['sheet.annotated-inline-flag']],
   [
+    'r.get("finalURL").is_none_or(|u| self.real_url(u, false))',
+    'true',
+    ['sheet.annotated-protected-final'],
+  ],
+  [
     'Some(url) => self.real_url(url, false)',
     'Some(_) => true',
     ['script.final-document', 'sheet.empty-final'],

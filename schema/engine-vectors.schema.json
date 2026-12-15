@@ -764,7 +764,7 @@
             "loaderId": { "type": "string", "minLength": 1 },
             "uniqueId": { "type": "string", "minLength": 1 }
           },
-          "description": "Guard-owned receipt that this guard itself created the top-level about:blank document from its own Target.createTarget or Page.navigate reply and that the document has not committed since. Bind sessionId, revision, frameId and the current loaderId, and the uniqueId of an addressed opaque default realm. On source decisions an unprotected, unsealed, unlocked root at exactly about:blank with securityOrigin :// then owns its scripts, style sheets and opaque default world. Never issue it for an opened, inherited or foreign blank, or after a commit."
+          "description": "Guard-owned receipt that this guard itself created the top-level about:blank document from its own Target.createTarget or Page.navigate reply and that the document has not committed since. Bind sessionId, revision, frameId and the current loaderId, and the uniqueId of an addressed opaque default realm. On source decisions an unprotected, unsealed, unlocked root at exactly about:blank with securityOrigin :// then owns its scripts, style sheets and opaque default world; for Debugger.scriptParsed and Debugger.scriptFailedToParse a published default realm of that root with origin null or :// needs no rootDocument, on any event route. Never issue it for an opened, inherited or foreign blank, or after a commit."
         },
         "opaqueDocuments": {
           "type": "object",
@@ -778,7 +778,7 @@
               "loaderId": { "type": "string", "minLength": 1 }
             }
           },
-          "description": "Guard-measured opaque documents keyed by frameId: sessionId, revision, frameId and the current loaderId of a frame whose tree securityOrigin is ://. A receipted about:srcdoc root owns its scripts, style sheets and opaque default world. A receipted about:blank, about:srcdoc or data: child owns its style sheets, never its scripts, when every ancestor up to an ordinary or receipted root is ordinary or such an opaque about:blank, about:srcdoc or data: frame. A data: root, any other opaque root, and a protected, sealed, locked or failed-read frame own nothing."
+          "description": "Guard-measured opaque documents keyed by frameId: sessionId, revision, frameId and the current loaderId of a frame whose tree securityOrigin is ://. A receipted about:srcdoc root owns its scripts, style sheets and opaque default world, including that realm on its script events as for ownedBlank. A receipted about:blank, about:srcdoc or data: child owns its style sheets, never its scripts, when every ancestor up to an ordinary or receipted root is ordinary or such an opaque about:blank, about:srcdoc or data: frame. A data: root, any other opaque root, and a protected, sealed, locked or failed-read frame own nothing."
         },
         "realm": {
           "type": "object",

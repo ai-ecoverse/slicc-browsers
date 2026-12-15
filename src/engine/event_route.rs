@@ -160,6 +160,19 @@ impl Proof<'_, '_> {
         })
     }
 
+    pub(super) fn source_realm(&self, r: &Value) -> bool {
+        r["isDefault"] == true
+            && matches!(r["origin"].as_str(), Some("null" | "://"))
+            && text(r, "uniqueId").is_some()
+            && r["id"].as_u64().is_some_and(|n| n > 0)
+            && self.owner(r).is_some_and(|p| self.opaque_root(p))
+            && self.source_event_frame(&r["frameId"], false)
+            && self.anchor().is_some_and(|id| {
+                let id = Value::from(id);
+                self.ordinary_event_frame(&id, false) || self.source_event_frame(&id, false)
+            })
+    }
+
     fn source_event_frame(&self, id: &Value, sheet: bool) -> bool {
         id.as_str()
             .and_then(|id| self.page.frames.get(id))

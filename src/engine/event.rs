@@ -451,11 +451,14 @@ impl Engine {
                 }
             }
             let Some(key) = container else {
-                return cleaned
-                    .as_ref()
-                    .map_or(Event::Pass, |params| Event::Rewrite {
-                        params: params.clone(),
-                    });
+                return self
+                    .network_event(&f.method, cleaned.as_ref().unwrap_or(p))
+                    .or_else(|| {
+                        cleaned.as_ref().map(|params| Event::Rewrite {
+                            params: params.clone(),
+                        })
+                    })
+                    .unwrap_or(Event::Pass);
             };
             let bound = |raw: &Value| {
                 let id = if key == "frame" {

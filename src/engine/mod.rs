@@ -9,6 +9,7 @@ mod event_lifecycle;
 mod event_route;
 mod event_worker;
 mod evidence;
+mod network_urls;
 pub use evidence::{DocumentEvidence, EvidenceSource};
 mod page;
 mod pixels;

@@ -10,7 +10,129 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const sheets = 'src/engine/sheet_urls.rs';
 const reply = 'src/engine/reply.rs';
 const event = 'src/engine/event.rs';
+const network = 'src/engine/network_urls.rs';
 const mutants = [
+  [
+    network,
+    '[&str; 4] = ["https://", "http://", "wss://", "ws://"]',
+    '[&str; 2] = ["https://", "http://"]',
+    ['network-origin.socket'],
+  ],
+  [
+    network,
+    '"https://", "http://", "wss://"',
+    '"https://", "https://", "wss://"',
+    ['network-origin.list'],
+  ],
+  [
+    network,
+    'let lower = text.to_ascii_lowercase();',
+    'let lower = text.to_owned();',
+    ['network-origin.request'],
+  ],
+  [network, 'c.is_whitespace() ||', '', ['network-origin.extra-info']],
+  [
+    network,
+    "matches!(c, '<' | '>' | '\"' | '\\'' | '\\\\')",
+    "matches!(c, '\"' | '\\'' | '\\\\')",
+    ['network-origin.request'],
+  ],
+  [
+    network,
+    "text[start..end].trim_end_matches([')', ';', ',']).len()",
+    'text[start..end].len()',
+    ['network-origin.request'],
+  ],
+  [network, 'if self.url_read_only(url) {', 'if self.url(url) {', ['network-origin.unparseable']],
+  [
+    network,
+    'out.push_str(&self.url_class(url).origin.unwrap_or_default());',
+    'out.push_str(url);',
+    ['network-origin.request', 'network-origin.list'],
+  ],
+  [network, 'at = end;', 'at = start + 1;', ['network-origin.ordinary']],
+  [
+    network,
+    '"location" | "content-location" => vec![(0, value.len())],',
+    '"content-location" => vec![(0, value.len())],',
+    ['network-origin.relative-location'],
+  ],
+  [network, '"link" => value', '"no-link" => value', ['network-origin.relative-location']],
+  [network, '"refresh" => value', '"no-refresh" => value', ['network-origin.relative-location']],
+  [network, "rest.trim_start_matches(['\\'', '\"'])", 'rest', ['network-origin.relative-location']],
+  [
+    network,
+    'match name.to_ascii_lowercase().as_str() {',
+    'match name {',
+    ['network-origin.relative-location'],
+  ],
+  [network, '.filter(|u| self.url_read_only(u))', '.filter(|_| true)', ['network-origin.ordinary']],
+  [
+    network,
+    '.filter(|u| self.url_read_only(u.as_str()))',
+    '.filter(|_| true)',
+    ['network-origin.relative-location'],
+  ],
+  [
+    network,
+    'Value::String(text) if own.is_some() && key == "urlFragment" => text.clear(),',
+    '',
+    ['network-origin.request'],
+  ],
+  [
+    network,
+    'Value::String(text) if hop && key == ":path" => *text = "/".into(),',
+    '',
+    ['network-origin.h2-path'],
+  ],
+  [
+    network,
+    'let hop = authority.is_some_and(|u| self.url_read_only(&u));',
+    'let hop = authority.is_some();',
+    ['network-origin.h2-ordinary'],
+  ],
+  [
+    network,
+    'if let Value::String(text) = item {',
+    'if let (Value::String(text), false) = (item, true) {',
+    ['network-origin.list'],
+  ],
+  [
+    network,
+    'Value::Object(map) if depth < 64 =>',
+    'Value::Object(map) if depth < 640 =>',
+    ['network-origin.deep'],
+  ],
+  [
+    network,
+    'Value::Object(_) | Value::Array(_) => return Some(Event::Drop),',
+    'Value::Object(_) | Value::Array(_) => (),',
+    ['network-origin.deep'],
+  ],
+  [
+    network,
+    'if !method.starts_with("Network.") && !method.starts_with("Fetch.") {',
+    'if !method.starts_with("Fetch.") {',
+    ['network-origin.request'],
+  ],
+  [
+    network,
+    'if !method.starts_with("Network.") && !method.starts_with("Fetch.") {',
+    'if !method.starts_with("Network.") {',
+    ['network-origin.fetch'],
+  ],
+  [
+    network,
+    '(out != *params).then_some(Event::Rewrite { params: out })',
+    'Some(Event::Rewrite { params: out })',
+    ['network-origin.ordinary'],
+  ],
+  [
+    event,
+    '.network_event(&f.method, cleaned.as_ref().unwrap_or(p))',
+    '.network_event("", p)',
+    ['network-origin.request', 'network-origin.fetch'],
+  ],
   [
     sheets,
     'key.to_ascii_lowercase().ends_with("url")',
@@ -156,7 +278,7 @@ const mutants = [
   ],
 ];
 
-test('the style sheet origin rows distinguish each rule', (t) => {
+test('the origin-only rows distinguish each rule', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'sheet-origin-mutants-'));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
   for (const part of [

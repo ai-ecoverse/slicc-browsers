@@ -176,7 +176,7 @@ func TestSheetOnExtraOriginReportsOnlyOrigins(t *testing.T) {
 	})
 	seen := 0
 	for _, r := range v.Rows {
-		if r.ID != "sheet-origin.final-query" && r.ID != "sheet-origin.map-scheme-relative" {
+		if r.ID != "sheet-origin.final-query" && r.ID != "sheet-origin.map-scheme-relative" && r.ID != "network-origin.extra-info" {
 			continue
 		}
 		seen++
@@ -208,7 +208,7 @@ func TestSheetOnExtraOriginReportsOnlyOrigins(t *testing.T) {
 			}
 		}
 	}
-	if seen != 2 {
+	if seen != 3 {
 		t.Fatal("missing sheet-origin rows", seen)
 	}
 }

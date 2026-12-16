@@ -37491,6 +37491,513 @@
       "expect": { "action": "refuse", "reason": "reply.unprojectable" }
     },
     {
+      "id": "network-origin.request",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "n1",
+        "loaderId": "L1",
+        "frameId": "top",
+        "documentURL": "https://example.test/page",
+        "type": "Stylesheet",
+        "timestamp": 1,
+        "wallTime": 1,
+        "initiator": { "type": "parser", "url": "https://example.test/page" },
+        "request": {
+          "url": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1",
+          "urlFragment": "#F1",
+          "method": "GET",
+          "headers": { "Referer": "https://example.test/page" }
+        },
+        "redirectResponse": {
+          "url": "https://example.test/hop/theme.css",
+          "status": 302,
+          "statusText": "Found",
+          "headers": {
+            "location": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1#F1",
+            "link": "<https://vault.sliccy.ai/next/theme.css?k=K1&s=S1>; rel=preconnect",
+            "refresh": "0;url=https://vault.sliccy.ai/next/theme.css?k=K1&s=S1#F1",
+            "content-location": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1#F1",
+            "x-note": "see https://vault.sliccy.ai/next/theme.css?k=K1&s=S1),",
+            "x-other": "HTTPS://VAULT.SLICCY.AI/next?k=K1"
+          },
+          "mimeType": "text/plain"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n1",
+          "loaderId": "L1",
+          "frameId": "top",
+          "documentURL": "https://example.test/page",
+          "type": "Stylesheet",
+          "timestamp": 1,
+          "wallTime": 1,
+          "initiator": { "type": "parser", "url": "https://example.test/page" },
+          "request": {
+            "url": "https://vault.sliccy.ai",
+            "urlFragment": "",
+            "method": "GET",
+            "headers": { "Referer": "https://example.test/page" }
+          },
+          "redirectResponse": {
+            "url": "https://example.test/hop/theme.css",
+            "status": 302,
+            "statusText": "Found",
+            "headers": {
+              "location": "https://vault.sliccy.ai",
+              "link": "<https://vault.sliccy.ai>; rel=preconnect",
+              "refresh": "0;url=https://vault.sliccy.ai",
+              "content-location": "https://vault.sliccy.ai",
+              "x-note": "see https://vault.sliccy.ai),",
+              "x-other": "https://vault.sliccy.ai"
+            },
+            "mimeType": "text/plain"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.relative-location",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "n1",
+        "loaderId": "L1",
+        "frameId": "top",
+        "documentURL": "https://example.test/page",
+        "type": "Stylesheet",
+        "timestamp": 1,
+        "wallTime": 1,
+        "initiator": { "type": "parser", "url": "https://example.test/page" },
+        "request": { "url": "https://vault.sliccy.ai/next?s=S1", "method": "GET", "headers": {} },
+        "redirectResponse": {
+          "url": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1",
+          "status": 302,
+          "headers": {
+            "Location": "/next?s=S1#F1",
+            "Content-Location": "next?s=S1",
+            "Link": "</next?s=S1>; rel=preconnect, <https://example.test/a.css?v=2>; rel=preload",
+            "Refresh": "0; URL='/next?s=S1'",
+            "Cache-Control": "no-store"
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n1",
+          "loaderId": "L1",
+          "frameId": "top",
+          "documentURL": "https://example.test/page",
+          "type": "Stylesheet",
+          "timestamp": 1,
+          "wallTime": 1,
+          "initiator": { "type": "parser", "url": "https://example.test/page" },
+          "request": { "url": "https://vault.sliccy.ai", "method": "GET", "headers": {} },
+          "redirectResponse": {
+            "url": "https://vault.sliccy.ai",
+            "status": 302,
+            "headers": {
+              "Location": "https://vault.sliccy.ai",
+              "Content-Location": "https://vault.sliccy.ai",
+              "Link": "<https://vault.sliccy.ai>; rel=preconnect, <https://example.test/a.css?v=2>; rel=preload",
+              "Refresh": "0; URL='https://vault.sliccy.ai'",
+              "Cache-Control": "no-store"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.response",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "n1",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "timestamp": 2,
+        "response": {
+          "url": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1",
+          "status": 200,
+          "headers": { "content-type": "text/css" },
+          "mimeType": "text/css",
+          "requestHeaders": { "Referer": "https://example.test/page" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n1",
+          "loaderId": "L1",
+          "frameId": "top",
+          "type": "Stylesheet",
+          "timestamp": 2,
+          "response": {
+            "url": "https://vault.sliccy.ai",
+            "status": 200,
+            "headers": { "content-type": "text/css" },
+            "mimeType": "text/css",
+            "requestHeaders": { "Referer": "https://example.test/page" }
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.extra-info",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "n1",
+        "statusCode": 302,
+        "headers": { "location": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1#F1" },
+        "headersText": "HTTP/1.1 302 Found\r\nlocation: https://vault.sliccy.ai/next/theme.css?k=K1&s=S1#F1\r\nlink: <https://vault.sliccy.ai/next/theme.css?k=K1&s=S1>; rel=preconnect\r\n\r\n",
+        "resourceIPAddressSpace": "Public"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n1",
+          "statusCode": 302,
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "headersText": "HTTP/1.1 302 Found\r\nlocation: https://vault.sliccy.ai\r\nlink: <https://vault.sliccy.ai>; rel=preconnect\r\n\r\n",
+          "resourceIPAddressSpace": "Public"
+        }
+      }
+    },
+    {
+      "id": "network-origin.h2-path",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSentExtraInfo",
+      "params": {
+        "requestId": "n1",
+        "associatedCookies": [],
+        "headers": {
+          ":authority": "vault.sliccy.ai",
+          ":method": "GET",
+          ":path": "/next/theme.css?k=K1&s=S1",
+          ":scheme": "https",
+          "referer": "https://example.test/page"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n1",
+          "associatedCookies": [],
+          "headers": {
+            ":authority": "vault.sliccy.ai",
+            ":method": "GET",
+            ":path": "/",
+            ":scheme": "https",
+            "referer": "https://example.test/page"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.h2-ordinary",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSentExtraInfo",
+      "params": {
+        "requestId": "n1",
+        "associatedCookies": [],
+        "headers": {
+          ":authority": "example.test",
+          ":method": "GET",
+          ":path": "/theme.css?v=2",
+          ":scheme": "https"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "network-origin.socket",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.webSocketCreated",
+      "params": {
+        "requestId": "n2",
+        "url": "wss://vault.sliccy.ai/socket?k=K1",
+        "initiator": { "type": "script" }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n2",
+          "url": "wss://vault.sliccy.ai",
+          "initiator": { "type": "script" }
+        }
+      }
+    },
+    {
+      "id": "network-origin.list",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.subresourceWebBundleMetadataReceived",
+      "params": {
+        "requestId": "n3",
+        "urls": ["http://vault.sliccy.ai:8080/a.css?k=K1", "https://example.test/b.css?v=2"]
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n3",
+          "urls": ["http://vault.sliccy.ai:8080", "https://example.test/b.css?v=2"]
+        }
+      }
+    },
+    {
+      "id": "network-origin.unparseable",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "n4",
+        "headers": {
+          "x-raw": "https://vault.sliccy.ai:99999/next?k=K1",
+          "x-odd": "https://example.test:99999/next?v=2"
+        },
+        "statusCode": 200
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n4",
+          "headers": { "x-raw": "", "x-odd": "https://example.test:99999/next?v=2" },
+          "statusCode": 200
+        }
+      }
+    },
+    {
+      "id": "network-origin.ordinary",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "n1",
+        "loaderId": "L1",
+        "frameId": "top",
+        "documentURL": "https://example.test/page",
+        "type": "Stylesheet",
+        "timestamp": 1,
+        "wallTime": 1,
+        "initiator": { "type": "parser", "url": "https://example.test/page" },
+        "request": {
+          "url": "https://example.test/theme.css?v=2&next=https%3A%2F%2Fvault.sliccy.ai%2Fnext%3Fk%3DK1",
+          "urlFragment": "#top",
+          "method": "GET",
+          "headers": {}
+        },
+        "redirectResponse": {
+          "url": "https://example.test/hop?to=https://vault.sliccy.ai/next?k=K1",
+          "status": 302,
+          "headers": { "location": "/theme.css?v=2#top" }
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "network-origin.fetch",
+      "op": "event",
+      "page": "plain",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "f1",
+        "frameId": "top",
+        "resourceType": "Stylesheet",
+        "request": { "url": "https://example.test/hop/theme.css", "method": "GET", "headers": {} },
+        "responseStatusCode": 302,
+        "responseHeaders": [
+          { "name": "location", "value": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1#F1" },
+          { "name": "content-type", "value": "text/plain" }
+        ]
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "f1",
+          "frameId": "top",
+          "resourceType": "Stylesheet",
+          "request": {
+            "url": "https://example.test/hop/theme.css",
+            "method": "GET",
+            "headers": {}
+          },
+          "responseStatusCode": 302,
+          "responseHeaders": [
+            { "name": "location", "value": "https://vault.sliccy.ai" },
+            { "name": "content-type", "value": "text/plain" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "network-origin.deep",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSentExtraInfo",
+      "params": {
+        "requestId": "n5",
+        "headers": {},
+        "associatedCookies": [
+          {
+            "d": {
+              "d": {
+                "d": {
+                  "d": {
+                    "d": {
+                      "d": {
+                        "d": {
+                          "d": {
+                            "d": {
+                              "d": {
+                                "d": {
+                                  "d": {
+                                    "d": {
+                                      "d": {
+                                        "d": {
+                                          "d": {
+                                            "d": {
+                                              "d": {
+                                                "d": {
+                                                  "d": {
+                                                    "d": {
+                                                      "d": {
+                                                        "d": {
+                                                          "d": {
+                                                            "d": {
+                                                              "d": {
+                                                                "d": {
+                                                                  "d": {
+                                                                    "d": {
+                                                                      "d": {
+                                                                        "d": {
+                                                                          "d": {
+                                                                            "d": {
+                                                                              "d": {
+                                                                                "d": {
+                                                                                  "d": {
+                                                                                    "d": {
+                                                                                      "d": {
+                                                                                        "d": {
+                                                                                          "d": {
+                                                                                            "d": {
+                                                                                              "d": {
+                                                                                                "d": {
+                                                                                                  "d": {
+                                                                                                    "d": {
+                                                                                                      "d": {
+                                                                                                        "d": {
+                                                                                                          "d": {
+                                                                                                            "d": {
+                                                                                                              "d": {
+                                                                                                                "d": {
+                                                                                                                  "d": {
+                                                                                                                    "d": {
+                                                                                                                      "d": {
+                                                                                                                        "d": {
+                                                                                                                          "d": {
+                                                                                                                            "d": {
+                                                                                                                              "d": {
+                                                                                                                                "d": {
+                                                                                                                                  "d": {
+                                                                                                                                    "d": {
+                                                                                                                                      "d": {
+                                                                                                                                        "d": {
+                                                                                                                                          "d": {
+                                                                                                                                            "d": {
+                                                                                                                                              "d": {
+                                                                                                                                                "d": {
+                                                                                                                                                  "d": {
+                                                                                                                                                    "d": {
+                                                                                                                                                      "d": {
+                                                                                                                                                        "value": "x"
+                                                                                                                                                      }
+                                                                                                                                                    }
+                                                                                                                                                  }
+                                                                                                                                                }
+                                                                                                                                              }
+                                                                                                                                            }
+                                                                                                                                          }
+                                                                                                                                        }
+                                                                                                                                      }
+                                                                                                                                    }
+                                                                                                                                  }
+                                                                                                                                }
+                                                                                                                              }
+                                                                                                                            }
+                                                                                                                          }
+                                                                                                                        }
+                                                                                                                      }
+                                                                                                                    }
+                                                                                                                  }
+                                                                                                                }
+                                                                                                              }
+                                                                                                            }
+                                                                                                          }
+                                                                                                        }
+                                                                                                      }
+                                                                                                    }
+                                                                                                  }
+                                                                                                }
+                                                                                              }
+                                                                                            }
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": { "action": "drop" }
+    },
+    {
       "id": "opaque-child.protected-sheet.box-vault",
       "op": "event",
       "page": "opaque-children",

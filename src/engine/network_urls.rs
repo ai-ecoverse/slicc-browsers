@@ -142,26 +142,16 @@ impl Engine {
     }
 
     fn cut_string(&self, text: &str) -> Option<String> {
-        if Url::parse(text).is_ok() && self.url_read_only(text) {
-            let origin = self.url_class(text).origin.unwrap_or_default();
-            return (origin != text).then_some(origin);
+        let reference = self.reference(text, None);
+        if reference.protected {
+            return (reference.origin != text).then_some(reference.origin);
         }
         self.cut_text(text)
     }
 
     fn resolved_origin(&self, base: Option<&Url>, reference: &str) -> Option<String> {
-        let neutral;
-        let base = match base {
-            Some(base) => base,
-            None => {
-                neutral = Url::parse("https://ordinary.invalid/").ok()?;
-                &neutral
-            }
-        };
-        base.join(reference)
-            .ok()
-            .filter(|u| self.url_read_only(u.as_str()))
-            .map(|u| self.url_class(u.as_str()).origin.unwrap_or_default())
+        let reference = self.reference(reference, base);
+        reference.protected.then_some(reference.origin)
     }
 
     fn cut_references(
@@ -201,13 +191,10 @@ impl Engine {
         let own = map
             .get("url")
             .and_then(Value::as_str)
-            .filter(|u| self.url_read_only(u))
-            .map(str::to_owned);
-        let base = map
-            .get("url")
-            .and_then(Value::as_str)
-            .and_then(|u| Url::parse(u).ok());
-        self.cut_references(map, base.as_ref(), own.is_some());
+            .map(|u| self.reference(u, None));
+        let protected = own.as_ref().is_some_and(|r| r.protected);
+        let base = own.and_then(|r| r.url);
+        self.cut_references(map, base.as_ref(), protected);
         let authority = map.get(":authority").and_then(Value::as_str).map(|host| {
             let scheme = map
                 .get(":scheme")
@@ -218,7 +205,7 @@ impl Engine {
         let hop = authority.is_some_and(|u| self.url_read_only(&u));
         for (key, value) in map.iter_mut() {
             match value {
-                Value::String(text) if own.is_some() && key == "urlFragment" => text.clear(),
+                Value::String(text) if protected && key == "urlFragment" => text.clear(),
                 Value::String(text) if hop && key == ":path" => *text = "/".into(),
                 Value::String(text) => {
                     if let Some(cut) = self.cut_string(text) {

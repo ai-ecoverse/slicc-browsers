@@ -11,7 +11,102 @@ const sheets = 'src/engine/sheet_urls.rs';
 const reply = 'src/engine/reply.rs';
 const event = 'src/engine/event.rs';
 const network = 'src/engine/network_urls.rs';
+const references = 'src/engine/references.rs';
 const mutants = [
+  [
+    references,
+    'let own = (a.host_str() == b.host_str()).then_some(a);',
+    'let own = None::<Url>;',
+    [
+      'sheet-form.annotated.scheme-relative',
+      'sheet-form.inline.backslash-relative',
+      'sheet-form.header-map.tab-newline',
+      'sheet-form.media.scheme-relative',
+      'sheet-form.request-url.backslash-relative',
+      'sheet-form.location.scheme-relative',
+    ],
+  ],
+  [
+    references,
+    'let own = (a.host_str() == b.host_str()).then_some(a);',
+    'let own = Some(a);',
+    ['sheet-origin.annotated-relative-label', 'network-origin.relative-location'],
+  ],
+  [
+    references,
+    'let url = Url::parse(value)\n            .ok()',
+    'let url = None::<Url>',
+    [
+      'sheet-form.annotated.no-slashes',
+      'sheet-form.other-field.no-slashes',
+      'sheet-form.set-text-map.no-slashes',
+      'sheet-form.ordinary-location.no-slashes',
+    ],
+  ],
+  [
+    references,
+    '.or_else(|| base.and_then(|base| base.join(value).ok()));',
+    ';',
+    ['network-origin.relative-location', 'network-origin.nested-link'],
+  ],
+  [
+    references,
+    'protected: self.url_read_only(value),',
+    'protected: false,',
+    ['sheet-origin.map-unresolvable'],
+  ],
+  [
+    references,
+    'protected: self.url_read_only(url.as_str()),',
+    'protected: self.url(url.as_str()),',
+    ['network-origin.opaque-blob'],
+  ],
+  [
+    references,
+    'origin: self.url_class(url.as_str()).origin.unwrap_or_default(),',
+    'origin: String::new(),',
+    [
+      'sheet-form.annotated.scheme-relative',
+      'sheet-form.location.backslash',
+      'protected-sheet.own-vault',
+    ],
+  ],
+  [
+    references,
+    '"https://a.ordinary.invalid/", "https://b.ordinary.invalid/"',
+    '"https://a.ordinary.invalid/", "https://a.ordinary.invalid/"',
+    ['sheet-origin.annotated-relative-label', 'network-origin.relative-location'],
+  ],
+  [
+    sheets,
+    'let reference = self.reference(text, None);\n            if !(all || reference.protected) {',
+    'let reference = self.reference(text, None);\n            if !all {',
+    ['sheet-form.media.absolute', 'sheet-form.media.tab-newline', 'sheet-origin.media-queries'],
+  ],
+  [
+    sheets,
+    'let reference = self.reference(text, None);\n            if !(all || reference.protected) {',
+    'let reference = self.reference(text, None);\n            if !reference.protected {',
+    ['sheet-origin.initial-query', 'sheet-origin.matched-styles'],
+  ],
+  [
+    sheets,
+    'text(header, "sourceURL"),\n            text(receipt, "sourceURL"),\n            text(receipt, "finalURL"),',
+    'text(header, "sourceURL"),\n            text(receipt, "sourceURL"),',
+    ['sheet-origin.initial-query', 'protected-sheet.final-vault', 'sheet-form.final.backslash'],
+  ],
+  [
+    sheets,
+    'text(header, "sourceURL"),\n            text(receipt, "sourceURL"),\n            text(receipt, "finalURL"),',
+    'text(receipt, "finalURL"),',
+    ['sheet-origin.blob-fragment'],
+  ],
+  [
+    sheets,
+    '.cut_fields(out.get_mut("header")?.as_object_mut()?, cut);',
+    '.cut_fields(out.get_mut("header")?.as_object_mut()?, true);',
+    ['sheet-form.other-field.relative', 'sheet-origin.ordinary'],
+  ],
   [network, '["Network.", "Fetch."', '["Fetch.", "Fetch."', ['network-origin.request']],
   [network, '"Network.", "Fetch.",', '"Network.", "Network.",', ['network-origin.fetch']],
   [network, '"Fetch.", "Audits.",', '"Fetch.", "Fetch.",', ['network-origin.audits']],
@@ -60,21 +155,9 @@ const mutants = [
   [network, "matches!(c, b'/' | b'\\\\')", "matches!(c, b'/')", ['network-origin.backslash']],
   [
     network,
-    'neutral = Url::parse("https://ordinary.invalid/").ok()?;',
-    'neutral = Url::parse("about:blank").ok()?;',
-    ['network-origin.scheme-relative'],
-  ],
-  [
-    network,
-    'if Url::parse(text).is_ok() && self.url_read_only(text) {',
-    'if false {',
-    ['network-origin.list-apostrophe'],
-  ],
-  [
-    network,
     'map.get("name"), map.get("value")',
     'map.get("nameX"), map.get("value")',
-    ['network-origin.backslash-fetch'],
+    ['network-origin.fetch-link'],
   ],
   [
     network,
@@ -110,12 +193,6 @@ const mutants = [
   ],
   [
     network,
-    '.and_then(|u| Url::parse(u).ok());',
-    '.and_then(|_| None::<Url>);',
-    ['network-origin.relative-location', 'network-origin.nested-link'],
-  ],
-  [
-    network,
     '[&str; 4] = ["https:", "http:", "wss:", "ws:"]',
     '[&str; 2] = ["https:", "http:"]',
     ['network-origin.backslash'],
@@ -147,19 +224,6 @@ const mutants = [
     'match name.to_ascii_lowercase().as_str() {',
     'match name {',
     ['network-origin.relative-location'],
-  ],
-  [network, '.filter(|u| self.url_read_only(u))', '.filter(|_| true)', ['network-origin.ordinary']],
-  [
-    network,
-    '.filter(|u| self.url_read_only(u.as_str()))',
-    '.filter(|_| true)',
-    ['network-origin.relative-location'],
-  ],
-  [
-    network,
-    'Value::String(text) if own.is_some() && key == "urlFragment" => text.clear(),',
-    '',
-    ['network-origin.request'],
   ],
   [
     network,
@@ -203,49 +267,7 @@ const mutants = [
     'key == "sourceURL" || key == "sourceMapURL"',
     ['sheet-origin.other-url-field'],
   ],
-  [
-    sheets,
-    '.is_none_or(|u| self.url(u.as_str()))',
-    '.is_some_and(|u| self.url(u.as_str()))',
-    ['sheet-origin.map-unresolvable'],
-  ],
-  [
-    sheets,
-    'Url::parse("https://ordinary.invalid/")',
-    'Url::parse("about:blank")',
-    ['sheet-origin.map-ordinary', 'sheet-origin.opaque-child.box-ordinary-map'],
-  ],
-  [
-    sheets,
-    'if !url_field(key) || !(all || self.protected_reference(text)) {',
-    'if !url_field(key) || !all {',
-    ['sheet-origin.media-queries'],
-  ],
-  [
-    sheets,
-    'if !url_field(key) || !(all || self.protected_reference(text)) {',
-    'if !url_field(key) || !self.protected_reference(text) {',
-    ['sheet-origin.initial-query', 'sheet-origin.matched-styles'],
-  ],
   [sheets, 'if key == "sourceMapURL" {', 'if key == "sourceMap" {', ['sheet-origin.map-absolute']],
-  [
-    sheets,
-    '.any(|u| Url::parse(u).is_ok() && engine.url(u))',
-    '.any(|u| engine.url(u))',
-    ['sheet-origin.annotated-relative-ordinary'],
-  ],
-  [
-    sheets,
-    '[text(receipt, "sourceURL"), text(receipt, "finalURL")]',
-    '[text(receipt, "sourceURL"), None]',
-    ['sheet-origin.initial-query', 'protected-sheet.final-vault'],
-  ],
-  [
-    sheets,
-    '[text(receipt, "sourceURL"), text(receipt, "finalURL")]',
-    '[None, text(receipt, "finalURL")]',
-    ['sheet-origin.blob-fragment'],
-  ],
   [sheets, '(receipt.get("finalURL").is_none()', '(true', ['resource.redirect-ordinary.sheet']],
   [sheets, '&& receipt["redirected"] == true', '', ['sheet-origin.map-ordinary']],
   [sheets, '&& receipt["isInline"] != true', '', ['sheet-origin.inline-redirected']],
@@ -259,7 +281,7 @@ const mutants = [
     sheets,
     '[text(header, "sourceMapURL"), text(receipt, "sourceMapURL")]',
     '[None, text(receipt, "sourceMapURL")]',
-    ['sheet-origin.map-scheme-relative', 'sheet-origin.opaque-child.box-map'],
+    ['sheet-origin.map-scheme-relative', 'sheet-form.header-map.backslash'],
   ],
   [
     sheets,
@@ -408,14 +430,14 @@ test('the origin-only rows distinguish each rule', { timeout: 900000 }, async (t
         resolve({ status, ran: lines('ran'), failed: lines('failed'), output: stdout + stderr });
       });
     });
-  await Promise.all(
-    workers.map(async (cwd) => {
-      const clean = await run(cwd, ids);
-      assert.equal(clean.status, 0, clean.output);
-      assert.deepEqual([...clean.ran].sort(), [...ids].sort(), clean.output);
-      assert.deepEqual([...clean.failed], [], clean.output);
-    })
-  );
+  const clean = async (cwd) => {
+    const result = await run(cwd, ids);
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual([...result.ran].sort(), [...ids].sort(), result.output);
+    assert.deepEqual([...result.failed], [], result.output);
+  };
+  await clean(workers[0]);
+  await Promise.all(workers.slice(1).map(clean));
   const queue = [...mutants];
   await Promise.all(
     workers.map(async (cwd) => {

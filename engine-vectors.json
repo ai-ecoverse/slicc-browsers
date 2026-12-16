@@ -36575,7 +36575,7 @@
           "isInline": false,
           "sourceURL": "https://example.test/theme.css",
           "origin": "regular",
-          "sourceMapURL": "https://["
+          "sourceMapURL": "https://vault.sliccy.ai:99999/theme.css.map?k=K1"
         }
       },
       "expect": {
@@ -37124,7 +37124,7 @@
       "expect": {
         "result": {
           "medias": [
-            { "text": "screen", "source": "linkedSheet", "sourceURL": "" },
+            { "text": "screen", "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai" },
             {
               "text": "print",
               "source": "mediaRule",
@@ -37592,6 +37592,2385 @@
       },
       "observed": { "revision": "r1", "mixed": false },
       "expect": { "action": "refuse", "reason": "reply.unprojectable" }
+    },
+    {
+      "id": "sheet-form.annotated.absolute",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-absolute",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "annotated-absolute"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.inline.absolute",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-absolute",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": true,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "inline-absolute"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.linked.absolute",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-absolute",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": false,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "linked-absolute"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.final.absolute",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-absolute",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "final-absolute"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.header-map.absolute",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-absolute",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "map-absolute"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.receipt-map.absolute",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-absolute",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "receipt-map-absolute"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.other-field.absolute",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-absolute",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "baseURL": "https://vault.sliccy.ai",
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test/theme.css",
+            "styleSheetId": "field-absolute"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.media.absolute",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          {
+            "text": "screen",
+            "source": "linkedSheet",
+            "sourceURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1"
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai", "text": "screen" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.absolute",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-absolute", "text": "body{}" },
+      "result": { "sourceMapURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "" } }
+    },
+    {
+      "id": "sheet-form.request-url.absolute",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-absolute",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": {
+          "url": "https://vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "method": "GET",
+          "headers": {}
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "request": { "headers": {}, "method": "GET", "url": "https://vault.sliccy.ai" },
+          "requestId": "f-absolute",
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.location.absolute",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-absolute",
+        "statusCode": 302,
+        "headers": { "location": "https://vault.sliccy.ai/p/theme.css?k=K1#F1" }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "requestId": "f-absolute",
+          "statusCode": 302
+        }
+      }
+    },
+    {
+      "id": "sheet-form.ordinary-location.absolute",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-absolute",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "https://vault.sliccy.ai/p/theme.css?k=K1#F1" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "requestId": "f-absolute",
+          "response": {
+            "headers": { "Location": "https://vault.sliccy.ai" },
+            "status": 302,
+            "url": "https://example.test/hop"
+          },
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.annotated.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-scheme-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "annotated-scheme-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.inline.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-scheme-relative",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": true,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "inline-scheme-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.linked.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-scheme-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.final.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-scheme-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.header-map.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-scheme-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "map-scheme-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.receipt-map.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-scheme-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "receipt-map-scheme-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.other-field.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-scheme-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "baseURL": "https://vault.sliccy.ai",
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test/theme.css",
+            "styleSheetId": "field-scheme-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.media.scheme-relative",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          {
+            "text": "screen",
+            "source": "linkedSheet",
+            "sourceURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1"
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai", "text": "screen" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.scheme-relative",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-scheme-relative", "text": "body{}" },
+      "result": { "sourceMapURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "" } }
+    },
+    {
+      "id": "sheet-form.request-url.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-scheme-relative",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": {
+          "url": "//vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "method": "GET",
+          "headers": {}
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "request": { "headers": {}, "method": "GET", "url": "https://vault.sliccy.ai" },
+          "requestId": "f-scheme-relative",
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.location.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-scheme-relative",
+        "statusCode": 302,
+        "headers": { "location": "//vault.sliccy.ai/p/theme.css?k=K1#F1" }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "requestId": "f-scheme-relative",
+          "statusCode": 302
+        }
+      }
+    },
+    {
+      "id": "sheet-form.ordinary-location.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-scheme-relative",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "//vault.sliccy.ai/p/theme.css?k=K1#F1" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "requestId": "f-scheme-relative",
+          "response": {
+            "headers": { "Location": "https://vault.sliccy.ai" },
+            "status": 302,
+            "url": "https://example.test/hop"
+          },
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.annotated.relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.inline.relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-relative",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.linked.relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "p/theme.css?k=K1#F1",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.final.relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.header-map.relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "p/theme.css?k=K1#F1"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.receipt-map.relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.other-field.relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "p/theme.css?k=K1#F1"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.media.relative",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          { "text": "screen", "source": "linkedSheet", "sourceURL": "p/theme.css?k=K1#F1" }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "text": "screen", "source": "linkedSheet", "sourceURL": "p/theme.css?k=K1#F1" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.relative",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-relative", "text": "body{}" },
+      "result": { "sourceMapURL": "p/theme.css?k=K1#F1" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "p/theme.css?k=K1#F1" } }
+    },
+    {
+      "id": "sheet-form.request-url.relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-relative",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": { "url": "p/theme.css?k=K1#F1", "method": "GET", "headers": {} }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.location.relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-relative",
+        "statusCode": 302,
+        "headers": { "location": "p/theme.css?k=K1#F1" }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.ordinary-location.relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-relative",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "p/theme.css?k=K1#F1" }
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "sheet-form.annotated.backslash",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-backslash",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "annotated-backslash"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.inline.backslash",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-backslash",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": true,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "inline-backslash"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.linked.backslash",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-backslash",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": false,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "linked-backslash"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.final.backslash",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-backslash",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "final-backslash"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.header-map.backslash",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-backslash",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "map-backslash"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.receipt-map.backslash",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-backslash",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "receipt-map-backslash"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.other-field.backslash",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-backslash",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "baseURL": "https://vault.sliccy.ai",
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test/theme.css",
+            "styleSheetId": "field-backslash"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.media.backslash",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          {
+            "text": "screen",
+            "source": "linkedSheet",
+            "sourceURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai", "text": "screen" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.backslash",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-backslash", "text": "body{}" },
+      "result": { "sourceMapURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "" } }
+    },
+    {
+      "id": "sheet-form.request-url.backslash",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-backslash",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": {
+          "url": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "method": "GET",
+          "headers": {}
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "request": { "headers": {}, "method": "GET", "url": "https://vault.sliccy.ai" },
+          "requestId": "f-backslash",
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.location.backslash",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-backslash",
+        "statusCode": 302,
+        "headers": { "location": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1" }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "requestId": "f-backslash",
+          "statusCode": 302
+        }
+      }
+    },
+    {
+      "id": "sheet-form.ordinary-location.backslash",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-backslash",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "requestId": "f-backslash",
+          "response": {
+            "headers": { "Location": "https://vault.sliccy.ai" },
+            "status": 302,
+            "url": "https://example.test/hop"
+          },
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.annotated.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-backslash-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "annotated-backslash-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.inline.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-backslash-relative",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": true,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "inline-backslash-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.linked.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-backslash-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.final.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-backslash-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.header-map.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-backslash-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "map-backslash-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.receipt-map.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-backslash-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "receipt-map-backslash-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.other-field.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-backslash-relative",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "baseURL": "https://vault.sliccy.ai",
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test/theme.css",
+            "styleSheetId": "field-backslash-relative"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.media.backslash-relative",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          {
+            "text": "screen",
+            "source": "linkedSheet",
+            "sourceURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai", "text": "screen" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.backslash-relative",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-backslash-relative", "text": "body{}" },
+      "result": { "sourceMapURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "" } }
+    },
+    {
+      "id": "sheet-form.request-url.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-backslash-relative",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": {
+          "url": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "method": "GET",
+          "headers": {}
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "request": { "headers": {}, "method": "GET", "url": "https://vault.sliccy.ai" },
+          "requestId": "f-backslash-relative",
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.location.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-backslash-relative",
+        "statusCode": 302,
+        "headers": { "location": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1" }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "requestId": "f-backslash-relative",
+          "statusCode": 302
+        }
+      }
+    },
+    {
+      "id": "sheet-form.ordinary-location.backslash-relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-backslash-relative",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "requestId": "f-backslash-relative",
+          "response": {
+            "headers": { "Location": "https://vault.sliccy.ai" },
+            "status": 302,
+            "url": "https://example.test/hop"
+          },
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.annotated.spaces",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-spaces",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  ",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "annotated-spaces"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.inline.spaces",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-spaces",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  ",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": true,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "inline-spaces"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.linked.spaces",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-spaces",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  ",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": false,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "linked-spaces"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.final.spaces",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-spaces",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "final-spaces"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.header-map.spaces",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-spaces",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  "
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "map-spaces"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.receipt-map.spaces",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-spaces",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "receipt-map-spaces"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.other-field.spaces",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-spaces",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  "
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "baseURL": "https://vault.sliccy.ai",
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test/theme.css",
+            "styleSheetId": "field-spaces"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.media.spaces",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          {
+            "text": "screen",
+            "source": "linkedSheet",
+            "sourceURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  "
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai", "text": "screen" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.spaces",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-spaces", "text": "body{}" },
+      "result": { "sourceMapURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  " },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "" } }
+    },
+    {
+      "id": "sheet-form.request-url.spaces",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-spaces",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": {
+          "url": "  https://vault.sliccy.ai/p/theme.css?k=K1  ",
+          "method": "GET",
+          "headers": {}
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "request": { "headers": {}, "method": "GET", "url": "https://vault.sliccy.ai" },
+          "requestId": "f-spaces",
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.location.spaces",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-spaces",
+        "statusCode": 302,
+        "headers": { "location": "  https://vault.sliccy.ai/p/theme.css?k=K1  " }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "requestId": "f-spaces",
+          "statusCode": 302
+        }
+      }
+    },
+    {
+      "id": "sheet-form.ordinary-location.spaces",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-spaces",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "  https://vault.sliccy.ai/p/theme.css?k=K1  " }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "requestId": "f-spaces",
+          "response": {
+            "headers": { "Location": "https://vault.sliccy.ai" },
+            "status": 302,
+            "url": "https://example.test/hop"
+          },
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.annotated.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-tab-newline",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "annotated-tab-newline"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.inline.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-tab-newline",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": true,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "inline-tab-newline"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.linked.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-tab-newline",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.final.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-tab-newline",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "sheet-form.header-map.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-tab-newline",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "map-tab-newline"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.receipt-map.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-tab-newline",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "receipt-map-tab-newline"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.other-field.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-tab-newline",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "baseURL": "https://vault.sliccy.ai",
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test/theme.css",
+            "styleSheetId": "field-tab-newline"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.media.tab-newline",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          {
+            "text": "screen",
+            "source": "linkedSheet",
+            "sourceURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n"
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai", "text": "screen" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.tab-newline",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-tab-newline", "text": "body{}" },
+      "result": { "sourceMapURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "" } }
+    },
+    {
+      "id": "sheet-form.request-url.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-tab-newline",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": {
+          "url": "\t//vault.sliccy.ai/p/theme.css?k=K1\n",
+          "method": "GET",
+          "headers": {}
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "request": { "headers": {}, "method": "GET", "url": "https://vault.sliccy.ai" },
+          "requestId": "f-tab-newline",
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.location.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-tab-newline",
+        "statusCode": 302,
+        "headers": { "location": "\t//vault.sliccy.ai/p/theme.css?k=K1\n" }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "requestId": "f-tab-newline",
+          "statusCode": 302
+        }
+      }
+    },
+    {
+      "id": "sheet-form.ordinary-location.tab-newline",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-tab-newline",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "\t//vault.sliccy.ai/p/theme.css?k=K1\n" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "requestId": "f-tab-newline",
+          "response": {
+            "headers": { "Location": "https://vault.sliccy.ai" },
+            "status": 302,
+            "url": "https://example.test/hop"
+          },
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.annotated.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-no-slashes",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https:vault.sliccy.ai/p/theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "annotated-no-slashes"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.inline.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "inline-no-slashes",
+          "frameId": "top",
+          "isInline": true,
+          "sourceURL": "https:vault.sliccy.ai/p/theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": true,
+            "isInline": true,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "inline-no-slashes"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.linked.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "linked-no-slashes",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https:vault.sliccy.ai/p/theme.css?k=K1",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "hasSourceURL": false,
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://vault.sliccy.ai",
+            "styleSheetId": "linked-no-slashes"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.final.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-no-slashes",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "final-no-slashes"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.header-map.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "map-no-slashes",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": "https:vault.sliccy.ai/p/theme.css?k=K1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "map-no-slashes"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.receipt-map.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "receipt-map-no-slashes",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "sourceMapURL": ""
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceMapURL": "",
+            "sourceURL": "https://example.test",
+            "styleSheetId": "receipt-map-no-slashes"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.other-field.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "context": "sheet-forms",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "field-no-slashes",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular",
+          "baseURL": "https:vault.sliccy.ai/p/theme.css?k=K1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "header": {
+            "baseURL": "https://vault.sliccy.ai",
+            "frameId": "top",
+            "isInline": false,
+            "origin": "regular",
+            "sourceURL": "https://example.test/theme.css",
+            "styleSheetId": "field-no-slashes"
+          }
+        }
+      }
+    },
+    {
+      "id": "sheet-form.media.no-slashes",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.getMediaQueries",
+      "params": {},
+      "result": {
+        "medias": [
+          {
+            "text": "screen",
+            "source": "linkedSheet",
+            "sourceURL": "https:vault.sliccy.ai/p/theme.css?k=K1"
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "medias": [
+            { "source": "linkedSheet", "sourceURL": "https://vault.sliccy.ai", "text": "screen" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sheet-form.set-text-map.no-slashes",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-forms",
+      "method": "CSS.setStyleSheetText",
+      "params": { "styleSheetId": "text-no-slashes", "text": "body{}" },
+      "result": { "sourceMapURL": "https:vault.sliccy.ai/p/theme.css?k=K1" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "sourceMapURL": "" } }
+    },
+    {
+      "id": "sheet-form.request-url.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "f-no-slashes",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": {
+          "url": "https:vault.sliccy.ai/p/theme.css?k=K1",
+          "method": "GET",
+          "headers": {}
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "request": { "headers": {}, "method": "GET", "url": "https://vault.sliccy.ai" },
+          "requestId": "f-no-slashes",
+          "type": "Stylesheet"
+        }
+      }
+    },
+    {
+      "id": "sheet-form.location.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "f-no-slashes",
+        "statusCode": 302,
+        "headers": { "location": "https:vault.sliccy.ai/p/theme.css?k=K1" }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "headers": { "location": "https://vault.sliccy.ai" },
+          "requestId": "f-no-slashes",
+          "statusCode": 302
+        }
+      }
+    },
+    {
+      "id": "sheet-form.ordinary-location.no-slashes",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "f-no-slashes",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "https:vault.sliccy.ai/p/theme.css?k=K1" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "frameId": "top",
+          "loaderId": "L1",
+          "requestId": "f-no-slashes",
+          "response": {
+            "headers": { "Location": "https://vault.sliccy.ai" },
+            "status": 302,
+            "url": "https://example.test/hop"
+          },
+          "type": "Stylesheet"
+        }
+      }
     },
     {
       "id": "network-origin.request",
@@ -38627,6 +41006,51 @@
         }
       },
       "expect": { "action": "pass" }
+    },
+    {
+      "id": "network-origin.opaque-blob",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "n16",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "request": { "url": "blob:null/7c1e-K1", "method": "GET", "headers": {} }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "network-origin.fetch-link",
+      "op": "event",
+      "page": "plain",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "f3",
+        "frameId": "top",
+        "resourceType": "Stylesheet",
+        "request": { "url": "https://example.test/hop", "method": "GET", "headers": {} },
+        "responseStatusCode": 200,
+        "responseHeaders": [
+          { "name": "Link", "value": "<//vault.sliccy.ai/x?k=K1>; rel=preload, </y?v=2>" },
+          { "name": "Refresh", "value": "0; url=//vault.sliccy.ai/r?k=K1" }
+        ]
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "f3",
+          "frameId": "top",
+          "resourceType": "Stylesheet",
+          "request": { "url": "https://example.test/hop", "method": "GET", "headers": {} },
+          "responseStatusCode": 200,
+          "responseHeaders": [
+            { "name": "Link", "value": "<https://vault.sliccy.ai>; rel=preload, </y?v=2>" },
+            { "name": "Refresh", "value": "0; url=https://vault.sliccy.ai" }
+          ]
+        }
+      }
     },
     {
       "id": "opaque-child.protected-sheet.box-vault",
@@ -59007,6 +61431,754 @@
           "isInline": false,
           "origin": "regular",
           "sourceURL": "https://example.test/theme.css?v=2",
+          "redirected": false
+        }
+      }
+    },
+    "sheet-forms": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "annotated-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "hasSourceURL": true
+        },
+        "linked-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1"
+        },
+        "map-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "https://vault.sliccy.ai/p/theme.css?k=K1#F1"
+        },
+        "field-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-absolute": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "annotated-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "hasSourceURL": true
+        },
+        "linked-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1"
+        },
+        "map-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "//vault.sliccy.ai/p/theme.css?k=K1#F1"
+        },
+        "field-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-scheme-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "annotated-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "p/theme.css?k=K1#F1",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "p/theme.css?k=K1#F1",
+          "hasSourceURL": true
+        },
+        "linked-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "p/theme.css?k=K1#F1",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "p/theme.css?k=K1#F1"
+        },
+        "map-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "p/theme.css?k=K1#F1"
+        },
+        "field-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "annotated-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "hasSourceURL": true
+        },
+        "linked-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        },
+        "map-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "https:\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        },
+        "field-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-backslash": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "annotated-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "hasSourceURL": true
+        },
+        "linked-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        },
+        "map-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "\\\\vault.sliccy.ai\\p\\theme.css?k=K1"
+        },
+        "field-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-backslash-relative": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "annotated-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  ",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  ",
+          "hasSourceURL": true
+        },
+        "linked-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  ",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  "
+        },
+        "map-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "  https://vault.sliccy.ai/p/theme.css?k=K1  "
+        },
+        "field-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-spaces": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "annotated-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n",
+          "hasSourceURL": true
+        },
+        "linked-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n"
+        },
+        "map-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "\t//vault.sliccy.ai/p/theme.css?k=K1\n"
+        },
+        "field-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-tab-newline": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "annotated-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https:vault.sliccy.ai/p/theme.css?k=K1",
+          "hasSourceURL": true,
+          "redirected": false
+        },
+        "inline-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": true,
+          "origin": "regular",
+          "sourceURL": "https:vault.sliccy.ai/p/theme.css?k=K1",
+          "hasSourceURL": true
+        },
+        "linked-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https:vault.sliccy.ai/p/theme.css?k=K1",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "final-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "https:vault.sliccy.ai/p/theme.css?k=K1"
+        },
+        "map-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "receipt-map-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false,
+          "sourceMapURL": "https:vault.sliccy.ai/p/theme.css?k=K1"
+        },
+        "field-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "text-no-slashes": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
           "redirected": false
         }
       }

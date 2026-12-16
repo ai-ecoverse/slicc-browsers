@@ -501,7 +501,7 @@ fn media_and_source_map_urls_in_css_replies_keep_only_origins() {
         got,
         json!({"result":{"medias":[
             media("https://restricted.invalid", json!("other")),
-            media("", json!("other")),
+            media("https://restricted.invalid", json!("other")),
             media("https://frame.invalid", json!("h")),
             media("https://frame.invalid/style.css?k=K1", json!("other")),
         ]}})

@@ -12,6 +12,30 @@ const reply = 'src/engine/reply.rs';
 const event = 'src/engine/event.rs';
 const network = 'src/engine/network_urls.rs';
 const mutants = [
+  [network, 'at = token;', 'at = start + 1;', ['network-origin.embedded']],
+  [network, '.find(char::is_whitespace)', '.find(delimiter)', ['network-origin.embedded']],
+  [
+    network,
+    "matches!(c, '<' | '>' | '\"' | '\\'')",
+    "matches!(c, '<' | '>' | '\\'')",
+    ['network-origin.embedded'],
+  ],
+  [
+    network,
+    "matches!(c, '<' | '>' | '\"' | '\\'')",
+    "matches!(c, '\"' | '\\'')",
+    ['network-origin.embedded'],
+  ],
+  [network, '.find(char::is_whitespace)', '.find(char::is_control)', ['network-origin.backslash']],
+  [
+    network,
+    'text[start..end].trim_end_matches(TRAILING).len()',
+    'text[start..end].len()',
+    ['network-origin.request', 'network-origin.embedded'],
+  ],
+  [network, "'>', '\"'", "'\"', '\"'", ['network-origin.nested-link-extra-info']],
+  [network, "']', '}'", "']', ']'", ['network-origin.embedded']],
+  [network, "',', '.'", "',', ','", ['network-origin.embedded']],
   [network, "matches!(c, b'/' | b'\\\\')", "matches!(c, b'/')", ['network-origin.backslash']],
   [
     network,
@@ -23,7 +47,7 @@ const mutants = [
     network,
     'if Url::parse(text).is_ok() && self.url_read_only(text) {',
     'if false {',
-    ['network-origin.apostrophe', 'network-origin.list-apostrophe'],
+    ['network-origin.list-apostrophe'],
   ],
   [
     network,
@@ -87,21 +111,7 @@ const mutants = [
     'let lower = text.to_owned();',
     ['network-origin.backslash'],
   ],
-  [network, 'c.is_whitespace() ||', '', ['network-origin.backslash']],
-  [
-    network,
-    "matches!(c, '<' | '>' | '\"' | '\\'')",
-    "matches!(c, '\"' | '\\'')",
-    ['network-origin.nested-link-extra-info'],
-  ],
-  [
-    network,
-    "text[start..end].trim_end_matches([')', ';', ',']).len()",
-    'text[start..end].len()',
-    ['network-origin.request'],
-  ],
   [network, 'if self.url_read_only(url) {', 'if self.url(url) {', ['network-origin.unparseable']],
-  [network, 'at = end;', 'at = start + 1;', ['network-origin.ordinary']],
   [
     network,
     '"location" | "content-location" => out.push((0, value.len())),',

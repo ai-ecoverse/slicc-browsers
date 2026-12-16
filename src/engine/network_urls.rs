@@ -4,6 +4,8 @@ use url::Url;
 
 const SCHEMES: [&str; 4] = ["https:", "http:", "wss:", "ws:"];
 
+const TRAILING: [char; 9] = [')', ';', ',', '.', '>', '"', '\'', ']', '}'];
+
 fn delimiter(c: char) -> bool {
     c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'')
 }
@@ -97,17 +99,22 @@ impl Engine {
             .min()
             .map(|offset| at + offset)
         {
-            let end = text[start..]
+            let token = text[start..]
                 .find(delimiter)
                 .map_or(text.len(), |e| start + e);
-            let stop = start + text[start..end].trim_end_matches([')', ';', ',']).len();
-            let url = &text[start..stop];
+            let url = text[start..token].trim_end_matches(TRAILING);
             if self.url_read_only(url) {
+                let end = text[start..]
+                    .find(char::is_whitespace)
+                    .map_or(text.len(), |e| start + e);
+                let stop = start + text[start..end].trim_end_matches(TRAILING).len();
                 out.push_str(&text[last..start]);
                 out.push_str(&self.url_class(url).origin.unwrap_or_default());
                 last = stop;
+                at = stop;
+            } else {
+                at = token;
             }
-            at = end;
         }
         (last > 0).then(|| out + &text[last..])
     }

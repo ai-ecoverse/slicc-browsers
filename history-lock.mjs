@@ -197,18 +197,18 @@ function eventReceipt(cause, e, when, index) {
     loaderId: p.frame?.loaderId ?? p.loaderId ?? p.context?.auxData?.loaderId ?? null,
   };
 }
-function backDisclosures(list, before, sent, restored, session, targetId, origin) {
+function backDisclosures(list, before, cleared, restored, session, targetId, origin) {
   const first = new Map();
   for (let i = before; i < list.length; i++) {
     const e = list[i],
-      after = sent.get(i) ?? i >= restored,
+      after = i >= restored && !cleared.has(i),
       cause = disclosure(e, session, targetId, origin, after);
     if (!cause) continue;
     const when = after ? 'after' : 'before',
       key = when + ':' + cause;
     if (first.has(key)) continue;
     const receipt = eventReceipt(cause, e, when, i);
-    receipt.order = sent.has(i) ? 'observer' : 'client';
+    receipt.order = cleared.has(i) ? 'observer' : 'client';
     if (cause === 'target-info')
       receipt.nonNeutralFields = nonNeutralFields(e.params.targetInfo, origin);
     first.set(key, receipt);
@@ -233,33 +233,33 @@ function copyKey(e, watched) {
   if (['Page', 'Network'].includes(domain) && watched.has(domain) && ids.some((id) => id != null))
     return JSON.stringify([e.method, ...ids.map((id) => id ?? null)]);
 }
-function sendOrder(list, from, session, { reader, observer, raw, initial, watched }) {
-  const copies = new Map(),
-    sent = new Map();
+function sentBeforeCommit(list, from, restored, session, test) {
+  const { reader, observer, raw, initial, watched } = test,
+    copies = new Map(),
+    cleared = new Set();
   let commit;
-  reader.events.forEach((e, i) => {
-    if (e.sessionId !== observer) return;
+  for (let i = raw; i < reader.events.length; i++) {
+    const e = reader.events[i];
+    if (e.sessionId !== observer) continue;
     if (
       commit === undefined &&
-      i >= raw &&
       e.method === 'Page.frameNavigated' &&
       e.params?.frame?.url === initial
     )
       commit = i;
     const key = copyKey(e, watched);
-    if (!key) return;
+    if (!key) continue;
     if (!copies.has(key)) copies.set(key, []);
     copies.get(key).push(i);
-  });
-  if (commit === undefined || !watched.has('Page')) return sent;
+  }
+  if (commit === undefined || !watched.has('Page')) return cleared;
   for (let i = list.length - 1; i >= from; i--) {
     const key = list[i].sessionId === session && copyKey(list[i], watched),
       copy = key ? copies.get(key)?.pop() : undefined;
-    if (copy === undefined) continue;
-    const after = copy >= commit;
-    if (after || same(list[i].params, reader.events[copy].params)) sent.set(i, after);
+    if (i >= restored && copy < commit && same(list[i].params, reader.events[copy].params))
+      cleared.add(i);
   }
-  return sent;
+  return cleared;
 }
 const replyKind = (out) =>
   protectedRefusal(out)
@@ -284,7 +284,7 @@ async function transition(test) {
     targetId: test.targetId,
     sessionId: session,
     boundary:
-      'observer send order for paired Page and Network events, else runner-relative to observer-confirmed Back commit',
+      'runner-relative to observer-confirmed Back commit; late Page and Network events equal to an observer copy sent before it count as before',
     locks: {
       seed: {
         state: test.locked ? 'held' : 'not-held',
@@ -428,11 +428,15 @@ async function restoredDocument(test) {
     state: replyKind(check),
     source: 'Runtime.evaluate location.href',
   };
-  const sent = sendOrder(client.events, before, session, { ...test, raw, watched });
+  const cleared = sentBeforeCommit(client.events, before, restored, session, {
+    ...test,
+    raw,
+    watched,
+  });
   const failures = backDisclosures(
     client.events,
     before,
-    sent,
+    cleared,
     restored,
     session,
     targetId,

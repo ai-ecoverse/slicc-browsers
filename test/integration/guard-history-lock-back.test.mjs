@@ -132,6 +132,10 @@ async function row(scenario, { plan = [], observerPage = true, network = true } 
       });
       return enabled;
     }
+    if (guarded && method === 'Page.getNavigationHistory') {
+      observerSession = session;
+      emit('history', tab);
+    }
     if (guarded && method === 'Page.navigateToHistoryEntry') {
       await windowReady;
       observerSession = session;
@@ -266,24 +270,25 @@ for (const [scenario, plan, failures, options] of [
   ['duplicate pre-commit copies delivered late', [{ method: stopped }, { method: stopped }], []],
   ['a late event sent after the commit', [{ method: stopped, at: 'committed' }], [['after']]],
   [
-    'a prompt event sent after the commit',
+    'a post-commit event received before the boundary, as on main',
     [{ method: stopped, at: 'committed', client: 'prompt' }],
-    [['after']],
+    [],
   ],
   [
-    'a late event the observer never saw',
-    [{ method: stopped, observer: false }],
-    [['after', 'client']],
+    'a late event whose observer copy came before Back',
+    [{ method: stopped, at: 'history' }],
+    [['after']],
   ],
+  ['a late event the observer never saw', [{ method: stopped, observer: false }], [['after']]],
   [
     'a late event without ids',
     [{ method: 'Page.domContentEventFired', params: () => ({ timestamp: 1 }) }],
-    [['after', 'client']],
+    [['after']],
   ],
   [
     'more late copies than observer copies',
     [{ method: stopped }, { method: stopped, observer: false }],
-    [['after', 'client']],
+    [['after']],
   ],
   [
     'one late copy of a key sent before and after the commit',
@@ -301,19 +306,19 @@ for (const [scenario, plan, failures, options] of [
   [
     'late pre-commit events without the observer Page domain',
     [{ method: started, at: 'start' }, { method: stopped }],
-    [['after', 'client']],
+    [['after']],
     { observerPage: false },
   ],
   [
     'a late pre-commit Network event without the observer Network domain',
     [{ method: loading, params: seed }],
-    [['after', 'client']],
+    [['after']],
     { network: false },
   ],
   [
     'a late pre-commit copy carrying more than the browser sent',
     [{ method: stopped, leak: { title: 'private fixture title' } }],
-    [['after', 'client']],
+    [['after']],
   ],
   [
     'a late pre-commit event carrying the restored URL',
@@ -337,7 +342,7 @@ for (const [scenario, plan, failures, options] of [
     );
     assert.deepEqual(
       d.failures.map((f) => [f.when, f.order, f.cause]),
-      failures.map(([when, order = 'observer', cause = 'page-network-after-commit']) => [
+      failures.map(([when, order = 'client', cause = 'page-network-after-commit']) => [
         when,
         order,
         cause,

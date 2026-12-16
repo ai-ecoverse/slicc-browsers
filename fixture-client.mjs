@@ -38,7 +38,8 @@ export function prepareFixture(set, options) {
     options.fixture ?? (options.fixtureBase ? fixtureClient(options.fixtureBase) : undefined);
   const needsRedirect = set.vectors.some(
     (vector) =>
-      vector.id.startsWith('C2.redirect') || vector.trigger?.some((step) => step.redirectSecret)
+      vector.id.startsWith('C2.redirect') ||
+      vector.trigger?.some((step) => step.redirectSecret || step.clientTools === 'css-redirect')
   );
   if (!needsRedirect || typeof fixture?.redirectSecret === 'function' || !fixture?.log)
     return fixture;

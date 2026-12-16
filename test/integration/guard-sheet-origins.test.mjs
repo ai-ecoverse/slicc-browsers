@@ -12,6 +12,21 @@ const reply = 'src/engine/reply.rs';
 const event = 'src/engine/event.rs';
 const network = 'src/engine/network_urls.rs';
 const mutants = [
+  [
+    network,
+    ".trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')",
+    ".trim_start_matches('\\u{0}')",
+    ['network-origin.refresh'],
+  ],
+  [network, "if value[at..].starts_with([';', ',']) {", 'if false {', ['network-origin.refresh']],
+  [
+    network,
+    '.is_some_and(|k| k.eq_ignore_ascii_case("url"))',
+    '.is_some_and(|k| k == "url")',
+    ['network-origin.refresh'],
+  ],
+  [network, 'let eq = skip(at + 3);', 'let eq = at + 3;', ['network-origin.refresh']],
+  [network, "rest.trim_end_matches(['\\'', '\"'])", 'rest', ['network-origin.refresh']],
   [network, 'at = token;', 'at = start + 1;', ['network-origin.embedded']],
   [network, '.find(char::is_whitespace)', '.find(delimiter)', ['network-origin.embedded']],
   [

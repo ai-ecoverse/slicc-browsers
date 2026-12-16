@@ -38033,7 +38033,7 @@
             "status": 200,
             "headers": {
               "Link": "<https://vault.sliccy.ai>>, <https://vault.sliccy.ai>; rel=preload, <https://vault.sliccy.ai>, <https://vault.sliccy.ai",
-              "Refresh": "url=https://vault.sliccy.ai",
+              "Refresh": "url=",
               "Location": "https://vault.sliccy.ai",
               "Content-Location": "https://vault.sliccy.ai"
             },
@@ -38314,6 +38314,51 @@
             "x-sentence": "go to https://vault.sliccy.ai. Then",
             "x-plain": "https://example.test/x?v=2 and https://example.test/y",
             "x-angle": "https://example.test/a<https://vault.sliccy.ai>"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.refresh",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "n15",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Document",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 200,
+          "headers": {
+            "Refresh": "0; url = //vault.sliccy.ai/private?k=K1",
+            "refresh": "0;//vault.sliccy.ai/b?k=K1",
+            "REFRESH": " 5 , URL='//seven.sliccy.ai/p?k=K1' ",
+            "X-Refresh-Plain": "3",
+            "X-Refresh-Ordinary": "x"
+          },
+          "headersText": "HTTP/1.1 200 OK\r\nRefresh: 2,url=\"//vault.sliccy.ai/c?k=K1\"\r\nRefresh: 1; url=/plain?v=2\r\nRefresh: 7\r\n\r\n"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n15",
+          "loaderId": "L1",
+          "frameId": "top",
+          "type": "Document",
+          "response": {
+            "url": "https://example.test/hop",
+            "status": 200,
+            "headers": {
+              "Refresh": "0; url = https://vault.sliccy.ai",
+              "refresh": "0;https://vault.sliccy.ai",
+              "REFRESH": " 5 , URL='https://seven.sliccy.ai' ",
+              "X-Refresh-Plain": "3",
+              "X-Refresh-Ordinary": "x"
+            },
+            "headersText": "HTTP/1.1 200 OK\r\nRefresh: 2,url=\"https://vault.sliccy.ai\"\r\nRefresh: 1; url=/plain?v=2\r\nRefresh: 7\r\n\r\n"
           }
         }
       }

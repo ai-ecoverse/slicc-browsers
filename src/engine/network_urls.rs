@@ -35,18 +35,39 @@ fn references(name: &str, value: &str) -> Vec<(usize, usize)> {
             }
         }
         "refresh" => {
-            if let Some(s) = value.to_ascii_lowercase().find("url=") {
-                let rest = &value[s + 4..];
-                let start = s + 4 + rest.len() - rest.trim_start_matches(['\'', '"']).len();
-                out.push((
-                    start,
-                    start + value[start..].trim_end_matches(['\'', '"']).len(),
-                ));
+            if let Some(range) = refresh_target(value) {
+                out.push(range);
             }
         }
         _ => (),
     }
     out
+}
+
+fn refresh_target(value: &str) -> Option<(usize, usize)> {
+    let skip = |at: usize| at + value[at..].len() - value[at..].trim_start().len();
+    let mut at = skip(0);
+    at += value[at..].len()
+        - value[at..]
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')
+            .len();
+    at = skip(at);
+    if value[at..].starts_with([';', ',']) {
+        at = skip(at + 1);
+    }
+    if value
+        .get(at..at + 3)
+        .is_some_and(|k| k.eq_ignore_ascii_case("url"))
+    {
+        let eq = skip(at + 3);
+        if value[eq..].starts_with('=') {
+            at = skip(eq + 1);
+        }
+    }
+    let rest = value[at..].trim_end();
+    let start = at + rest.len() - rest.trim_start_matches(['\'', '"']).len();
+    let end = at + rest.trim_end_matches(['\'', '"']).len();
+    (start < end).then_some((start, end))
 }
 
 fn header_lines(text: &str) -> Vec<(usize, usize)> {

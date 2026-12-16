@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { cpSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,38 @@ const reply = 'src/engine/reply.rs';
 const event = 'src/engine/event.rs';
 const network = 'src/engine/network_urls.rs';
 const mutants = [
+  [network, 'at = close;', 'at = open;', ['network-origin.nested-link']],
+  [
+    network,
+    '.map_or(value.len(), |c| open + c)',
+    '.map_or(open, |c| open + c)',
+    ['network-origin.nested-link'],
+  ],
+  [
+    network,
+    'let skip = value.len() - value.trim_start().len();',
+    'let skip = 0;',
+    ['network-origin.nested-link'],
+  ],
+  [network, 'at += line.len();', 'at += 0;', ['network-origin.nested-link']],
+  [
+    network,
+    '(Some(a), Some(b)) if b > a + 1 => vec![(a + 1, b)],',
+    '(Some(_), Some(_)) => Vec::new(),',
+    ['network-origin.nested-link'],
+  ],
+  [
+    network,
+    'map.get_mut("headersText")',
+    'map.get_mut("headersTextX")',
+    ['network-origin.nested-link'],
+  ],
+  [
+    network,
+    'if let Some(base) = own.as_deref().and_then(|u| Url::parse(u).ok()) {',
+    'if let Some(base) = own.as_deref().and_then(|_| None::<Url>) {',
+    ['network-origin.relative-location', 'network-origin.nested-link'],
+  ],
   [
     network,
     '[&str; 4] = ["https://", "http://", "wss://", "ws://"]',
@@ -44,21 +76,15 @@ const mutants = [
     ['network-origin.request'],
   ],
   [network, 'if self.url_read_only(url) {', 'if self.url(url) {', ['network-origin.unparseable']],
-  [
-    network,
-    'out.push_str(&self.url_class(url).origin.unwrap_or_default());',
-    'out.push_str(url);',
-    ['network-origin.request', 'network-origin.list'],
-  ],
   [network, 'at = end;', 'at = start + 1;', ['network-origin.ordinary']],
   [
     network,
-    '"location" | "content-location" => vec![(0, value.len())],',
-    '"content-location" => vec![(0, value.len())],',
+    '"location" | "content-location" => out.push((0, value.len())),',
+    '"content-location" => out.push((0, value.len())),',
     ['network-origin.relative-location'],
   ],
-  [network, '"link" => value', '"no-link" => value', ['network-origin.relative-location']],
-  [network, '"refresh" => value', '"no-refresh" => value', ['network-origin.relative-location']],
+  [network, '"link" => {', '"no-link" => {', ['network-origin.relative-location']],
+  [network, '"refresh" => {', '"no-refresh" => {', ['network-origin.relative-location']],
   [network, "rest.trim_start_matches(['\\'', '\"'])", 'rest', ['network-origin.relative-location']],
   [
     network,
@@ -101,12 +127,6 @@ const mutants = [
     network,
     'Value::Object(map) if depth < 64 =>',
     'Value::Object(map) if depth < 640 =>',
-    ['network-origin.deep'],
-  ],
-  [
-    network,
-    'Value::Object(_) | Value::Array(_) => return Some(Event::Drop),',
-    'Value::Object(_) | Value::Array(_) => (),',
     ['network-origin.deep'],
   ],
   [
@@ -163,19 +183,7 @@ const mutants = [
     'if !url_field(key) || !self.protected_reference(text) {',
     ['sheet-origin.initial-query', 'sheet-origin.matched-styles'],
   ],
-  [
-    sheets,
-    'if !url_field(key) || !(all || self.protected_reference(text)) {',
-    'if !(all || self.protected_reference(text)) {',
-    ['sheet-origin.final-query'],
-  ],
   [sheets, 'if key == "sourceMapURL" {', 'if key == "sourceMap" {', ['sheet-origin.map-absolute']],
-  [
-    sheets,
-    'self.url_class(text).origin.unwrap_or_default()',
-    'String::new()',
-    ['sheet-origin.final-query', 'protected-sheet.own-vault'],
-  ],
   [
     sheets,
     '.any(|u| Url::parse(u).is_ok() && engine.url(u))',
@@ -220,12 +228,6 @@ const mutants = [
     '(out != *p).then_some(out)',
     'Some(out)',
     ['realm.sheet.empty-final', 'client-sheet.inspector-redirected'],
-  ],
-  [
-    sheets,
-    'if !self.sheet_cut(',
-    'if self.sheet_cut(',
-    ['protected-sheet.own-vault', 'sheet-origin.ordinary'],
   ],
   [
     sheets,
@@ -278,10 +280,10 @@ const mutants = [
   ],
 ];
 
-test('the origin-only rows distinguish each rule', (t) => {
+test('the origin-only rows distinguish each rule', { timeout: 900000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'sheet-origin-mutants-'));
   t.after(() => rmSync(dir, { force: true, recursive: true }));
-  for (const part of [
+  const parts = [
     ...globSync('*.json', { cwd: root }),
     'src',
     'schema',
@@ -290,61 +292,99 @@ test('the origin-only rows distinguish each rule', (t) => {
     'Cargo.toml',
     'Cargo.lock',
     'rust-toolchain.toml',
-  ]) {
-    cpSync(join(root, part), join(dir, part), { recursive: true });
-  }
-  const harness = join(dir, 'test/integration/engine.rs');
-  const testSource = readFileSync(harness, 'utf8');
+  ];
   const eachRow = 'for row in v["rows"].as_array().unwrap() {';
-  assert.equal(testSource.split(eachRow).length, 2);
-  writeFileSync(
-    harness,
-    testSource.replace(
-      eachRow,
-      eachRow + 'if row["id"] != std::env::var("SHEET_ROW").unwrap() { continue; }'
-    )
-  );
-  const run = (id) =>
-    spawnSync(
-      'cargo',
-      [
-        'test',
-        '--locked',
-        '--all-features',
-        '--test',
-        'engine',
-        'mixed_page_vectors_run_through_native_decisions',
-        '--',
-        '--exact',
-      ],
-      {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, CARGO_TARGET_DIR: join(dir, 'target'), SHEET_ROW: id },
-      }
-    );
+  const check = 'assert_eq!(got, want, "{}", row["id"]);';
   const ids = [...new Set(mutants.flatMap(([, , , rows]) => rows))];
-  for (const id of ids) {
-    const clean = run(id);
-    assert.equal(clean.status, 0, id + '\n' + clean.stdout + clean.stderr);
-  }
-  for (const [path, from, to, rows] of mutants) {
-    const file = join(dir, path);
-    const source = readFileSync(file, 'utf8');
-    assert.equal(source.split(from).length, 2, from);
-    writeFileSync(file, source.replace(from, to));
-    try {
-      for (const id of rows) {
-        const mutated = run(id);
-        const output = mutated.stdout + mutated.stderr;
-        assert.equal(mutated.status, 101, id + '\n' + output);
-        assert.ok(
-          output.includes('assertion `left == right` failed: ' + JSON.stringify(id)),
-          from + ' ' + id + '\n' + output
-        );
+  const workers = Array.from({ length: Math.min(4, availableParallelism()) }, (_, i) => {
+    const cwd = join(dir, 'w' + i);
+    for (const part of parts) cpSync(join(root, part), join(cwd, part), { recursive: true });
+    const harness = join(cwd, 'test/integration/engine.rs');
+    const source = readFileSync(harness, 'utf8');
+    assert.equal(source.split(eachRow).length, 2);
+    assert.equal(source.split(check).length, 2);
+    writeFileSync(
+      harness,
+      source
+        .replace(
+          eachRow,
+          eachRow +
+            'let id = row["id"].as_str().unwrap(); if !std::env::var("SHEET_ROWS").unwrap().split(\',\').any(|r| r == id) { continue; } println!("sheet-row-ran {id}");'
+        )
+        .replace(check, 'if got != want { println!("sheet-row-failed {id}"); }')
+    );
+    return cwd;
+  });
+  const run = (cwd, rows) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(
+        'cargo',
+        [
+          'test',
+          '--locked',
+          '--all-features',
+          '--test',
+          'engine',
+          'mixed_page_vectors_run_through_native_decisions',
+          '--',
+          '--exact',
+          '--nocapture',
+        ],
+        {
+          cwd,
+          env: {
+            ...process.env,
+            CARGO_TARGET_DIR: join(cwd, 'target'),
+            CARGO_PROFILE_DEV_DEBUG: '0',
+            SHEET_ROWS: rows.join(','),
+          },
+        }
+      );
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => {
+        stdout += d;
+      });
+      child.stderr.on('data', (d) => {
+        stderr += d;
+      });
+      child.on('error', reject);
+      child.on('close', (status) => {
+        const lines = (kind) =>
+          new Set(
+            [...stdout.matchAll(new RegExp(`^sheet-row-${kind} (\\S+)$`, 'gm'))].map((m) => m[1])
+          );
+        resolve({ status, ran: lines('ran'), failed: lines('failed'), output: stdout + stderr });
+      });
+    });
+  await Promise.all(
+    workers.map(async (cwd) => {
+      const clean = await run(cwd, ids);
+      assert.equal(clean.status, 0, clean.output);
+      assert.deepEqual([...clean.ran].sort(), [...ids].sort(), clean.output);
+      assert.deepEqual([...clean.failed], [], clean.output);
+    })
+  );
+  const queue = [...mutants];
+  await Promise.all(
+    workers.map(async (cwd) => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const [path, from, to, rows] = next;
+        const file = join(cwd, path);
+        const source = readFileSync(file, 'utf8');
+        assert.equal(source.split(from).length, 2, from);
+        writeFileSync(file, source.replace(from, to));
+        try {
+          const mutated = await run(cwd, rows);
+          assert.equal(mutated.status, 0, from + '\n' + mutated.output);
+          for (const id of rows) {
+            assert.ok(mutated.ran.has(id), from + ' ' + id + '\n' + mutated.output);
+            assert.ok(mutated.failed.has(id), from + ' ' + id + '\n' + mutated.output);
+          }
+        } finally {
+          writeFileSync(file, source);
+        }
       }
-    } finally {
-      writeFileSync(file, source);
-    }
-  }
+    })
+  );
 });

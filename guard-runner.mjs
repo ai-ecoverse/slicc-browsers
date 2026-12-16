@@ -1646,7 +1646,7 @@ class Execution {
       this.intercept(step, session);
       const first = await this.operation(step, session, phase);
       this.contextLifecycle.checkPremise();
-      if (!first) continue;
+      if (!first || first.unsent) continue;
       const out = await this.browserUiRetry(step, first, session, phase);
       this.record(
         step,
@@ -1896,12 +1896,25 @@ class Execution {
             .at(-1);
       const found = at(source, value.path);
       if (found === undefined)
-        throw new Error(`unresolved reference ${value.$result ?? value.$event} ${value.path}`);
+        throw Object.assign(
+          new Error(`unresolved reference ${value.$result ?? value.$event} ${value.path}`),
+          { prerequisite: protectedRefusal(source) ? value.$result : undefined }
+        );
       return found;
     }
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, this.referenced(item, session)])
     );
+  }
+
+  unresolved(step, error) {
+    if (!error.prerequisite || !step.refusable || this.side !== 'guarded')
+      return { ok: false, error: { message: error.message } };
+    const out = { ok: false, unsent: error.prerequisite };
+    if (step.as) this.calls[step.as] = out;
+    this.refused[step.refusal.name] = 'incomplete';
+    this.incomplete.push(`${step.refusal.name}: not sent, ${error.prerequisite} was refused`);
+    return out;
   }
 
   async isolatedWorld(step) {
@@ -2881,7 +2894,7 @@ class Execution {
     try {
       params = this.referenced({ ...step.params }, sessionId);
     } catch (error) {
-      return { ok: false, error: { message: error.message } };
+      return this.unresolved(step, error);
     }
     if (step.cdp === 'Target.setDiscoverTargets' && params.discover) {
       this.discovering = true;
@@ -3268,6 +3281,7 @@ class Execution {
         (entry) => entry.phase === c.executed && (entry.out.ok || entry.refused)
       );
     if (c.all || c.any || c.not) return this.compoundCheck(c);
+    if (callNames(c).some((name) => this.calls[name]?.unsent)) return 'incomplete';
     if (c.event) return events.some((e) => e.method === c.event && matches(e, c.where ?? {}));
     if (c.hops || c.beacon || c.served || c.header) return this.requestCheck(c);
     if (c.title !== undefined || c.expression !== undefined) return this.readCheck(c);

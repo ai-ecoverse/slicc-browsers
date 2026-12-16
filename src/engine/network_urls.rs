@@ -112,8 +112,24 @@ impl Engine {
         (last > 0).then(|| out + &text[last..])
     }
 
+    fn cut_string(&self, text: &str) -> Option<String> {
+        if Url::parse(text).is_ok() && self.url_read_only(text) {
+            let origin = self.url_class(text).origin.unwrap_or_default();
+            return (origin != text).then_some(origin);
+        }
+        self.cut_text(text)
+    }
+
     fn resolved_origin(&self, base: Option<&Url>, reference: &str) -> Option<String> {
-        base.map_or_else(|| Url::parse(reference), |b| b.join(reference))
+        let neutral;
+        let base = match base {
+            Some(base) => base,
+            None => {
+                neutral = Url::parse("https://ordinary.invalid/").ok()?;
+                &neutral
+            }
+        };
+        base.join(reference)
             .ok()
             .filter(|u| self.url_read_only(u.as_str()))
             .map(|u| self.url_class(u.as_str()).origin.unwrap_or_default())
@@ -176,7 +192,7 @@ impl Engine {
                 Value::String(text) if own.is_some() && key == "urlFragment" => text.clear(),
                 Value::String(text) if hop && key == ":path" => *text = "/".into(),
                 Value::String(text) => {
-                    if let Some(cut) = self.cut_text(text) {
+                    if let Some(cut) = self.cut_string(text) {
                         *text = cut;
                     }
                 }
@@ -200,7 +216,7 @@ impl Engine {
                 Value::Array(items) if depth < 64 => {
                     for item in items.iter_mut() {
                         if let Value::String(text) = item {
-                            if let Some(cut) = self.cut_text(text) {
+                            if let Some(cut) = self.cut_string(text) {
                                 *text = cut;
                             }
                         }

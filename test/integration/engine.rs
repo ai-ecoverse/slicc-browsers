@@ -1023,6 +1023,7 @@ fn network_projection_survives_malformed_header_text() {
         "https://vault.sliccy.ai/a?k=K1",
         "https:\\\\vault.sliccy.ai\\a?k=K1",
         "\\",
+        "//vault.sliccy.ai/b?k=K1",
         "/r?k=K1",
         ",",
         ";",

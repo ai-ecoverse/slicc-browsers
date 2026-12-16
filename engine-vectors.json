@@ -38105,7 +38105,7 @@
             "Content-Location": "https:\\\\vault.sliccy.ai\\x?k=K1",
             "Link": "<https://vault.sliccy.ai/a\"b?k=K1>; rel=preload",
             "Refresh": "0;url=https:/\\vault.sliccy.ai/r?k=K1",
-            "X-Other": "see https:\\\\vault.sliccy.ai\\y?k=K1 now",
+            "X-Other": "see https:\\\\vault.sliccy.ai\\y?k=K1 now, HTTP://VAULT.SLICCY.AI:8080/z?k=K1 and wss://vault.sliccy.ai/s?k=K1 too",
             "X-Plain": "C:\\path\\file?v=2"
           },
           "headersText": "HTTP/1.1 302 Found\r\nLocation: https://vault.sliccy.ai/next\\private?k=K1\r\n\r\n"
@@ -38126,7 +38126,7 @@
               "Content-Location": "https://vault.sliccy.ai",
               "Link": "<https://vault.sliccy.ai>; rel=preload",
               "Refresh": "0;url=https://vault.sliccy.ai",
-              "X-Other": "see https://vault.sliccy.ai now",
+              "X-Other": "see https://vault.sliccy.ai now, http://vault.sliccy.ai:8080 and wss://vault.sliccy.ai too",
               "X-Plain": "C:\\path\\file?v=2"
             },
             "headersText": "HTTP/1.1 302 Found\r\nLocation: https://vault.sliccy.ai\r\n\r\n"
@@ -38176,7 +38176,7 @@
         "responseStatusCode": 302,
         "responseHeaders": [
           { "name": "Location", "value": "https://vault.sliccy.ai/next\\private?k=K1" },
-          { "name": "Content-Location", "value": "https://vault.sliccy.ai/a\"b?k=K1" },
+          { "name": "Content-Location", "value": "//vault.sliccy.ai/x?k=K1" },
           { "name": "X-Plain", "value": "https:\\\\example.test\\z?v=2" }
         ]
       },
@@ -38193,6 +38193,95 @@
             { "name": "Content-Location", "value": "https://vault.sliccy.ai" },
             { "name": "X-Plain", "value": "https:\\\\example.test\\z?v=2" }
           ]
+        }
+      }
+    },
+    {
+      "id": "network-origin.apostrophe",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.requestWillBeSent",
+      "params": {
+        "requestId": "n11",
+        "loaderId": "L1",
+        "frameId": "top",
+        "documentURL": "https://example.test/page",
+        "type": "Stylesheet",
+        "request": {
+          "url": "https://vault.sliccy.ai/next'private?k=K1",
+          "urlFragment": "#F1",
+          "method": "GET",
+          "headers": {}
+        },
+        "redirectResponse": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": { "Location": "//vault.sliccy.ai/next'private?k=K1#F1" }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n11",
+          "loaderId": "L1",
+          "frameId": "top",
+          "documentURL": "https://example.test/page",
+          "type": "Stylesheet",
+          "request": {
+            "url": "https://vault.sliccy.ai",
+            "urlFragment": "",
+            "method": "GET",
+            "headers": {}
+          },
+          "redirectResponse": {
+            "url": "https://example.test/hop",
+            "status": 302,
+            "headers": { "Location": "https://vault.sliccy.ai" }
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.scheme-relative",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "n12",
+        "statusCode": 302,
+        "headers": {
+          "location": "//vault.sliccy.ai/private?k=K1",
+          "link": "<//seven.sliccy.ai/p?k=K1>; rel=preload, </plain?v=2>"
+        },
+        "headersText": "HTTP/1.1 302 Found\r\nlocation: //vault.sliccy.ai/private?k=K1\r\n\r\n"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n12",
+          "statusCode": 302,
+          "headers": {
+            "location": "https://vault.sliccy.ai",
+            "link": "<https://seven.sliccy.ai>; rel=preload, </plain?v=2>"
+          },
+          "headersText": "HTTP/1.1 302 Found\r\nlocation: https://vault.sliccy.ai\r\n\r\n"
+        }
+      }
+    },
+    {
+      "id": "network-origin.list-apostrophe",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.subresourceWebBundleMetadataReceived",
+      "params": {
+        "requestId": "n13",
+        "urls": ["https://vault.sliccy.ai/a'b?k=K1", "https://example.test/c'd?v=2"]
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n13",
+          "urls": ["https://vault.sliccy.ai", "https://example.test/c'd?v=2"]
         }
       }
     },

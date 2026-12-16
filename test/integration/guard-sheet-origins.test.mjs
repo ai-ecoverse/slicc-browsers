@@ -15,9 +15,15 @@ const mutants = [
   [network, "matches!(c, b'/' | b'\\\\')", "matches!(c, b'/')", ['network-origin.backslash']],
   [
     network,
-    '|| Url::parse(reference),',
-    '|| Url::parse("about:blank"),',
-    ['network-origin.backslash-extra-info'],
+    'neutral = Url::parse("https://ordinary.invalid/").ok()?;',
+    'neutral = Url::parse("about:blank").ok()?;',
+    ['network-origin.scheme-relative'],
+  ],
+  [
+    network,
+    'if Url::parse(text).is_ok() && self.url_read_only(text) {',
+    'if false {',
+    ['network-origin.apostrophe', 'network-origin.list-apostrophe'],
   ],
   [
     network,
@@ -67,14 +73,19 @@ const mutants = [
     network,
     '[&str; 4] = ["https:", "http:", "wss:", "ws:"]',
     '[&str; 2] = ["https:", "http:"]',
-    ['network-origin.socket'],
+    ['network-origin.backslash'],
   ],
-  [network, '"https:", "http:", "wss:"', '"https:", "https:", "wss:"', ['network-origin.list']],
+  [
+    network,
+    '"https:", "http:", "wss:"',
+    '"https:", "https:", "wss:"',
+    ['network-origin.backslash'],
+  ],
   [
     network,
     'let lower = text.to_ascii_lowercase();',
     'let lower = text.to_owned();',
-    ['network-origin.request'],
+    ['network-origin.backslash'],
   ],
   [network, 'c.is_whitespace() ||', '', ['network-origin.backslash']],
   [

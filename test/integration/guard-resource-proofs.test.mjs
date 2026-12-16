@@ -82,19 +82,24 @@ const mutants = [
   ],
   ['h.get("ownerNode") == Some(node)', 'true', ['sheet.unmatched-owner-node']],
   [
-    'origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())',
+    'origin.is_tuple() && shown(&origin.ascii_serialization())',
     'origin.is_tuple()',
     ['custom-catalog'],
   ],
   [
-    'origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())',
+    'origin.is_tuple() && shown(&origin.ascii_serialization())',
     'false',
-    ['script.blob', 'sheet.blob'],
+    ['script.blob', 'sheet.blob', 'sheet.protected-blob'],
+  ],
+  [
+    '|o: &str| self.engine.shown_resource(o, sheet)',
+    '|o: &str| self.engine.shown_resource(o, false)',
+    ['sheet.protected-blob'],
   ],
   [
     'let parsed = url::Url::parse(source);',
     'if source.starts_with("blob:") { return true; } let parsed = url::Url::parse(source);',
-    ['script.protected-blob', 'sheet.protected-blob'],
+    ['script.protected-blob', 'protected-sheet.blob-extension'],
   ],
   ['origin.is_tuple() &&', '', ['script.opaque-blob']],
   ['|| source.is_empty()', '', ['sheet.constructed', 'CSS.takeCoverageDelta']],
@@ -109,14 +114,65 @@ const mutants = [
   ['r["hasSourceURL"] == true', 'r.get("hasSourceURL").is_some()', ['sheet.annotated-flag']],
   ['r["isInline"] == false', 'true', ['sheet.annotated-inline-flag']],
   [
-    'r.get("finalURL").is_none_or(|u| self.real_url(u, false))',
-    'true',
+    '.is_none_or(|u| self.real_url(u, false, true))',
+    '.is_none_or(|_| true)',
+    ['protected-sheet.annotated-final-extension'],
+  ],
+  [
+    '.is_none_or(|u| self.real_url(u, false, true))',
+    '.is_none_or(|u| self.real_url(u, false, false))',
     ['sheet.annotated-protected-final'],
   ],
   [
-    'Some(url) => self.real_url(url, false)',
+    'Some(url) => self.real_url(url, false, sheet)',
     'Some(_) => true',
-    ['script.final-document', 'sheet.empty-final'],
+    ['script.final-document', 'protected-sheet.final-extension'],
+  ],
+  [
+    'Some(url) => self.real_url(url, false, sheet)',
+    'Some(url) => self.real_url(url, false, false)',
+    ['sheet.empty-final', 'protected-sheet.final-vault'],
+  ],
+  [
+    'r["redirected"] == false || sheet && r["redirected"] == true',
+    'r["redirected"] == false',
+    ['protected-sheet.redirect-unknown'],
+  ],
+  [
+    'r["redirected"] == false || sheet && r["redirected"] == true',
+    'r["redirected"] == false || sheet',
+    ['protected-sheet.redirected-string'],
+  ],
+  [
+    'r["redirected"] == false || sheet && r["redirected"] == true',
+    'r["redirected"] == false || r["redirected"] == true',
+    ['script.redirect-document', 'protected-sheet.script-redirect-unknown.parsed'],
+  ],
+  [
+    'let sheet = field == "sourceURL";',
+    'let sheet = true;',
+    ['protected-sheet.script-vault.parsed'],
+  ],
+  ['let sheet = field == "sourceURL";', 'let sheet = false;', ['protected-sheet.own-vault']],
+  [
+    '(parsed.is_err() || !self.engine.shown_resource(source, sheet))',
+    '(parsed.is_err() || self.engine.url(source))',
+    ['protected-sheet.own-vault', 'protected-sheet.blob-vault'],
+  ],
+  [
+    'sheet && matches!(class.role, Role::Seven | Role::Slicc | Role::Extra)',
+    'sheet',
+    ['protected-sheet.own-extension', 'protected-sheet.own-browser', 'protected-sheet.own-file'],
+  ],
+  [
+    'sheet && matches!(class.role, Role::Seven | Role::Slicc | Role::Extra)',
+    'sheet && matches!(class.role, Role::Slicc | Role::Extra)',
+    ['protected-sheet.own-seven', 'protected-sheet.final-seven'],
+  ],
+  [
+    'sheet && matches!(class.role, Role::Seven | Role::Slicc | Role::Extra)',
+    'sheet && matches!(class.role, Role::Seven | Role::Extra)',
+    ['protected-sheet.own-vault', 'protected-sheet.final-vault'],
   ],
   [
     'None if r.get("redirected").is_some()',
@@ -158,7 +214,7 @@ test('the native resource rows distinguish each proof rule', (t) => {
     writeFileSync(file, source.replace(from, to));
     for (const name of rows) {
       const custom = name === 'custom-catalog';
-      const id = 'realm.' + name;
+      const id = name.startsWith('protected-sheet.') ? name : 'realm.' + name;
       const run = spawnSync(
         'cargo',
         [

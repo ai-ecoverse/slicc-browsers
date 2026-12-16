@@ -322,12 +322,12 @@ fn a_sheet_named_by_a_source_url_comment_is_judged_like_an_inline_sheet() {
     for (key, value, reason) in [
         (
             "finalURL",
-            json!("https://restricted.invalid/end"),
+            json!("chrome-extension://abcdefghijklmnopabcdefghijklmnop/end.css"),
             "resource",
         ),
         (
             "sourceMapURL",
-            json!("https://restricted.invalid/map"),
+            json!("chrome-extension://abcdefghijklmnopabcdefghijklmnop/map"),
             "sourceMap",
         ),
     ] {
@@ -350,7 +350,12 @@ fn a_measured_final_url_still_decides_a_sheet_named_by_a_source_url_comment() {
     for redirected in [None, Some(true), Some(false)] {
         for (url, kept) in [
             (json!("https://example.test/end.css"), true),
-            (json!("https://restricted.invalid/end"), false),
+            (json!("https://restricted.invalid/end"), true),
+            (json!("https://vault.sliccy.ai/end.css"), true),
+            (
+                json!("chrome-extension://abcdefghijklmnopabcdefghijklmnop/end.css"),
+                false,
+            ),
             (json!("not a URL"), false),
             (json!(""), false),
             (json!(7), false),

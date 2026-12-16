@@ -35,7 +35,16 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
     };
   };
   const allowed = (url) => [targets.ordinary, targets['ordinary-same-site']].includes(url);
+  const vault = (url) => url?.startsWith(targets.vault + '/') ?? false;
+  const frameURL = (e) =>
+    transport.events.findLast(
+      (r) =>
+        r.sessionId === e.sessionId &&
+        r.method === 'Page.frameNavigated' &&
+        r.params.frame.id === e.params.header.frameId
+    )?.params.frame.url;
   const hidden = (e) => {
+    if (e.method === 'CSS.styleSheetAdded' && !mutant) return vault(frameURL(e));
     const url =
       e.method === 'Debugger.scriptParsed'
         ? e.params.url
@@ -44,13 +53,13 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
           : null;
     if (!url) return false;
     return (
-      url.startsWith(targets.vault + '/') ||
+      vault(url) ||
       transport.events.some(
         (r) =>
           r.sessionId === e.sessionId &&
           r.method === 'Network.requestWillBeSent' &&
           r.params.redirectResponse?.url === url &&
-          r.params.request.url.startsWith(targets.vault + '/')
+          vault(r.params.request.url)
       )
     );
   };
@@ -68,6 +77,7 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
       const send = (m, p = {}) => transport.send(m, p, s);
       if (mode.endsWith('-redirect') && ['CSS.enable', 'Debugger.enable'].includes(method))
         await send('Network.enable');
+      if (method === 'CSS.enable') await send('Page.enable');
       if (
         method === 'Runtime.addBinding' &&
         !params.executionContextId &&

@@ -169,9 +169,10 @@ fn metadata_adverse(
     meta: &Value,
     resource: &str,
     frame: &str,
+    sheet: bool,
 ) -> Option<Option<Adverse>> {
     let restricted = |u: &str| {
-        if engine.url(u) {
+        if !engine.shown_resource(u, sheet) {
             return true;
         }
         let Ok(mut parsed) = url::Url::parse(u) else {
@@ -182,7 +183,7 @@ fn metadata_adverse(
             "wss" => "https",
             _ => return false,
         };
-        parsed.set_scheme(scheme).is_err() || engine.url(parsed.as_str())
+        parsed.set_scheme(scheme).is_err() || !engine.shown_resource(parsed.as_str(), sheet)
     };
     if !resource.is_empty() && restricted(resource) {
         return Some(Some(Adverse::Resource));
@@ -449,7 +450,13 @@ impl Proof<'_, '_> {
                 }
             }
         };
-        let Some(mark) = metadata_adverse(engine, r, resource, &placed.facts.url) else {
+        let Some(mark) = metadata_adverse(
+            engine,
+            r,
+            resource,
+            &placed.facts.url,
+            s.namespace == Namespace::StyleSheet,
+        ) else {
             return Ok(UNMATCHED);
         };
         let adverse = mark

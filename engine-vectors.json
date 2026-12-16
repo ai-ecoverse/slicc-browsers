@@ -5424,7 +5424,7 @@
           "sourceURL": "blob:https://vault.sliccy.ai/9876"
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "realm.sheet.absent",
@@ -5476,7 +5476,7 @@
           "sourceURL": ""
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "realm.sheet.annotated-flag",
@@ -5513,7 +5513,7 @@
           "hasSourceURL": true
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "realm.sheet.annotated-inline-flag",
@@ -5643,7 +5643,10 @@
             { "styleSheetId": "constructed", "startOffset": 0, "endOffset": 1, "used": true },
             { "styleSheetId": "data", "startOffset": 0, "endOffset": 1, "used": true },
             { "styleSheetId": "blob", "startOffset": 0, "endOffset": 1, "used": true },
-            { "styleSheetId": "annotated-data", "startOffset": 0, "endOffset": 1, "used": true }
+            { "styleSheetId": "import-parent", "startOffset": 0, "endOffset": 1, "used": true },
+            { "styleSheetId": "protected-blob", "startOffset": 0, "endOffset": 1, "used": true },
+            { "styleSheetId": "annotated-data", "startOffset": 0, "endOffset": 1, "used": true },
+            { "styleSheetId": "empty-final", "startOffset": 0, "endOffset": 1, "used": true }
           ]
         }
       }
@@ -5678,7 +5681,7 @@
           "hasSourceURL": false
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "resource.redirect-unknown.parsed",
@@ -5710,7 +5713,7 @@
           "hasSourceURL": false
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "resource.redirect-ordinary.parsed",
@@ -6225,7 +6228,7 @@
       },
       "page": "plain",
       "context": "resource-owners",
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "resource.linked.sheet",
@@ -6343,6 +6346,7 @@
           "ruleUsage": [
             { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked-spoof", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "linked-protected", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
@@ -6374,6 +6378,7 @@
           "coverage": [
             { "styleSheetId": "inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked-spoof", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "linked-protected", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "linked", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "unowned", "used": true, "startOffset": 0, "endOffset": 2 }
@@ -33071,7 +33076,7 @@
           "hasSourceURL": false
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "client-sheet.inspector-redirected",
@@ -33088,7 +33093,7 @@
           "origin": "inspector"
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "client-sheet.inspector-locked",
@@ -33142,7 +33147,14 @@
             { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
-            { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 }
+            { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "inspector-redirected",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            }
           ]
         }
       }
@@ -33180,7 +33192,14 @@
             { "styleSheetId": "injected", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "injected-inline", "used": true, "startOffset": 0, "endOffset": 2 },
             { "styleSheetId": "injected-linked", "used": true, "startOffset": 0, "endOffset": 2 },
-            { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 }
+            { "styleSheetId": "inspector-labelled", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "inspector-redirected",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            }
           ]
         }
       }
@@ -33474,7 +33493,7 @@
           "hasSourceURL": true
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "annotated-sheet.annotated-redirected-protected-final",
@@ -33492,7 +33511,7 @@
           "hasSourceURL": true
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "annotated-sheet.annotated-unparseable-final",
@@ -33688,7 +33707,7 @@
           "origin": "regular"
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "annotated-sheet.linked-redirected",
@@ -33706,7 +33725,7 @@
           "hasSourceURL": false
         }
       },
-      "expect": { "action": "drop" }
+      "expect": { "action": "pass" }
     },
     {
       "id": "annotated-sheet.header-flag-false",
@@ -33885,7 +33904,21 @@
               "used": true,
               "startOffset": 0,
               "endOffset": 2
-            }
+            },
+            {
+              "styleSheetId": "annotated-protected-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            {
+              "styleSheetId": "annotated-redirected-protected-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            { "styleSheetId": "linked-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "linked-redirected", "used": true, "startOffset": 0, "endOffset": 2 }
           ]
         }
       }
@@ -34012,7 +34045,21 @@
               "used": true,
               "startOffset": 0,
               "endOffset": 2
-            }
+            },
+            {
+              "styleSheetId": "annotated-protected-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            {
+              "styleSheetId": "annotated-redirected-protected-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            { "styleSheetId": "linked-protected", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "linked-redirected", "used": true, "startOffset": 0, "endOffset": 2 }
           ]
         }
       }
@@ -34830,6 +34877,1111 @@
         "executionContextAuxData": { "frameId": "top", "isDefault": true, "type": "default" }
       },
       "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-vault",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.own-seven",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-seven",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://seven.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.own-vault-final",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.own-vault-ordinary-final",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-ordinary-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.final-vault",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.final-seven",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-seven",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.redirect-unknown",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "redirect-unknown",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.own-vault-redirect-unknown",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-redirect-unknown",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.blob-vault",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "blob-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "blob:https://vault.sliccy.ai/9876",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.injected-vault",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "injected-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "injected"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.annotated-seven-final",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-seven-final",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.own-extension",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-extension",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.final-extension",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-extension",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-vault-final-extension",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-final-extension",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.blob-extension",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "blob-extension",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "blob:chrome-extension://abcdefghijklmnopabcdefghijklmnop/9876",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.annotated-final-extension",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "annotated-final-extension",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://example.test/src/theme.css",
+          "origin": "regular",
+          "hasSourceURL": true
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-browser",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-browser",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "chrome://resources/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-file",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-file",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "file:///styles/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-unparseable",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-unparseable",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.final-unparseable",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "final-unparseable",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.redirected-string",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "redirected-string",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-vault-unmeasured",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-unmeasured",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-vault-private",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-private",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-vault-locked",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-locked",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.own-vault-old-loader",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault-old-loader",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.takeCoverageDelta",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "result": {
+        "timestamp": 8,
+        "coverage": [
+          { "styleSheetId": "own-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-vault-final", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-ordinary-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "final-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "final-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "redirect-unknown", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-redirect-unknown",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "blob-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "annotated-seven-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "own-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "final-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-final-extension",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "blob-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "annotated-final-extension",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "own-browser", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-file", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-unparseable", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "final-unparseable", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "redirected-string", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-unmeasured",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "own-vault-private", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-vault-locked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-vault-old-loader", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "timestamp": 8,
+          "coverage": [
+            { "styleSheetId": "own-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "own-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "own-vault-final", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "own-vault-ordinary-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            { "styleSheetId": "final-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "final-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "redirect-unknown", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "own-vault-redirect-unknown",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            { "styleSheetId": "blob-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "annotated-seven-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "protected-sheet.stopRuleUsageTracking",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "own-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-vault-final", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-ordinary-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "final-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "final-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "redirect-unknown", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-redirect-unknown",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "blob-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "injected-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "annotated-seven-final",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "own-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "final-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-final-extension",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "blob-extension", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "annotated-final-extension",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "own-browser", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-file", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-unparseable", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "final-unparseable", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "redirected-string", "used": true, "startOffset": 0, "endOffset": 2 },
+          {
+            "styleSheetId": "own-vault-unmeasured",
+            "used": true,
+            "startOffset": 0,
+            "endOffset": 2
+          },
+          { "styleSheetId": "own-vault-private", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-vault-locked", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "own-vault-old-loader", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "own-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "own-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "own-vault-final", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "own-vault-ordinary-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            { "styleSheetId": "final-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "final-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "redirect-unknown", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "own-vault-redirect-unknown",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            },
+            { "styleSheetId": "blob-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "injected-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            {
+              "styleSheetId": "annotated-seven-final",
+              "used": true,
+              "startOffset": 0,
+              "endOffset": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "protected-sheet.text",
+      "op": "command",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "CSS.getStyleSheetText",
+      "params": { "styleSheetId": "own-vault" },
+      "expect": { "action": "allow" }
+    },
+    {
+      "id": "protected-sheet.text-reply",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "CSS.getStyleSheetText",
+      "params": { "styleSheetId": "own-vault" },
+      "result": { "text": "body{color:rgb(13,17,23)}" },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": { "text": "body{color:rgb(13,17,23)}" } }
+    },
+    {
+      "id": "protected-sheet.script-vault.parsed",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "script-vault",
+        "executionContextId": 4,
+        "url": "https://vault.sliccy.ai/app.js",
+        "embedderName": "https://vault.sliccy.ai/app.js"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.script-vault.source",
+      "op": "command",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "script-vault" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "protected-sheet.script-final-vault.parsed",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "script-final-vault",
+        "executionContextId": 4,
+        "url": "https://example.test/app.js",
+        "embedderName": "https://example.test/app.js"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.script-final-vault.source",
+      "op": "command",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "script-final-vault" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "protected-sheet.script-redirect-unknown.parsed",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "script-redirect-unknown",
+        "executionContextId": 4,
+        "url": "https://example.test/app.js",
+        "embedderName": "https://example.test/app.js"
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.script-redirect-unknown.source",
+      "op": "command",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "script-redirect-unknown" },
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "protected-sheet.script-ordinary.parsed",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets",
+      "method": "Debugger.scriptParsed",
+      "params": {
+        "scriptId": "script-ordinary",
+        "executionContextId": 4,
+        "url": "https://example.test/app.js",
+        "embedderName": "https://example.test/app.js"
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.script-ordinary.source",
+      "op": "command",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "Debugger.getScriptSource",
+      "params": { "scriptId": "script-ordinary" },
+      "expect": { "action": "allow", "replyFilter": "publicScriptSource" }
+    },
+    {
+      "id": "protected-sheet.preciseCoverage",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "protected-sheets",
+      "method": "Profiler.takePreciseCoverage",
+      "params": {},
+      "result": {
+        "timestamp": 9,
+        "result": [
+          { "scriptId": "script-vault", "url": "https://vault.sliccy.ai/app.js", "functions": [] },
+          {
+            "scriptId": "script-final-vault",
+            "url": "https://example.test/app.js",
+            "functions": []
+          },
+          {
+            "scriptId": "script-redirect-unknown",
+            "url": "https://example.test/app.js",
+            "functions": []
+          },
+          { "scriptId": "script-ordinary", "url": "https://example.test/app.js", "functions": [] }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "timestamp": 9,
+          "result": [
+            { "scriptId": "script-ordinary", "url": "https://example.test/app.js", "functions": [] }
+          ]
+        }
+      }
+    },
+    {
+      "id": "protected-sheet.page.protectedTop",
+      "op": "event",
+      "page": "protectedTop",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.page.failed-plain",
+      "op": "event",
+      "page": "failed-plain",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.page.positive-sealed-read",
+      "op": "event",
+      "page": "positive-sealed-read",
+      "context": "protected-sheets",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.locked.event",
+      "op": "event",
+      "page": "plain",
+      "context": "protected-sheets-locked",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "own-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular",
+          "hasSourceURL": false
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.locked.rules",
+      "op": "command",
+      "page": "plain",
+      "addressed": "protected-sheets-locked",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "protected-sheet.mixed.top-vault",
+      "op": "event",
+      "page": "mixed",
+      "context": "protected-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "top-vault",
+          "frameId": "top",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.mixed.leaf-vault",
+      "op": "event",
+      "page": "mixed",
+      "context": "protected-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "leaf-vault",
+          "frameId": "leaf",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.mixed.leaf-final-seven",
+      "op": "event",
+      "page": "mixed",
+      "context": "protected-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "leaf-final-seven",
+          "frameId": "leaf",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "protected-sheet.mixed.seven-vault",
+      "op": "event",
+      "page": "mixed",
+      "context": "protected-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "seven-vault",
+          "frameId": "seven",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.mixed.seven-ordinary",
+      "op": "event",
+      "page": "mixed",
+      "context": "protected-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "seven-ordinary",
+          "frameId": "seven",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.mixed.child-vault",
+      "op": "event",
+      "page": "mixed",
+      "context": "protected-sheets-mixed",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "child-vault",
+          "frameId": "child",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "protected-sheet.mixed.delta",
+      "op": "reply",
+      "page": "mixed",
+      "addressed": "protected-sheets-mixed",
+      "method": "CSS.takeCoverageDelta",
+      "params": {},
+      "result": {
+        "timestamp": 10,
+        "coverage": [
+          { "styleSheetId": "top-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "leaf-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "leaf-final-seven", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "seven-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "seven-ordinary", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "child-vault", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": true },
+      "expect": {
+        "result": {
+          "timestamp": 10,
+          "coverage": [
+            { "styleSheetId": "top-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "leaf-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "leaf-final-seven", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "opaque-child.protected-sheet.box-vault",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "protected-sheets-opaque-children",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "box-vault",
+          "frameId": "box",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.protected-sheet.data-final-vault",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "protected-sheets-opaque-children",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data-final-vault",
+          "frameId": "data",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
+      "id": "opaque-child.protected-sheet.rules",
+      "op": "reply",
+      "page": "opaque-children",
+      "addressed": "protected-sheets-opaque-children",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "top-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "box-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "data-final-vault", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "top-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "box-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+            { "styleSheetId": "data-final-vault", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
+    },
+    {
+      "id": "opaque-child.protected-sheet-unowned.box-vault",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "protected-sheets-opaque-children-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "box-vault",
+          "frameId": "box",
+          "isInline": false,
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.protected-sheet-unowned.data-final-vault",
+      "op": "event",
+      "page": "opaque-children",
+      "context": "protected-sheets-opaque-children-unowned",
+      "method": "CSS.styleSheetAdded",
+      "params": {
+        "header": {
+          "styleSheetId": "data-final-vault",
+          "frameId": "data",
+          "isInline": false,
+          "sourceURL": "https://example.test/theme.css",
+          "origin": "regular"
+        }
+      },
+      "expect": { "action": "drop" }
+    },
+    {
+      "id": "opaque-child.protected-sheet-unowned.rules",
+      "op": "reply",
+      "page": "opaque-children",
+      "addressed": "protected-sheets-opaque-children-unowned",
+      "method": "CSS.stopRuleUsageTracking",
+      "params": {},
+      "result": {
+        "ruleUsage": [
+          { "styleSheetId": "top-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "box-vault", "used": true, "startOffset": 0, "endOffset": 2 },
+          { "styleSheetId": "data-final-vault", "used": true, "startOffset": 0, "endOffset": 2 }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "ruleUsage": [
+            { "styleSheetId": "top-vault", "used": true, "startOffset": 0, "endOffset": 2 }
+          ]
+        }
+      }
     }
   ],
   "invalidPages": [
@@ -54257,6 +55409,549 @@
           "hasSourceURL": true,
           "sourceURL": "https://example.test/src/data.css",
           "origin": "regular"
+        }
+      }
+    },
+    "protected-sheets": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "scripts": {
+        "script-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://vault.sliccy.ai/app.js",
+          "embedderName": "https://vault.sliccy.ai/app.js",
+          "redirected": false
+        },
+        "script-final-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/app.js",
+          "embedderName": "https://example.test/app.js",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/app.js"
+        },
+        "script-redirect-unknown": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/app.js",
+          "embedderName": "https://example.test/app.js",
+          "redirected": true
+        },
+        "script-ordinary": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "executionContextId": 4,
+          "url": "https://example.test/app.js",
+          "embedderName": "https://example.test/app.js",
+          "redirected": false
+        }
+      },
+      "styleSheets": {
+        "own-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "hasSourceURL": false,
+          "redirected": false
+        },
+        "own-seven": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://seven.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "own-vault-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/v2/theme.css"
+        },
+        "own-vault-ordinary-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": true,
+          "finalURL": "https://example.test/theme.css"
+        },
+        "final-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/theme.css"
+        },
+        "final-seven": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "finalURL": "https://seven.sliccy.ai/theme.css"
+        },
+        "redirect-unknown": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true
+        },
+        "own-vault-redirect-unknown": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": true
+        },
+        "blob-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "blob:https://vault.sliccy.ai/9876"
+        },
+        "injected-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "injected",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": true
+        },
+        "annotated-seven-final": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/src/theme.css",
+          "hasSourceURL": true,
+          "finalURL": "https://seven.sliccy.ai/theme.css"
+        },
+        "own-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/theme.css",
+          "redirected": false
+        },
+        "final-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/theme.css"
+        },
+        "own-vault-final-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": true,
+          "finalURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/theme.css"
+        },
+        "blob-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "blob:chrome-extension://abcdefghijklmnopabcdefghijklmnop/9876"
+        },
+        "annotated-final-extension": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/src/theme.css",
+          "hasSourceURL": true,
+          "finalURL": "chrome-extension://abcdefghijklmnopabcdefghijklmnop/theme.css"
+        },
+        "own-browser": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "chrome://resources/theme.css",
+          "redirected": false
+        },
+        "own-file": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "file:///styles/theme.css",
+          "redirected": false
+        },
+        "own-unparseable": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://",
+          "redirected": false
+        },
+        "final-unparseable": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": true,
+          "finalURL": "not a URL"
+        },
+        "redirected-string": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": "true"
+        },
+        "own-vault-unmeasured": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css"
+        },
+        "own-vault-private": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "own-vault-locked": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false,
+          "documentLocked": true
+        },
+        "own-vault-old-loader": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L0",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        }
+      }
+    },
+    "protected-sheets-locked": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": true,
+      "boundFrames": ["top"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "own-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "hasSourceURL": false,
+          "redirected": false
+        }
+      }
+    },
+    "protected-sheets-mixed": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "child", "seven", "leaf"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "top-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "leaf-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "leaf-final-seven": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "leaf",
+          "loaderId": "L4",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "https://seven.sliccy.ai/theme.css"
+        },
+        "seven-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "seven",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "seven-ordinary": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "seven",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": false
+        },
+        "child-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        }
+      },
+      "observed": { "sessionId": "S", "revision": "r1", "mixed": true }
+    },
+    "protected-sheets-opaque-children": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "top-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "box-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "data-final-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "data",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/theme.css"
+        }
+      },
+      "opaqueDocuments": {
+        "box": { "sessionId": "S", "revision": "r1", "frameId": "box", "loaderId": "L2" },
+        "data": { "sessionId": "S", "revision": "r1", "frameId": "data", "loaderId": "L3" },
+        "blank": { "sessionId": "S", "revision": "r1", "frameId": "blank", "loaderId": "L4" },
+        "nested": { "sessionId": "S", "revision": "r1", "frameId": "nested", "loaderId": "L5" }
+      }
+    },
+    "protected-sheets-opaque-children-unowned": {
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "targetId": "T",
+      "documentLocked": false,
+      "boundFrames": ["top", "box", "data", "blank", "nested", "inherited"],
+      "frame": { "sessionId": "S", "revision": "r1", "frameId": "top", "loaderId": "L1" },
+      "styleSheets": {
+        "top-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "box-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "box",
+          "loaderId": "L2",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://vault.sliccy.ai/theme.css",
+          "redirected": false
+        },
+        "data-final-vault": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "data",
+          "loaderId": "L3",
+          "visibility": "public",
+          "isInline": false,
+          "origin": "regular",
+          "sourceURL": "https://example.test/theme.css",
+          "redirected": true,
+          "finalURL": "https://vault.sliccy.ai/theme.css"
         }
       }
     }

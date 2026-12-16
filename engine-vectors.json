@@ -37998,6 +37998,96 @@
       "expect": { "action": "drop" }
     },
     {
+      "id": "network-origin.nested-link",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "n6",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1",
+          "status": 200,
+          "headers": {
+            "Link": "<<https://vault.sliccy.ai/long/path?k=K1>>, <</a?k=K1>; rel=preload, <ü?k=K1>, </b x?k=K1",
+            "Refresh": "url=",
+            "Location": "",
+            "Content-Location": "<</c?k=K1>>"
+          },
+          "headersText": "HTTP/1.1 302 Found\r\nLocation: /next?k=K1#F1\r\nLink: <<x?k=K1>>, <ü>\r\nRefresh: 0;url='/n?k=K1'\r\nX-Note: /kept?v=2\r\nbroken line\r\n\r\n",
+          "requestHeadersText": "GET /next/theme.css?k=K1&s=S1 HTTP/1.1\r\nHost: vault.sliccy.ai\r\n\r\n",
+          "mimeType": "text/css"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n6",
+          "loaderId": "L1",
+          "frameId": "top",
+          "type": "Stylesheet",
+          "response": {
+            "url": "https://vault.sliccy.ai",
+            "status": 200,
+            "headers": {
+              "Link": "<https://vault.sliccy.ai>>, <https://vault.sliccy.ai>; rel=preload, <https://vault.sliccy.ai>, <https://vault.sliccy.ai",
+              "Refresh": "url=https://vault.sliccy.ai",
+              "Location": "https://vault.sliccy.ai",
+              "Content-Location": "https://vault.sliccy.ai"
+            },
+            "headersText": "HTTP/1.1 302 Found\r\nLocation: https://vault.sliccy.ai\r\nLink: <https://vault.sliccy.ai>>, <https://vault.sliccy.ai>\r\nRefresh: 0;url='https://vault.sliccy.ai'\r\nX-Note: /kept?v=2\r\nbroken line\r\n\r\n",
+            "requestHeadersText": "GET / HTTP/1.1\r\nHost: vault.sliccy.ai\r\n\r\n",
+            "mimeType": "text/css"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.nested-link-extra-info",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "n7",
+        "statusCode": 302,
+        "headers": {
+          "link": "<<https://vault.sliccy.ai/x?k=K1>>, <<https://example.test/y?v=2>>, <</z?v=2"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n7",
+          "statusCode": 302,
+          "headers": {
+            "link": "<<https://vault.sliccy.ai>>, <<https://example.test/y?v=2>>, <</z?v=2"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.nested-link-ordinary",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "n8",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/theme.css?v=2",
+          "status": 200,
+          "headers": { "Link": "<<a?v=2>>, <b", "Location": "/c?v=2" },
+          "headersText": "HTTP/1.1 200 OK\r\nLink: <<a?v=2>>\r\n\r\n",
+          "requestHeadersText": "GET /theme.css?v=2 HTTP/1.1\r\n\r\n"
+        }
+      },
+      "expect": { "action": "pass" }
+    },
+    {
       "id": "opaque-child.protected-sheet.box-vault",
       "op": "event",
       "page": "opaque-children",

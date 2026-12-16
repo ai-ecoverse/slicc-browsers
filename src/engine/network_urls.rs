@@ -1,5 +1,6 @@
 use super::{Engine, Event};
 use serde_json::Value;
+use url::Url;
 
 const SCHEMES: [&str; 4] = ["https://", "http://", "wss://", "ws://"];
 
@@ -8,26 +9,68 @@ fn delimiter(c: char) -> bool {
 }
 
 fn references(name: &str, value: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
     match name.to_ascii_lowercase().as_str() {
-        "location" | "content-location" => vec![(0, value.len())],
-        "link" => value
-            .match_indices('<')
-            .filter_map(|(s, _)| Some((s + 1, s + 1 + value[s + 1..].find('>')?)))
-            .collect(),
-        "refresh" => value
-            .to_ascii_lowercase()
-            .find("url=")
-            .map(|s| {
+        "location" | "content-location" => out.push((0, value.len())),
+        "link" => {
+            let mut at = 0;
+            while let Some(open) = value[at..].find('<').map(|o| at + o + 1) {
+                let close = value[open..].find('>').map_or(value.len(), |c| open + c);
+                out.push((open, close));
+                at = close;
+            }
+        }
+        "refresh" => {
+            if let Some(s) = value.to_ascii_lowercase().find("url=") {
                 let rest = &value[s + 4..];
                 let start = s + 4 + rest.len() - rest.trim_start_matches(['\'', '"']).len();
-                (
+                out.push((
                     start,
                     start + value[start..].trim_end_matches(['\'', '"']).len(),
-                )
-            })
-            .into_iter()
-            .collect(),
+                ));
+            }
+        }
+        _ => (),
+    }
+    out
+}
+
+fn header_lines(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        if let Some(colon) = body.find(':') {
+            let value = &body[colon + 1..];
+            let skip = value.len() - value.trim_start().len();
+            let start = at + colon + 1 + skip;
+            for (s, e) in references(&body[..colon], &value[skip..]) {
+                out.push((start + s, start + e));
+            }
+        }
+        at += line.len();
+    }
+    out
+}
+
+fn request_target(text: &str) -> Vec<(usize, usize)> {
+    let line = text.split(['\r', '\n']).next().unwrap_or_default();
+    let mut parts = line.match_indices(' ').map(|(i, _)| i);
+    match (parts.next(), parts.next()) {
+        (Some(a), Some(b)) if b > a + 1 => vec![(a + 1, b)],
         _ => Vec::new(),
+    }
+}
+
+fn apply(
+    text: &mut String,
+    ranges: Vec<(usize, usize)>,
+    mut with: impl FnMut(&str) -> Option<String>,
+) {
+    for (start, end) in ranges.into_iter().rev() {
+        if let Some(cut) = text.get(start..end).and_then(&mut with) {
+            text.replace_range(start..end, &cut);
+        }
     }
 }
 
@@ -57,29 +100,40 @@ impl Engine {
         (last > 0).then(|| out + &text[last..])
     }
 
+    fn resolved_origin(&self, base: &Url, reference: &str) -> Option<String> {
+        base.join(reference)
+            .ok()
+            .filter(|u| self.url_read_only(u.as_str()))
+            .map(|u| self.url_class(u.as_str()).origin.unwrap_or_default())
+    }
+
+    fn cut_references(&self, map: &mut serde_json::Map<String, Value>, base: &Url) {
+        if let Some(Value::Object(headers)) = map.get_mut("headers") {
+            for (name, value) in headers.iter_mut() {
+                if let Value::String(text) = value {
+                    let ranges = references(name, text);
+                    apply(text, ranges, |r| self.resolved_origin(base, r));
+                }
+            }
+        }
+        if let Some(Value::String(text)) = map.get_mut("headersText") {
+            let ranges = header_lines(text);
+            apply(text, ranges, |r| self.resolved_origin(base, r));
+        }
+        if let Some(Value::String(text)) = map.get_mut("requestHeadersText") {
+            let ranges = request_target(text);
+            apply(text, ranges, |_| Some("/".into()));
+        }
+    }
+
     fn cut_object(&self, map: &mut serde_json::Map<String, Value>) {
         let own = map
             .get("url")
             .and_then(Value::as_str)
             .filter(|u| self.url_read_only(u))
             .map(str::to_owned);
-        let base = own.as_deref().and_then(|u| url::Url::parse(u).ok());
-        if let (Some(base), Some(Value::Object(headers))) = (base, map.get_mut("headers")) {
-            for (name, value) in headers.iter_mut() {
-                let Value::String(text) = value else {
-                    continue;
-                };
-                for (start, end) in references(name, text).into_iter().rev() {
-                    if let Some(target) = base
-                        .join(&text[start..end])
-                        .ok()
-                        .filter(|u| self.url_read_only(u.as_str()))
-                    {
-                        let origin = self.url_class(target.as_str()).origin;
-                        text.replace_range(start..end, &origin.unwrap_or_default());
-                    }
-                }
-            }
+        if let Some(base) = own.as_deref().and_then(|u| Url::parse(u).ok()) {
+            self.cut_references(map, &base);
         }
         let authority = map.get(":authority").and_then(Value::as_str).map(|host| {
             let scheme = map

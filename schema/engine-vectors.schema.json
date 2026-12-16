@@ -215,7 +215,7 @@
                       "action": { "const": "rewrite" },
                       "params": { "type": "object" }
                     },
-                    "description": "Forward the returned params exactly. A delivered Network or Fetch event keeps only the bare origin of every absolute URL on a protected origin, of a relative Location, Content-Location, Link or Refresh reference in a response from a protected origin, and of an HTTP/2 :path sent to a protected authority, and an empty urlFragment beside a protected url. Extra-info headers tied to a protected hop only by requestId, such as a relative Location or a cookie, stay the guard's to withhold."
+                    "description": "Forward the returned params exactly. A delivered Network or Fetch event keeps only the bare origin of every absolute URL on a protected origin, of a relative Location, Content-Location, Link or Refresh reference in the headers or headersText of a response from a protected origin, and of an HTTP/2 :path sent to a protected authority; the request target in such a response's requestHeadersText becomes /, and urlFragment beside a protected url becomes empty. Malformed or nested references never fail the decision. Extra-info headers tied to a protected hop only by requestId, such as a relative Location or a cookie, stay the guard's to withhold."
                   }
                 ]
               }

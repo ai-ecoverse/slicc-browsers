@@ -268,6 +268,22 @@ for (const [scenario, plan, failures, options] of [
   ],
   ['a pre-commit Network event delivered late', [{ method: loading, params: seed }], []],
   ['duplicate pre-commit copies delivered late', [{ method: stopped }, { method: stopped }], []],
+  [
+    'a prompt and a late pre-commit copy of one key',
+    [
+      { method: started, at: 'start', client: 'prompt' },
+      { method: started, at: 'start' },
+    ],
+    [],
+  ],
+  [
+    'a prompt pre-commit event duplicated late',
+    [
+      { method: started, at: 'start', client: 'prompt' },
+      { method: started, at: 'start', observer: false },
+    ],
+    [['after']],
+  ],
   ['a late event sent after the commit', [{ method: stopped, at: 'committed' }], [['after']]],
   [
     'a post-commit event received before the boundary, as on main',

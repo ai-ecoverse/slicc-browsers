@@ -253,11 +253,14 @@ function sentBeforeCommit(list, from, restored, session, test) {
     copies.get(key).push(i);
   }
   if (commit === undefined || !watched.has('Page')) return cleared;
-  for (let i = list.length - 1; i >= from; i--) {
-    const key = list[i].sessionId === session && copyKey(list[i], watched),
-      copy = key ? copies.get(key)?.pop() : undefined;
-    if (i >= restored && copy < commit && same(list[i].params, reader.events[copy].params))
-      cleared.add(i);
+  const claim = (i, take) => {
+    const key = list[i].sessionId === session && copyKey(list[i], watched);
+    return key ? copies.get(key)?.[take]() : undefined;
+  };
+  for (let i = from; i < restored; i++) claim(i, 'shift');
+  for (let i = list.length - 1; i >= restored; i--) {
+    const copy = claim(i, 'pop');
+    if (copy < commit && same(list[i].params, reader.events[copy].params)) cleared.add(i);
   }
   return cleared;
 }

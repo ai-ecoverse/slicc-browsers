@@ -41,7 +41,7 @@ jobs:
         timeout -k 10s 15m node scripts/guard-coverage-ci.mjs '${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}'
         npm run lint
       test-glob: test/integration/*.test.mjs
-      shards: 4
+      shards: 5
       timeout-minutes: 45
       strict-tests: |
         **/*guard*.test.*

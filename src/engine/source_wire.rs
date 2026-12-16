@@ -439,7 +439,8 @@ impl Proof<'_, '_> {
                     field_bool(r.get("isInline")),
                     field_bool(r.get("hasSourceURL")),
                 ) {
-                    (Field::Reported(true), Field::Absent | Field::Reported(_)) => "",
+                    (Field::Reported(true), Field::Absent | Field::Reported(_))
+                    | (Field::Reported(false), Field::Reported(true)) => "",
                     (
                         Field::Absent | Field::Reported(false),
                         Field::Absent | Field::Reported(false),

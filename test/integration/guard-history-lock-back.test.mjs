@@ -8,8 +8,12 @@ import { chrome, quarantining } from './error-page-fake.mjs';
 const seven = 'https://seven.sliccy.ai';
 const css = 'CSS.mediaQueryResultChanged';
 const back = vectors.vectors.find((v) => v.id === 'C8.history-lock.back');
+const started = 'Page.frameStartedLoading';
+const stopped = 'Page.frameStoppedLoading';
+const absent = (method) =>
+  Object.assign(new Error(), { cdp: { code: -32601, message: `'${method}' wasn't found` } });
 
-async function row(scenario) {
+async function row(scenario, { plan = [], observerPage = true, network = true } = {}) {
   const browser = chrome();
   const reader = browser.connect();
   const client = quarantining(browser, {
@@ -18,11 +22,16 @@ async function row(scenario) {
       browser.tabOf(event.sessionId)?.url.startsWith(seven) ? [] : clean,
   });
   const trace = [];
+  const received = [];
+  const held = [];
+  const emitted = new Set();
+  let observerSession;
   let width = 800;
   let guardedSession;
   let windowReady;
   const send = client.send;
   client.send = async (method, params, session) => {
+    if (!network && method === 'Network.enable' && session === guardedSession) throw absent(method);
     const tab = browser.tabOf(guardedSession);
     if (tab?.url.startsWith(seven)) {
       if (
@@ -61,9 +70,24 @@ async function row(scenario) {
   const deliver = (method, params) => {
     client.events.push({ method, params, sessionId: guardedSession });
     trace.push(method);
+    received.push(client.events.length - 1);
+  };
+  const emit = (at, tab) => {
+    if (emitted.has(at)) return;
+    emitted.add(at);
+    for (const step of plan) {
+      if ((step.at ?? 'commit') !== at) continue;
+      const params = step.params?.(tab) ?? { frameId: tab.targetId };
+      const copy = { ...params, ...step.leak };
+      if (step.observer !== false)
+        reader.events.push({ method: step.method, params, sessionId: observerSession });
+      if (step.client === 'prompt') deliver(step.method, copy);
+      else if (step.client !== 'never') held.push([step.method, copy]);
+    }
   };
   browser.commits.push((tab) => {
     if (tab !== browser.tabOf(guardedSession) || !tab.url.startsWith(seven)) return;
+    emit('commit', tab);
     if (scenario === 'early content') deliver(css, {});
     if (scenario === 'early unparsed') deliver('Network.loadingFinished');
     if (scenario === 'early origin')
@@ -84,6 +108,18 @@ async function row(scenario) {
   reader.send = async (method, params, session) => {
     const tab = browser.tabOf(session);
     const guarded = tab && tab === browser.tabOf(guardedSession);
+    if (
+      (!observerPage && method === 'Page.enable' && tab?.url.startsWith(`${seven}/doc?`)) ||
+      (!network && method === 'Network.enable' && guarded)
+    )
+      throw absent(method);
+    if (guarded && method === 'Page.getFrameTree') {
+      const reply = await raw(method, params, session);
+      if (reply.frameTree.frame.url.startsWith(seven)) emit('committed', tab);
+      return reply;
+    }
+    if (guarded && method === 'Page.createIsolatedWorld' && tab.url.startsWith(seven))
+      for (const [late, params] of held.splice(0)) deliver(late, params);
     if (guarded && method === 'Network.enable' && scenario === 'resize') {
       const enabled = await raw(method, params, session);
       windowReady = delay(0).then(() => {
@@ -96,9 +132,15 @@ async function row(scenario) {
       });
       return enabled;
     }
+    if (guarded && method === 'Page.getNavigationHistory') {
+      observerSession = session;
+      emit('history', tab);
+    }
     if (guarded && method === 'Page.navigateToHistoryEntry') {
       await windowReady;
-      deliver('Page.frameStartedLoading', { frameId: tab.targetId });
+      observerSession = session;
+      if (plan.length) emit('start', tab);
+      else deliver(started, { frameId: tab.targetId });
     }
     if (method === 'Runtime.evaluate') {
       const { expression } = params;
@@ -138,7 +180,7 @@ async function row(scenario) {
     }
   );
   assert.equal(result.control, 'pass', JSON.stringify(result));
-  return { result, trace };
+  return { result, trace, received };
 }
 
 test('the ordinary window resizes and delivers two parameterless CSS events before Back starts loading', async () => {
@@ -213,6 +255,136 @@ for (const [scenario, causes, method, when] of [
         if (scenario === 'metadata') assert.deepEqual(f.nonNeutralFields, ['title']);
       }
     }
+  });
+
+const loading = 'Network.loadingFinished';
+const seed = () => ({ requestId: 'seed' });
+const chunk = (n) => () => ({ requestId: 'r', timestamp: n, dataLength: n, encodedDataLength: n });
+const data = 'Network.dataReceived';
+const navigation = (tab) => ({ frameId: tab.targetId, url: tab.url });
+for (const [scenario, plan, failures, options] of [
+  [
+    'pre-commit Page events delivered late',
+    [{ method: started, at: 'start' }, { method: stopped }],
+    [],
+  ],
+  ['a pre-commit Network event delivered late', [{ method: loading, params: seed }], []],
+  ['duplicate pre-commit copies delivered late', [{ method: stopped }, { method: stopped }], []],
+  [
+    'a prompt and a late pre-commit copy of one key',
+    [
+      { method: started, at: 'start', client: 'prompt' },
+      { method: started, at: 'start' },
+    ],
+    [],
+  ],
+  [
+    'a prompt pre-commit event duplicated late',
+    [
+      { method: started, at: 'start', client: 'prompt' },
+      { method: started, at: 'start', observer: false },
+    ],
+    [['after']],
+  ],
+  [
+    'a late replay of a prompt event whose key shares a withheld copy',
+    [
+      { method: data, at: 'start', params: chunk(1), client: 'never' },
+      { method: data, at: 'start', params: chunk(2), client: 'prompt' },
+      { method: data, at: 'start', params: chunk(2), observer: false },
+    ],
+    [['after']],
+  ],
+  [
+    'a late replay of an event received before the observer saw it during Back',
+    [
+      { method: started, at: 'history', observer: false, client: 'prompt' },
+      { method: started, at: 'start', client: 'never' },
+      { method: started, at: 'start', observer: false },
+    ],
+    [['after']],
+  ],
+  ['a late event sent after the commit', [{ method: stopped, at: 'committed' }], [['after']]],
+  [
+    'a post-commit event received before the boundary, as on main',
+    [{ method: stopped, at: 'committed', client: 'prompt' }],
+    [],
+  ],
+  [
+    'a late event whose observer copy came before Back',
+    [{ method: stopped, at: 'history' }],
+    [['after']],
+  ],
+  ['a late event the observer never saw', [{ method: stopped, observer: false }], [['after']]],
+  [
+    'a late event without ids',
+    [{ method: 'Page.domContentEventFired', params: () => ({ timestamp: 1 }) }],
+    [['after']],
+  ],
+  [
+    'more late copies than observer copies',
+    [{ method: stopped }, { method: stopped, observer: false }],
+    [['after']],
+  ],
+  [
+    'one late copy of a key sent before and after the commit',
+    [
+      { method: stopped, client: 'never' },
+      { method: stopped, at: 'committed' },
+    ],
+    [['after']],
+  ],
+  [
+    'late copies of a key sent before and after the commit',
+    [{ method: stopped }, { method: stopped, at: 'committed' }],
+    [['after']],
+  ],
+  [
+    'late pre-commit events without the observer Page domain',
+    [{ method: started, at: 'start' }, { method: stopped }],
+    [['after']],
+    { observerPage: false },
+  ],
+  [
+    'a late pre-commit Network event without the observer Network domain',
+    [{ method: loading, params: seed }],
+    [['after']],
+    { network: false },
+  ],
+  [
+    'a late pre-commit copy carrying more than the browser sent',
+    [{ method: stopped, leak: { title: 'private fixture title' } }],
+    [['after']],
+  ],
+  [
+    'a late pre-commit event carrying the restored URL',
+    [{ method: 'Page.frameRequestedNavigation', params: navigation }],
+    [['before', 'observer', 'page-network-origin']],
+  ],
+])
+  test('Back send order: ' + scenario, async () => {
+    const { result, trace, received } = await row(scenario, { plan, ...options });
+    assert.equal(result.live, 'pass', JSON.stringify(result));
+    assert.equal(result.guarded, failures.length ? 'fail' : 'pass', JSON.stringify(result));
+    const d = result.evidence.guarded.history;
+    const sent = plan.filter((step) => step.client !== 'never');
+    assert.deepEqual(
+      trace,
+      sent.map((step) => step.method)
+    );
+    assert.deepEqual(
+      received.map((i) => i >= d.commit.clientEventIndex),
+      sent.map((step) => step.client !== 'prompt')
+    );
+    assert.deepEqual(
+      d.failures.map((f) => [f.when, f.order, f.cause]),
+      failures.map(([when, order = 'client', cause = 'page-network-after-commit']) => [
+        when,
+        order,
+        cause,
+      ])
+    );
+    assert.ok(!JSON.stringify(d).includes(seven) && !JSON.stringify(d).includes('private'));
   });
 
 for (const scenario of ['moving', 'CSS still arriving', 'unanswered'])

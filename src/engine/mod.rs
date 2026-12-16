@@ -15,6 +15,7 @@ mod pixels;
 mod scope;
 mod sealed;
 mod settlement;
+mod sheet_urls;
 pub mod source_evidence;
 mod source_wire;
 pub use sealed::{project_sealed_payload, FailedNavigation};

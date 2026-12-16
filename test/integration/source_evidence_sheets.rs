@@ -60,12 +60,37 @@ fn shown(e: &Engine, v: &Value) -> bool {
     let rules = kept(e, v, "CSS.stopRuleUsageTracking", "ruleUsage");
     let event = added(e, v);
     assert_eq!(delta, rules, "{v}");
-    assert_eq!(
-        event == json!({"action":"pass"}),
-        delta == 1,
-        "{event} {delta}"
-    );
+    let visible = match event["action"].as_str() {
+        Some("pass") => true,
+        Some("rewrite") => {
+            origins_only(&event["params"]["header"]);
+            true
+        }
+        _ => false,
+    };
+    assert_eq!(visible, delta == 1, "{event} {delta}");
     delta == 1
+}
+
+fn origins_only(header: &Value) {
+    assert_eq!(header["styleSheetId"], "h", "{header}");
+    for (key, value) in header.as_object().unwrap() {
+        let Some(text) = value.as_str() else {
+            continue;
+        };
+        if !key.to_ascii_lowercase().ends_with("url") {
+            continue;
+        }
+        if key == "sourceMapURL" {
+            assert_eq!(text, "", "{header}");
+        } else if !text.is_empty() {
+            let origin = url::Url::parse(text)
+                .unwrap()
+                .origin()
+                .ascii_serialization();
+            assert_eq!(text, origin, "{header}");
+        }
+    }
 }
 
 fn published() -> Value {
@@ -315,5 +340,187 @@ fn a_protected_owner_a_locked_document_and_protected_scripts_keep_their_refusals
     assert_eq!(
         serde_json::to_value(e.source_evidence(&f).unwrap()).unwrap()[1],
         contrary("resource")
+    );
+}
+
+fn header_of(e: &Engine, v: &Value) -> Value {
+    let event = added(e, v);
+    match event["action"].as_str() {
+        Some("rewrite") => event["params"]["header"].clone(),
+        Some("pass") => json!(null),
+        _ => panic!("{event}"),
+    }
+}
+
+#[test]
+fn a_sheet_shown_for_a_protected_origin_reports_only_origins() {
+    let e = engine();
+    for case in protected_cases() {
+        for evidence in [false, true] {
+            let v = with_sheet(&case, evidence);
+            let header = header_of(&e, &v);
+            let own = v["addressed"]["styleSheets"]["h"]["sourceURL"]
+                .as_str()
+                .unwrap();
+            let origin = e.url_class(own).origin.unwrap_or_default();
+            assert_eq!(header["sourceURL"], json!(origin), "{case:?}");
+            assert!(
+                !origin.is_empty() && !origin[8..].contains(['/', '?', '#']),
+                "{case:?}"
+            );
+            assert!(shown(&e, &v), "{case:?}");
+        }
+    }
+    for (fields, origin) in [
+        (
+            vec![
+                ("sourceURL", json!("https://example.test/hop?to=https%3A%2F%2Frestricted.invalid%2Fnext%3Fk%3DK1")),
+                ("finalURL", json!("https://restricted.invalid/next?k=K1#F1")),
+            ],
+            "https://example.test",
+        ),
+        (
+            vec![
+                ("sourceURL", json!("https://restricted.invalid/next?k=K1#F1")),
+                ("redirected", json!(true)),
+                ("finalURL", json!("https://restricted.invalid/next?k=K1#F1")),
+                ("sourceMapURL", json!("theme.css.map?k=K1")),
+            ],
+            "https://restricted.invalid",
+        ),
+        (
+            vec![
+                ("sourceURL", json!("https://frame.invalid/style.css?k=K1")),
+                ("redirected", json!(false)),
+                ("sourceMapURL", json!("//restricted.invalid/theme.css.map?k=K1")),
+            ],
+            "https://frame.invalid",
+        ),
+        (
+            vec![
+                ("sourceURL", json!("https://frame.invalid/style.css?k=K1")),
+                ("redirected", json!(true)),
+            ],
+            "https://frame.invalid",
+        ),
+        (
+            vec![
+                ("sourceURL", json!("blob:https://restricted.invalid/9876#F1")),
+                ("sourceMapURL", json!("data:application/json,%7B%22sources%22%3A%5B%22https%3A%2F%2Frestricted.invalid%2Fnext%3Fk%3DK1%22%5D%7D")),
+            ],
+            "https://restricted.invalid",
+        ),
+        (
+            vec![
+                ("sourceURL", json!("src/theme.css?k=K1")),
+                ("hasSourceURL", json!(true)),
+                ("finalURL", json!("https://restricted.invalid/next?k=K1")),
+            ],
+            "",
+        ),
+    ] {
+        for evidence in [false, true] {
+            let v = with_sheet(&fields, evidence);
+            assert!(shown(&e, &v), "{fields:?}");
+            assert_eq!(header_of(&e, &v)["sourceURL"], json!(origin), "{fields:?}");
+            for (method, list) in [
+                ("CSS.takeCoverageDelta", "coverage"),
+                ("CSS.stopRuleUsageTracking", "ruleUsage"),
+            ] {
+                assert_eq!(kept(&e, &v, method, list), 1, "{fields:?} {method}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_ordinary_sheet_keeps_every_byte_of_its_header() {
+    let e = engine();
+    for fields in [
+        vec![("redirected", json!(false))],
+        vec![
+            ("redirected", json!(true)),
+            ("finalURL", json!("https://frame.invalid/next/style.css?k=K1")),
+        ],
+        vec![
+            ("sourceURL", json!("https://frame.invalid/style.css?next=https%3A%2F%2Frestricted.invalid%2Fnext%3Fk%3DK1")),
+            ("redirected", json!(false)),
+        ],
+        vec![
+            ("sourceURL", json!("https://restricted.invalid%2F@frame.invalid/style.css?k=K1")),
+            ("redirected", json!(false)),
+        ],
+        vec![
+            ("sourceURL", json!("https://frame.invalid/src/style.css?k=K1")),
+            ("hasSourceURL", json!(true)),
+            ("redirected", json!(true)),
+        ],
+        vec![
+            ("redirected", json!(false)),
+            ("sourceMapURL", json!("style.css.map?k=K1")),
+        ],
+        vec![
+            ("redirected", json!(false)),
+            ("sourceMapURL", json!("data:application/json,%7B%7D")),
+        ],
+    ] {
+        for evidence in [false, true] {
+            let v = with_sheet(&fields, evidence);
+            assert_eq!(added(&e, &v), json!({"action":"pass"}), "{fields:?}");
+            assert!(shown(&e, &v), "{fields:?}");
+        }
+    }
+}
+
+#[test]
+fn media_and_source_map_urls_in_css_replies_keep_only_origins() {
+    let e = engine();
+    let v = with_sheet(
+        &[
+            ("sourceURL", json!("https://frame.invalid/style.css?k=K1")),
+            ("finalURL", json!("https://restricted.invalid/next?k=K1#F1")),
+        ],
+        false,
+    );
+    let reply = |method: &str, params: Value, result: Value| {
+        let f: MeasuredReply = serde_json::from_value(json!({"method":method,"params":params,"result":result,"page":v["page"],"observed":{"revision":"r0","mixed":false},"addressed":v["addressed"]})).unwrap();
+        serde_json::to_value(e.measured_reply(f).unwrap()).unwrap()
+    };
+    let media = |url: &str, id: Value| json!({"text":"screen","source":"linkedSheet","sourceURL":url,"styleSheetId":id});
+    let got = reply(
+        "CSS.getMediaQueries",
+        json!({}),
+        json!({"medias":[
+            media("https://restricted.invalid/next?k=K1#F1", json!("other")),
+            media("//restricted.invalid/next?k=K1", json!("other")),
+            media("https://frame.invalid/style.css?k=K1", json!("h")),
+            media("https://frame.invalid/style.css?k=K1", json!("other")),
+        ]}),
+    );
+    assert_eq!(
+        got,
+        json!({"result":{"medias":[
+            media("https://restricted.invalid", json!("other")),
+            media("", json!("other")),
+            media("https://frame.invalid", json!("h")),
+            media("https://frame.invalid/style.css?k=K1", json!("other")),
+        ]}})
+    );
+    assert_eq!(
+        reply(
+            "CSS.setStyleSheetText",
+            json!({"styleSheetId":"h","text":"body{}"}),
+            json!({"sourceMapURL":"style.css.map?k=K1"})
+        ),
+        json!({"result":{"sourceMapURL":""}})
+    );
+    let text = json!({"text":"body{}\n/*# sourceMappingURL=//restricted.invalid/next?k=K1 */"});
+    assert_eq!(
+        reply(
+            "CSS.getStyleSheetText",
+            json!({"styleSheetId":"h"}),
+            text.clone()
+        ),
+        json!({ "result": text })
     );
 }

@@ -442,6 +442,18 @@ impl Engine {
                     return true;
                 }
             }
+            if n.get("resources")
+                .and_then(Value::as_array)
+                .is_some_and(|list| {
+                    list.iter().any(|r| {
+                        r.get("url")
+                            .and_then(Value::as_str)
+                            .is_none_or(|u| self.url(u))
+                    })
+                })
+            {
+                return true;
+            }
             if let Some(children) = n.get("childFrames").and_then(Value::as_array) {
                 nodes.extend(children);
             }
@@ -703,6 +715,19 @@ impl Engine {
                 .filter(|p| p.class.sealed)
                 .map(|p| p.origin());
             return Ok(self.history(facts.result, origin).map_or_else(
+                || refuse("reply.unprojectable"),
+                |result| Reply::Result { result },
+            ));
+        }
+        if !mixed && facts.method.starts_with("CSS.") {
+            return Ok(super::dispatch::Proof {
+                engine: self,
+                page: &page,
+                facts: &facts.addressed,
+                revision: &facts.page.revision,
+            }
+            .sheet_reply(&facts.params, &facts.result)
+            .map_or_else(
                 || refuse("reply.unprojectable"),
                 |result| Reply::Result { result },
             ));

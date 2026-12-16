@@ -560,7 +560,9 @@ impl Engine {
                     && (!mixed || bool_at(&c["observed"], "mixed"))
                     && proof.resource_event(&f.method, p)
                 {
-                    delivery()
+                    proof
+                        .sheet_event(p)
+                        .map_or_else(delivery, |params| Event::Rewrite { params })
                 } else {
                     Event::Drop
                 },

@@ -2,6 +2,7 @@ package integration
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -144,5 +145,70 @@ func TestMixedPageVectors(t *testing.T) {
 		if c, err := e.Capture(engine.PageFrame{}); err == nil || c != engine.Blank {
 			t.Fatal("capture allowed after close")
 		}
+	}
+}
+
+func TestSheetOnExtraOriginReportsOnlyOrigins(t *testing.T) {
+	var v struct {
+		Proofs map[string]json.RawMessage
+		Pages  map[string]json.RawMessage
+		Rows   []struct {
+			ID, Page, Method, Context string
+			Params                    json.RawMessage
+			Expect                    json.RawMessage
+		}
+	}
+	swap := func(raw json.RawMessage) json.RawMessage {
+		return json.RawMessage(strings.ReplaceAll(string(raw), "vault.sliccy.ai", "restricted.invalid"))
+	}
+	if err := json.Unmarshal(browsers.EngineVectorsJSON(), &v); err != nil {
+		t.Fatal(err)
+	}
+	extra, err := engine.NewChecked(engine.Config{ExtraOrigins: []string{"https://restricted.invalid"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := engine.New(engine.Config{})
+	t.Cleanup(func() {
+		if err := errors.Join(extra.Close(), plain.Close()); err != nil {
+			t.Error(err)
+		}
+	})
+	seen := 0
+	for _, r := range v.Rows {
+		if r.ID != "sheet-origin.final-query" && r.ID != "sheet-origin.map-scheme-relative" {
+			continue
+		}
+		seen++
+		var page engine.MeasuredPage
+		if err := json.Unmarshal(v.Pages[r.Page], &page); err != nil {
+			t.Fatal(err)
+		}
+		f := engine.DispatchFacts{Method: r.Method, Params: swap(r.Params), Page: page, Context: swap(v.Proofs[r.Context])}
+		for e, raw := range map[*engine.Engine]json.RawMessage{extra: swap(r.Expect), plain: json.RawMessage(`{"action":"pass"}`)} {
+			got, err := e.Event(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want engine.EventDecision
+			if err := json.Unmarshal(raw, &want); err != nil {
+				t.Fatal(err)
+			}
+			var a, b any
+			if want.Params != nil {
+				if err := json.Unmarshal(got.Params, &a); err != nil {
+					t.Fatal(r.ID, err)
+				}
+				if err := json.Unmarshal(want.Params, &b); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got.Action != want.Action || !reflect.DeepEqual(a, b) {
+				t.Fatalf("%s: got %s %s; want %s", r.ID, got.Action, got.Params, raw)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Fatal("missing sheet-origin rows", seen)
 	}
 }

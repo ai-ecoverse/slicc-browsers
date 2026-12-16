@@ -3,6 +3,7 @@ use serde_json::Value;
 use url::Url;
 
 const SCHEMES: [&str; 4] = ["https:", "http:", "wss:", "ws:"];
+const DOMAINS: [&str; 6] = ["Network.", "Fetch.", "Audits.", "Log.", "Console.", "CSS."];
 
 const TRAILING: [char; 9] = [')', ';', ',', '.', '>', '"', '\'', ']', '}'];
 
@@ -230,7 +231,7 @@ impl Engine {
     }
 
     pub(super) fn network_event(&self, method: &str, params: &Value) -> Option<Event> {
-        if !method.starts_with("Network.") && !method.starts_with("Fetch.") {
+        if !DOMAINS.iter().any(|d| method.starts_with(d)) {
             return None;
         }
         let mut out = params.clone();

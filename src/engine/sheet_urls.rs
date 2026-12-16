@@ -72,7 +72,7 @@ impl Proof<'_, '_> {
             }
             match node {
                 Value::Array(items) => {
-                    todo.extend(items.iter_mut().map(|v| (v, None, depth + 1)));
+                    todo.extend(items.iter_mut().map(|v| (v, inherited.clone(), depth + 1)));
                 }
                 Value::Object(map) => {
                     let id = map
@@ -80,12 +80,12 @@ impl Proof<'_, '_> {
                         .and_then(Value::as_str)
                         .map(str::to_owned)
                         .or(inherited);
-                    let cut = id.is_some_and(|id| {
-                        let receipt = &self.facts["styleSheets"][id.as_str()];
+                    let cut = id.as_deref().is_some_and(|id| {
+                        let receipt = &self.facts["styleSheets"][id];
                         self.sheet_cut(receipt, receipt)
                     });
                     self.engine.cut_fields(map, cut);
-                    todo.extend(map.values_mut().map(|v| (v, None, depth + 1)));
+                    todo.extend(map.values_mut().map(|v| (v, id.clone(), depth + 1)));
                 }
                 _ => (),
             }

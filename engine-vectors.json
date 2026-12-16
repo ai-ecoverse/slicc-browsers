@@ -36984,6 +36984,109 @@
       }
     },
     {
+      "id": "sheet-origin.matched-styles-nested",
+      "op": "reply",
+      "page": "plain",
+      "addressed": "sheet-origins",
+      "method": "CSS.getMatchedStylesForNode",
+      "params": { "nodeId": 5 },
+      "result": {
+        "matchedCSSRules": [
+          {
+            "rule": {
+              "styleSheetId": "initial-query",
+              "selectorList": { "selectors": [{ "text": "body" }], "text": "body" },
+              "origin": "regular",
+              "style": {
+                "cssProperties": [{ "name": "color", "value": "rgb(13, 17, 23)" }],
+                "shorthandEntries": []
+              },
+              "media": [
+                {
+                  "text": "screen",
+                  "source": "mediaRule",
+                  "sourceURL": "https://example.test/hop?to=https%3A%2F%2Fvault.sliccy.ai%2Fnext%3Fk%3DK1%26s%3DS1"
+                },
+                {
+                  "text": "print",
+                  "source": "linkedSheet",
+                  "sourceURL": "https://example.test/theme.css?v=2",
+                  "styleSheetId": "ordinary"
+                }
+              ]
+            },
+            "matchingSelectors": [0]
+          },
+          {
+            "rule": {
+              "styleSheetId": "ordinary",
+              "selectorList": { "selectors": [{ "text": "body" }], "text": "body" },
+              "origin": "regular",
+              "style": {
+                "cssProperties": [{ "name": "color", "value": "rgb(13, 17, 23)" }],
+                "shorthandEntries": []
+              },
+              "media": [
+                {
+                  "text": "print",
+                  "source": "linkedSheet",
+                  "sourceURL": "https://example.test/theme.css?v=2"
+                }
+              ]
+            },
+            "matchingSelectors": [0]
+          }
+        ]
+      },
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": {
+        "result": {
+          "matchedCSSRules": [
+            {
+              "rule": {
+                "styleSheetId": "initial-query",
+                "selectorList": { "selectors": [{ "text": "body" }], "text": "body" },
+                "origin": "regular",
+                "style": {
+                  "cssProperties": [{ "name": "color", "value": "rgb(13, 17, 23)" }],
+                  "shorthandEntries": []
+                },
+                "media": [
+                  { "text": "screen", "source": "mediaRule", "sourceURL": "https://example.test" },
+                  {
+                    "text": "print",
+                    "source": "linkedSheet",
+                    "sourceURL": "https://example.test/theme.css?v=2",
+                    "styleSheetId": "ordinary"
+                  }
+                ]
+              },
+              "matchingSelectors": [0]
+            },
+            {
+              "rule": {
+                "styleSheetId": "ordinary",
+                "selectorList": { "selectors": [{ "text": "body" }], "text": "body" },
+                "origin": "regular",
+                "style": {
+                  "cssProperties": [{ "name": "color", "value": "rgb(13, 17, 23)" }],
+                  "shorthandEntries": []
+                },
+                "media": [
+                  {
+                    "text": "print",
+                    "source": "linkedSheet",
+                    "sourceURL": "https://example.test/theme.css?v=2"
+                  }
+                ]
+              },
+              "matchingSelectors": [0]
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "sheet-origin.media-queries",
       "op": "reply",
       "page": "plain",
@@ -38362,6 +38465,168 @@
           }
         }
       }
+    },
+    {
+      "id": "network-origin.log",
+      "op": "event",
+      "page": "plain",
+      "method": "Log.entryAdded",
+      "params": {
+        "entry": {
+          "source": "network",
+          "level": "error",
+          "text": "Failed to load resource: https://vault.sliccy.ai/next/theme.css?k=K1&s=S1 (net::ERR_FAILED)",
+          "timestamp": 1,
+          "url": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1",
+          "networkRequestId": "n1"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "entry": {
+            "source": "network",
+            "level": "error",
+            "text": "Failed to load resource: https://vault.sliccy.ai (net::ERR_FAILED)",
+            "timestamp": 1,
+            "url": "https://vault.sliccy.ai",
+            "networkRequestId": "n1"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.console",
+      "op": "event",
+      "page": "plain",
+      "method": "Console.messageAdded",
+      "params": {
+        "message": {
+          "source": "network",
+          "level": "error",
+          "text": "GET https://vault.sliccy.ai/next/theme.css?k=K1&s=S1 404",
+          "url": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1",
+          "line": 0,
+          "column": 0
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "message": {
+            "source": "network",
+            "level": "error",
+            "text": "GET https://vault.sliccy.ai 404",
+            "url": "https://vault.sliccy.ai",
+            "line": 0,
+            "column": 0
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.audits",
+      "op": "event",
+      "page": "plain",
+      "method": "Audits.issueAdded",
+      "params": {
+        "issue": {
+          "code": "CorsIssue",
+          "details": {
+            "corsIssueDetails": {
+              "corsErrorStatus": { "corsError": "MissingAllowOriginHeader", "failedParameter": "" },
+              "isWarning": false,
+              "request": {
+                "requestId": "n1",
+                "url": "https://vault.sliccy.ai/next/theme.css?k=K1&s=S1"
+              },
+              "location": {
+                "scriptId": "1",
+                "url": "https://example.test/page",
+                "lineNumber": 1,
+                "columnNumber": 1
+              },
+              "initiatorOrigin": "https://example.test"
+            }
+          }
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "issue": {
+            "code": "CorsIssue",
+            "details": {
+              "corsIssueDetails": {
+                "corsErrorStatus": {
+                  "corsError": "MissingAllowOriginHeader",
+                  "failedParameter": ""
+                },
+                "isWarning": false,
+                "request": { "requestId": "n1", "url": "https://vault.sliccy.ai" },
+                "location": {
+                  "scriptId": "1",
+                  "url": "https://example.test/page",
+                  "lineNumber": 1,
+                  "columnNumber": 1
+                },
+                "initiatorOrigin": "https://example.test"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.font",
+      "op": "event",
+      "page": "plain",
+      "method": "CSS.fontsUpdated",
+      "params": {
+        "font": {
+          "fontFamily": "Theme",
+          "fontStyle": "normal",
+          "fontVariant": "normal",
+          "fontWeight": "400",
+          "fontStretch": "normal",
+          "fontDisplay": "auto",
+          "unicodeRange": "U+0-10FFFF",
+          "src": "https://vault.sliccy.ai/fonts/theme.woff2?k=K1",
+          "platformFontFamily": "Theme"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "font": {
+            "fontFamily": "Theme",
+            "fontStyle": "normal",
+            "fontVariant": "normal",
+            "fontWeight": "400",
+            "fontStretch": "normal",
+            "fontDisplay": "auto",
+            "unicodeRange": "U+0-10FFFF",
+            "src": "https://vault.sliccy.ai",
+            "platformFontFamily": "Theme"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.log-ordinary",
+      "op": "event",
+      "page": "plain",
+      "method": "Log.entryAdded",
+      "params": {
+        "entry": {
+          "source": "network",
+          "level": "error",
+          "text": "Failed to load resource: https://example.test/missing.css?v=2",
+          "timestamp": 1,
+          "url": "https://example.test/missing.css?v=2"
+        }
+      },
+      "expect": { "action": "pass" }
     },
     {
       "id": "opaque-child.protected-sheet.box-vault",

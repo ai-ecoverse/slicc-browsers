@@ -12,6 +12,12 @@ const reply = 'src/engine/reply.rs';
 const event = 'src/engine/event.rs';
 const network = 'src/engine/network_urls.rs';
 const mutants = [
+  [network, '["Network.", "Fetch."', '["Fetch.", "Fetch."', ['network-origin.request']],
+  [network, '"Network.", "Fetch.",', '"Network.", "Network.",', ['network-origin.fetch']],
+  [network, '"Fetch.", "Audits.",', '"Fetch.", "Fetch.",', ['network-origin.audits']],
+  [network, '"Audits.", "Log.",', '"Audits.", "Audits.",', ['network-origin.log']],
+  [network, '"Log.", "Console.",', '"Log.", "Log.",', ['network-origin.console']],
+  [network, '"Console.", "CSS."]', '"Console.", "Console."]', ['network-origin.font']],
   [
     network,
     ".trim_start_matches(|c: char| c.is_ascii_digit() || c == '.')",
@@ -181,18 +187,6 @@ const mutants = [
   ],
   [
     network,
-    'if !method.starts_with("Network.") && !method.starts_with("Fetch.") {',
-    'if !method.starts_with("Fetch.") {',
-    ['network-origin.request'],
-  ],
-  [
-    network,
-    'if !method.starts_with("Network.") && !method.starts_with("Fetch.") {',
-    'if !method.starts_with("Network.") {',
-    ['network-origin.fetch'],
-  ],
-  [
-    network,
     '(out != *params).then_some(Event::Rewrite { params: out })',
     'Some(Event::Rewrite { params: out })',
     ['network-origin.ordinary'],
@@ -250,7 +244,7 @@ const mutants = [
     sheets,
     '[text(receipt, "sourceURL"), text(receipt, "finalURL")]',
     '[None, text(receipt, "finalURL")]',
-    ['protected-sheet.own-vault', 'sheet-origin.blob-fragment'],
+    ['sheet-origin.blob-fragment'],
   ],
   [sheets, '(receipt.get("finalURL").is_none()', '(true', ['resource.redirect-ordinary.sheet']],
   [sheets, '&& receipt["redirected"] == true', '', ['sheet-origin.map-ordinary']],
@@ -294,15 +288,27 @@ const mutants = [
   ],
   [
     sheets,
-    'todo.extend(map.values_mut().map(|v| (v, None, depth + 1)));',
+    'todo.extend(map.values_mut().map(|v| (v, id.clone(), depth + 1)));',
     '',
     ['sheet-origin.matched-styles'],
   ],
   [
     sheets,
-    'todo.extend(items.iter_mut().map(|v| (v, None, depth + 1)));',
+    'todo.extend(items.iter_mut().map(|v| (v, inherited.clone(), depth + 1)));',
     '',
     ['sheet-origin.matched-styles', 'sheet-origin.media-queries'],
+  ],
+  [
+    sheets,
+    '(v, id.clone(), depth + 1)',
+    '(v, None, depth + 1)',
+    ['sheet-origin.matched-styles-nested'],
+  ],
+  [
+    sheets,
+    '(v, inherited.clone(), depth + 1)',
+    '(v, None, depth + 1)',
+    ['sheet-origin.matched-styles-nested'],
   ],
   [
     reply,
@@ -322,12 +328,7 @@ const mutants = [
     '.is_some_and(|u| self.url(u))',
     ['sheet-origin.resource-tree-unnamed'],
   ],
-  [
-    event,
-    '.sheet_event(p)',
-    '.sheet_event(&Value::Null)',
-    ['protected-sheet.own-vault', 'sheet-origin.final-query'],
-  ],
+  [event, '.sheet_event(p)', '.sheet_event(&Value::Null)', ['sheet-origin.final-query']],
 ];
 
 test('the origin-only rows distinguish each rule', { timeout: 900000 }, async (t) => {

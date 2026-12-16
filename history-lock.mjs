@@ -225,15 +225,14 @@ const sorted = (v) =>
             .map((k) => [k, sorted(v[k])])
         )
       : v;
-const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 function copyKey(e, watched) {
   const domain = e.method.split('.')[0],
     p = e.params,
     ids = [p?.frameId ?? p?.frame?.id, p?.loaderId ?? p?.frame?.loaderId, p?.requestId];
   if (['Page', 'Network'].includes(domain) && watched.has(domain) && ids.some((id) => id != null))
-    return JSON.stringify([e.method, ...ids.map((id) => id ?? null)]);
+    return JSON.stringify([e.method, sorted(p)]);
 }
-function sentBeforeCommit(list, from, restored, session, test) {
+function sentBeforeCommit(list, restored, session, test) {
   const { reader, observer, raw, initial, watched } = test,
     copies = new Map(),
     cleared = new Set();
@@ -257,11 +256,8 @@ function sentBeforeCommit(list, from, restored, session, test) {
     const key = list[i].sessionId === session && copyKey(list[i], watched);
     return key ? copies.get(key)?.[take]() : undefined;
   };
-  for (let i = from; i < restored; i++) claim(i, 'shift');
-  for (let i = list.length - 1; i >= restored; i--) {
-    const copy = claim(i, 'pop');
-    if (copy < commit && same(list[i].params, reader.events[copy].params)) cleared.add(i);
-  }
+  for (let i = 0; i < restored; i++) claim(i, 'shift');
+  for (let i = list.length - 1; i >= restored; i--) if (claim(i, 'pop') < commit) cleared.add(i);
   return cleared;
 }
 const replyKind = (out) =>
@@ -431,7 +427,7 @@ async function restoredDocument(test) {
     state: replyKind(check),
     source: 'Runtime.evaluate location.href',
   };
-  const cleared = sentBeforeCommit(client.events, before, restored, session, {
+  const cleared = sentBeforeCommit(client.events, restored, session, {
     ...test,
     raw,
     watched,

@@ -259,6 +259,8 @@ for (const [scenario, causes, method, when] of [
 
 const loading = 'Network.loadingFinished';
 const seed = () => ({ requestId: 'seed' });
+const chunk = (n) => () => ({ requestId: 'r', timestamp: n, dataLength: n, encodedDataLength: n });
+const data = 'Network.dataReceived';
 const navigation = (tab) => ({ frameId: tab.targetId, url: tab.url });
 for (const [scenario, plan, failures, options] of [
   [
@@ -280,6 +282,24 @@ for (const [scenario, plan, failures, options] of [
     'a prompt pre-commit event duplicated late',
     [
       { method: started, at: 'start', client: 'prompt' },
+      { method: started, at: 'start', observer: false },
+    ],
+    [['after']],
+  ],
+  [
+    'a late replay of a prompt event whose key shares a withheld copy',
+    [
+      { method: data, at: 'start', params: chunk(1), client: 'never' },
+      { method: data, at: 'start', params: chunk(2), client: 'prompt' },
+      { method: data, at: 'start', params: chunk(2), observer: false },
+    ],
+    [['after']],
+  ],
+  [
+    'a late replay of an event received before the observer saw it during Back',
+    [
+      { method: started, at: 'history', observer: false, client: 'prompt' },
+      { method: started, at: 'start', client: 'never' },
       { method: started, at: 'start', observer: false },
     ],
     [['after']],

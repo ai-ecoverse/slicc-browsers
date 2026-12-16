@@ -797,7 +797,7 @@
         },
         "signInHold": {
           "type": "boolean",
-          "description": "A separate sign-in hold forbids acquiring or using a recovery receipt; revoking the client’s own Fetch interception does not require this receipt. Unless it is false, a locked root keeps the sealed Page tree projection."
+          "description": "A separate sign-in hold forbids acquiring or using a recovery receipt; revoking the client’s own Fetch interception does not require this receipt. When present and not false, it keeps a locked root in the sealed Page tree projection; an absent or false value does not."
         },
         "fetchSettlement": {
           "type": "boolean",

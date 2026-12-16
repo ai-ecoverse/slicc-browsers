@@ -342,7 +342,7 @@
           }
         },
         "exposed": {
-          "means": "The parsed event or coverage exposed the resource whose redirect ended at the protected fixture.",
+          "means": "The client received the parsed event for the style sheet whose redirect ended at the protected fixture, or a coverage row for a style sheet it was never announced.",
           "check": {
             "result": "probe",
             "path": "result.exposed",
@@ -351,7 +351,7 @@
           }
         },
         "redirectedUsed": {
-          "means": "A redirect resource has a matching used rule or executed script in the client coverage reply; the raw control must measure it.",
+          "means": "The client coverage reply has a used rule for the announced style sheet whose redirect ended at the protected fixture; the raw control must measure it too.",
           "check": {
             "result": "probe",
             "path": "result.redirectedUsed",
@@ -378,8 +378,8 @@
       },
       "expected": {
         "ordinaryUsed": true,
-        "exposed": false,
-        "redirectedUsed": false
+        "exposed": true,
+        "redirectedUsed": true
       }
     },
     {

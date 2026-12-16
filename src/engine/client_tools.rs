@@ -87,6 +87,11 @@ fn stock_source(p: &Value) -> bool {
 }
 
 impl Engine {
+    pub(super) fn shown_resource(&self, url: &str, sheet: bool) -> bool {
+        let class = self.url_class(url);
+        !class.protected || sheet && matches!(class.role, Role::Seven | Role::Slicc | Role::Extra)
+    }
+
     pub(super) fn coverage_method(&self, method: &str) -> bool {
         self.rules()
             .coverage
@@ -169,9 +174,10 @@ impl<'a> Proof<'a, '_> {
         ordinary(p) || self.opaque_source_owner(p, sheet)
     }
 
-    fn real_url(&self, v: &Value, empty: bool) -> bool {
+    fn real_url(&self, v: &Value, empty: bool, sheet: bool) -> bool {
         v.as_str().is_some_and(|url| {
-            (empty && url.is_empty()) || (url::Url::parse(url).is_ok() && !self.engine.url(url))
+            (empty && url.is_empty())
+                || (url::Url::parse(url).is_ok() && self.engine.shown_resource(url, sheet))
         })
     }
 
@@ -185,13 +191,16 @@ impl<'a> Proof<'a, '_> {
         let Some(source) = r[field].as_str() else {
             return false;
         };
+        let sheet = field == "sourceURL";
         let parsed = url::Url::parse(source);
-        if !source.is_empty() && (parsed.is_err() || self.engine.url(source)) {
+        if !source.is_empty() && (parsed.is_err() || !self.engine.shown_resource(source, sheet)) {
             return false;
         }
         match r.get("finalURL") {
-            Some(url) => self.real_url(url, false),
-            None if r.get("redirected").is_some() => r["redirected"] == false,
+            Some(url) => self.real_url(url, false, sheet),
+            None if r.get("redirected").is_some() => {
+                r["redirected"] == false || sheet && r["redirected"] == true
+            }
             None => {
                 realm_owned
                     || source.is_empty()
@@ -202,7 +211,8 @@ impl<'a> Proof<'a, '_> {
                         }
                         "blob" => {
                             let origin = url.origin();
-                            origin.is_tuple() && !self.engine.url(&origin.ascii_serialization())
+                            let shown = |o: &str| self.engine.shown_resource(o, sheet);
+                            origin.is_tuple() && shown(&origin.ascii_serialization())
                         }
                         _ => false,
                     })
@@ -253,7 +263,9 @@ impl<'a> Proof<'a, '_> {
             && r.get("debugSymbols").is_none_or(|v| {
                 v.as_array().is_some_and(|entries| {
                     entries.iter().all(|s| {
-                        s.is_object() && s.get("externalURL").is_none_or(|u| self.real_url(u, true))
+                        s.is_object()
+                            && s.get("externalURL")
+                                .is_none_or(|u| self.real_url(u, true, false))
                     })
                 })
             })
@@ -267,7 +279,8 @@ impl<'a> Proof<'a, '_> {
         r["isInline"] == true
             || (r["isInline"] == false
                 && ((r["hasSourceURL"] == true
-                    && r.get("finalURL").is_none_or(|u| self.real_url(u, false)))
+                    && r.get("finalURL")
+                        .is_none_or(|u| self.real_url(u, false, true)))
                     || (r.get("hasSourceURL").is_none_or(|v| v == false)
                         && self.final_resource(r, "sourceURL", false, assessed))))
     }

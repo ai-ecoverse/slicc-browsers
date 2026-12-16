@@ -238,8 +238,11 @@ fn present_response_facts_and_the_other_checks_still_decide() {
         assert_eq!(script_rows(&e, &a), json!([]), "{key}");
     }
     for (key, value) in [
-        ("finalURL", json!("https://restricted.invalid/end")),
-        ("redirected", json!(true)),
+        (
+            "finalURL",
+            json!("chrome-extension://abcdefghijklmnopabcdefghijklmnop/end.css"),
+        ),
+        ("redirected", json!("true")),
         ("hasSourceURL", json!("true")),
         ("visibility", json!("private")),
     ] {

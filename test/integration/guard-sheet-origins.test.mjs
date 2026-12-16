@@ -12,6 +12,25 @@ const reply = 'src/engine/reply.rs';
 const event = 'src/engine/event.rs';
 const network = 'src/engine/network_urls.rs';
 const mutants = [
+  [network, "matches!(c, b'/' | b'\\\\')", "matches!(c, b'/')", ['network-origin.backslash']],
+  [
+    network,
+    '|| Url::parse(reference),',
+    '|| Url::parse("about:blank"),',
+    ['network-origin.backslash-extra-info'],
+  ],
+  [
+    network,
+    'map.get("name"), map.get("value")',
+    'map.get("nameX"), map.get("value")',
+    ['network-origin.backslash-fetch'],
+  ],
+  [
+    network,
+    'map.get_mut("requestHeadersText").filter(|_| own)',
+    'map.get_mut("requestHeadersText")',
+    ['network-origin.nested-link-ordinary'],
+  ],
   [network, 'at = close;', 'at = open;', ['network-origin.nested-link']],
   [
     network,
@@ -40,34 +59,29 @@ const mutants = [
   ],
   [
     network,
-    'if let Some(base) = own.as_deref().and_then(|u| Url::parse(u).ok()) {',
-    'if let Some(base) = own.as_deref().and_then(|_| None::<Url>) {',
+    '.and_then(|u| Url::parse(u).ok());',
+    '.and_then(|_| None::<Url>);',
     ['network-origin.relative-location', 'network-origin.nested-link'],
   ],
   [
     network,
-    '[&str; 4] = ["https://", "http://", "wss://", "ws://"]',
-    '[&str; 2] = ["https://", "http://"]',
+    '[&str; 4] = ["https:", "http:", "wss:", "ws:"]',
+    '[&str; 2] = ["https:", "http:"]',
     ['network-origin.socket'],
   ],
-  [
-    network,
-    '"https://", "http://", "wss://"',
-    '"https://", "https://", "wss://"',
-    ['network-origin.list'],
-  ],
+  [network, '"https:", "http:", "wss:"', '"https:", "https:", "wss:"', ['network-origin.list']],
   [
     network,
     'let lower = text.to_ascii_lowercase();',
     'let lower = text.to_owned();',
     ['network-origin.request'],
   ],
-  [network, 'c.is_whitespace() ||', '', ['network-origin.extra-info']],
+  [network, 'c.is_whitespace() ||', '', ['network-origin.backslash']],
   [
     network,
-    "matches!(c, '<' | '>' | '\"' | '\\'' | '\\\\')",
-    "matches!(c, '\"' | '\\'' | '\\\\')",
-    ['network-origin.request'],
+    "matches!(c, '<' | '>' | '\"' | '\\'')",
+    "matches!(c, '\"' | '\\'')",
+    ['network-origin.nested-link-extra-info'],
   ],
   [
     network,

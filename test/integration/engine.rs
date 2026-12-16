@@ -1021,6 +1021,8 @@ fn network_projection_survives_malformed_header_text() {
         "\"",
         "\u{fc}",
         "https://vault.sliccy.ai/a?k=K1",
+        "https:\\\\vault.sliccy.ai\\a?k=K1",
+        "\\",
         "/r?k=K1",
         ",",
         ";",
@@ -1055,12 +1057,13 @@ fn network_projection_survives_malformed_header_text() {
                 Some("rewrite") => got["params"].clone(),
                 other => panic!("{other:?} {text:?}"),
             };
+            let flat = shown.to_string();
             assert!(
-                !shown.to_string().contains("vault.sliccy.ai/a"),
+                !flat.contains("vault.sliccy.ai/a") && !flat.contains("vault.sliccy.ai\\\\a"),
                 "{base} {text:?} {shown}"
             );
             let target = url::Url::parse(base).unwrap().join(text).ok();
-            if base.contains("vault") && target.is_some_and(|u| e.url_read_only(u.as_str())) {
+            if target.is_some_and(|u| e.url_read_only(u.as_str())) {
                 assert_eq!(
                     shown["response"]["headers"]["Location"], "https://vault.sliccy.ai",
                     "{text:?} {shown}"

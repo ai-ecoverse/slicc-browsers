@@ -38088,6 +38088,115 @@
       "expect": { "action": "pass" }
     },
     {
+      "id": "network-origin.backslash",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "n9",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "https://example.test/hop",
+          "status": 302,
+          "headers": {
+            "Location": "https://vault.sliccy.ai/next\\private?k=K1",
+            "Content-Location": "https:\\\\vault.sliccy.ai\\x?k=K1",
+            "Link": "<https://vault.sliccy.ai/a\"b?k=K1>; rel=preload",
+            "Refresh": "0;url=https:/\\vault.sliccy.ai/r?k=K1",
+            "X-Other": "see https:\\\\vault.sliccy.ai\\y?k=K1 now",
+            "X-Plain": "C:\\path\\file?v=2"
+          },
+          "headersText": "HTTP/1.1 302 Found\r\nLocation: https://vault.sliccy.ai/next\\private?k=K1\r\n\r\n"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n9",
+          "loaderId": "L1",
+          "frameId": "top",
+          "type": "Stylesheet",
+          "response": {
+            "url": "https://example.test/hop",
+            "status": 302,
+            "headers": {
+              "Location": "https://vault.sliccy.ai",
+              "Content-Location": "https://vault.sliccy.ai",
+              "Link": "<https://vault.sliccy.ai>; rel=preload",
+              "Refresh": "0;url=https://vault.sliccy.ai",
+              "X-Other": "see https://vault.sliccy.ai now",
+              "X-Plain": "C:\\path\\file?v=2"
+            },
+            "headersText": "HTTP/1.1 302 Found\r\nLocation: https://vault.sliccy.ai\r\n\r\n"
+          }
+        }
+      }
+    },
+    {
+      "id": "network-origin.backslash-extra-info",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceivedExtraInfo",
+      "params": {
+        "requestId": "n10",
+        "statusCode": 302,
+        "headers": {
+          "location": "https://vault.sliccy.ai/next\\private?k=K1",
+          "content-location": "https://vault.sliccy.ai/a\"b?k=K1",
+          "link": "<https://vault.sliccy.ai/c'd?k=K1>"
+        },
+        "headersText": "HTTP/1.1 302 Found\r\nlocation: https://vault.sliccy.ai/a\"b?k=K1\r\n\r\n"
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n10",
+          "statusCode": 302,
+          "headers": {
+            "location": "https://vault.sliccy.ai",
+            "content-location": "https://vault.sliccy.ai",
+            "link": "<https://vault.sliccy.ai>"
+          },
+          "headersText": "HTTP/1.1 302 Found\r\nlocation: https://vault.sliccy.ai\r\n\r\n"
+        }
+      }
+    },
+    {
+      "id": "network-origin.backslash-fetch",
+      "op": "event",
+      "page": "plain",
+      "method": "Fetch.requestPaused",
+      "params": {
+        "requestId": "f2",
+        "frameId": "top",
+        "resourceType": "Stylesheet",
+        "request": { "url": "https://example.test/hop", "method": "GET", "headers": {} },
+        "responseStatusCode": 302,
+        "responseHeaders": [
+          { "name": "Location", "value": "https://vault.sliccy.ai/next\\private?k=K1" },
+          { "name": "Content-Location", "value": "https://vault.sliccy.ai/a\"b?k=K1" },
+          { "name": "X-Plain", "value": "https:\\\\example.test\\z?v=2" }
+        ]
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "f2",
+          "frameId": "top",
+          "resourceType": "Stylesheet",
+          "request": { "url": "https://example.test/hop", "method": "GET", "headers": {} },
+          "responseStatusCode": 302,
+          "responseHeaders": [
+            { "name": "Location", "value": "https://vault.sliccy.ai" },
+            { "name": "Content-Location", "value": "https://vault.sliccy.ai" },
+            { "name": "X-Plain", "value": "https:\\\\example.test\\z?v=2" }
+          ]
+        }
+      }
+    },
+    {
       "id": "opaque-child.protected-sheet.box-vault",
       "op": "event",
       "page": "opaque-children",

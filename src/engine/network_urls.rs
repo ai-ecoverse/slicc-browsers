@@ -2,10 +2,22 @@ use super::{Engine, Event};
 use serde_json::Value;
 use url::Url;
 
-const SCHEMES: [&str; 4] = ["https://", "http://", "wss://", "ws://"];
+const SCHEMES: [&str; 4] = ["https:", "http:", "wss:", "ws:"];
 
 fn delimiter(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '\\')
+    c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'')
+}
+
+fn slashed(hay: &str, scheme: &str) -> Option<usize> {
+    let mut from = 0;
+    while let Some(i) = hay[from..].find(scheme).map(|i| from + i) {
+        let next = hay.as_bytes().get(i + scheme.len()..i + scheme.len() + 2);
+        if next.is_some_and(|b| b.iter().all(|c| matches!(c, b'/' | b'\\'))) {
+            return Some(i);
+        }
+        from = i + 1;
+    }
+    None
 }
 
 fn references(name: &str, value: &str) -> Vec<(usize, usize)> {
@@ -81,7 +93,7 @@ impl Engine {
         let (mut last, mut at) = (0, 0);
         while let Some(start) = SCHEMES
             .iter()
-            .filter_map(|s| lower[at..].find(s))
+            .filter_map(|s| slashed(&lower[at..], s))
             .min()
             .map(|offset| at + offset)
         {
@@ -100,14 +112,28 @@ impl Engine {
         (last > 0).then(|| out + &text[last..])
     }
 
-    fn resolved_origin(&self, base: &Url, reference: &str) -> Option<String> {
-        base.join(reference)
+    fn resolved_origin(&self, base: Option<&Url>, reference: &str) -> Option<String> {
+        base.map_or_else(|| Url::parse(reference), |b| b.join(reference))
             .ok()
             .filter(|u| self.url_read_only(u.as_str()))
             .map(|u| self.url_class(u.as_str()).origin.unwrap_or_default())
     }
 
-    fn cut_references(&self, map: &mut serde_json::Map<String, Value>, base: &Url) {
+    fn cut_references(
+        &self,
+        map: &mut serde_json::Map<String, Value>,
+        base: Option<&Url>,
+        own: bool,
+    ) {
+        if let (Some(Value::String(name)), Some(Value::String(_))) =
+            (map.get("name"), map.get("value"))
+        {
+            let name = name.clone();
+            if let Some(Value::String(text)) = map.get_mut("value") {
+                let ranges = references(&name, text);
+                apply(text, ranges, |r| self.resolved_origin(base, r));
+            }
+        }
         if let Some(Value::Object(headers)) = map.get_mut("headers") {
             for (name, value) in headers.iter_mut() {
                 if let Value::String(text) = value {
@@ -120,7 +146,7 @@ impl Engine {
             let ranges = header_lines(text);
             apply(text, ranges, |r| self.resolved_origin(base, r));
         }
-        if let Some(Value::String(text)) = map.get_mut("requestHeadersText") {
+        if let Some(Value::String(text)) = map.get_mut("requestHeadersText").filter(|_| own) {
             let ranges = request_target(text);
             apply(text, ranges, |_| Some("/".into()));
         }
@@ -132,9 +158,11 @@ impl Engine {
             .and_then(Value::as_str)
             .filter(|u| self.url_read_only(u))
             .map(str::to_owned);
-        if let Some(base) = own.as_deref().and_then(|u| Url::parse(u).ok()) {
-            self.cut_references(map, &base);
-        }
+        let base = map
+            .get("url")
+            .and_then(Value::as_str)
+            .and_then(|u| Url::parse(u).ok());
+        self.cut_references(map, base.as_ref(), own.is_some());
         let authority = map.get(":authority").and_then(Value::as_str).map(|host| {
             let scheme = map
                 .get(":scheme")

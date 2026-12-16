@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import test from 'node:test';
+import { engine } from '../../engine.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 import set from '../../guard-vectors.json' with { type: 'json' };
@@ -44,6 +45,21 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
         r.params.frame.id === e.params.header.frameId
     )?.params.frame.url;
   let network = false;
+  let top;
+  const judge = engine();
+  const projected = new WeakMap();
+  const project = (e) => {
+    if (!projected.has(e)) {
+      const { id, loaderId, url, securityOrigin } = top;
+      const page = { frames: [{ id, loaderId, url, securityOrigin }] };
+      const d = judge.event({ method: e.method, params: e.params, page, context: {} });
+      projected.set(
+        e,
+        d.action === 'pass' ? e : d.action === 'rewrite' ? { ...e, params: d.params } : undefined
+      );
+    }
+    return projected.get(e);
+  };
   const hop = (e, url) =>
     transport.events.some(
       (r) =>
@@ -67,6 +83,13 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
   };
   const view = (e) => {
     if (hidden(e)) return undefined;
+    if (
+      mode === 'css-redirect' &&
+      top &&
+      !['network', 'full'].includes(mutant) &&
+      e.method?.startsWith('Network.')
+    )
+      return project(e);
     if (mode !== 'css-redirect' || mutant || e.method !== 'CSS.styleSheetAdded') return e;
     const header = e.params.header;
     if (!vault(header.sourceURL) && !hop(e, header.sourceURL)) return e;
@@ -89,6 +112,10 @@ function localFixtureGuard(transport, fixture, targets, mode, mutant) {
       if (method === 'Network.enable') network = true;
       if (mode.endsWith('-redirect') && ['CSS.enable', 'Debugger.enable'].includes(method))
         await send('Network.enable');
+      if (mode === 'css-redirect' && method === 'CSS.enable')
+        ({
+          frameTree: { frame: top },
+        } = await send('Page.getFrameTree'));
       if (method === 'CSS.enable') await send('Page.enable');
       if (
         method === 'Runtime.addBinding' &&
@@ -204,7 +231,7 @@ test('published client tools exercise ordinary behavior and reject an unconfined
   const targets = origins(fixture);
   for (const v of vectors.filter((v) => !v.requires.includes('touchedTabsStayOrdinary')))
     for (const mutant of v.trigger[0].clientTools === 'css-redirect'
-      ? [false, 'hide', 'full']
+      ? [false, 'hide', 'network', 'full']
       : [false, true])
       await t.test(
         `${v.id} ${mutant ? ['mutant', mutant].filter((m) => m !== true).join(' ') : 'guard'}`,

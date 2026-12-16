@@ -664,7 +664,7 @@
         },
         "documentLocked": {
           "type": "boolean",
-          "description": "Guard-owned current content lock on this top-level document, independent of URL classification. Supply at dispatch and delivery, and retain in context.observed for queued events; do not trust client input. Subscriptions remain open under the sealed allowlist. A true protected URL is still refused."
+          "description": "Guard-owned current content lock on this top-level document, independent of URL classification. Supply at dispatch and delivery, and retain in context.observed for queued events; do not trust client input. Subscriptions remain open under the sealed allowlist. A true protected URL is still refused. Page tree replies with the dispatch observation project a verified ordinary locked root as if unlocked; see catalog documentLock."
         },
         "sessionId": { "type": "string", "minLength": 1 },
         "revision": { "type": "string", "minLength": 1 },

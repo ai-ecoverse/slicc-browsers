@@ -931,6 +931,70 @@ fn classes_and_custom_catalog_are_not_a_second_policy() {
 }
 
 #[test]
+fn a_locked_ordinary_root_projects_its_trees_like_the_unlocked_root() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let mut rows = 0;
+    for row in v["rows"].as_array().into_iter().flatten() {
+        let id = row["id"].as_str().unwrap();
+        if !id.starts_with("document-lock.tree.ordinary.") {
+            continue;
+        }
+        let mut facts = row.clone();
+        facts["page"] = v["pages"][row["page"].as_str().unwrap()].clone();
+        facts["addressed"] = v["proofs"][row["addressed"].as_str().unwrap()].clone();
+        assert_eq!(facts["addressed"]["documentLocked"], true, "{id}");
+        assert!(facts["observed"].is_object(), "{id}");
+        facts["addressed"]["documentLocked"] = json!(false);
+        assert_eq!(
+            json!(e
+                .project_reply(serde_json::from_value(facts).unwrap())
+                .unwrap()),
+            row["expect"],
+            "{id}"
+        );
+        rows += 1;
+    }
+    assert_eq!(rows, 8);
+}
+
+#[test]
+fn a_locked_extension_root_keeps_its_seal_when_the_catalog_does_not_protect_it() {
+    let mut catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+    catalog["protectedOrigins"]["protectedSchemes"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|s| s != "chrome-extension");
+    let e = Engine::from_catalog(&catalog.to_string()).unwrap();
+    let origin = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+    let url = format!("{origin}/page.html");
+    assert!(!e.url(&url));
+    assert!(e.extension_frame(&url));
+    let reply = |locked: bool| {
+        let facts = json!({
+            "method": "Page.getFrameTree",
+            "params": {},
+            "page": {"frames": [{"id": "top", "loaderId": "L1", "url": url}], "revision": "r1"},
+            "observed": {"revision": "r1", "mixed": false},
+            "addressed": {"documentLocked": locked},
+            "result": {"frameTree": {"frame": {"id": "top", "loaderId": "L1", "url": url, "securityOrigin": origin}}}
+        });
+        json!(e
+            .project_reply(serde_json::from_value(facts).unwrap())
+            .unwrap())
+    };
+    assert_eq!(
+        reply(false),
+        json!({"action": "refuse", "reason": "reply.unprojectable"})
+    );
+    assert_eq!(
+        reply(true),
+        json!({"result": {"frameTree": {"frame": {"id": "top", "loaderId": "L1", "url": origin, "securityOrigin": ""}}}}),
+        "locked extension root"
+    );
+}
+
+#[test]
 fn blob_resources_check_the_tuple_origin_without_catalog_unwrapping() {
     let mut catalog: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
     catalog["protectedOrigins"]["innerSchemes"]

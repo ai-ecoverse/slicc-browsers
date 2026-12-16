@@ -1,4 +1,4 @@
-use super::page::{MeasuredPage, PageFacts, PageFrame, Partition, ReadPageFacts};
+use super::page::{MeasuredPage, PageFacts, PageFrame, Partition, Placed, ReadPageFacts};
 use super::Engine;
 use super::OriginRead;
 use serde::{Deserialize, Serialize};
@@ -144,9 +144,21 @@ struct Tree<'a, 'b> {
     resources: bool,
     documents: BTreeMap<(&'b str, &'b str), bool>,
     seen: BTreeSet<String>,
+    observed: bool,
 }
 
 impl Tree<'_, '_> {
+    fn sealed(&self, placed: &Placed<'_>) -> bool {
+        placed.class.sealed && !(self.observed && placed.locked_ordinary)
+    }
+
+    fn root_sealed(&self) -> bool {
+        self.page
+            .root
+            .and_then(|id| self.page.frames.get(id))
+            .is_some_and(|root| self.sealed(root))
+    }
+
     fn project(&mut self, node: &Value, parent: Option<&str>, depth: usize) -> Option<Vec<Value>> {
         if depth > 100
             || node
@@ -181,7 +193,7 @@ impl Tree<'_, '_> {
             }
             return Some(children);
         }
-        let mut out = if placed.class.sealed
+        let mut out = if self.sealed(placed)
             && parent.is_none()
             && !f.url.is_empty()
             && f.url == self.engine.rules().error_page.url
@@ -201,7 +213,7 @@ impl Tree<'_, '_> {
                 "securityOrigin": super::sealed::ERROR_ORIGIN,
                 "unreachableUrl": self.engine.failed_origin(failed)?
             }})
-        } else if placed.class.sealed {
+        } else if self.sealed(placed) {
             let url = if parent.is_none() {
                 placed.origin()
             } else if f.url == self.engine.rules().error_page.url {
@@ -237,10 +249,10 @@ impl Tree<'_, '_> {
                 return None;
             }
             let mut frame = frame.clone();
-            if self.page.root_sealed()
+            if self.root_sealed()
                 && parent
                     .and_then(|p| self.page.frames.get(p))
-                    .is_some_and(|p| p.class.sealed || p.class.protected || p.foreign_extension)
+                    .is_some_and(|p| self.sealed(p) || p.class.protected || p.foreign_extension)
             {
                 frame.as_object_mut()?.remove("name");
             }
@@ -248,7 +260,7 @@ impl Tree<'_, '_> {
             json!({"frame": frame})
         };
         if self.resources {
-            out["resources"] = if placed.class.protected || placed.class.sealed {
+            out["resources"] = if placed.class.protected || self.sealed(placed) {
                 json!([])
             } else {
                 let mut kept = Vec::new();
@@ -763,6 +775,7 @@ impl Engine {
                     resources,
                     documents,
                     seen: BTreeSet::new(),
+                    observed: facts.observed.is_some(),
                 };
                 facts
                     .result

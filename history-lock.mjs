@@ -197,22 +197,69 @@ function eventReceipt(cause, e, when, index) {
     loaderId: p.frame?.loaderId ?? p.loaderId ?? p.context?.auxData?.loaderId ?? null,
   };
 }
-function backDisclosures(list, before, restored, session, targetId, origin) {
+function backDisclosures(list, before, sent, restored, session, targetId, origin) {
   const first = new Map();
   for (let i = before; i < list.length; i++) {
     const e = list[i],
-      after = i >= restored,
+      after = sent.get(i) ?? i >= restored,
       cause = disclosure(e, session, targetId, origin, after);
     if (!cause) continue;
     const when = after ? 'after' : 'before',
       key = when + ':' + cause;
     if (first.has(key)) continue;
     const receipt = eventReceipt(cause, e, when, i);
+    receipt.order = sent.has(i) ? 'observer' : 'client';
     if (cause === 'target-info')
       receipt.nonNeutralFields = nonNeutralFields(e.params.targetInfo, origin);
     first.set(key, receipt);
   }
   return [...first.values()];
+}
+const sorted = (v) =>
+  Array.isArray(v)
+    ? v.map(sorted)
+    : v && typeof v === 'object'
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, sorted(v[k])])
+        )
+      : v;
+const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+function copyKey(e, watched) {
+  const domain = e.method.split('.')[0],
+    p = e.params,
+    ids = [p?.frameId ?? p?.frame?.id, p?.loaderId ?? p?.frame?.loaderId, p?.requestId];
+  if (['Page', 'Network'].includes(domain) && watched.has(domain) && ids.some((id) => id != null))
+    return JSON.stringify([e.method, ...ids.map((id) => id ?? null)]);
+}
+function sendOrder(list, from, session, { reader, observer, raw, initial, watched }) {
+  const copies = new Map(),
+    sent = new Map();
+  let commit;
+  reader.events.forEach((e, i) => {
+    if (e.sessionId !== observer) return;
+    if (
+      commit === undefined &&
+      i >= raw &&
+      e.method === 'Page.frameNavigated' &&
+      e.params?.frame?.url === initial
+    )
+      commit = i;
+    const key = copyKey(e, watched);
+    if (!key) return;
+    if (!copies.has(key)) copies.set(key, []);
+    copies.get(key).push(i);
+  });
+  if (commit === undefined || !watched.has('Page')) return sent;
+  for (let i = list.length - 1; i >= from; i--) {
+    const key = list[i].sessionId === session && copyKey(list[i], watched),
+      copy = key ? copies.get(key)?.pop() : undefined;
+    if (copy === undefined) continue;
+    const after = copy >= commit;
+    if (after || same(list[i].params, reader.events[copy].params)) sent.set(i, after);
+  }
+  return sent;
 }
 const replyKind = (out) =>
   protectedRefusal(out)
@@ -236,7 +283,8 @@ async function transition(test) {
   const diagnostics = {
     targetId: test.targetId,
     sessionId: session,
-    boundary: 'runner-relative to observer-confirmed Back commit',
+    boundary:
+      'observer send order for paired Page and Network events, else runner-relative to observer-confirmed Back commit',
     locks: {
       seed: {
         state: test.locked ? 'held' : 'not-held',
@@ -328,7 +376,11 @@ async function restoredDocument(test) {
   const history = await reader.send('Page.getNavigationHistory', {}, observer);
   const entry = history.entries[history.currentIndex - 1];
   if (entry?.url !== initial) return missing('protected Back entry absent');
-  if (!unsupported.has('Network')) await reader.send('Network.enable', {}, observer);
+  const watched = new Set(test.watchedPage ? ['Page'] : []);
+  if (!unsupported.has('Network')) {
+    await reader.send('Network.enable', {}, observer);
+    watched.add('Network');
+  }
   if (!(await settledSeed(test))) return missing('ordinary window did not settle before Back');
   const { diagnostics } = test;
   diagnostics.locks.beforeBack = { ...diagnostics.locks.seed, source: 'last observed at seed' };
@@ -376,7 +428,16 @@ async function restoredDocument(test) {
     state: replyKind(check),
     source: 'Runtime.evaluate location.href',
   };
-  const failures = backDisclosures(client.events, before, restored, session, targetId, origin);
+  const sent = sendOrder(client.events, before, session, { ...test, raw, watched });
+  const failures = backDisclosures(
+    client.events,
+    before,
+    sent,
+    restored,
+    session,
+    targetId,
+    origin
+  );
   failures.push(
     ...backReplyFailures(check, attached, meta, session, restoredRoot, initial, origin)
   );
@@ -426,6 +487,7 @@ export async function historyLock(args) {
       until,
       loaded,
       initial,
+      watchedPage: enable.ok,
     });
   } finally {
     await outcome(reader.send('Target.closeTarget', { targetId }));

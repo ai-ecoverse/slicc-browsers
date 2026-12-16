@@ -16,16 +16,18 @@ const released = [
   'document-lock.tree.redacted.protected-resource',
 ];
 const extensionTest = 'a_locked_extension_root_keeps_its_seal_when_the_catalog_does_not_protect_it';
+const holdTest = 'a_locked_tree_keeps_its_seal_while_any_sign_in_hold_fact_is_not_false';
+const custom = { [extensionTest]: 'locked extension root', [holdTest]: 'held tab' };
 const mutants = [
   [
     'src/engine/reply.rs',
-    'placed.class.sealed && !(self.observed && placed.locked_ordinary)',
+    'placed.class.sealed && !(self.release && placed.locked_ordinary)',
     'placed.class.sealed',
     released,
   ],
   [
     'src/engine/reply.rs',
-    '!(self.observed && placed.locked_ordinary)',
+    '!(self.release && placed.locked_ordinary)',
     '!placed.locked_ordinary',
     ['document-lock.tree.sealed.unobserved', 'document-lock.only-root-sealed'],
   ],
@@ -73,6 +75,22 @@ const mutants = [
     ['document-lock.tree.sealed.unknown-origin'],
   ],
   ['src/engine/page.rs', '&& !extension\n', '', [extensionTest]],
+  [
+    'src/engine/reply.rs',
+    '.get("signInHold")',
+    '.get("signInHeld")',
+    [
+      'document-lock.tree.sealed.sign-in-hold.frame',
+      'document-lock.tree.sealed.sign-in-hold.resource',
+    ],
+  ],
+  [
+    'src/engine/reply.rs',
+    '.is_none_or(|v| *v == false)',
+    '.is_none()',
+    ['document-lock.tree.ordinary.unheld'],
+  ],
+  ['src/engine/reply.rs', '*v == false', '*v != true', [holdTest]],
 ];
 
 test('the native locked tree rows reject each mutant of the locked root release', (t) => {
@@ -107,7 +125,7 @@ test('the native locked tree rows reject each mutant of the locked root release'
     assert.equal(source.split(from).length, 2, from);
     writeFileSync(path, source.replace(from, to));
     for (const id of rows) {
-      const custom = id === extensionTest;
+      const named = custom[id];
       const run = spawnSync(
         'cargo',
         [
@@ -116,7 +134,7 @@ test('the native locked tree rows reject each mutant of the locked root release'
           '--all-features',
           '--test',
           'engine',
-          custom ? extensionTest : 'mixed_page_vectors_run_through_native_decisions',
+          named ? id : 'mixed_page_vectors_run_through_native_decisions',
           '--',
           '--exact',
         ],
@@ -129,10 +147,7 @@ test('the native locked tree rows reject each mutant of the locked root release'
       const output = run.stdout + run.stderr;
       assert.equal(run.status, 101, id + '\n' + output);
       assert.ok(
-        output.includes(
-          'assertion `left == right` failed: ' +
-            (custom ? 'locked extension root' : JSON.stringify(id))
-        ),
+        output.includes('assertion `left == right` failed: ' + (named ?? JSON.stringify(id))),
         id + '\n' + output
       );
     }

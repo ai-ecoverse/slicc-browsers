@@ -955,7 +955,44 @@ fn a_locked_ordinary_root_projects_its_trees_like_the_unlocked_root() {
         );
         rows += 1;
     }
-    assert_eq!(rows, 8);
+    assert_eq!(rows, 9);
+}
+
+#[test]
+fn a_locked_tree_keeps_its_seal_while_any_sign_in_hold_fact_is_not_false() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let row = |id: &str| {
+        v["rows"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|r| r["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    let held = row("document-lock.tree.sealed.sign-in-hold.frame");
+    let released = row("document-lock.tree.ordinary.frame");
+    for (hold, want) in [
+        (json!(true), &held["expect"]),
+        (json!(null), &held["expect"]),
+        (json!("held"), &held["expect"]),
+        (json!(1), &held["expect"]),
+        (json!({}), &held["expect"]),
+        (json!(false), &released["expect"]),
+    ] {
+        let mut facts = held.clone();
+        facts["page"] = v["pages"][held["page"].as_str().unwrap()].clone();
+        facts["addressed"] = v["proofs"]["locked-page-root"].clone();
+        facts["addressed"]["signInHold"] = hold.clone();
+        assert_eq!(
+            json!(e
+                .project_reply(serde_json::from_value(facts).unwrap())
+                .unwrap()),
+            *want,
+            "held tab {hold}"
+        );
+    }
 }
 
 #[test]

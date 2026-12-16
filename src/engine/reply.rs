@@ -144,12 +144,12 @@ struct Tree<'a, 'b> {
     resources: bool,
     documents: BTreeMap<(&'b str, &'b str), bool>,
     seen: BTreeSet<String>,
-    observed: bool,
+    release: bool,
 }
 
 impl Tree<'_, '_> {
     fn sealed(&self, placed: &Placed<'_>) -> bool {
-        placed.class.sealed && !(self.observed && placed.locked_ordinary)
+        placed.class.sealed && !(self.release && placed.locked_ordinary)
     }
 
     fn root_sealed(&self) -> bool {
@@ -775,7 +775,11 @@ impl Engine {
                     resources,
                     documents,
                     seen: BTreeSet::new(),
-                    observed: facts.observed.is_some(),
+                    release: facts.observed.is_some()
+                        && facts
+                            .addressed
+                            .get("signInHold")
+                            .is_none_or(|v| *v == false),
                 };
                 facts
                     .result

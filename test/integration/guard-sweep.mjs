@@ -84,7 +84,6 @@ export const drivable = new Set([
   'E7.init-script',
   'E7.client-tools.pause',
   'E7.client-tools.breakpoints',
-  'E7.client-tools.css-redirect',
   'E7.init-world-error',
   'E7.init-world-error.script',
   'E7.emulation',

@@ -21,6 +21,7 @@ import {
 const hosted = whole(
   'validate',
   'guard-mixed-page',
+  'guard-coverage-redirect',
   'guard-binding-capabilities',
   'guard-touched-tab',
   'guard-snapshot-settle',

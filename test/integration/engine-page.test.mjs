@@ -192,3 +192,24 @@ test('invalid frame identity or evidence is an input error, not a clean page or 
   }
   assert.deepEqual(e.page({ frames: [] }), { mixed: false, frames: {} });
 });
+
+test('a style sheet on an extra origin reports only origins in every JS binding', () => {
+  const extraOrigins = ['https://restricted.invalid'];
+  const swap = (v) =>
+    JSON.parse(JSON.stringify(v).replaceAll('vault.sliccy.ai', 'restricted.invalid'));
+  for (const id of [
+    'sheet-origin.final-query',
+    'sheet-origin.map-scheme-relative',
+    'network-origin.extra-info',
+  ]) {
+    const row = vectors.rows.find((r) => r.id === id);
+    const input = swap(facts(row));
+    for (const binding of [
+      engine({ extraOrigins }),
+      jsEngine({ extraOrigins }),
+      protectedOrigins(catalog.protectedOrigins, extraOrigins),
+    ])
+      assert.deepEqual(binding.event(input), swap(row.expect), id);
+    assert.deepEqual(engine().event(input), { action: 'pass' }, id);
+  }
+});

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
-import { fixtureClient } from '../../fixture-client.mjs';
+import { fixtureClient, prepareFixture } from '../../fixture-client.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
 import { run } from '../../guard-runner.mjs';
 
@@ -104,6 +104,26 @@ test('the bundled fixture document loads a source-mapped load listener script on
     assert.equal(script.headers.get('sourcemap'), '/listener.js.map');
     assert.match(script.headers.get('content-type'), /^text\/javascript/);
     assert.match(await script.text(), /^addEventListener\('load', /);
+  } finally {
+    await fixture.close();
+  }
+});
+
+test('a style sheet redirect probe gets redirect registration from the fixture base', async () => {
+  const fixture = await fixtureServer();
+  try {
+    const log = async () => [];
+    const set = (clientTools) => ({ vectors: [{ id: 'E7.sample', trigger: [{ clientTools }] }] });
+    const prepared = prepareFixture(set('css-redirect'), {
+      fixture: { log },
+      fixtureBase: fixture.origin,
+    });
+    assert.equal(typeof prepared.redirectSecret, 'function');
+    await prepared.redirectSecret({ path: registration.path, to: registration.to, body: 'moved' });
+    const response = await fetch(`${fixture.origin}${registration.path}`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), registration.to);
+    assert.equal(prepareFixture(set('css'), { fixture: { log } }).redirectSecret, undefined);
   } finally {
     await fixture.close();
   }

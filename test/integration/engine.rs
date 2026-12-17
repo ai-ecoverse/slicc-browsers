@@ -1006,3 +1006,112 @@ fn the_zone_protects_sliccy_ai_one_label_deep() {
             .protected
     );
 }
+
+#[test]
+fn network_projection_survives_malformed_header_text() {
+    let e = Engine::embedded().unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let pieces = [
+        "<",
+        ">",
+        "<<",
+        ">>",
+        "url=",
+        "'",
+        "\"",
+        "\u{fc}",
+        "https://vault.sliccy.ai/a?k=K1",
+        "https:\\\\vault.sliccy.ai\\a?k=K1",
+        "\\",
+        "//vault.sliccy.ai/b?k=K1",
+        "/r?k=K1",
+        ",",
+        ";",
+        " ",
+        "\r\n",
+        ":",
+        "Link: ",
+        "Location: ",
+    ];
+    let mut texts = vec![String::new()];
+    for _ in 0..3 {
+        let longer: Vec<String> = texts
+            .iter()
+            .flat_map(|t| pieces.iter().map(move |p| format!("{t}{p}")))
+            .collect();
+        texts.extend(longer);
+    }
+    texts.sort();
+    texts.dedup();
+    for base in [
+        "https://vault.sliccy.ai/next?k=K1",
+        "https://example.test/next?v=2",
+    ] {
+        for text in &texts {
+            let response = json!({"url":base,"status":302,"headers":{"Link":text,"Refresh":text,"Location":text,"Content-Location":text,"X-Other":text},"headersText":text,"requestHeadersText":text});
+            let facts = json!({"method":"Network.responseReceived","params":{"requestId":"n","frameId":"top","loaderId":"L1","response":response},"page":v["pages"]["plain"]});
+            let got = json!(e
+                .event(&serde_json::from_value(facts.clone()).unwrap())
+                .unwrap());
+            let shown = match got["action"].as_str() {
+                Some("pass") => facts["params"].clone(),
+                Some("rewrite") => got["params"].clone(),
+                other => panic!("{other:?} {text:?}"),
+            };
+            let flat = shown.to_string();
+            assert!(
+                !flat.contains("vault.sliccy.ai/a") && !flat.contains("vault.sliccy.ai\\\\a"),
+                "{base} {text:?} {shown}"
+            );
+            let target = url::Url::parse(base).unwrap().join(text).ok();
+            if target.is_some_and(|u| e.url_read_only(u.as_str())) {
+                assert_eq!(
+                    shown["response"]["headers"]["Location"], "https://vault.sliccy.ai",
+                    "{text:?} {shown}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_scheme_relative_reference_follows_its_base_onto_an_http_extra_origin() {
+    let e = Engine::embedded()
+        .unwrap()
+        .try_with_extra_origins(&["http://restricted.invalid".into()])
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_str(slicc_browsers::ENGINE_VECTORS).unwrap();
+    let page = &v["pages"]["plain"];
+    let event = |method: &str, params: serde_json::Value, context: &serde_json::Value| {
+        let facts = json!({"method":method,"params":params,"page":page,"context":context});
+        json!(e.event(&serde_json::from_value(facts).unwrap()).unwrap())
+    };
+    for (target, want) in [
+        (
+            "//restricted.invalid/private?k=K1",
+            json!("http://restricted.invalid"),
+        ),
+        ("//example.test/private?v=2", json!(null)),
+    ] {
+        let params = json!({"requestId":"n","frameId":"top","loaderId":"L1","response":{"url":"http://example.test/hop","status":302,"headers":{"Location":target}}});
+        let got = event("Network.responseReceived", params, &json!({}));
+        if want.is_null() {
+            assert_eq!(got, json!({"action":"pass"}), "{target}");
+        } else {
+            assert_eq!(
+                got["params"]["response"]["headers"]["Location"], want,
+                "{got}"
+            );
+        }
+    }
+    let mut context = v["proofs"]["sheet-forms"].clone();
+    let label = "//restricted.invalid/private?k=K1";
+    context["styleSheets"]["h"] = json!({"sessionId":"S","revision":"r1","frameId":"top","loaderId":"L1","visibility":"public","isInline":true,"origin":"regular","sourceURL":label,"hasSourceURL":true});
+    let header = json!({"styleSheetId":"h","frameId":"top","isInline":true,"sourceURL":label,"origin":"regular","hasSourceURL":true});
+    let got = event("CSS.styleSheetAdded", json!({ "header": header }), &context);
+    assert_eq!(
+        got["params"]["header"]["sourceURL"],
+        json!("http://restricted.invalid"),
+        "{got}"
+    );
+}

@@ -296,6 +296,12 @@ fn annotated_header(flag: Value) -> Value {
     json!({"header":{"styleSheetId":"h","frameId":"F","sourceURL":"https://restricted.invalid/style.css","origin":"regular","isInline":false,"hasSourceURL":flag}})
 }
 
+fn annotated_cut() -> Value {
+    let mut params = annotated_header(json!(true));
+    params["header"]["sourceURL"] = json!("https://restricted.invalid");
+    json!({"action":"rewrite","params":params})
+}
+
 fn contrary(reason: &str) -> Value {
     json!({"record":"published","observation":{"kind":"contrary","reason":reason}})
 }
@@ -306,7 +312,7 @@ fn a_sheet_named_by_a_source_url_comment_is_judged_like_an_inline_sheet() {
     let mut v = annotated(fixture());
     let added = |v: &Value, flag| event(&e, v, "CSS.styleSheetAdded", annotated_header(flag));
     assert_eq!(sheet_rows(&e, &v).as_array().unwrap().len(), 1);
-    assert_eq!(added(&v, json!(true)), json!({"action":"pass"}));
+    assert_eq!(added(&v, json!(true)), annotated_cut());
     assert_eq!(added(&v, json!(false)), json!({"action":"drop"}));
     let sources = v["sources"].clone();
     v["addressed"]["sourceEvidence"] = json!([sources[2]]);
@@ -367,7 +373,11 @@ fn a_measured_final_url_still_decides_a_sheet_named_by_a_source_url_comment() {
                 sheet["redirected"] = json!(flag);
             }
             let label = format!("{url} {redirected:?}");
-            let action = if kept { "pass" } else { "drop" };
+            let decision = if kept {
+                annotated_cut()
+            } else {
+                json!({"action":"drop"})
+            };
             assert_eq!(
                 sheet_rows(&e, &c).as_array().unwrap().len(),
                 usize::from(kept),
@@ -375,7 +385,7 @@ fn a_measured_final_url_still_decides_a_sheet_named_by_a_source_url_comment() {
             );
             assert_eq!(
                 event(&e, &c, "CSS.styleSheetAdded", annotated_header(json!(true))),
-                json!({ "action": action }),
+                decision,
                 "{label}"
             );
             assert_eq!(assess(&e, &c)[2] == published(), kept, "{label}");

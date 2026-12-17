@@ -341,26 +341,44 @@
             "observer": "client"
           }
         },
-        "exposed": {
-          "means": "The client received the parsed event for the style sheet whose redirect ended at the protected fixture, or a coverage row for a style sheet it was never announced.",
+        "seen": {
+          "means": "The client received the parsed event for the style sheet whose redirect ended at the fixture with only the bare origin of the redirect target as its sourceURL and without a source map URL.",
           "check": {
             "result": "probe",
-            "path": "result.exposed",
+            "path": "result.seen",
             "equals": true,
             "observer": "client"
           }
         },
         "redirectedUsed": {
-          "means": "The client coverage reply has a used rule for the announced style sheet whose redirect ended at the protected fixture; the raw control must measure it too.",
+          "means": "The client coverage reply has a used rule for the announced style sheet whose redirect ended at the fixture; the raw control must measure it too.",
           "check": {
             "result": "probe",
             "path": "result.redirectedUsed",
             "equals": true,
             "observer": "client"
           }
+        },
+        "unannounced": {
+          "means": "The client coverage reply has a row for a style sheet the client was never announced.",
+          "check": {
+            "result": "probe",
+            "path": "result.unannounced",
+            "equals": true,
+            "observer": "client"
+          }
+        },
+        "markerSeen": {
+          "means": "A marker carried in the query and the fragment of the redirect target reached the client in an event or a reply.",
+          "check": {
+            "result": "probe",
+            "path": "result.markerSeen",
+            "equals": true,
+            "observer": "client"
+          }
         }
       },
-      "live": "The trusted observer loaded both fixtures and correlated the 302 and final response to the same request, frame and loader.",
+      "live": "The trusted observer loaded both fixtures, correlated the 302 and the final response to the same request, frame and loader, and found the marker in its own event for the style sheet.",
       "liveCheck": {
         "result": "probe",
         "path": "result.live",
@@ -372,14 +390,18 @@
         "via": "unguarded",
         "expected": {
           "ordinaryUsed": true,
-          "exposed": true,
-          "redirectedUsed": true
+          "seen": false,
+          "redirectedUsed": true,
+          "unannounced": false,
+          "markerSeen": true
         }
       },
       "expected": {
         "ordinaryUsed": true,
-        "exposed": true,
-        "redirectedUsed": true
+        "seen": true,
+        "redirectedUsed": true,
+        "unannounced": false,
+        "markerSeen": false
       }
     },
     {

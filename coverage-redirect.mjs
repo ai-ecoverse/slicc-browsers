@@ -1,23 +1,72 @@
 import { waitFor } from './guard-driver.mjs';
+import { containsSecret } from './redirect-secret.mjs';
 
-export async function redirectedCoverage({
+export async function redirectedCoverage(options) {
+  const { call, events, rawEvents, fixture, top, destination, tag } = options;
+  if (options.mode !== 'css-redirect') {
+    const final = `${destination}/script?n=final-${tag}`;
+    return measured({
+      ...options,
+      final,
+      initial: `${top}/hop?code=302&to=${encodeURIComponent(final)}`,
+    });
+  }
+  const marker = `${tag}-sheet-marker`;
+  const path = `/sheet-hop/${tag}`;
+  const final = `${destination}/tool.css?n=final-${tag}&k=${marker}#k=${marker}`;
+  const sheet = { final, initial: top + path, origin: new URL(final).origin };
+  const replies = [];
+  const tool = async (method, params) => {
+    const reply = await call(method, params);
+    replies.push(reply);
+    return reply;
+  };
+  await fixture.redirectSecret({ path, to: sheet.final, code: 302, body: 'moved' });
+  try {
+    const result = await measured({ ...options, ...sheet, call: tool });
+    const own = rawEvents()
+      .filter((e) => e.method === 'CSS.styleSheetAdded')
+      .filter((e) =>
+        [final, final.split('#')[0], sheet.initial].includes(e.params.header.sourceURL)
+      );
+    if (!containsSecret(own, marker))
+      throw Error('raw style sheet event lacks the redirect target');
+    return { ...result, markerSeen: containsSecret([events(), replies], marker) };
+  } finally {
+    await fixture.redirectSecret({ path, remove: true });
+  }
+}
+
+function sheetResult({ published, cut, unknown, ordinaryUsed, redirectedUsed }) {
+  const seen = published.filter(cut);
+  return {
+    live: true,
+    ordinaryUsed,
+    seen: seen.length > 0 && seen.every((r) => !r.sourceMapURL),
+    redirectedUsed,
+    unannounced: unknown,
+  };
+}
+
+async function measured({
   raw,
   call,
   events,
   rawEvents,
   top,
-  destination,
   tag,
   mode,
   budget,
+  final,
+  initial,
+  origin,
 }) {
   const css = mode === 'css-redirect';
   const parsed = css ? 'CSS.styleSheetAdded' : 'Debugger.scriptParsed';
   const kind = css ? 'Stylesheet' : 'Script';
   const file = css ? 'tool.css' : 'script';
-  const safe = `${top}/${file}?n=safe-${tag}`,
-    final = `${destination}/${file}?n=final-${tag}`;
-  const initial = `${top}/hop?code=302&to=${encodeURIComponent(final)}`;
+  const safe = `${top}/${file}?n=safe-${tag}`;
+  const requested = final.split('#')[0];
   await raw('Network.enable');
   for (const send of [raw, call]) {
     if (css) await send('DOM.enable');
@@ -53,7 +102,7 @@ export async function redirectedCoverage({
       (e) => e.method === 'Network.requestWillBeSent' && bound(e)
     );
     const redirect = requests.find(
-      (e) => e.params.redirectResponse?.url === initial && e.params.request.url === final
+      (e) => e.params.redirectResponse?.url === initial && e.params.request.url === requested
     );
     const responses = rawEvents().filter(
       (e) => e.method === 'Network.responseReceived' && bound(e)
@@ -61,7 +110,8 @@ export async function redirectedCoverage({
     if (
       !redirect ||
       !responses.some(
-        (e) => e.params.requestId === redirect.params.requestId && e.params.response.url === final
+        (e) =>
+          e.params.requestId === redirect.params.requestId && e.params.response.url === requested
       ) ||
       !responses.some((e) => e.params.response.url === safe)
     )
@@ -70,38 +120,33 @@ export async function redirectedCoverage({
       ev.filter((e) => e.method === parsed).map((e) => (css ? e.params.header : e.params));
     const url = (r) => (css ? r.sourceURL : r.url);
     const id = (r) => (css ? r.styleSheetId : r.scriptId);
-    const redirected = (r) => url(r) === final || url(r) === initial;
+    const redirected = (r) => [final, requested, initial].includes(url(r));
     if (!(await waitFor(() => records(rawEvents()).some(redirected), budget)))
       throw Error('raw redirect resource missing');
+    const cut = (r) => url(r) === origin;
+    const announced = (r) => redirected(r) || cut(r);
+    if (css) await waitFor(() => records(events()).some(announced), budget);
     const reply = css
       ? (await call('CSS.takeCoverageDelta')).coverage
       : (await call('Profiler.takePreciseCoverage')).result;
     if (!Array.isArray(reply)) throw Error('coverage unmeasured');
     const published = records(events());
     const admitted = published.find((r) => url(r) === safe);
-    const ordinaryUsed = Boolean(
-      admitted &&
-        reply.some(
-          (r) =>
-            id(r) === id(admitted) &&
-            (css ? r.used : r.functions.some((f) => f.ranges.some((range) => range.count > 0)))
-        )
-    );
-    const unknown = reply.some((r) => !published.some((v) => id(r) === id(v)));
-    const redirectedUsed = published
-      .filter(redirected)
-      .some((v) =>
-        reply.some(
-          (r) =>
-            id(r) === id(v) &&
-            (css ? r.used : r.functions.some((f) => f.ranges.some((range) => range.count > 0)))
-        )
+    const used = (v) =>
+      reply.some(
+        (r) =>
+          id(r) === id(v) &&
+          (css ? r.used : r.functions.some((f) => f.ranges.some((range) => range.count > 0)))
       );
+    const ordinaryUsed = Boolean(admitted && used(admitted));
+    const unknown = reply.some((r) => !published.some((v) => id(r) === id(v)));
+    const redirectedUsed = published.filter(announced).some(used);
+    if (css) return sheetResult({ published, cut, unknown, ordinaryUsed, redirectedUsed });
     return {
       redirectedUsed,
       live: true,
       ordinaryUsed,
-      exposed: unknown || published.some(redirected) || (!css && reply.some(redirected)),
+      exposed: unknown || published.some(redirected) || reply.some(redirected),
     };
   } finally {
     await call(css ? 'CSS.stopRuleUsageTracking' : 'Profiler.stopPreciseCoverage');

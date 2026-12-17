@@ -245,7 +245,7 @@ test('the pipeline runs on its own runners with the repo lint, keeps every job b
   ])
     assert.equal(input(name), undefined, name);
   assert.doesNotMatch(pipeline, /runs-on/);
-  assert.equal(input('shards'), '4');
+  assert.equal(input('shards'), '5');
   assert.equal(input('timeout-minutes'), '45');
   assert.equal(pkg.engines.node, '>=24');
   assert.deepEqual(ci.split('\n  released:\n')[1].match(/node-version: .*/g), [

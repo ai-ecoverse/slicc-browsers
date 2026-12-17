@@ -15,8 +15,8 @@ const references = 'src/engine/references.rs';
 const mutants = [
   [
     references,
-    'let own = (a.host_str() == b.host_str()).then_some(a);',
-    'let own = None::<Url>;',
+    'None if a.host_str() == b.host_str() => {',
+    'None if false => {',
     [
       'sheet-form.annotated.scheme-relative',
       'sheet-form.inline.backslash-relative',
@@ -28,14 +28,14 @@ const mutants = [
   ],
   [
     references,
-    'let own = (a.host_str() == b.host_str()).then_some(a);',
-    'let own = Some(a);',
-    ['sheet-origin.annotated-relative-label', 'network-origin.relative-location'],
+    'None if a.host_str() == b.host_str() => {',
+    'None if true => {',
+    ['sheet-origin.annotated-relative-label'],
   ],
   [
     references,
-    'let url = Url::parse(value)\n            .ok()',
-    'let url = None::<Url>',
+    'let candidates: Vec<Url> = match Url::parse(value) {',
+    'let candidates: Vec<Url> = match Url::parse("") {',
     [
       'sheet-form.annotated.no-slashes',
       'sheet-form.other-field.no-slashes',
@@ -45,21 +45,33 @@ const mutants = [
   ],
   [
     references,
-    '.or_else(|| base.and_then(|base| base.join(value).ok()));',
-    ';',
-    ['network-origin.relative-location', 'network-origin.nested-link'],
+    'Err(_) => match base.and_then(|base| base.join(value).ok()) {',
+    'Err(_) => match None::<Url> {',
+    ['network-origin.relative-location', 'network-origin.nested-link', 'network-origin.http-base'],
+  ],
+  [
+    references,
+    'let hit = candidates.iter().find(|u| self.url_read_only(u.as_str()));',
+    'let hit = candidates.iter().find(|u| self.url(u.as_str()));',
+    ['network-origin.opaque-blob'],
+  ],
+  [
+    references,
+    'protected: hit.is_some(),',
+    'protected: true,',
+    ['sheet-origin.ordinary', 'network-origin.ordinary'],
+  ],
+  [
+    references,
+    '"https://a.ordinary.invalid/",\n    "https://b.ordinary.invalid/",',
+    '"https://a.ordinary.invalid/",\n    "https://a.ordinary.invalid/",',
+    ['sheet-origin.annotated-relative-label'],
   ],
   [
     references,
     'protected: self.url_read_only(value),',
     'protected: false,',
     ['sheet-origin.map-unresolvable'],
-  ],
-  [
-    references,
-    'protected: self.url_read_only(url.as_str()),',
-    'protected: self.url(url.as_str()),',
-    ['network-origin.opaque-blob'],
   ],
   [
     references,
@@ -70,12 +82,6 @@ const mutants = [
       'sheet-form.location.backslash',
       'protected-sheet.own-vault',
     ],
-  ],
-  [
-    references,
-    '"https://a.ordinary.invalid/", "https://b.ordinary.invalid/"',
-    '"https://a.ordinary.invalid/", "https://a.ordinary.invalid/"',
-    ['sheet-origin.annotated-relative-label', 'network-origin.relative-location'],
   ],
   [
     sheets,

@@ -41053,6 +41053,49 @@
       }
     },
     {
+      "id": "network-origin.http-base",
+      "op": "event",
+      "page": "plain",
+      "method": "Network.responseReceived",
+      "params": {
+        "requestId": "n17",
+        "loaderId": "L1",
+        "frameId": "top",
+        "type": "Stylesheet",
+        "response": {
+          "url": "http://example.test/hop",
+          "status": 302,
+          "headers": {
+            "Location": "//vault.sliccy.ai/x?k=K1#F1",
+            "Link": "<//vault.sliccy.ai/y?k=K1>; rel=preload",
+            "Refresh": "0;url=\\\\vault.sliccy.ai\\z?k=K1",
+            "Content-Location": "/plain?v=2"
+          },
+          "headersText": "HTTP/1.1 302 Found\r\nLocation: //vault.sliccy.ai/x?k=K1#F1\r\n\r\n"
+        }
+      },
+      "expect": {
+        "action": "rewrite",
+        "params": {
+          "requestId": "n17",
+          "loaderId": "L1",
+          "frameId": "top",
+          "type": "Stylesheet",
+          "response": {
+            "url": "http://example.test/hop",
+            "status": 302,
+            "headers": {
+              "Location": "http://vault.sliccy.ai",
+              "Link": "<http://vault.sliccy.ai>; rel=preload",
+              "Refresh": "0;url=http://vault.sliccy.ai",
+              "Content-Location": "/plain?v=2"
+            },
+            "headersText": "HTTP/1.1 302 Found\r\nLocation: http://vault.sliccy.ai\r\n\r\n"
+          }
+        }
+      }
+    },
+    {
       "id": "opaque-child.protected-sheet.box-vault",
       "op": "event",
       "page": "opaque-children",

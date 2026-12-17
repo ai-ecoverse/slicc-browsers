@@ -1,7 +1,11 @@
 use super::Engine;
 use url::Url;
 
-const NEUTRAL: [&str; 2] = ["https://a.ordinary.invalid/", "https://b.ordinary.invalid/"];
+const NEUTRAL: [&str; 3] = [
+    "https://a.ordinary.invalid/",
+    "https://b.ordinary.invalid/",
+    "http://a.ordinary.invalid/",
+];
 
 pub(super) struct Reference {
     pub protected: bool,
@@ -11,7 +15,7 @@ pub(super) struct Reference {
 
 impl Engine {
     pub(super) fn reference(&self, value: &str, base: Option<&Url>) -> Reference {
-        let [a, b] = NEUTRAL.map(|n| Url::parse(n).ok().and_then(|n| n.join(value).ok()));
+        let [a, b, plain] = NEUTRAL.map(|n| Url::parse(n).ok().and_then(|n| n.join(value).ok()));
         let (Some(a), Some(b)) = (a, b) else {
             return Reference {
                 protected: self.url_read_only(value),
@@ -19,12 +23,18 @@ impl Engine {
                 url: None,
             };
         };
-        let own = (a.host_str() == b.host_str()).then_some(a);
-        let url = Url::parse(value)
-            .ok()
-            .or(own)
-            .or_else(|| base.and_then(|base| base.join(value).ok()));
-        let Some(url) = url else {
+        let candidates: Vec<Url> = match Url::parse(value) {
+            Ok(url) => vec![url],
+            Err(_) => match base.and_then(|base| base.join(value).ok()) {
+                Some(url) => vec![url],
+                None if a.host_str() == b.host_str() => {
+                    [Some(a), plain].into_iter().flatten().collect()
+                }
+                None => Vec::new(),
+            },
+        };
+        let hit = candidates.iter().find(|u| self.url_read_only(u.as_str()));
+        let Some(url) = hit.or(candidates.first()).cloned() else {
             return Reference {
                 protected: false,
                 origin: String::new(),
@@ -32,7 +42,7 @@ impl Engine {
             };
         };
         Reference {
-            protected: self.url_read_only(url.as_str()),
+            protected: hit.is_some(),
             origin: self.url_class(url.as_str()).origin.unwrap_or_default(),
             url: Some(url),
         }

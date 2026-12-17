@@ -233,6 +233,7 @@ pub(super) struct Placed<'a> {
     pub failed_read: bool,
     pub unplaced_positive: bool,
     pub initial_document: bool,
+    pub locked_ordinary: bool,
 }
 
 impl Placed<'_> {
@@ -409,12 +410,21 @@ impl Engine {
         locked: bool,
     ) -> Placed<'a> {
         let mut class = self.document_class(f, origin_read);
-        class.sealed |= locked && f.parent_id.is_none() && f.kind.as_deref() != Some("iframe");
-        let foreign_extension = !class.sealed
-            && class
-                .origin
-                .as_deref()
-                .is_some_and(|o| self.extension_frame(o));
+        let root = f.parent_id.is_none() && f.kind.as_deref() != Some("iframe");
+        let extension = class
+            .origin
+            .as_deref()
+            .is_some_and(|o| self.extension_frame(o));
+        let locked_ordinary = locked
+            && root
+            && !class.protected
+            && !class.sealed
+            && !extension
+            && origin_read != OriginRead::Failed
+            && f.url != self.rules().error_page.url
+            && (class.origin.is_some() || !self.inheriting(&f.url));
+        class.sealed |= locked && root;
+        let foreign_extension = !class.sealed && extension;
         Placed {
             facts: f,
             document_box,
@@ -423,6 +433,7 @@ impl Engine {
             failed_read: origin_read == OriginRead::Failed,
             unplaced_positive: false,
             initial_document,
+            locked_ordinary,
         }
     }
 

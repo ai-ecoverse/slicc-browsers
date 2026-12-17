@@ -1898,7 +1898,7 @@ class Execution {
       if (found === undefined)
         throw Object.assign(
           new Error(`unresolved reference ${value.$result ?? value.$event} ${value.path}`),
-          { prerequisite: protectedRefusal(source) ? value.$result : undefined }
+          { prerequisite: source?.unsent ?? (protectedRefusal(source) ? value.$result : undefined) }
         );
       return found;
     }

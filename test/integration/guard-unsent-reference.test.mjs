@@ -330,6 +330,42 @@ const cases = [
     fake: { code: 0 },
     check: (out) => assertUnsent(out),
   },
+  {
+    name: 'a refusable step that references an unsent one is not sent either and names the refusal',
+    vector: seven({
+      ...script,
+      trigger: [
+        ...script.trigger,
+        {
+          cdp: 'Runtime.evaluate',
+          params: {
+            expression: 'document.title',
+            contextId: { $result: 'foreign', path: 'result.executionContextId' },
+          },
+          as: 'read',
+          refusable: true,
+          refusal: { match: 'refused' },
+        },
+      ],
+    }),
+    check: ({ rows, sent }) => {
+      const [row] = rows;
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        ['pass', 'incomplete', 'pass'],
+        shown(row)
+      );
+      assert.deepEqual(row.errors, [], shown(row));
+      assert.deepEqual(
+        row.incomplete,
+        [notSent, 'guarded read: not sent, tree was refused'],
+        shown(row)
+      );
+      assert.equal(row.observations.guarded.read, 'incomplete', shown(row));
+      assert.equal(row.observations.guarded.noContext, 'incomplete', shown(row));
+      assert.equal(sent.includes('Page.createIsolatedWorld'), false);
+    },
+  },
 ];
 
 const dirs = [];
@@ -420,6 +456,16 @@ const mutants = [
     to: '`${step.refusal.name}: not sent`',
     against: 0,
     shows: ({ rows }) => assert.deepEqual(rows[0].incomplete, ['guarded foreign: not sent']),
+  },
+  {
+    name: 'reports a step after an unsent one as an unresolved reference',
+    from: 'source?.unsent ?? ',
+    to: '',
+    against: 12,
+    shows: ({ rows }) =>
+      assert.deepEqual(rows[0].errors, [
+        'read failed without a refusal: unresolved reference foreign result.executionContextId',
+      ]),
   },
 ];
 

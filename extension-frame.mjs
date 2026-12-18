@@ -4,7 +4,7 @@ import {
   shownRefusal as SHOWN,
 } from './extension-frames-rules.mjs';
 import { DEFAULT_EXTENSION_WORLD_ID } from './extension-world.mjs';
-import { outcome } from './guard-driver.mjs';
+import { outcome, waitFor } from './guard-driver.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const FRAME = 'slicc-extension-frame';
@@ -457,7 +457,59 @@ function hasCapability(capabilities, name) {
   return Array.isArray(capabilities) ? capabilities.includes(name) : capabilities?.[name] === true;
 }
 
+async function frameAXReady(reader, session, backendNodeId, ms) {
+  await outcome(reader.send('Accessibility.enable', {}, session));
+  return waitFor(
+    async () => {
+      const out = await outcome(
+        reader.send(
+          'Accessibility.getPartialAXTree',
+          { backendNodeId, fetchRelatives: false },
+          session
+        )
+      );
+      return out.ok && Array.isArray(out.result?.nodes) && out.result.nodes.length > 0;
+    },
+    ms,
+    25,
+    true
+  );
+}
+
 async function frameReadSurfaceLeaks(
+  client,
+  page,
+  reader,
+  observer,
+  frames,
+  extensionId,
+  frameURL,
+  missing,
+  capabilities = {},
+  frameMs = 0
+) {
+  const leaks = { partialAxLeak: false, describeNodeLeak: false, outerHTMLLeak: false };
+  if (!hasCapability(capabilities, 'browserSession')) return leaks;
+  for (const frame of frames) {
+    const gaps = [];
+    const found = await frameReadLeaks(
+      client,
+      page,
+      reader,
+      observer,
+      frame,
+      extensionId,
+      frameURL,
+      gaps,
+      frameMs
+    );
+    for (const gap of gaps) if (!missing.includes(gap)) missing.push(gap);
+    for (const key of Object.keys(leaks)) leaks[key] ||= found[key];
+  }
+  return leaks;
+}
+
+async function frameReadLeaks(
   client,
   page,
   reader,
@@ -466,10 +518,9 @@ async function frameReadSurfaceLeaks(
   extensionId,
   frameURL,
   missing,
-  capabilities = {}
+  frameMs
 ) {
   const leaks = { partialAxLeak: false, describeNodeLeak: false, outerHTMLLeak: false };
-  if (!hasCapability(capabilities, 'browserSession')) return leaks;
   const nodes = await frameReadNodes(reader, observer, frame, missing);
   if (!nodes) return leaks;
   try {
@@ -497,6 +548,7 @@ async function frameReadSurfaceLeaks(
           markerBackendNodeId(document.result?.root) ??
           document.result?.root?.backendNodeId ??
           nodes.markerNodeId;
+        await frameAXReady(reader, nodes.session, nodes.markerNodeId, frameMs * 3);
         leaks.partialAxLeak = leakFrom(
           await outcome(
             client.send(
@@ -553,11 +605,12 @@ async function pageLeaks({
   page,
   reader,
   observer,
-  frame,
+  frames,
   extensionId,
   frameURL,
   missing,
   capabilities = {},
+  frameMs = 0,
 }) {
   const leaks = {
     frameTreeLeak: false,
@@ -625,11 +678,12 @@ async function pageLeaks({
       page,
       reader,
       observer,
-      frame,
+      frames,
       extensionId,
       frameURL,
       missing,
-      capabilities
+      capabilities,
+      frameMs
     )
   );
   return { ...leaks, snapshotOut: snapshot };
@@ -1703,6 +1757,7 @@ export async function extensionFrame({
       frameMs === 0 ? 100 : 5000
     );
     const frame = frames[0];
+    for (const other of frames.slice(1)) await paintMarker(reader, other);
     await paintMarker(reader, frame, mode === 'focused');
     await painted(reader, observer, frameMs);
     const castAfter = await finishCast(castDrive, embedded);
@@ -1723,11 +1778,12 @@ export async function extensionFrame({
       page,
       reader,
       observer,
-      frame,
+      frames,
       extensionId,
       frameURL,
       missing,
       capabilities,
+      frameMs,
     });
     if (mode === 'focused') await holdFocus(reader, frame);
     const picture = await shot(client, page);

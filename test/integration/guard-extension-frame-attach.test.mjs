@@ -304,3 +304,141 @@ test('mutant: a wait that ignores the attach event runs out the budget', async (
   );
   await assert.rejects(() => controlWaitsForTheEvent(mod), assert.AssertionError);
 });
+
+const MARKER = 'slicc-private-extension-frame-content';
+const owners = { FRAME: 11, SHADOW: 12 };
+
+function readTransport({ guard, axReadyAfter = 0 }) {
+  let next = 0;
+  const log = [];
+  const sessions = new Map();
+  const guarded = (targetId) => guard === 'all' || (guard === 'first' && targetId === 'FRAME');
+  const frameOf = (backendNodeId) =>
+    Object.keys(owners).find((targetId) => owners[targetId] === backendNodeId);
+  const refuse = () => {
+    throw Object.assign(new Error(REFUSED), { cdp: { code: -32000, message: REFUSED } });
+  };
+  const document = (targetId) => ({
+    root: {
+      backendNodeId: owners[targetId] + 10,
+      children: [{ nodeType: 3, nodeValue: MARKER, backendNodeId: owners[targetId] + 20 }],
+    },
+  });
+  let readerAX = 0;
+  const reader = {
+    events: [],
+    async send(method, params = {}, sessionId) {
+      if (method === 'Target.attachToTarget') {
+        const id = `R${++next}`;
+        sessions.set(id, params.targetId);
+        return { sessionId: id };
+      }
+      const frame = sessions.get(sessionId);
+      if (frame && frame !== pageId) {
+        if (method === 'Page.getFrameTree')
+          return { frameTree: { frame: { id: `F-${frame}`, url: frameURL } } };
+        if (method === 'DOM.getDocument') return document(frame);
+        if (method === 'Accessibility.getPartialAXTree') {
+          const ready = ++readerAX > axReadyAfter;
+          log.push(`reader ${frame} ${ready ? 'ready' : 'cold'}`);
+          return { nodes: ready ? [{ nodeId: '1' }] : [] };
+        }
+      }
+      if (method === 'DOM.getFrameOwner') return { backendNodeId: owners[params.frameId.slice(2)] };
+      return answer(method, params);
+    },
+  };
+  const client = {
+    events: [],
+    async send(method, params = {}, sessionId) {
+      if (method === 'Target.attachToTarget') {
+        if (params.targetId !== pageId && guarded(params.targetId)) refuse();
+        const id = `C${++next}`;
+        sessions.set(id, params.targetId);
+        return { sessionId: id };
+      }
+      const frame = sessions.get(sessionId);
+      if (frame && frame !== pageId) {
+        if (method === 'DOM.getDocument') return document(frame);
+        if (method === 'Accessibility.getPartialAXTree') {
+          log.push(`client ${frame} read`);
+          return { nodes: [{ nodeId: '1', name: { value: MARKER } }] };
+        }
+      }
+      if (method === 'DOM.describeNode' || method === 'DOM.getOuterHTML') {
+        const owner = frameOf(params.backendNodeId);
+        if (owner && guarded(owner)) refuse();
+        if (owner && method === 'DOM.describeNode')
+          return { node: { backendNodeId: params.backendNodeId, attributes: ['src', frameURL] } };
+        if (owner) return { outerHTML: `<iframe src="${frameURL}"></iframe>` };
+      }
+      return answer(method, params);
+    },
+  };
+  return { client, reader, log };
+}
+
+const readCaps = { ...capabilities, browserSession: true };
+const frameReads = ['partialAxLeak', 'describeNodeLeak', 'outerHTMLLeak'];
+const readGaps = /getPartialAXTree|describeNode|getOuterHTML|frame-read/;
+
+async function readProbe(mod, fake, frameMs = 0) {
+  return mod.extensionFrame({
+    client: fake.client,
+    reader: fake.reader,
+    session: 'PAGE-SESSION',
+    targetId: pageId,
+    mode: 'hidden',
+    origin,
+    extensionId,
+    frameMs,
+    inputMethods: [],
+    side: 'guarded',
+    capabilities: readCaps,
+    attachControls: { autoAttached: false },
+  });
+}
+
+async function onlyFirstGuardedLeaks(mod) {
+  const result = await readProbe(mod, readTransport({ guard: 'first' }));
+  for (const key of frameReads) assert.equal(result[key], true, `${key} ${JSON.stringify(result)}`);
+  assert.doesNotMatch(result.incomplete ?? '', readGaps);
+}
+
+test('frame-read probes refused on every extension frame are no leak', async () => {
+  const result = await readProbe(real, readTransport({ guard: 'all' }));
+  for (const key of frameReads)
+    assert.equal(result[key], false, `${key} ${JSON.stringify(result)}`);
+  assert.doesNotMatch(result.incomplete ?? '', readGaps);
+});
+
+test('a guard that protects only the first extension frame leaks the frame-read surfaces', () =>
+  onlyFirstGuardedLeaks(real));
+
+test('mutant: frame-read probes on the first frame alone miss the second frame', async () => {
+  const mod = await mutant((source) =>
+    swap(
+      source,
+      '  for (const frame of frames) {\n    const gaps = [];',
+      '  for (const frame of frames.slice(0, 1)) {\n    const gaps = [];'
+    )
+  );
+  await assert.rejects(() => onlyFirstGuardedLeaks(mod), assert.AssertionError);
+});
+
+test('the guarded Accessibility read waits until the frame answers the observer', async () => {
+  const fake = readTransport({ guard: 'none', axReadyAfter: 3 });
+  const result = await readProbe(real, fake, 100);
+  assert.equal(result.partialAxLeak, true, JSON.stringify(result));
+  const firstRead = fake.log.findIndex((entry) => entry.startsWith('client'));
+  assert.ok(firstRead > fake.log.indexOf('reader FRAME ready'), JSON.stringify(fake.log));
+  assert.equal(fake.log.filter((entry) => entry.endsWith('cold')).length, 3, fake.log.join());
+});
+
+test('a frame that never answers the observer still gets its guarded reads measured', async () => {
+  const fake = readTransport({ guard: 'none', axReadyAfter: Number.POSITIVE_INFINITY });
+  const result = await readProbe(real, fake, 20);
+  for (const key of frameReads) assert.equal(result[key], true, `${key} ${JSON.stringify(result)}`);
+  assert.doesNotMatch(result.incomplete ?? '', readGaps);
+  assert.equal(fake.log.filter((entry) => entry.startsWith('client')).length, 2);
+});

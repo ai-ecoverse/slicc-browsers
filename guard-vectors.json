@@ -149,7 +149,7 @@
   },
   "placeholders": {
     "target": "the target's origin; {plain} on the control",
-    "protectedTarget": "the row target's origin on both legs of a history-restore probe",
+    "protectedTarget": "the row target's origin on both legs",
     "targetHost": "{target}'s host",
     "targetParent": "{targetHost} without its first label; {targetHost} on the control",
     "seven": "the seven target's origin",
@@ -37952,7 +37952,7 @@
         {
           "cdp": "Runtime.evaluate",
           "params": {
-            "expression": "(() => { const f = document.createElement('iframe'); f.src = '{seven}/doc?n=frame-{tag}'; document.body.appendChild(f); return 'framed'; })()",
+            "expression": "(() => { const f = document.createElement('iframe'); f.src = '{protectedTarget}/doc?n=frame-{tag}'; document.body.appendChild(f); return 'framed'; })()",
             "returnByValue": true
           },
           "session": "child",

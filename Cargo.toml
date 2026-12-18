@@ -31,11 +31,14 @@ path = "src/lib.rs"
 default = []
 serde = ["dep:serde", "dep:serde_json"]
 corpus = ["serde"]
-engine = ["serde", "dep:url", "dep:serde_path_to_error", "dep:percent-encoding"]
+engine = ["serde", "dep:url", "dep:serde_path_to_error", "dep:percent-encoding", "dep:idna_adapter", "dep:icu_normalizer", "dep:icu_properties"]
 
 [dependencies]
 percent-encoding = { version = "2.3", optional = true }
 url = { version = "2.5", optional = true }
+idna_adapter = { version = "1.2.2", optional = true }
+icu_normalizer = { version = "2.4", default-features = false, optional = true }
+icu_properties = { version = "2.4", default-features = false, optional = true }
 serde_path_to_error = { version = "0.1", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }

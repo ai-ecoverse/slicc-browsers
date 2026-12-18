@@ -235,6 +235,9 @@ dependencies = [
 name = "slicc-browsers"
 version = "0.0.0"
 dependencies = [
+ "icu_normalizer",
+ "icu_properties",
+ "idna_adapter",
  "percent-encoding",
  "serde",
  "serde_json",

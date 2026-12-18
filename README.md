@@ -73,9 +73,9 @@ npm install @ai-ecoverse/slicc-browsers
 | `./classifier` | `classifierSource(rules?, extraOrigins?)`: standalone expression yielding synchronous `classify(url)` |
 | `./seven.mjs` | `isSevenLabel(seven, label)`: whether a `sliccy.ai` host label can be a seven instance |
 | `./guard-runner`, `./guard-driver.mjs` | the guard vector runner and its helpers |
-| `./fixture`, `./fixture-client` | the test server (Node only) and a client for a remote one |
+| `./fixture`, `./fixture-client` | the test server and a client for a remote one |
 
-Only `./fixture` requires Node. MV3 pages using wasm need `'wasm-unsafe-eval'`. Use `./protected-js.mjs` or `./engine-js` where CSP forbids WebAssembly. Inject before page scripts to capture the original built-ins.
+Only `./fixture` needs Node and `ws`. MV3 pages using wasm need `'wasm-unsafe-eval'`. Use `./protected-js.mjs` or `./engine-js` where CSP forbids WebAssembly. Inject before page scripts to capture the original built-ins.
 
 ## Engine
 

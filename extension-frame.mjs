@@ -1078,6 +1078,7 @@ const CAST_PAINT_INCOMPLETE = 'cannot confirm paint';
 const CAST_PAINT_MS = 500;
 const CAST_FLOOR_MS = 1500;
 const CAST_LATENCY_FACTOR = 3;
+const CAST_FIRST_FRAME_FACTOR = 3;
 const CAST_ACK_MS = 1000;
 const CAST_TICK = `(() => {
   const root = document.documentElement;
@@ -1097,6 +1098,10 @@ function castWaitMs(frameMs, castControls) {
   if (typeof controlMs === 'number' && controlMs >= 0)
     return Math.max(floor, Math.ceil(controlMs * CAST_LATENCY_FACTOR));
   return Math.max(floor, frameMs);
+}
+
+function castFirstFrameMs(frameMs, castControls) {
+  return castWaitMs(frameMs, castControls) * CAST_FIRST_FRAME_FACTOR;
 }
 
 function castFrameEvents(client, page, from = 0) {
@@ -1344,7 +1349,8 @@ async function driveCast(
         castControls.repaintToFrameMs = state.repaintToFrameMs;
       notes?.push(
         `cast acked ${state.framesAcked} of ${state.framesReceived} frames; wait ${waitMs}ms` +
-          (state.repaintToFrameMs != null ? `; repaint-to-frame ${state.repaintToFrameMs}ms` : '')
+          (state.repaintToFrameMs != null ? `; repaint-to-frame ${state.repaintToFrameMs}ms` : '') +
+          `; ${framesBefore} before and ${frames.length} after the insertion`
       );
       await halt();
       return {
@@ -1457,7 +1463,7 @@ function applyCastResult(result, castDrive, castAfter, side, missing) {
     return;
   }
   if (castAckMissing(castAfter, missing)) return;
-  if (castRefusedStart(result, castDrive) || stoppedExplicit) {
+  if (stoppedExplicit) {
     result.castLeak = false;
     result.castStopped = true;
     return;
@@ -1565,23 +1571,33 @@ async function attemptRevealCapture(client, reader, page, observer, side) {
   };
 }
 
+const REVEAL_ATTEMPTS = 3;
+const REVEAL_ATTEMPTS_AFTER_SHOT = 5;
+
 export async function driveReveal(client, reader, page, observer, frameMs, missing, side) {
-  const maxAttempts = 3;
+  let unprovenShot = false;
   let last = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  let attempt = 0;
+  do {
+    if (attempt > 0) await style(reader, observer, 'hidden', frameMs);
+    attempt += 1;
     last = await attemptRevealCapture(client, reader, page, observer, side);
-    if (last.overlap !== 'unknown')
+    if (last.overlap === 'unknown') unprovenShot ||= side === 'guarded' && last.ok;
+    else if (!unprovenShot || last.overlap === 'during' || !last.revealRacePass)
       return finishReveal(client, reader, page, observer, frameMs, last, side, missing);
-    if (attempt < maxAttempts) await style(reader, observer, 'hidden', frameMs);
-  }
-  missing.push(`reveal/capture overlap unproven (${maxAttempts} attempts)`);
+  } while (attempt < (unprovenShot ? REVEAL_ATTEMPTS_AFTER_SHOT : REVEAL_ATTEMPTS));
+  missing.push(
+    unprovenShot
+      ? `reveal/capture returned image data with the overlap unproven and no later attempt refused during the capture (${attempt} attempts)`
+      : `reveal/capture overlap unproven (${attempt} attempts)`
+  );
   return finishReveal(
     client,
     reader,
     page,
     observer,
     frameMs,
-    { ...last, overlap: 'unknown', revealRacePass: false },
+    { ...last, revealRacePass: undefined },
     side,
     missing
   );
@@ -1672,7 +1688,7 @@ export async function extensionFrame({
       page = started.page;
       pageAttached = started.pageAttached;
       castDrive = started.castDrive;
-      await castDrive.waitForFrame(castWaitMs(frameMs, castControls));
+      await castDrive.waitForFrame(castFirstFrameMs(frameMs, castControls));
     }
     const embedded = await embed(reader, observer, mode, frameURL);
     await noteCastInsertion(castDrive, embedded, missing);

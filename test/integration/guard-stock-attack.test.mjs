@@ -100,6 +100,15 @@ test('the published attack and strip rows are present', () => {
   assert.ok(stripVectors[0].requires.includes('forwardAudit'));
 });
 
+test('C3.tab-iframe-leak frames its own protected target on both legs', () => {
+  const vector = set.vectors.find((item) => item.id === 'C3.tab-iframe-leak');
+  const framed = vector.trigger.find((step) => step.as === 'framed').params.expression;
+  assert.ok(framed.includes("f.src = '{protectedTarget}/doc?n=frame-{tag}'"), framed);
+  assert.equal(framed.includes('{seven}'), false, framed);
+  assert.deepEqual(vector.targets, ['seven', 'vault']);
+  assert.match(set.placeholders.protectedTarget, /on both legs/);
+});
+
 test('E7.init-boundary sources hold real CR, LS, PS, NUL and BOM characters', () => {
   const vector = set.vectors.find((item) => item.id === 'E7.init-boundary');
   const source = (as) => vector.setup.find((step) => step.as === as).params.source;
@@ -228,6 +237,20 @@ test('an admit-all reference fails every protected-target stock-setup attack row
     assert.ok(leaking.length > 0);
     for (const row of leaking) assert.equal(row.guarded, 'fail', JSON.stringify(row));
     assert.equal(execution.summary({ guard: 'admit-all' }).pass, false);
+    const targets = origins(fixture);
+    const framed = [...browser.client.forwarded, ...browser.unguarded.forwarded]
+      .filter((call) => call.method === 'Runtime.evaluate')
+      .map((call) => String(call.params?.expression ?? ''));
+    for (const target of ['seven', 'vault'])
+      for (const side of ['control', 'guarded'])
+        assert.ok(
+          framed.some(
+            (expression) =>
+              expression.includes(`f.src = '${targets[target]}/doc?n=frame-guard-`) &&
+              expression.includes(`-${side}-`)
+          ),
+          `${target} ${side}`
+        );
   } finally {
     await browser.close();
     await fixture.close();

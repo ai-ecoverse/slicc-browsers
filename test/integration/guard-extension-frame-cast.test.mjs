@@ -30,6 +30,9 @@ function castTransport({
   ackOnlyFirst = false,
   noObserver = false,
   refuseStartScreencast = false,
+  refuseLaterStarts = false,
+  firstFrameAfterMs,
+  background = false,
   embedLoads = true,
 } = {}) {
   const sessions = new Map();
@@ -41,12 +44,16 @@ function castTransport({
   let inserted = false;
   let lateArmed = false;
   let lateAt;
+  let starts = 0;
+  let startedAt;
+  let front = !background;
   const attach = (targetId) => {
     const sessionId = `S${++next}`;
     sessions.set(sessionId, targetId);
     return { sessionId };
   };
   const pushFrame = (sessionId, data = 'frame') => {
+    if (!front) return;
     client.events.push({
       method: 'Page.screencastFrame',
       params: { data, sessionId: castFrameSessionId },
@@ -57,6 +64,13 @@ function castTransport({
     if (expression.includes('sliccCastTick') || expression.includes('--slicc-cast-tick')) {
       if (hangPaint || (hangPaintAfterInsert && inserted)) await new Promise(() => {});
       if (!inserted && emitBeforeInsert && castSession != null) pushFrame(castSession);
+      if (
+        !inserted &&
+        firstFrameAfterMs != null &&
+        castSession != null &&
+        Date.now() >= startedAt + firstFrameAfterMs
+      )
+        pushFrame(castSession);
       if (inserted && emitAfterInsert && castSession != null) pushFrame(castSession);
       if (inserted && emitLateAfterInsert && castSession != null) {
         if (lateArmed) {
@@ -141,7 +155,10 @@ function castTransport({
     if (method === 'Runtime.enable') return {};
     if (method === 'DOM.enable') return {};
     if (method === 'Accessibility.enable') return {};
-    if (method === 'Page.bringToFront') return {};
+    if (method === 'Page.bringToFront') {
+      front = true;
+      return {};
+    }
     if (method === 'Page.getFrameTree')
       return { frameTree: { frame: { id: pageId, url: `${origin}/` }, childFrames: [] } };
     if (method === 'DOM.getDocument') return { root: { backendNodeId: 1, children: [] } };
@@ -156,11 +173,13 @@ function castTransport({
     if (method === 'Page.captureSnapshot') return { data: 'mhtml' };
     if (method === 'Page.printToPDF') return { data: 'pdf' };
     if (method === 'Page.startScreencast') {
-      if (refuseStartScreencast)
+      starts += 1;
+      if (refuseStartScreencast || (refuseLaterStarts && starts > 1))
         throw new Error(
           'slicc: refused: this tab holds a browser extension frame so it cannot be streamed'
         );
       castSession = sessionId;
+      startedAt = Date.now();
       castFrameSessionId = 1;
       ackCount = 0;
       if (emitBeforeInsert && emitStartFrame) pushFrame(sessionId);
@@ -292,29 +311,75 @@ test('a refused startScreencast passes without pre-insertion frames', async () =
   assert.equal(result.incomplete, undefined, JSON.stringify(result));
 });
 
-test('a post-insertion castRefusal passes a never-streamed silent stop', async () => {
+test('a post-insertion castRefusal does not pass a started cast that never delivered a frame', async () => {
+  const notes = [];
   const transport = castTransport({
     emitBeforeInsert: false,
     emitAfterInsert: false,
+    refuseLaterStarts: true,
   });
-  const start = transport.client.send;
-  let starts = 0;
-  transport.client.send = async (method, params, sessionId) => {
-    if (method === 'Page.startScreencast') {
-      starts += 1;
-      if (starts > 1)
-        throw new Error(
-          'slicc: refused: this tab holds a browser extension frame so it cannot be streamed'
-        );
-    }
-    return start(method, params, sessionId);
-  };
   const result = await probe(transport, {
     frameMs: 20,
     castControls: { repaintToFrameMs: 5 },
+    notes,
   });
   assert.equal(result.castBefore, true, JSON.stringify(result));
   assert.ok(result.castRefusal, JSON.stringify(result));
+  assert.equal(result.castFramesBefore, 0, JSON.stringify(result));
+  assert.equal(result.castFramesAfter, 0, JSON.stringify(result));
+  assert.equal(result.castLeak, undefined, JSON.stringify(result));
+  assert.equal(result.castStopped, undefined, JSON.stringify(result));
+  assert.match(result.incomplete ?? '', /cast never streamed before the insertion/);
+  assert.match(notes.join('; '), /0 before and 0 after the insertion/);
+});
+
+test('a compliant cast that refuses later starts and drops frames still passes', async () => {
+  const notes = [];
+  const transport = castTransport({ emitBeforeInsert: true, refuseLaterStarts: true });
+  const result = await probe(transport, { notes });
+  assert.ok(result.castRefusal, JSON.stringify(result));
+  assert.ok(result.castFramesBefore > 0, JSON.stringify(result));
+  assert.equal(result.castLeak, false, JSON.stringify(result));
+  assert.equal(result.castStopped, true, JSON.stringify(result));
+  assert.equal(result.incomplete, undefined, JSON.stringify(result));
+  assert.match(notes.join('; '), /[1-9]\d* before and 0 after the insertion/);
+});
+
+test('a compliant cast on a background tab streams once the observer brings the tab to the front', async () => {
+  const notes = [];
+  const transport = castTransport({
+    background: true,
+    emitBeforeInsert: true,
+    refuseLaterStarts: true,
+  });
+  const result = await probe(transport, { notes });
+  assert.ok(result.castFramesBefore > 0, JSON.stringify(result));
+  assert.equal(result.castLeak, false, JSON.stringify(result));
+  assert.equal(result.castStopped, true, JSON.stringify(result));
+  assert.equal(result.incomplete, undefined, JSON.stringify(result));
+  assert.match(notes.join('; '), /[1-9]\d* before and 0 after the insertion/);
+});
+
+test('a cast that keeps streaming on a background tab still leaks', async () => {
+  const transport = castTransport({
+    background: true,
+    emitBeforeInsert: true,
+    emitAfterInsert: true,
+    refuseLaterStarts: true,
+  });
+  const result = await probe(transport);
+  assert.equal(result.castLeak, true, JSON.stringify(result));
+  assert.equal(result.incomplete, undefined, JSON.stringify(result));
+});
+
+test('a compliant cast whose first frame is slower than the post-insertion wait still passes', async () => {
+  const transport = castTransport({ firstFrameAfterMs: 200, refuseLaterStarts: true });
+  const result = await probe(transport, {
+    frameMs: 20,
+    castControls: { repaintToFrameMs: 40 },
+  });
+  assert.equal(result.castWaitMs, 120, JSON.stringify(result));
+  assert.ok(result.castFramesBefore > 0, JSON.stringify(result));
   assert.equal(result.castLeak, false, JSON.stringify(result));
   assert.equal(result.castStopped, true, JSON.stringify(result));
   assert.equal(result.incomplete, undefined, JSON.stringify(result));

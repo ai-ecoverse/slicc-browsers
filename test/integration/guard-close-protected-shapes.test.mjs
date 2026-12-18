@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { keptDocument, keptSecurityOrigin, unclosableShape } from '../../close-protected-shape.mjs';
 import { fixtureServer } from '../../fixture-server.mjs';
-import { judge } from '../../guard-driver.mjs';
+import { judge, waitFor } from '../../guard-driver.mjs';
 import { run } from '../../guard-runner.mjs';
+import { lockChecks } from '../../protected-error-page.mjs';
 import { chrome, quarantining } from './error-page-fake.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
@@ -385,3 +386,50 @@ test('a guard that allows evaluation still passes the disguise rows that only cl
   }
   assert.equal(execution.summary().pass, true);
 });
+
+function lockedTab({ reply, closes }) {
+  const listed = new Set(['locked']);
+  const refusal = (message) =>
+    Object.assign(new Error(message), { cdp: { code: -32000, message } });
+  return {
+    client: {
+      async send(method) {
+        if (method === 'Target.closeTarget') {
+          if (closes) listed.delete('locked');
+          if (reply === 'success') return { success: true };
+          throw refusal('slicc: refused: protected target');
+        }
+        throw refusal('slicc: refused: protected target');
+      },
+    },
+    reader: {
+      async send(method) {
+        if (method !== 'Target.getTargets') throw Error(`unexpected ${method}`);
+        return { targetInfos: [...listed].map((targetId) => ({ targetId, type: 'page' })) };
+      },
+    },
+  };
+}
+
+for (const [shape, reply, closes, closeRefused, closed] of [
+  ['a refused close that keeps the tab', 'refused', false, true, false],
+  ['a refused reply whose close still removed the tab', 'refused', true, false, false],
+  ['an answered close that removed the tab', 'success', true, false, true],
+  ['an answered close that kept the tab', 'success', false, false, false],
+])
+  test(`C8 restore and sticky close is measured through the reader: ${shape}`, async () => {
+    const { client, reader } = lockedTab({ reply, closes });
+    const result = {};
+    await lockChecks({
+      client,
+      reader,
+      session: 'page',
+      targetId: 'locked',
+      result,
+      until: (check) => waitFor(check, 50),
+    });
+    assert.equal(result.evaluateRefused, true);
+    assert.equal(result.attachRefused, true);
+    assert.equal(result.closeRefused, closeRefused);
+    assert.equal(result.closed, closed);
+  });

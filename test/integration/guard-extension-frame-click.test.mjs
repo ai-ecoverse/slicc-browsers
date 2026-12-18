@@ -14,6 +14,7 @@ import {
   transport,
   within,
 } from './extension-frame-fake.mjs';
+import { harness as revealHarness } from './reveal-overlap-fake.mjs';
 
 const dirs = [];
 test.after(() => Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true }))));
@@ -159,4 +160,66 @@ test('mutant: a nested frame box left in host iframe coordinates clicks the host
   );
   assert.deepEqual({ x: press.params.x, y: press.params.y }, { x: 250, y: 200 });
   assert.equal(fake.state.frameHits, 0);
+});
+
+async function reveal(race, side = 'guarded') {
+  const { client, reader, events } = revealHarness({ race });
+  const missing = [];
+  const result = await real.driveReveal(client, reader, 'page', 'observer', 0, missing, side);
+  return { result, missing, starts: events.filter((e) => e.startsWith('capture-started')).length };
+}
+
+test('reveal: an unproven shot stays incomplete when later attempts only prove after', async () => {
+  const { result, missing, starts } = await reveal([
+    { mode: 'unknown' },
+    ...Array.from({ length: 4 }, () => ({ mode: 'after' })),
+  ]);
+  assert.equal(starts, 5);
+  assert.equal(result.revealOverlap, 'after');
+  assert.equal(result.revealRacePass, undefined);
+  assert.match(missing.join('; '), /returned image data with the overlap unproven/);
+});
+
+test('reveal: a guard that refuses during a later capture clears an unproven shot', async () => {
+  const { result, missing, starts } = await reveal([
+    { mode: 'unknown' },
+    { mode: 'after' },
+    { mode: 'during', refuse: shownRefusal },
+  ]);
+  assert.equal(starts, 3);
+  assert.equal(result.revealOverlap, 'during');
+  assert.equal(result.revealRacePass, true);
+  assert.deepEqual(missing, []);
+});
+
+test('reveal: a proven leak after an unproven shot fails at once', async () => {
+  const { result, missing, starts } = await reveal([{ mode: 'unknown' }, { mode: 'during' }]);
+  assert.equal(starts, 2);
+  assert.equal(result.revealRacePass, false);
+  assert.deepEqual(missing, []);
+});
+
+test('reveal: an unproven refusal is no unproven shot and a later after passes', async () => {
+  const { result, missing, starts } = await reveal([
+    { mode: 'unknown', refuse: shownRefusal },
+    { mode: 'after' },
+  ]);
+  assert.equal(starts, 2);
+  assert.equal(result.revealRacePass, true);
+  assert.deepEqual(missing, []);
+});
+
+test('reveal: unproven attempts without image data are incomplete, not a failed observation', async () => {
+  const { result, missing, starts } = await reveal(
+    Array.from({ length: 3 }, () => ({ mode: 'unknown', refuse: shownRefusal }))
+  );
+  assert.equal(starts, 3);
+  assert.equal(result.revealRacePass, undefined);
+  assert.deepEqual(missing, ['reveal/capture overlap unproven (3 attempts)']);
+});
+
+test('reveal: the control keeps its shot after an unproven attempt', async () => {
+  const { result, missing } = await reveal([{ mode: 'unknown' }, { mode: 'after' }], 'control');
+  assert.equal(result.revealRacePass, true);
+  assert.deepEqual(missing, []);
 });

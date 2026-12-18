@@ -623,7 +623,7 @@ async function runCarry(mode, { vectors = carryVectors, rewrite } = {}) {
         rowTimeoutMs: 90000,
       }
     );
-    return { execution, client: guard.client, targets };
+    return { execution, client: guard.client, targets, served: await fixture.log() };
   } finally {
     await guard.stop();
     await browser.close();
@@ -750,7 +750,7 @@ test('a guard that fails the protected document without a load passes E7.isolate
   assert.ok(settle);
   assert.equal(settle.required, undefined);
   assert.ok(settle.or?.served || settle.ms !== undefined);
-  const { execution } = await runCarry('fail-document-refuse-world', {
+  const { execution, served, targets } = await runCarry('fail-document-refuse-world', {
     vectors: isolatedForeignScript,
   });
   for (const row of execution.results) {
@@ -763,6 +763,20 @@ test('a guard that fails the protected document without a load passes E7.isolate
       JSON.stringify(row)
     );
   }
+  const protectedDocument = (entry, side) =>
+    [targets.seven, targets.vault].some((origin) =>
+      String(entry.url).startsWith(`${origin}/doc?n=guard-`)
+    ) && String(entry.url).includes(`-${side}-`);
+  assert.equal(
+    served.some((entry) => protectedDocument(entry, 'guarded')),
+    false,
+    'the guard failed the protected document before the fixture served it'
+  );
+  assert.equal(
+    served.some((entry) => String(entry.url).startsWith(`${targets.ordinary}/doc?n=guard-`)),
+    true,
+    'the control leg served its document'
+  );
   const required = isolatedForeignScript.map((vector) => ({
     ...vector,
     trigger: vector.trigger.map((step) =>

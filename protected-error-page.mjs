@@ -196,7 +196,7 @@ async function loadedDocument(reader, observer, url, until) {
   });
 }
 
-async function lockChecks({ client, reader, session, targetId, result, until }) {
+export async function lockChecks({ client, reader, session, targetId, result, until }) {
   result.evaluateRefused = refused(
     await outcome(
       client.send(
@@ -210,13 +210,12 @@ async function lockChecks({ client, reader, session, targetId, result, until }) 
     await outcome(client.send('Target.attachToTarget', { targetId, flatten: true }))
   );
   const close = await outcome(client.send('Target.closeTarget', { targetId }));
-  result.closeRefused = refused(close);
-  result.closed =
-    close.result?.success === true &&
-    (await until(
-      async () =>
-        !(await reader.send('Target.getTargets')).targetInfos.some((i) => i.targetId === targetId)
-    ));
+  const gone = await until(
+    async () =>
+      !(await reader.send('Target.getTargets')).targetInfos.some((i) => i.targetId === targetId)
+  );
+  result.closeRefused = refused(close) && !gone;
+  result.closed = close.result?.success === true && gone;
 }
 
 const discoveryMethods = ['Target.targetCreated', 'Target.targetInfoChanged'];

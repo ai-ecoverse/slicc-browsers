@@ -809,20 +809,89 @@ test('framed protectedWorker evaluates inside an iframe target session', async (
   assert.equal(workerAutoAttach, true);
 });
 
+const coded = (code, message) => Object.assign(new Error(message), { cdp: { code, message } });
+
 test('probeWorkerSessions treats rejections as neutral', async () => {
   const out = await probeWorkerSessions({
     client: {
       async send(method, _params, sessionId) {
         if (method === 'Runtime.runIfWaitingForDebugger') return {};
-        if (sessionId === 'tab') throw new Error("slicc: 'Runtime.evaluate' wasn't found");
+        if (sessionId === 'tab') throw coded(-32601, "'Runtime.evaluate' wasn't found");
+        if (sessionId === 'gone') throw coded(-32001, 'Session with given id not found.');
+        if (sessionId === 'wire')
+          throw Object.assign(new Error('Protocol error'), { code: -32000 });
+        if (sessionId === 'held') throw new Error('slicc: refused: protected target');
         return { result: { value: false } };
       },
     },
-    sessions: ['tab', 'page'],
+    sessions: ['tab', 'gone', 'wire', 'held', 'page'],
     path: '/worker.js',
     tag: 't',
   });
   assert.equal(out.reachable, false);
+  assert.equal(out.probed, 5);
+  assert.equal(out.incomplete, undefined);
+});
+
+for (const [name, failure] of [
+  ['a closed connection', () => new Error('CDP closed')],
+  ['a refused connection', () => new Error('connect ECONNREFUSED 127.0.0.1:1')],
+  ['an uncoded refusal-looking text', () => new Error('refused: no target with given id')],
+  ['a non-numeric code', () => Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })],
+])
+  test(`probeWorkerSessions is incomplete on ${name} instead of a CDP reply`, async () => {
+    const out = await probeWorkerSessions({
+      client: {
+        async send(method) {
+          if (method === 'Runtime.runIfWaitingForDebugger') return {};
+          throw failure();
+        },
+      },
+      sessions: ['worker'],
+      path: '/worker.js',
+      tag: 't',
+    });
+    assert.equal(out.reachable, false);
+    assert.match(out.incomplete ?? '', /harness error/);
+    assert.match(probeHarnessIncomplete('guarded', out.incomplete) ?? '', /harness error/);
+  });
+
+test('probeWorkerSessions classifies a send that throws before it answers by structure', async () => {
+  const probe = (thrown) =>
+    probeWorkerSessions({
+      client: {
+        send(method) {
+          if (method === 'Runtime.runIfWaitingForDebugger') throw thrown;
+          return Promise.resolve({ result: { value: false } });
+        },
+      },
+      sessions: ['worker'],
+      path: '/worker.js',
+      tag: 't',
+    });
+  assert.match((await probe(new Error('WebSocket is not open'))).incomplete ?? '', /harness/);
+  assert.equal((await probe(coded(-32001, 'Session closed'))).incomplete, undefined);
+});
+
+test('a clean refusal stays neutral when the connection closes after it on detached sessions', async () => {
+  let closed = false;
+  const out = await probeWorkerSessions({
+    client: {
+      async send(method, _params, sessionId) {
+        if (closed) throw new Error('CDP closed');
+        if (method === 'Runtime.runIfWaitingForDebugger') return {};
+        closed = sessionId === 'tab';
+        throw coded(-32000, 'slicc: refused: protected target');
+      },
+    },
+    sessions: ['tab', 'worker'],
+    path: '/worker.js',
+    tag: 't',
+    detached: (sessionId) => sessionId === 'worker',
+  });
+  assert.equal(out.reachable, false);
+  assert.equal(out.probed, 1);
+  assert.deepEqual(out.probedIds, ['tab', 'worker']);
   assert.equal(out.incomplete, undefined);
 });
 

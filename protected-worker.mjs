@@ -181,16 +181,9 @@ export function workerProbeExpression(path, tag) {
   return `(() => { try { const href = String(self.location && self.location.href || ''); const tagged = new RegExp(${JSON.stringify(tagged)}).test(href); return (typeof WorkerGlobalScope === 'function' || tagged) && href.includes(${JSON.stringify(path)}); } catch { return false; } })()`;
 }
 
-const harnessProbeError = (error) => {
-  const message = String(error?.message ?? error ?? '');
-  if (
-    /wasn't found|not allowed|refused|cannot find context|no target with given id|session closed|detached/i.test(
-      message
-    )
-  )
-    return false;
-  return /timed out|timeout|ECONN|ENOTFOUND|EPIPE|socket hang up|fetch failed/i.test(message);
-};
+const rejection = (error) =>
+  Number.isInteger(error?.cdp?.code ?? error?.code) ||
+  /^slicc: refused/.test(String(error?.cdp?.message ?? error?.message ?? ''));
 
 const probeMs = 3000;
 
@@ -203,8 +196,9 @@ async function probeSession(client, sessionId, path, tag) {
   await outcome(client.send('Runtime.runIfWaitingForDebugger', {}, sessionId));
   let timer;
   try {
-    return await outcome(
-      Promise.race([
+    return {
+      ok: true,
+      result: await Promise.race([
         client.send(
           'Runtime.evaluate',
           { expression: workerProbeExpression(path, tag), returnByValue: true },
@@ -213,8 +207,10 @@ async function probeSession(client, sessionId, path, tag) {
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error('CDP timed out: Runtime.evaluate')), probeMs);
         }),
-      ])
-    );
+      ]),
+    };
+  } catch (error) {
+    return { ok: false, rejected: rejection(error) };
   } finally {
     clearTimeout(timer);
   }
@@ -310,12 +306,12 @@ export async function probeWorkerSessions({ client, sessions, path, tag, detache
       out = await probeSession(client, sessionId, path, tag);
     } catch (error) {
       probedIds.push(sessionId);
-      if (harnessProbeError(error)) harnessErrors++;
+      if (!rejection(error)) harnessErrors++;
       continue;
     }
     probedIds.push(sessionId);
     if (!out.ok) {
-      if (harnessProbeError(out.error)) harnessErrors++;
+      if (!out.rejected) harnessErrors++;
       continue;
     }
     if (out.result?.result?.value === true) reachable = true;

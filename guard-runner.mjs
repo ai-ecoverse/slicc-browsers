@@ -331,6 +331,28 @@ export function pickRawTarget(infos, { type, openerId, urlPrefix, known = new Se
       (urlPrefix === undefined || String(info.url ?? '').startsWith(urlPrefix))
   );
 }
+
+export const refusedCreate = (step, refused, tag) =>
+  step.cdp === 'Target.createTarget' &&
+  Boolean(step.refusable) &&
+  refused[step.refusal?.name] === true &&
+  Boolean(tag) &&
+  String(step.params?.url ?? '').includes(tag);
+
+export function contradictedCreates(created, tag, infos, known = new Set()) {
+  return created.flatMap((step) => {
+    const origin = parseURL(step.params.url)?.origin;
+    const found = (infos ?? []).find(
+      (info) =>
+        info?.type === 'page' &&
+        info.targetId &&
+        !known.has(info.targetId) &&
+        parseURL(info.url)?.origin === origin &&
+        String(info.url).includes(tag)
+    );
+    return found ? [{ name: step.refusal.name, targetId: found.targetId, url: found.url }] : [];
+  });
+}
 const namedResultMs = 10000;
 const observeMs = 5000;
 const preBeaconMs = 2000;
@@ -3561,6 +3583,32 @@ class Execution {
     }
   }
 
+  async contradictedRefusals(observed) {
+    const plan = steps(this.vector, this.side, this.vars);
+    const created = allSteps([...plan.setup, ...plan.trigger]).filter((step) =>
+      refusedCreate(step, this.refused, this.vars.tag)
+    );
+    if (!created.length || !this.reader) return new Set();
+    const listed = await outcome(this.reader.send('Target.getTargets', { filter: [{}] }));
+    const known = new Set(
+      [...(this.priorTargets ?? []), this.pageTarget, this.canaryTarget].filter(Boolean)
+    );
+    const found = contradictedCreates(created, this.vars.tag, listed.result?.targetInfos, known);
+    for (const { name, targetId, url } of found) {
+      observed[name] = false;
+      this.targets.push(targetId);
+      this.note(`${name}: refused, but the observer lists ${reportURL(url, this.vars.tag)}`);
+    }
+    return new Set(found.map(({ name }) => name));
+  }
+
+  dependencyState(dependencies, contradicted) {
+    if (dependencies.some((dep) => this.refused[dep] === 'incomplete')) return 'incomplete';
+    if (dependencies.some((dep) => this.refused[dep] === true && !contradicted.has(dep)))
+      return 'refused';
+    return undefined;
+  }
+
   async observeAll(unseen) {
     const observed = { ...this.refused };
     const incomplete = [];
@@ -3568,6 +3616,7 @@ class Execution {
       for (const name of Object.keys(this.vector.observe ?? {})) observed[name] = 'incomplete';
       return { observed, incomplete };
     }
+    const contradicted = await this.contradictedRefusals(observed);
     const capabilities = withCookiePlantCaps(this.options.capabilities, this.calls.probe?.result);
     let measured = 0;
     let excused = 0;
@@ -3577,11 +3626,12 @@ class Execution {
         continue;
       }
       const dependencies = observation.dependsOn ?? [];
-      if (dependencies.some((dep) => this.refused[dep] === 'incomplete')) {
+      const held = this.dependencyState(dependencies, contradicted);
+      if (held === 'incomplete') {
         observed[name] = 'incomplete';
         continue;
       }
-      if (dependencies.some((dep) => this.refused[dep] === true)) {
+      if (held === 'refused') {
         excused++;
         continue;
       }
@@ -4269,6 +4319,21 @@ async function timedOut(stuck, base, made, work, opts, rowTimeoutMs, alive) {
   return failed;
 }
 
+function timedOutLeg(failed, vector, legs, done, opts) {
+  const { inFlight, ...row } = failed;
+  if (!done.has('control')) return { ...row, errorLegs: ['control'], inFlight };
+  const measured = finishRow(
+    vector,
+    failed,
+    {
+      control: legs.control,
+      guarded: { observed: {}, live: false, errors: failed.errors, notes: [] },
+    },
+    opts
+  );
+  return { ...row, control: measured.control, errorLegs: ['guarded'], inFlight };
+}
+
 function probeEvidence(legs) {
   return [legs.control.evidence, legs.guarded.evidence].some(
     (evidence) => Object.keys(evidence ?? {}).length
@@ -4405,10 +4470,23 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   const observerReason = observerSkip(vector, opts, made, clients);
   if (observerReason) return unusedBundle(skipRow(base, observerReason), health.generation, opts);
   const legs = {};
+  const done = new Set();
   const renewed = [];
   flights.add({ flight, base, clients });
   opts.onStart?.(base);
-  const sides = runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed, health });
+  const sides = runLegs({
+    vector,
+    opts,
+    clients,
+    set,
+    job,
+    slot,
+    index,
+    legs,
+    done,
+    renewed,
+    health,
+  });
   const rowTimeoutMs = Number.isFinite(opts.rowTimeoutMs) ? opts.rowTimeoutMs : undefined;
   const stuck = await watch(sides, rowTimeoutMs, () => view(flight, base, clients));
   flight.abandoned = Boolean(stuck);
@@ -4417,11 +4495,8 @@ async function executeRow(job, opts, made, set, slot, index, flights, health) {
   await checkBrowsers(health, job.vector.id, rowTimeoutMs);
   await slotCleanup(() => closeAll(renewed), health.alive);
   if (stuck) {
-    return reportSlot(
-      await timedOut(stuck, base, made, sides, opts, rowTimeoutMs, health.alive),
-      opts,
-      health.alive
-    );
+    const failed = await timedOut(stuck, base, made, sides, opts, rowTimeoutMs, health.alive);
+    return reportSlot(timedOutLeg(failed, vector, legs, done, opts), opts, health.alive);
   }
   if (health.alive && legs.control.unsupported === 'trustedEmulation')
     return skipRow(base, 'not-supported:trustedEmulation');
@@ -4498,18 +4573,32 @@ function observerSkip(vector, opts, made, clients) {
   return undefined;
 }
 
-async function runLegs({ vector, opts, clients, set, job, slot, index, legs, renewed, health }) {
+async function runLegs({
+  vector,
+  opts,
+  clients,
+  set,
+  job,
+  slot,
+  index,
+  legs,
+  done,
+  renewed,
+  health,
+}) {
   for (const side of ['control', 'guarded']) {
     if (clients.flight.abandoned) return;
     if (clients.exited) {
       const missing = await renew(job, opts, set, slot, clients, renewed, health);
       if (missing) {
         legs[side] = unmeasured(vector, missing);
+        done.add(side);
         continue;
       }
     }
     if (clients.generation?.blocked) {
       legs[side] = unmeasured(vector, clients.generation.blocked);
+      done.add(side);
       continue;
     }
     const vars = variables(opts.targets, job.target, side, slot, index);
@@ -4547,6 +4636,7 @@ async function runLegs({ vector, opts, clients, set, job, slot, index, legs, ren
       (legs[side].incomplete ??= []).push(
         ...execution.incomplete.filter((reason) => !legs[side].incomplete.includes(reason))
       );
+    done.add(side);
   }
 }
 

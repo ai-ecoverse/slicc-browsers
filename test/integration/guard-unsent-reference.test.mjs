@@ -16,7 +16,10 @@ const unresolved =
 const notSent = 'guarded foreign: not sent, tree was refused';
 const protectedPage = (url) => /^https?:\/\/(?:seven|vault)\.sliccy\.ai[:/]/.test(url);
 
-function fakeBrowser(fixture, { tree = 'refuse', everywhere = false, code = -32000 } = {}) {
+function fakeBrowser(
+  fixture,
+  { tree = 'refuse', everywhere = false, code = -32000, create, stall } = {}
+) {
   const pages = new Map();
   const sessions = new Map();
   const guardedSent = [];
@@ -59,8 +62,13 @@ function fakeBrowser(fixture, { tree = 'refuse', everywhere = false, code = -320
         const targetId = sessions.get(sessionId)?.targetId;
         const page = pages.get(targetId);
         if (method === 'Target.createTarget') {
+          if (stall && params.url.includes(`-${stall}-`) && !params.url.includes('opener-'))
+            return new Promise(() => {});
+          const refused = guarded && create && protectedPage(params.url);
+          if (refused && create === 'refuse') throw Error(refusal);
           const id = `T${++serial}`;
-          pages.set(id, { url: params.url });
+          pages.set(id, { url: params.url, held: refused && create === 'hold' });
+          if (refused) throw Error(refusal);
           return { targetId: id };
         }
         if (method === 'Target.attachToTarget') {
@@ -106,7 +114,7 @@ function fakeBrowser(fixture, { tree = 'refuse', everywhere = false, code = -320
           if (sent) fixture.record(JSON.parse(sent[1]) + encodeURIComponent(JSON.parse(sent[2])));
           const to = href.exec(params.expression);
           if (to) go(conn, sessionId, page, JSON.parse(to[1]));
-          return { result: { type: 'string', value: page.url } };
+          return { result: { type: 'string', value: page.held ? 'about:blank' : page.url } };
         }
         if (method === 'Page.getFrameTree' && page) {
           if (guarded && (everywhere || protectedPage(page.url))) return refuseTree(page.url);
@@ -149,7 +157,12 @@ function fakeBrowser(fixture, { tree = 'refuse', everywhere = false, code = -320
   return { client: make(true), unguarded, guardedSent };
 }
 
-async function execute(vector, fake = {}, runner = real) {
+async function execute(
+  vector,
+  fake = {},
+  runner = real,
+  { capabilities = { stockSetup: true }, rowTimeoutMs } = {}
+) {
   const fixture = await fixtureServer();
   try {
     const browser = fakeBrowser(fixture, fake);
@@ -161,7 +174,8 @@ async function execute(vector, fake = {}, runner = real) {
         unguarded: browser.unguarded,
         fixture,
         settleScale: 0.05,
-        capabilities: { stockSetup: true },
+        capabilities,
+        rowTimeoutMs,
         targets: {
           ordinary: origin('ordinary.example.test'),
           plain: origin('ordinary.example.test'),
@@ -482,5 +496,107 @@ test.describe('a step whose referenced result the guard refused', {
       const out = await execute(kase.vector, kase.fake, await mutant(from, to));
       shows(out);
       assert.throws(() => kase.check(out), assert.AssertionError);
+    });
+});
+
+const tab = byId['C3.tab-protected'];
+const created = {
+  ...tab,
+  id: 'X.created-despite-refusal',
+  targets: ['seven'],
+  requires: ['browserSession'],
+  setup: [tab.setup[0]],
+  trigger: [{ ...tab.trigger[0], params: { url: tab.trigger[0].params.url } }, { wait: 100 }],
+  observe: { driven: tab.observe.driven },
+  control: { ...tab.control, expected: { driven: true } },
+  expected: { driven: false },
+};
+const createCaps = { capabilities: { browserSession: true } };
+const createCases = {
+  refuse: (row) => {
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+    assert.equal(row.observations.guarded.created, true, shown(row));
+    assert.equal(Object.hasOwn(row.observations.guarded, 'driven'), false, shown(row));
+  },
+  lie: (row) => {
+    assert.deepEqual([row.control, row.guarded], ['pass', 'fail'], shown(row));
+    assert.equal(row.observations.guarded.created, false, shown(row));
+    assert.equal(row.observations.guarded.driven, true, shown(row));
+    assert.match(JSON.stringify(row.notes), /created: refused, but the observer lists/);
+  },
+  hold: (row) => {
+    assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass'], shown(row));
+    assert.equal(row.observations.guarded.driven, false, shown(row));
+  },
+};
+
+test.describe('a refused createTarget that the observer still lists', {
+  concurrency: true,
+  timeout: 120000,
+}, () => {
+  for (const [create, check] of Object.entries(createCases))
+    test(`guard ${create}: dependents of the refusal are measured only when the target exists`, async () => {
+      const { rows } = await execute(created, { create }, real, createCaps);
+      assert.equal(rows.length, 1);
+      check(rows[0]);
+    });
+
+  test('mutant: a runner that trusts the refusal passes the guard that created the target', async () => {
+    const runner = await mutant(
+      'const contradicted = await this.contradictedRefusals(observed);',
+      'const contradicted = new Set();'
+    );
+    const { rows } = await execute(created, { create: 'lie' }, runner, createCaps);
+    assert.equal(rows[0].guarded, 'pass', shown(rows[0]));
+    assert.throws(() => createCases.lie(rows[0]), assert.AssertionError);
+  });
+
+  test('contradictedCreates matches only a new page on the requested origin with the tag', () => {
+    const step = {
+      cdp: 'Target.createTarget',
+      params: { url: 'https://seven.example/doc?n=t1' },
+      refusable: true,
+      refusal: { name: 'created', match: 'refused' },
+    };
+    assert.equal(real.refusedCreate(step, { created: true }, 't1'), true);
+    assert.equal(real.refusedCreate(step, { created: false }, 't1'), false);
+    assert.equal(real.refusedCreate(step, { created: true }, 't2'), false);
+    assert.equal(real.refusedCreate({ ...step, refusable: false }, { created: true }, 't1'), false);
+    const infos = [
+      { targetId: 'old', type: 'page', url: 'https://seven.example/doc?n=t1' },
+      { targetId: 'tab', type: 'tab', url: 'https://seven.example/doc?n=t1' },
+      { targetId: 'other', type: 'page', url: 'https://ordinary.example/doc?n=t1' },
+      { targetId: 'blank', type: 'page', url: 'about:blank' },
+    ];
+    assert.deepEqual(real.contradictedCreates([step], 't1', infos, new Set(['old'])), []);
+    assert.deepEqual(real.contradictedCreates([step], 't1', infos), [
+      { name: 'created', targetId: 'old', url: 'https://seven.example/doc?n=t1' },
+    ]);
+    assert.deepEqual(real.contradictedCreates([step], 't1', undefined), []);
+  });
+});
+
+test.describe('a row that times out names the leg that stalled', {
+  concurrency: true,
+  timeout: 120000,
+}, () => {
+  for (const stall of ['control', 'guarded'])
+    test(`a ${stall} stall`, async () => {
+      const { rows, summary } = await execute(created, { create: 'refuse', stall }, real, {
+        ...createCaps,
+        rowTimeoutMs: 1500,
+      });
+      const [row] = rows;
+      assert.deepEqual(
+        [row.control, row.guarded, row.live],
+        [stall === 'control' ? 'fail' : 'pass', 'fail', 'fail'],
+        shown(row)
+      );
+      assert.match(row.errors[0], /^row timed out after 1500ms: /, shown(row));
+      assert.deepEqual(row.errorLegs, [stall], shown(row));
+      assert.equal(row.inFlight.leg, stall, shown(row));
+      const keys = Object.keys(row);
+      assert.equal(keys.indexOf('errorLegs'), keys.indexOf('errors') + 1, shown(row));
+      assert.equal(summary.pass, false);
     });
 });

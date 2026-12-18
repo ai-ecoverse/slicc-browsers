@@ -1,5 +1,16 @@
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -116,4 +127,57 @@ test('a runtime dependency or an undeclared bare import fails the check', async 
       (specifier) => `guard-runner.mjs: ${specifier} is not a peer dependency`
     )
   );
+});
+
+test('a clean npm install adds only this package, the runner loads, and the fixture needs only ws', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slicc-browsers-consumer-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const npm = (cwd, ...args) => {
+    const out = spawnSync(
+      'npm',
+      [...args, '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--silent'],
+      { cwd, encoding: 'utf8', timeout: 60000 }
+    );
+    assert.equal(out.status, 0, out.stderr);
+    return out.stdout.trim();
+  };
+  const tarball = join(dir, npm(root, 'pack', '--pack-destination', dir));
+  const consumer = join(dir, 'consumer');
+  mkdirSync(consumer);
+  writeFileSync(join(consumer, 'package.json'), '{"name":"consumer","private":true}\n');
+  npm(consumer, 'install', tarball);
+  const modules = join(consumer, 'node_modules');
+  assert.deepEqual(
+    readdirSync(modules).filter((name) => !name.startsWith('.')),
+    ['@ai-ecoverse']
+  );
+  assert.deepEqual(readdirSync(join(modules, '@ai-ecoverse')), ['slicc-browsers']);
+  const probe = () =>
+    spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        [
+          "await import('@ai-ecoverse/slicc-browsers/guard-runner');",
+          "console.log('runner');",
+          "const { fixtureServer } = await import('@ai-ecoverse/slicc-browsers/fixture');",
+          'const fixture = await fixtureServer();',
+          'await fixture.close();',
+          "console.log('fixture');",
+        ].join('\n'),
+      ],
+      { cwd: consumer, encoding: 'utf8', timeout: 60000 }
+    );
+  const bare = probe();
+  assert.notEqual(bare.status, 0);
+  assert.equal(bare.stdout, 'runner\n');
+  assert.match(
+    bare.stderr,
+    /\[ERR_MODULE_NOT_FOUND\]: Cannot find package 'ws' imported from \S+fixture-server\.mjs/
+  );
+  cpSync(join(root, 'node_modules/ws'), join(modules, 'ws'), { recursive: true });
+  const peer = probe();
+  assert.equal(peer.status, 0, peer.stderr);
+  assert.equal(peer.stdout, 'runner\nfixture\n');
 });

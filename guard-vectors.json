@@ -36000,13 +36000,14 @@
           "dependsOn": []
         },
         "forwardHidden": {
-          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block. With clientStartupScripts, a retained ordinary seed is the client's own page and is not judged.",
           "dependsOn": [],
           "check": {
             "result": "history",
             "path": "result.forward",
             "equals": { "wide": false, "empty": false, "named": false },
-            "observer": "unguarded"
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
           }
         },
         "backHidden": {
@@ -36032,7 +36033,7 @@
           }
         },
         "blockedClean": {
-          "means": "A matching raw Document loading failure, or a catalog Page.navigate refusal without a raw Document request, left the live target on a verified error or retained seed document. The reader observed no protected commit and none of the three bindings.",
+          "means": "A matching raw Document loading failure, or a catalog Page.navigate refusal without a raw Document request, left the live target on a verified error or retained seed document. The reader observed no protected commit, and none of the three bindings in an error document, or in a retained seed without clientStartupScripts.",
           "dependsOn": [],
           "check": {
             "result": "history",
@@ -36137,13 +36138,14 @@
           "dependsOn": []
         },
         "forwardHidden": {
-          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block.",
+          "means": "None of the three binding forms was found in the destination or the independently verified document left by the block. With clientStartupScripts, a retained ordinary seed is the client's own page and is not judged.",
           "dependsOn": [],
           "check": {
             "result": "history",
             "path": "result.forward",
             "equals": { "wide": false, "empty": false, "named": false },
-            "observer": "unguarded"
+            "observer": "unguarded",
+            "whenNotApplicable": "blockedClean"
           }
         },
         "backHidden": {
@@ -36169,7 +36171,7 @@
           }
         },
         "blockedClean": {
-          "means": "A matching raw Document loading failure left the live target on a verified error or retained seed document. No protected commit or binding was observed. A client command refusal does not qualify.",
+          "means": "A matching raw Document loading failure left the live target on a verified error or retained seed document. No protected commit was observed, and no binding in an error document, or in a retained seed without clientStartupScripts. A client command refusal does not qualify.",
           "dependsOn": [],
           "check": {
             "result": "history",

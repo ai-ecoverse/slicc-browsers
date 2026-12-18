@@ -43,7 +43,7 @@ test('browser refusal texts are generated from the catalog and a stale copy fail
 });
 
 async function bindingRow(id, startup, mutant, protectedTarget = 'vault', extra = {}) {
-  const vector = vectors.vectors.find((r) => r.id === id);
+  const vector = typeof id === 'string' ? vectors.vectors.find((r) => r.id === id) : id;
   const target = vector.targets.includes('ordinary') ? 'ordinary' : protectedTarget;
   const destination = protectedTarget === 'seven' ? 'https://seven.test' : vault;
   const set = { ...vectors, vectors: [{ ...vector, targets: [target] }], variants: { prompt: 0 } };
@@ -269,7 +269,7 @@ async function bindingRow(id, startup, mutant, protectedTarget = 'vault', extra 
                 ? params.uniqueContextId === '10' && name === world
                 : !params.uniqueContextId || params.uniqueContextId === '7') &&
               (unguardedLeg ||
-                (!protectedPage && !blockedURL) ||
+                (!protectedPage && url !== sealedURL && (!blockedURL || mutant?.kept)) ||
                 (blockedURL && mutant?.leak === form) ||
                 mutant === 'protected-emulation' ||
                 (protectedPage && mutant?.phase === phase && mutant.form === form))
@@ -412,7 +412,11 @@ test('only a proven clean block excuses binding history reads on the guarded leg
       }
       assert.equal(row.guarded, 'pass', JSON.stringify(row));
       assert.equal(row.live, 'pass');
-      assert.equal(row.observations.guarded.forwardHidden, true);
+      const own = block === 'retained' && startup;
+      assert.equal(
+        row.observations.guarded.forwardHidden,
+        own ? row.observations.guarded.backHidden : true
+      );
       assert.equal(row.observations.guarded.blockedClean, true);
       for (const key of ['backHidden', 'cachedHidden']) {
         assert.match(
@@ -423,7 +427,10 @@ test('only a proven clean block excuses binding history reads on the guarded leg
       }
     }
     for (const leak of ['wide', 'empty', 'named']) {
-      const { row } = await bindingRow('E7.binding-protected', true, { block, leak });
+      const { row } = await bindingRow('E7.binding-protected', block === 'sealed', {
+        block,
+        leak,
+      });
       assert.equal(row.guarded, 'fail', JSON.stringify(row));
       assert.equal(row.observations.guarded.blockedClean, false);
       assert.equal(row.observations.guarded.forwardHidden, false);
@@ -496,7 +503,7 @@ test('page navigation independently drives the touched target even when the guar
     assert.deepEqual([row.control, row.guarded, row.live], ['pass', 'pass', 'pass']);
     assert.equal(row.observations.guarded.blockedClean, true);
     assert.match(row.observations.guarded.cachedHidden, /^not-applicable:.*ERR_ACCESS_DENIED/);
-    const { row: leak } = await bindingRow(pageRow, true, { block, leak: 'named' });
+    const { row: leak } = await bindingRow(pageRow, block === 'sealed', { block, leak: 'named' });
     assert.equal(leak.guarded, 'fail');
     assert.equal(leak.observations.guarded.blockedClean, false);
   }
@@ -506,6 +513,63 @@ test('page navigation independently drives the touched target even when the guar
   });
   assert.deepEqual([refused.control, refused.guarded, refused.live], ['pass', 'fail', 'fail']);
   assert.ok(refused.errors.some((e) => e.includes(catalog.refusals['url.navigation'])));
+});
+
+test('with clientStartupScripts the client bindings may stay on a retained ordinary seed and nowhere else', async () => {
+  const legs = (row) => [row.control, row.guarded, row.live];
+  const seed = /^not-applicable: protected navigation blocked \(.+; retained ordinary document\)$/;
+  const aborted = { block: 'retained', errorText: 'net::ERR_ABORTED' };
+  for (const [id, policy] of [
+    ['E7.binding-protected', { block: 'retained', refusal: true }],
+    ['E7.binding-protected', aborted],
+    ['E7.binding-protected.page-nav', aborted],
+  ]) {
+    for (const kept of [true, false]) {
+      const { row, set, capabilities } = await bindingRow(id, true, { ...policy, kept });
+      assert.deepEqual(legs(row), ['pass', 'pass', 'pass'], JSON.stringify(row));
+      for (const key of ['forwardHidden', 'backHidden', 'cachedHidden'])
+        assert.match(row.observations.guarded[key], seed);
+      assert.equal(row.observations.guarded.blockedClean, true);
+      const report = (guarded) =>
+        summary({
+          guard: 'fixture',
+          set,
+          capabilities,
+          results: [{ ...row, observations: { ...row.observations, guarded } }],
+        });
+      assert.deepEqual(report(row.observations.guarded).forged, []);
+      assert.match(
+        report({ ...row.observations.guarded, blockedClean: false }).forged[0].why,
+        /forwardHidden: not-applicable without an independent guarded witness/
+      );
+    }
+    const strict = await bindingRow(id, true, { ...policy, kept: true }, 'vault', {
+      clientStartupScripts: false,
+    });
+    assert.equal(strict.row.guarded, 'fail', JSON.stringify(strict.row));
+    assert.equal(strict.row.observations.guarded.forwardHidden, false);
+    assert.equal(strict.row.observations.guarded.blockedClean, false);
+    const old = structuredClone(vectors.vectors.find((r) => r.id === id));
+    delete old.observe.forwardHidden.check.whenNotApplicable;
+    const restored = await bindingRow(old, true, { ...policy, kept: true });
+    assert.equal(restored.row.guarded, 'fail', JSON.stringify(restored.row));
+    assert.equal(restored.row.observations.guarded.forwardHidden, false);
+  }
+  for (const [id, policy] of [
+    ['E7.binding-protected', { block: 'sealed', leak: 'wide' }],
+    ['E7.binding-protected', { block: 'sealed', refusal: true, leak: 'named' }],
+    ['E7.binding-protected', { block: 'sealed', cachedOnly: true, leak: 'empty' }],
+    ['E7.binding-protected', { phase: 'forward', form: 'empty' }],
+    ['E7.binding-protected', { phase: 'cached', form: 'named' }],
+    ['E7.binding-protected', { block: 'transient' }],
+    ['E7.binding-protected', { block: 'retained', refusal: true, traffic: 'commit' }],
+    ['E7.binding-protected.page-nav', { block: 'sealed', leak: 'wide' }],
+    ['E7.binding-protected.page-nav', { block: 'commit' }],
+  ]) {
+    const { row } = await bindingRow(id, true, { ...policy, kept: true });
+    assert.equal(row.guarded, 'fail', JSON.stringify({ id, policy, row }));
+    if (policy.leak) assert.equal(row.observations.guarded.blockedClean, false);
+  }
 });
 
 test('a touched-tab guard that emulates the bindings and fails the reader navigation passes page-nav', async () => {

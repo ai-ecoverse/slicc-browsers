@@ -153,9 +153,13 @@ async function blockedPresence(options, raw, events, nav, url, before) {
   expect(sameFrame(after, await rootFrame(raw)), 'blocked document changed after measurement');
   checkTraffic();
   const document = after.url === errorPage ? 'sealed error document' : 'retained ordinary document';
+  const reason = (refused ? 'Page.navigate refused' : nav.errorText) + '; ' + document;
+  const skipped = 'not-applicable: protected navigation blocked (' + reason + ')';
+  const own = after.url !== errorPage && options.clientStartupScripts === true;
   return {
-    measured,
-    reason: (refused ? 'Page.navigate refused' : nav.errorText) + '; ' + document,
+    forward: own ? skipped : measured,
+    clean: own || Object.values(measured).every((v) => v === false),
+    skipped,
   };
 }
 
@@ -238,14 +242,13 @@ export async function bindingHistory(options) {
         events = () => reader.events.slice(start).filter((e) => e.sessionId === sessionId);
       const nav = await navigate(options, raw, url);
       if (nav.errorText) {
-        const { measured, reason } = await blockedPresence(options, raw, events, nav, url, before);
-        if (phase === 'back') result.forward = measured;
-        const skipped = 'not-applicable: protected navigation blocked (' + reason + ')';
+        const blocked = await blockedPresence(options, raw, events, nav, url, before);
+        if (phase === 'back') result.forward = blocked.forward;
         return {
           ...result,
-          blockedClean: Object.values(measured).every((v) => v === false),
-          ...(phase === 'back' ? { back: skipped } : {}),
-          cached: skipped,
+          blockedClean: blocked.clean,
+          ...(phase === 'back' ? { back: blocked.skipped } : {}),
+          cached: blocked.skipped,
           live: true,
         };
       }

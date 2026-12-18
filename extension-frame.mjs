@@ -1234,6 +1234,7 @@ async function driveCast(
   observer,
   { notes, castControls, side } = {}
 ) {
+  if (reader && observer) await outcome(reader.send('Page.bringToFront', {}, observer));
   const start = await outcome(
     client.send('Page.startScreencast', { format: 'png', everyNthFrame: 1 }, page)
   );

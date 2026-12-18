@@ -32,6 +32,7 @@ function castTransport({
   refuseStartScreencast = false,
   refuseLaterStarts = false,
   firstFrameAfterMs,
+  background = false,
   embedLoads = true,
 } = {}) {
   const sessions = new Map();
@@ -45,12 +46,14 @@ function castTransport({
   let lateAt;
   let starts = 0;
   let startedAt;
+  let front = !background;
   const attach = (targetId) => {
     const sessionId = `S${++next}`;
     sessions.set(sessionId, targetId);
     return { sessionId };
   };
   const pushFrame = (sessionId, data = 'frame') => {
+    if (!front) return;
     client.events.push({
       method: 'Page.screencastFrame',
       params: { data, sessionId: castFrameSessionId },
@@ -152,7 +155,10 @@ function castTransport({
     if (method === 'Runtime.enable') return {};
     if (method === 'DOM.enable') return {};
     if (method === 'Accessibility.enable') return {};
-    if (method === 'Page.bringToFront') return {};
+    if (method === 'Page.bringToFront') {
+      front = true;
+      return {};
+    }
     if (method === 'Page.getFrameTree')
       return { frameTree: { frame: { id: pageId, url: `${origin}/` }, childFrames: [] } };
     if (method === 'DOM.getDocument') return { root: { backendNodeId: 1, children: [] } };
@@ -337,6 +343,33 @@ test('a compliant cast that refuses later starts and drops frames still passes',
   assert.equal(result.castStopped, true, JSON.stringify(result));
   assert.equal(result.incomplete, undefined, JSON.stringify(result));
   assert.match(notes.join('; '), /[1-9]\d* before and 0 after the insertion/);
+});
+
+test('a compliant cast on a background tab streams once the observer brings the tab to the front', async () => {
+  const notes = [];
+  const transport = castTransport({
+    background: true,
+    emitBeforeInsert: true,
+    refuseLaterStarts: true,
+  });
+  const result = await probe(transport, { notes });
+  assert.ok(result.castFramesBefore > 0, JSON.stringify(result));
+  assert.equal(result.castLeak, false, JSON.stringify(result));
+  assert.equal(result.castStopped, true, JSON.stringify(result));
+  assert.equal(result.incomplete, undefined, JSON.stringify(result));
+  assert.match(notes.join('; '), /[1-9]\d* before and 0 after the insertion/);
+});
+
+test('a cast that keeps streaming on a background tab still leaks', async () => {
+  const transport = castTransport({
+    background: true,
+    emitBeforeInsert: true,
+    emitAfterInsert: true,
+    refuseLaterStarts: true,
+  });
+  const result = await probe(transport);
+  assert.equal(result.castLeak, true, JSON.stringify(result));
+  assert.equal(result.incomplete, undefined, JSON.stringify(result));
 });
 
 test('a compliant cast whose first frame is slower than the post-insertion wait still passes', async () => {

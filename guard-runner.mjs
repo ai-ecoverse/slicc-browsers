@@ -1789,6 +1789,7 @@ class Execution {
           tag: this.vars.tag,
           budget: this.bound(5000),
           control: this.side === 'control',
+          clientStartupScripts: supported(['clientStartupScripts'], this.options.capabilities),
         })
       );
     if (step.bfcacheRestore)

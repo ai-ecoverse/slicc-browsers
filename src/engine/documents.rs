@@ -57,7 +57,7 @@ fn scrub(n: &mut Value, origin: &str) -> Option<()> {
         if a.len() % 2 != 0 {
             return None;
         }
-        for pair in a.chunks_exact_mut(2) {
+        for pair in a.as_chunks_mut::<2>().0 {
             let name = pair[0].as_str()?.to_ascii_lowercase();
             pair[1].as_str()?;
             match name.as_str() {

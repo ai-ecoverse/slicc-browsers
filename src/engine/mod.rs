@@ -238,19 +238,67 @@ fn has(list: &[String], key: &str) -> bool {
     list.iter().any(|v| v == key)
 }
 
-fn host(u: &Url) -> String {
-    let name = u.host_str().unwrap_or_default();
+fn host_name(name: Option<&str>) -> String {
+    let name = name.unwrap_or_default();
     name.strip_suffix('.').unwrap_or(name).to_lowercase()
 }
 
+fn host(u: &Url) -> String {
+    host_name(u.host_str())
+}
+
 fn origin(u: &Url) -> Option<String> {
-    u.host_str().filter(|s| !s.is_empty())?;
-    let mut o = format!("{}://{}", u.scheme(), host(u));
+    origin_of(u, u.host_str())
+}
+
+fn origin_of(u: &Url, name: Option<&str>) -> Option<String> {
+    name.filter(|s| !s.is_empty())?;
+    let mut o = format!("{}://{}", u.scheme(), host_name(name));
     if let Some(port) = u.port() {
         o.push(':');
         o.push_str(&port.to_string());
     }
     Some(o)
+}
+
+fn ascii_url(text: &str) -> Option<(Url, String)> {
+    let text: String = text
+        .trim_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let (scheme, rest) = text.split_once(':')?;
+    if !["http", "https", "ws", "wss", "ftp"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s))
+    {
+        return None;
+    }
+    let rest = rest.trim_start_matches(['/', '\\']);
+    let (authority, tail) = rest.split_at(rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len()));
+    let (userinfo, host_port) = authority.split_at(authority.rfind('@').map_or(0, |i| i + 1));
+    let (raw, port) = host_port.split_at(host_port.find(':').unwrap_or(host_port.len()));
+    let host = percent_encoding::percent_decode_str(raw)
+        .decode_utf8()
+        .ok()?
+        .to_ascii_lowercase();
+    if !host
+        .strip_suffix('.')
+        .unwrap_or(&host)
+        .split('.')
+        .all(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    {
+        return None;
+    }
+    let url = Url::parse(&format!("{scheme}://{userinfo}x{port}{tail}")).ok()?;
+    (url.host_str() == Some("x")).then_some((url, host))
+}
+
+fn parse_url(text: &str) -> Option<(Url, Option<String>)> {
+    match Url::parse(text) {
+        Ok(u) => Some((u, None)),
+        Err(_) => ascii_url(text).map(|(u, host)| (u, Some(host))),
+    }
 }
 
 fn under(host: &str, domain: &str) -> bool {
@@ -346,22 +394,26 @@ impl Engine {
         &self.catalog.protected_origins
     }
 
-    fn unwrapped(&self, mut u: Url) -> Option<Url> {
+    fn unwrapped(
+        &self,
+        (mut u, mut ascii): (Url, Option<String>),
+    ) -> Option<(Url, Option<String>)> {
         for _ in 0..8 {
             if !has(&self.rules().inner_schemes, u.scheme()) {
-                return Some(u);
+                return Some((u, ascii));
             }
-            u = Url::parse(u.as_str().split_once(':')?.1).ok()?;
+            (u, ascii) = parse_url(u.as_str().split_once(':')?.1)?;
         }
-        (!has(&self.rules().inner_schemes, u.scheme())).then_some(u)
+        (!has(&self.rules().inner_schemes, u.scheme())).then_some((u, ascii))
     }
 
     pub fn unparseable(&self, text: &str) -> bool {
         !exempt(text)
-            && Url::parse(text)
-                .ok()
-                .and_then(|u| self.unwrapped(u))
-                .is_none()
+            && match parse_url(text).and_then(|p| self.unwrapped(p)) {
+                None => true,
+                Some((_, None)) => false,
+                Some(_) => self.url_class(text).role == Role::Unparseable,
+            }
     }
 
     fn inheriting_about(&self, u: &Url) -> bool {
@@ -388,6 +440,7 @@ impl Engine {
     fn protected_role(
         &self,
         u: &Url,
+        name: Option<&str>,
         h: &str,
         o: Option<&str>,
         direct_https: bool,
@@ -422,9 +475,7 @@ impl Engine {
                 Role::Browser
             }),
             DomainRole::Site => Some(
-                if direct_https
-                    && s == "https"
-                    && u.host_str().is_some_and(|host| self.catalog.seven(host))
+                if direct_https && s == "https" && name.is_some_and(|host| self.catalog.seven(host))
                 {
                     Role::Seven
                 } else {
@@ -434,30 +485,39 @@ impl Engine {
         }
     }
 
-    fn classified_url(&self, u: Url) -> Option<Url> {
-        self.unwrapped(u)
-            .map(|u| self.alias(u))
-            .filter(|u| !has(&self.rules().inner_schemes, u.scheme()))
+    fn classified(&self, parsed: (Url, Option<String>)) -> Option<(Url, Option<String>)> {
+        self.unwrapped(parsed)
+            .map(|(u, ascii)| (self.alias(u), ascii))
+            .filter(|(u, _)| !has(&self.rules().inner_schemes, u.scheme()))
+    }
+
+    fn classified_text(&self, text: &str) -> Option<(Url, Option<String>)> {
+        parse_url(text).and_then(|p| self.classified(p))
     }
 
     pub fn url_class(&self, text: &str) -> UrlClass {
-        let parsed = Url::parse(text).ok();
-        let direct_https = parsed.as_ref().is_some_and(|u| u.scheme() == "https");
-        let Some(u) = parsed.and_then(|u| self.classified_url(u)) else {
-            let invalid = !exempt(text);
-            return UrlClass {
-                protected: invalid && self.rules().unparseable == "protected",
-                role: if invalid {
-                    Role::Unparseable
-                } else {
-                    Role::Ordinary
-                },
-                origin: None,
-            };
+        let parsed = parse_url(text);
+        let direct_https = parsed.as_ref().is_some_and(|(u, _)| u.scheme() == "https");
+        let invalid = !exempt(text);
+        let unparseable = UrlClass {
+            protected: invalid && self.rules().unparseable == "protected",
+            role: if invalid {
+                Role::Unparseable
+            } else {
+                Role::Ordinary
+            },
+            origin: None,
         };
-        let h = host(&u);
-        let origin = origin(&u);
-        let protected = self.protected_role(&u, &h, origin.as_deref(), direct_https);
+        let Some((u, ascii)) = parsed.and_then(|p| self.classified(p)) else {
+            return unparseable;
+        };
+        let name = ascii.as_deref().or(u.host_str());
+        let h = host_name(name);
+        let origin = origin_of(&u, name);
+        let protected = self.protected_role(&u, name, &h, origin.as_deref(), direct_https);
+        if ascii.is_some() && !matches!(protected, Some(Role::Seven | Role::Slicc)) {
+            return unparseable;
+        }
         let role = protected.unwrap_or(Role::Ordinary);
         UrlClass {
             protected: protected.is_some(),

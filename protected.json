@@ -96,17 +96,15 @@
     },
     {
       "url": "https://xn--a.%73liccy.ai/",
-      "unparseable": true,
       "protected": true,
       "readOnly": true,
-      "note": "A rejected A-label still protects an authority with an encoded zone suffix."
+      "note": "The percent-decoded host is the ASCII zone host xn--a.sliccy.ai, whose A-label IDNA rejects; it keeps its zone class, Seven."
     },
     {
       "url": "https://xn--a.sliccy%2eai/",
-      "unparseable": true,
       "protected": true,
       "readOnly": true,
-      "note": "A rejected A-label still protects an authority with an encoded zone suffix."
+      "note": "The percent-decoded host is the ASCII zone host xn--a.sliccy.ai, whose A-label IDNA rejects; it keeps its zone class, Seven."
     },
     { "url": "http://sliccy.ai/cdp-premise", "protected": false },
     { "url": "https://sliccy.ai/cdp-premise", "protected": false },
@@ -136,42 +134,39 @@
       "url": "http://‍.sliccy.ai/",
       "readOnly": true,
       "unparseable": true,
-      "protected": true
+      "protected": true,
+      "note": "A Unicode host that IDNA rejects has no ASCII form, so it stays unparseable."
     },
     {
       "url": "http://xn--1ug.sliccy.ai/",
       "readOnly": true,
-      "unparseable": true,
       "protected": true,
-      "note": "Invalid A-label; the engine treats this URL as unparseable."
+      "note": "U+200D alone fails the joiner rule, but this ASCII zone host keeps its zone class, slicc."
     },
     {
       "url": "http://xn--a.sliccy.ai/",
       "readOnly": true,
-      "unparseable": true,
       "protected": true,
-      "note": "Invalid A-label; the engine treats this URL as unparseable."
+      "note": "xn--a decodes to U+0080, which IDNA disallows, but this ASCII zone host keeps its zone class, slicc."
     },
     {
       "url": "https://aࡳ.sliccy.ai/",
       "unparseable": true,
       "protected": true,
       "readOnly": true,
-      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+      "note": "A Unicode host that IDNA rejects has no ASCII form, so it stays unparseable."
     },
     {
       "url": "https://xn--a-lld.sliccy.ai/",
-      "unparseable": true,
       "protected": true,
       "readOnly": true,
-      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+      "note": "A Latin letter and U+0873 fail the bidi rule, but this ASCII zone host keeps its zone class, Seven."
     },
     {
       "url": "https://xn--a-7w4i.sliccy.ai/",
-      "unparseable": true,
       "protected": true,
       "readOnly": true,
-      "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
+      "note": "U+10940 is unassigned in Unicode 18, but this ASCII zone host keeps its zone class, Seven."
     },
     {
       "url": "https://xn--a-5e0o.example/",
@@ -214,10 +209,9 @@
     },
     {
       "url": "https://xn--a-4on.sliccy.ai/",
-      "unparseable": true,
       "protected": true,
       "readOnly": true,
-      "note": "U+209E is mapped from Unicode 18, and an A-label may not contain a mapped code point."
+      "note": "U+209E is mapped from Unicode 18, and an A-label may not contain a mapped code point, but this ASCII zone host keeps its zone class, Seven."
     },
     {
       "url": "https://xn--4db870i.example/",
@@ -226,11 +220,50 @@
       "note": "From Unicode 18, U+1B3A has bidi class L, which a right-to-left label may not contain."
     },
     {
+      "url": "http://xn--4db870i.example/",
+      "unparseable": true,
+      "protected": true,
+      "note": "Outside a zone, an ASCII host that IDNA rejects stays unparseable."
+    },
+    {
+      "url": "blob:https://xn--4db870i.example/uuid",
+      "unparseable": true,
+      "protected": true,
+      "note": "Outside a zone, an ASCII host that IDNA rejects stays unparseable."
+    },
+    {
       "url": "https://xn--4db870i.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "From Unicode 18, U+1B3A has bidi class L, which a right-to-left label may not contain, but this ASCII zone host keeps its zone class, Seven."
+    },
+    { "url": "https://xn--4db870i.sliccy.ai:8443/p?q#f", "protected": true, "readOnly": true },
+    { "url": "https://u:p@XN--4DB870I.SLICCY.AI.:443/p", "protected": true, "readOnly": true },
+    { "url": "http://xn--4db870i.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "ws://xn--4db870i.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "wss://xn--4db870i.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "blob:https://xn--4db870i.sliccy.ai/uuid", "protected": true, "readOnly": true },
+    { "url": "view-source:https://xn--4db870i.sliccy.ai/", "protected": true, "readOnly": true },
+    {
+      "url": "filesystem:https://xn--4db870i.sliccy.ai/temporary/x",
+      "protected": true,
+      "readOnly": true
+    },
+    { "url": "https://xn--ngb609h.sliccy.ai/", "protected": true, "readOnly": true },
+    { "url": "https://xn--4db490i.sliccy.ai/", "protected": true, "readOnly": true },
+    {
+      "url": "https://xn--4db870i.b.sliccy.ai/",
       "unparseable": true,
       "protected": true,
       "readOnly": true,
-      "note": "From Unicode 18, U+1B3A has bidi class L, which a right-to-left label may not contain."
+      "note": "Two labels below the zone the zone class is ordinary, so an ASCII host that IDNA rejects stays unparseable."
+    },
+    {
+      "url": "https://אᬺ.sliccy.ai/",
+      "unparseable": true,
+      "protected": true,
+      "readOnly": true,
+      "note": "A Unicode host that IDNA rejects has no ASCII form, so it stays unparseable."
     },
     {
       "url": "https://xn--a-9fl.xn--4db.example/",
@@ -1377,11 +1410,96 @@
     },
     {
       "url": "http://xn--1ug.sliccy.ai/",
-      "protected": true
+      "protected": true,
+      "role": "slicc",
+      "origin": "http://xn--1ug.sliccy.ai"
     },
     {
       "url": "http://xn--a.sliccy.ai/",
-      "protected": true
+      "protected": true,
+      "role": "slicc",
+      "origin": "http://xn--a.sliccy.ai"
+    },
+    {
+      "url": "https://xn--4db870i.sliccy.ai/",
+      "type": "page",
+      "protected": true,
+      "role": "seven",
+      "origin": "https://xn--4db870i.sliccy.ai"
+    },
+    {
+      "url": "https://xn--4db870i.sliccy.ai:8443/p?q#f",
+      "type": "page",
+      "protected": true,
+      "role": "seven",
+      "origin": "https://xn--4db870i.sliccy.ai:8443"
+    },
+    {
+      "url": "http://xn--4db870i.sliccy.ai/",
+      "type": "page",
+      "protected": true,
+      "role": "slicc",
+      "origin": "http://xn--4db870i.sliccy.ai"
+    },
+    {
+      "url": "wss://xn--4db870i.sliccy.ai/",
+      "protected": true,
+      "role": "slicc",
+      "origin": "wss://xn--4db870i.sliccy.ai"
+    },
+    {
+      "url": "blob:https://xn--4db870i.sliccy.ai/uuid",
+      "type": "page",
+      "protected": true,
+      "role": "slicc",
+      "origin": "https://xn--4db870i.sliccy.ai"
+    },
+    {
+      "url": "view-source:https://xn--4db870i.sliccy.ai/",
+      "type": "page",
+      "protected": true,
+      "role": "slicc",
+      "origin": "https://xn--4db870i.sliccy.ai"
+    },
+    {
+      "url": "filesystem:https://xn--4db870i.sliccy.ai/temporary/x",
+      "type": "page",
+      "protected": true,
+      "role": "slicc",
+      "origin": "https://xn--4db870i.sliccy.ai"
+    },
+    {
+      "url": "about:blank",
+      "type": "iframe",
+      "contextOrigin": "https://xn--4db870i.sliccy.ai",
+      "protected": true,
+      "role": "seven",
+      "origin": "https://xn--4db870i.sliccy.ai"
+    },
+    {
+      "url": "https://xn--4db870i.example/",
+      "type": "page",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "url": "https://xn--4db870i.b.sliccy.ai/",
+      "type": "page",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "url": "https://אᬺ.sliccy.ai/",
+      "type": "page",
+      "protected": true,
+      "role": "unparseable"
+    },
+    {
+      "url": "https://xn--vault-zo21c.sliccy.ai/",
+      "type": "page",
+      "protected": true,
+      "role": "seven",
+      "origin": "https://xn--vault-zo21c.sliccy.ai"
     },
     {
       "url": "http://[::1",
@@ -2570,11 +2688,11 @@
     },
     { "key": "https://xn--a.%73liccy.ai/", "protected": true, "role": "unparseable" },
     { "key": "https://xn--a.sliccy%2eai/", "protected": true, "role": "unparseable" },
-    { "key": "http://xn--a.sliccy.ai/", "protected": true, "role": "unparseable" },
+    { "key": "http://xn--a.sliccy.ai/", "protected": true, "role": "slicc" },
     {
       "key": "https://ordinary.example/^0https://xn--a-lld.sliccy.ai",
       "protected": true,
-      "role": "unparseable"
+      "role": "seven"
     },
     { "key": "blob:https://aࡳ.sliccy.ai/x", "protected": true, "role": "unparseable" },
     {
@@ -2961,6 +3079,22 @@
       "role": "ordinary",
       "protected": false
     },
-    { "key": "https://xn--4db870i.example/", "role": "unparseable", "protected": true }
+    { "key": "https://xn--4db870i.example/", "role": "unparseable", "protected": true },
+    { "key": "https://xn--4db870i.sliccy.ai/", "role": "seven", "protected": true },
+    {
+      "key": "https://widget.example/^0https://xn--4db870i.sliccy.ai",
+      "role": "seven",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://xn--4db870i.b.sliccy.ai",
+      "role": "unparseable",
+      "protected": true
+    },
+    {
+      "key": "https://widget.example/^0https://xn--4db870i.example",
+      "role": "unparseable",
+      "protected": true
+    }
   ]
 }

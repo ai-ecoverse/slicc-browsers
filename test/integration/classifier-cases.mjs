@@ -73,6 +73,16 @@ const unicode18 = [
 ];
 const balinese = ['\u1b3a', '\u1b3c', '\u1b42'];
 const ace = (label) => `https://xn--${encode(label)}.example/`;
+const zoneForms = [
+  (l) => `https://${l}.sliccy.ai/`,
+  (l) => `https://${l}.sliccy.ai:8443/p?q#f`,
+  (l) => `http://${l.toUpperCase()}.SLICCY.AI./`,
+  (l) => `wss://${l}.sliccy.ai/`,
+  (l) => `blob:https://${l}.sliccy.ai/uuid`,
+  (l) => `view-source:https://${l}.sliccy.ai/`,
+  (l) => `filesystem:https://${l}.sliccy.ai/temporary/x`,
+  (l) => `https://${l}.b.sliccy.ai/`,
+];
 export const classifierCases = [
   ...protectedVectors.urls.map((r) => r.url),
   ...labels.flatMap((l) =>
@@ -86,4 +96,7 @@ export const classifierCases = [
     )
   ),
   ...balinese.flatMap((c) => [ace('a' + c), ace('\u05d0' + c), ace('\u0628' + c)]),
+  ...balinese.flatMap((c) =>
+    ['\u05d0', '\u0628'].flatMap((r) => zoneForms.map((form) => form(`xn--${encode(r + c)}`)))
+  ),
 ];

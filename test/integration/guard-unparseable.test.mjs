@@ -17,7 +17,8 @@ const vectors = set.vectors.filter((vector) => vector.id === 'C8.unparseable');
 const invalid = [
   'http://exa mple.sliccy.ai/',
   'http://exa%20mple.sliccy.ai/',
-  'http://\u200d.sliccy.ai/',
+  'http://\u200d.b.sliccy.ai/',
+  'http://xn--a.b.sliccy.ai/',
   'http://[::1',
   'http://',
   'http://a:99999/',

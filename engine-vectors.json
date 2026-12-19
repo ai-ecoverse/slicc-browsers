@@ -1042,7 +1042,9 @@
         { "id": "seven", "parentId": "top", "loaderId": "L2", "url": "https://xn--4db870i.sliccy.ai/app" },
         { "id": "slicc", "parentId": "top", "loaderId": "L3", "url": "http://xn--1ug.sliccy.ai/" },
         { "id": "deep", "parentId": "top", "loaderId": "L4", "url": "https://xn--4db870i.b.sliccy.ai/" },
-        { "id": "outside", "parentId": "top", "loaderId": "L5", "url": "https://xn--4db870i.example/" }
+        { "id": "outside", "parentId": "top", "loaderId": "L5", "url": "https://xn--4db870i.example/" },
+        { "id": "unicode", "parentId": "top", "loaderId": "L6", "url": "https://אᬺ.sliccy.ai/app" },
+        { "id": "unicode-deep", "parentId": "top", "loaderId": "L7", "url": "https://אᬺ.b.sliccy.ai/" }
       ],
       "revision": "r1"
     },
@@ -18046,7 +18048,9 @@
           "seven": { "role": "seven", "protected": true, "capture": "allow", "sealed": false },
           "slicc": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false },
           "deep": { "role": "unparseable", "protected": true, "capture": "blank", "sealed": false },
-          "outside": { "role": "unparseable", "protected": true, "capture": "blank", "sealed": false }
+          "outside": { "role": "unparseable", "protected": true, "capture": "blank", "sealed": false },
+          "unicode": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false },
+          "unicode-deep": { "role": "unparseable", "protected": true, "capture": "blank", "sealed": false }
         }
       }
     },

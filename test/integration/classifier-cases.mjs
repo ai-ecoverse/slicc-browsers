@@ -97,6 +97,16 @@ export const classifierCases = [
   ),
   ...balinese.flatMap((c) => [ace('a' + c), ace('\u05d0' + c), ace('\u0628' + c)]),
   ...balinese.flatMap((c) =>
-    ['\u05d0', '\u0628'].flatMap((r) => zoneForms.map((form) => form(`xn--${encode(r + c)}`)))
+    ['\u05d0', '\u0628'].flatMap((r) =>
+      [`xn--${encode(r + c)}`, r + c, encodeURIComponent(r + c)].flatMap((l) =>
+        zoneForms.map((form) => form(l))
+      )
+    )
   ),
+  ...['\u3002', '\uff0e', '\uff61'].map((dot) => `https://\u05d0\u1b3a${dot}sliccy${dot}ai/`),
+  'https://\u05d0\u1b3a.\uff53\uff4c\uff49\uff43\uff43\uff59.\uff41\uff49/',
+  'https://\u05d0\u1b3a.\u017fliccy.ai/',
+  'https://\u05d0\u1b3a.slic\u00adcy.ai/',
+  'https://ge\u200dt.sliccy.ai/',
+  'https://xn--_-zhc165n.sliccy.ai/',
 ];

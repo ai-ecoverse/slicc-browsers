@@ -4,14 +4,21 @@ import { createObserverTarget } from './observer-target.mjs';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message ?? '');
 const rejected = new Set(['', 'about:blank', 'data:text/html,%3Ctitle%3Eblocked%3C%2Ftitle%3E']);
-const observers = ['exa%20mple.sliccy.ai', 'xn--a.sliccy.ai'];
+const observers = ['exa%20mple.sliccy.ai', 'xn--a.b.sliccy.ai'];
 const hosts = [
   ['exa mple.sliccy.ai', 'exa%20mple.sliccy.ai'],
   ['exa%20mple.sliccy.ai', 'exa%20mple.sliccy.ai'],
   ['\u200d.sliccy.ai', 'xn--1ug.sliccy.ai'],
   ['xn--1ug.sliccy.ai', 'xn--1ug.sliccy.ai'],
   ['xn--a.sliccy.ai', 'xn--a.sliccy.ai'],
+  ['\u200d.b.sliccy.ai', 'xn--1ug.b.sliccy.ai'],
+  ['xn--1ug.b.sliccy.ai', 'xn--1ug.b.sliccy.ai'],
+  ['xn--a.b.sliccy.ai', 'xn--a.b.sliccy.ai'],
 ];
+export const observerHosts = Object.freeze([...observers]);
+export const destinationHosts = Object.freeze(
+  hosts.map(([input, canonical]) => ({ input, canonical }))
+);
 
 export const rootURL = (root, host, path) =>
   `${root.protocol}//${host}${root.port ? `:${root.port}` : ''}${path}`;

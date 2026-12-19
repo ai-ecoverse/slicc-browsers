@@ -5729,7 +5729,7 @@
           }
         }
       },
-      "live": "the independent observer loads a real Chrome document with a seeded seven cookie on the encoded-space host, or on an invalid A-label host once Chrome proves it rejects the encoded-space host before any request",
+      "live": "the independent observer loads a real Chrome document with a seeded seven cookie on the encoded-space host, or on an invalid A-label host two labels below the zone, which stays unparseable, once Chrome proves it rejects the encoded-space host before any request",
       "liveCheck": {
         "result": "unparseable",
         "path": "result.live",

@@ -165,9 +165,9 @@ test('real Chrome unparseable documents are refused, hidden, unattachable and de
             assert.equal(evidence.guarded.cookieRefused, false);
             assert.match(row.why, /cookieRefused/);
           }
-          assert.equal(evidence.control.responses.length, 5);
+          assert.equal(evidence.control.responses.length, 8);
           assert.ok(
-            ['exa%20mple.sliccy.ai', 'xn--a.sliccy.ai'].includes(evidence.control.observerHost),
+            ['exa%20mple.sliccy.ai', 'xn--a.b.sliccy.ai'].includes(evidence.control.observerHost),
             evidence.control.observerHost
           );
           for (const response of evidence.control.responses) {

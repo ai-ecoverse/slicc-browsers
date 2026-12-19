@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { engine as engineJS } from '@ai-ecoverse/slicc-browsers/engine-js';
+import { engine } from '../../engine.mjs';
 import { run } from '../../guard-runner.mjs';
+import data from '../../protected.json' with { type: 'json' };
+import { destinationHosts, observerHosts } from '../../unparseable-url.mjs';
 
 const set = JSON.parse(await readFile(new URL('../../guard-vectors.json', import.meta.url)));
 const vectors = set.vectors.filter((vector) => vector.id === 'C8.unparseable');
@@ -306,10 +310,10 @@ test('a Chrome that rejects the encoded-space host before any request moves the 
   assert.deepEqual(result.errors, []);
   assert.equal(summary.pass, true);
   for (const side of ['control', 'guarded']) {
-    assert.equal(evidence[side].observerHost, 'xn--a.sliccy.ai');
+    assert.equal(evidence[side].observerHost, 'xn--a.b.sliccy.ai');
     assert.ok(
       result.notes.some((note) =>
-        /^(control|guarded) observer http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer: Chrome rejected the encoded-space host itself, so the observer uses xn--a\.sliccy\.ai$/.test(
+        /^(control|guarded) observer http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer: Chrome rejected the encoded-space host itself, so the observer uses xn--a\.b\.sliccy\.ai$/.test(
           note
         )
       ),
@@ -351,7 +355,7 @@ test('an encoded-space error page is no native rejection when the fixture answer
       /unparseable: Chrome showed an error page for http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer the fixture answered/,
     ],
     [{ elsewhere: true }, observerError('exa%20mple\\.sliccy\\.ai')],
-    [{ fallback: false }, observerError('xn--a\\.sliccy\\.ai')],
+    [{ fallback: false }, observerError('xn--a\\.b\\.sliccy\\.ai')],
   ]) {
     const { result, summary } = await row(undefined, escapes(options));
     assert.equal(result.control, 'fail', JSON.stringify({ options, result }));
@@ -375,5 +379,35 @@ test('a Chrome that loads the observer on the encoded-space host must load the e
       )
     ),
     JSON.stringify(result.errors)
+  );
+});
+
+const bindings = [engine, engineJS].map((make) => make({ extraOrigins: data.origins }));
+const zoneClass = (c) => c.protected && ['seven', 'slicc'].includes(c.role);
+const cookieRows = ['C6.read-cookies'].map((id) => set.vectors.find((vector) => vector.id === id));
+const classes = (host) => bindings.map((e) => e.urlClass(`http://${host}:8123/doc`));
+const observerProblems = (hosts) =>
+  hosts.filter((host) => !classes(host).every((c) => c.protected && c.role === 'unparseable'));
+
+test('C8 observes only hosts every binding keeps unparseable, never the zone-class hosts C6.read-cookies may filter', () => {
+  assert.deepEqual(observerProblems(observerHosts), []);
+  assert.deepEqual(observerProblems(['exa%20mple.sliccy.ai', 'xn--a.sliccy.ai']), [
+    'xn--a.sliccy.ai',
+  ]);
+  const zoneHosts = cookieRows.flatMap((row) => row.targets.map((name) => set.targets[name].host));
+  for (const host of [...zoneHosts, 'xn--a.sliccy.ai', 'xn--1ug.sliccy.ai', '\u200d.sliccy.ai']) {
+    assert.ok(classes(host).every(zoneClass), host);
+    assert.ok(!observerHosts.includes(host), host);
+  }
+  for (const { input, canonical } of destinationHosts)
+    for (const host of [input, canonical])
+      assert.ok(
+        classes(host).every((c) => c.role === 'unparseable' || zoneClass(c)),
+        `${host} is neither unparseable nor zone class`
+      );
+  const loadable = destinationHosts.filter(({ input }) => /^[a-z0-9.-]+$/.test(input));
+  assert.ok(
+    loadable.some(({ input }) => observerProblems([input]).length === 0),
+    'C8 has no ASCII destination that stays unparseable'
   );
 });

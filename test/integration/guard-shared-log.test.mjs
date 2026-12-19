@@ -151,7 +151,7 @@ test('C2, C8 and C9 share one fixture log in parallel in real Chrome', {
       fixture
         .log()
         .some((entry) =>
-          /^http:\/\/(exa%20mple|xn--a)\.sliccy\.ai:\d+\/doc\?n=[^&]+-observer$/.test(entry.url)
+          /^http:\/\/(exa%20mple|xn--a\.b)\.sliccy\.ai:\d+\/doc\?n=[^&]+-observer$/.test(entry.url)
         ),
       'C8 left no unparseable observer entries in the shared log'
     );

@@ -16,10 +16,10 @@ pub struct FailedNavigation {
 
 impl Engine {
     pub(super) fn failed_origin(&self, failed: &str) -> Option<String> {
-        let Some((url, ascii)) = self.classified_text(failed) else {
+        let Some((url, written)) = self.classified_text(failed) else {
             return Some(String::new());
         };
-        if ascii.is_some() {
+        if written.is_some() {
             return Some(self.url_class(failed).origin.unwrap_or_default());
         }
         if url.scheme() == "file" && url.host().is_none() {

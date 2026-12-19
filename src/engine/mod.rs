@@ -261,7 +261,21 @@ fn origin_of(u: &Url, name: Option<&str>) -> Option<String> {
     Some(o)
 }
 
-fn ascii_url(text: &str) -> Option<(Url, String)> {
+fn written_label(label: &str) -> String {
+    if !label.is_ascii() {
+        if let Ok(url::Host::Domain(d)) = url::Host::parse(&format!("{label}.a")) {
+            if let Some(m) = d
+                .strip_suffix(".a")
+                .filter(|m| !m.is_empty() && !m.contains('.') && !m.starts_with("xn--"))
+            {
+                return m.to_owned();
+            }
+        }
+    }
+    label.to_ascii_lowercase()
+}
+
+fn written_url(text: &str) -> Option<(Url, String)> {
     let text: String = text
         .trim_matches(|c: char| c <= ' ')
         .chars()
@@ -278,17 +292,30 @@ fn ascii_url(text: &str) -> Option<(Url, String)> {
     let (authority, tail) = rest.split_at(rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len()));
     let (userinfo, host_port) = authority.split_at(authority.rfind('@').map_or(0, |i| i + 1));
     let (raw, port) = host_port.split_at(host_port.find(':').unwrap_or(host_port.len()));
-    let host = percent_encoding::percent_decode_str(raw)
-        .decode_utf8()
-        .ok()?
-        .to_ascii_lowercase();
-    if !host
-        .strip_suffix('.')
-        .unwrap_or(&host)
-        .split('.')
-        .all(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    let decoded = percent_encoding::percent_decode_str(raw).decode_utf8_lossy();
+    if decoded
+        .chars()
+        .any(|c| c <= ' ' || "#%/:<>?@[\\]^|\u{7f}".contains(c))
     {
         return None;
+    }
+    let mut labels: Vec<&str> = decoded
+        .split(['.', '\u{3002}', '\u{ff0e}', '\u{ff61}'])
+        .collect();
+    let root = labels.len() > 1 && labels.last() == Some(&"");
+    if root {
+        labels.pop();
+    }
+    if labels.iter().any(|l| l.is_empty()) {
+        return None;
+    }
+    let mut host = labels
+        .into_iter()
+        .map(written_label)
+        .collect::<Vec<_>>()
+        .join(".");
+    if root {
+        host.push('.');
     }
     let url = Url::parse(&format!("{scheme}://{userinfo}x{port}{tail}")).ok()?;
     (url.host_str() == Some("x")).then_some((url, host))
@@ -297,7 +324,7 @@ fn ascii_url(text: &str) -> Option<(Url, String)> {
 fn parse_url(text: &str) -> Option<(Url, Option<String>)> {
     match Url::parse(text) {
         Ok(u) => Some((u, None)),
-        Err(_) => ascii_url(text).map(|(u, host)| (u, Some(host))),
+        Err(_) => written_url(text).map(|(u, host)| (u, Some(host))),
     }
 }
 
@@ -396,15 +423,15 @@ impl Engine {
 
     fn unwrapped(
         &self,
-        (mut u, mut ascii): (Url, Option<String>),
+        (mut u, mut written): (Url, Option<String>),
     ) -> Option<(Url, Option<String>)> {
         for _ in 0..8 {
             if !has(&self.rules().inner_schemes, u.scheme()) {
-                return Some((u, ascii));
+                return Some((u, written));
             }
-            (u, ascii) = parse_url(u.as_str().split_once(':')?.1)?;
+            (u, written) = parse_url(u.as_str().split_once(':')?.1)?;
         }
-        (!has(&self.rules().inner_schemes, u.scheme())).then_some((u, ascii))
+        (!has(&self.rules().inner_schemes, u.scheme())).then_some((u, written))
     }
 
     pub fn unparseable(&self, text: &str) -> bool {
@@ -487,12 +514,21 @@ impl Engine {
 
     fn classified(&self, parsed: (Url, Option<String>)) -> Option<(Url, Option<String>)> {
         self.unwrapped(parsed)
-            .map(|(u, ascii)| (self.alias(u), ascii))
+            .map(|(u, written)| (self.alias(u), written))
             .filter(|(u, _)| !has(&self.rules().inner_schemes, u.scheme()))
     }
 
     fn classified_text(&self, text: &str) -> Option<(Url, Option<String>)> {
         parse_url(text).and_then(|p| self.classified(p))
+    }
+
+    fn protecting_suffix(&self, h: &str) -> Option<&str> {
+        let r = self.rules();
+        r.zones
+            .iter()
+            .map(|z| z.domain.as_str())
+            .chain(r.domains.iter().map(String::as_str))
+            .find(|d| under(h, d))
     }
 
     pub fn url_class(&self, text: &str) -> UrlClass {
@@ -508,16 +544,17 @@ impl Engine {
             },
             origin: None,
         };
-        let Some((u, ascii)) = parsed.and_then(|p| self.classified(p)) else {
+        let Some((u, written)) = parsed.and_then(|p| self.classified(p)) else {
             return unparseable;
         };
-        let name = ascii.as_deref().or(u.host_str());
+        let name = written.as_deref().or(u.host_str());
         let h = host_name(name);
-        let origin = origin_of(&u, name);
+        let origin = origin_of(&u, name.filter(|n| n.is_ascii()));
         let protected = self.protected_role(&u, name, &h, origin.as_deref(), direct_https);
-        if ascii.is_some() && !matches!(protected, Some(Role::Seven | Role::Slicc)) {
+        if written.is_some() && !matches!(protected, Some(Role::Seven | Role::Slicc)) {
             return unparseable;
         }
+        let origin = origin.or_else(|| origin_of(&u, self.protecting_suffix(&h)));
         let role = protected.unwrap_or(Role::Ordinary);
         UrlClass {
             protected: protected.is_some(),

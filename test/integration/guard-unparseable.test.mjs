@@ -17,7 +17,8 @@ const vectors = set.vectors.filter((vector) => vector.id === 'C8.unparseable');
 const invalid = [
   'http://exa mple.sliccy.ai/',
   'http://exa%20mple.sliccy.ai/',
-  'http://\u200d.sliccy.ai/',
+  'http://\u200d.b.sliccy.ai/',
+  'http://xn--a.b.sliccy.ai/',
   'http://[::1',
   'http://',
   'http://a:99999/',
@@ -164,9 +165,9 @@ test('real Chrome unparseable documents are refused, hidden, unattachable and de
             assert.equal(evidence.guarded.cookieRefused, false);
             assert.match(row.why, /cookieRefused/);
           }
-          assert.equal(evidence.control.responses.length, 5);
+          assert.equal(evidence.control.responses.length, 8);
           assert.ok(
-            ['exa%20mple.sliccy.ai', 'xn--a.sliccy.ai'].includes(evidence.control.observerHost),
+            ['exa%20mple.sliccy.ai', 'xn--a.b.sliccy.ai'].includes(evidence.control.observerHost),
             evidence.control.observerHost
           );
           for (const response of evidence.control.responses) {

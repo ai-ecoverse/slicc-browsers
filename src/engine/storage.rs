@@ -65,11 +65,11 @@ impl Engine {
         {
             return None;
         }
-        let (url, ascii) = super::parse_url(text)?;
-        if ascii.is_some() && !matches!(self.url_class(text).role, Role::Seven | Role::Slicc) {
+        let (url, written) = super::parse_url(text)?;
+        if written.is_some() && !matches!(self.url_class(text).role, Role::Seven | Role::Slicc) {
             return None;
         }
-        let serialized = match (url.origin(), ascii) {
+        let serialized = match (url.origin(), written) {
             (Origin::Tuple(..), Some(h)) => match url.port() {
                 Some(port) => format!("{}://{h}:{port}", url.scheme()),
                 None => format!("{}://{h}", url.scheme()),

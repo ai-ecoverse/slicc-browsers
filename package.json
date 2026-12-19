@@ -9,7 +9,7 @@
     "url": "git+https://github.com/ai-ecoverse/slicc-browsers.git"
   },
   "engines": {
-    "node": ">=24"
+    "node": ">=24.20"
   },
   "fledgling": {
     "provider": "github",

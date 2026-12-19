@@ -77,3 +77,16 @@ test('the native cache-name vectors reject unchecked reply projectors', (t) => {
     assert.ok(output.includes('assertion `left == right` failed: ' + JSON.stringify(id)), output);
   }
 });
+
+test('the engine feature requires the IDNA crates and data versions Cargo.lock pins', () => {
+  const manifest = readFileSync(join(root, 'Cargo.toml'), 'utf8');
+  const lock = readFileSync(join(root, 'Cargo.lock'), 'utf8');
+  const engine = /^engine = \[(.*)\]$/m.exec(manifest)?.[1] ?? '';
+  for (const name of ['idna_adapter', 'icu_normalizer', 'icu_properties']) {
+    const floor = new RegExp(`^${name} = \\{ version = "([0-9.]+)"`, 'm').exec(manifest)?.[1];
+    const locked = new RegExp(`^name = "${name}"\\nversion = "([0-9.]+)"`, 'm').exec(lock)?.[1];
+    assert.ok(engine.includes(`"dep:${name}"`), name);
+    assert.ok(floor && locked, name);
+    assert.equal(locked.split('.').slice(0, floor.split('.').length).join('.'), floor, name);
+  }
+});

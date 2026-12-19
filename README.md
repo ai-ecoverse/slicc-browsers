@@ -258,7 +258,7 @@ Each vector in `guard-vectors.json` lists its steps, each observation's `means`,
 
 ## Development
 
-Use Go 1.26, rustup (see `rust-toolchain.toml`), Node 24+ and Chrome/Chromium (`CHROME_PATH` or `npx slicc-cdp install-browser`). Browser tests run headless outside CI; override with `SLICC_HEADLESS=1` or `0`.
+Use Go 1.26, rustup (see `rust-toolchain.toml`), Node 24.20+ and Chrome/Chromium (`CHROME_PATH` or `npx slicc-cdp install-browser`). Browser tests run headless outside CI; override with `SLICC_HEADLESS=1` or `0`.
 
 | command | what it does |
 | --- | --- |

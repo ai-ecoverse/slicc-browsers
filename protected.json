@@ -174,6 +174,80 @@
       "note": "The raw host stays protected if IDNA tables reject a newer Unicode label."
     },
     {
+      "url": "https://xn--a-5e0o.example/",
+      "protected": false,
+      "note": "U+18E00 is valid from Unicode 18, so this A-label no longer makes the URL unparseable."
+    },
+    {
+      "url": "https://xn--a-5e0o.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "With U+18E00 valid from Unicode 18, this A-label is a Seven label."
+    },
+    {
+      "url": "http://xn--a-5e0o.sliccy.ai/",
+      "protected": true,
+      "readOnly": true,
+      "note": "With U+18E00 valid from Unicode 18, this host is one label below the zone."
+    },
+    {
+      "url": "https://xn--a-5e0o.b.sliccy.ai/",
+      "protected": false,
+      "readOnly": false,
+      "note": "With U+18E00 valid from Unicode 18, this host is two labels below the zone and ordinary, like https://a.b.sliccy.ai/."
+    },
+    {
+      "url": "https://xn--a-5e0o.xn--4db.example/",
+      "protected": false,
+      "note": "A label valid from Unicode 18 next to a right-to-left label."
+    },
+    {
+      "url": "https://xn--wdbp.example/",
+      "protected": false,
+      "note": "U+05C8, valid from Unicode 18, after Hebrew alef keeps the right-to-left label valid."
+    },
+    {
+      "url": "https://xn--a-4on.example/",
+      "unparseable": true,
+      "protected": true,
+      "note": "U+209E is mapped from Unicode 18, and an A-label may not contain a mapped code point."
+    },
+    {
+      "url": "https://xn--a-4on.sliccy.ai/",
+      "unparseable": true,
+      "protected": true,
+      "readOnly": true,
+      "note": "U+209E is mapped from Unicode 18, and an A-label may not contain a mapped code point."
+    },
+    {
+      "url": "https://xn--4db870i.example/",
+      "unparseable": true,
+      "protected": true,
+      "note": "From Unicode 18, U+1B3A has bidi class L, which a right-to-left label may not contain."
+    },
+    {
+      "url": "https://xn--4db870i.sliccy.ai/",
+      "unparseable": true,
+      "protected": true,
+      "readOnly": true,
+      "note": "From Unicode 18, U+1B3A has bidi class L, which a right-to-left label may not contain."
+    },
+    {
+      "url": "https://xn--a-9fl.xn--4db.example/",
+      "protected": false,
+      "note": "U+1B3A after a Latin letter keeps the left-to-right label valid in a right-to-left domain."
+    },
+    {
+      "url": "https://xn--a--s0q.xn--4db.example/",
+      "protected": false,
+      "note": "From Unicode 18 this left-to-right label ends in U+1B3A, bidi class L; under Unicode 17 it ended in a hyphen and a mark and failed the bidi rule."
+    },
+    {
+      "url": "https://xn--a-9fl646c.xn--4db.example/",
+      "protected": false,
+      "note": "From Unicode 18 this left-to-right label ends in U+1B3A, bidi class L; under Unicode 17 it ended in U+2603 and a mark and failed the bidi rule."
+    },
+    {
       "url": "https://xn--a.example.com/",
       "unparseable": true,
       "protected": true,
@@ -1344,6 +1418,33 @@
     {
       "url": "http://‍.example/",
       "protected": true
+    },
+    {
+      "url": "https://a𘸀.example/",
+      "type": "page",
+      "protected": false,
+      "role": "ordinary",
+      "origin": "https://xn--a-5e0o.example"
+    },
+    {
+      "url": "https://a₞.example/",
+      "type": "page",
+      "protected": false,
+      "role": "ordinary",
+      "origin": "https://ay.example"
+    },
+    {
+      "url": "https://slicc₞.ai/",
+      "type": "page",
+      "protected": false,
+      "role": "ordinary",
+      "origin": "https://sliccy.ai"
+    },
+    {
+      "url": "https://אᬺ.example/",
+      "type": "page",
+      "protected": true,
+      "role": "unparseable"
     },
     {
       "url": "https://exa mple.com/",
@@ -2852,6 +2953,14 @@
       "key": "https://widget.example/^40^518446744073709551616^6",
       "role": "unparseable",
       "protected": true
-    }
+    },
+    { "key": "https://xn--a-5e0o.example/", "role": "ordinary", "protected": false },
+    { "key": "https://xn--a-5e0o.sliccy.ai/", "role": "seven", "protected": true },
+    {
+      "key": "https://widget.example/^0https://xn--a-5e0o.b.sliccy.ai",
+      "role": "ordinary",
+      "protected": false
+    },
+    { "key": "https://xn--4db870i.example/", "role": "unparseable", "protected": true }
   ]
 }

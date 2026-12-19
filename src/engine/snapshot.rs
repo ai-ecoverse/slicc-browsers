@@ -219,7 +219,7 @@ impl Proof<'_, '_> {
                     if attrs.len() % 2 != 0 {
                         return None;
                     }
-                    for pair in attrs.chunks_exact_mut(2) {
+                    for pair in attrs.as_chunks_mut::<2>().0 {
                         let key = strings.read(&pair[0])?.to_ascii_lowercase();
                         if matches!(key.as_str(), "src" | "srcdoc" | "name" | "title") {
                             pair[1] = Value::String(if key == "src" && !f.foreign_extension {

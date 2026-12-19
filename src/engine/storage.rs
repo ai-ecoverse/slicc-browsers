@@ -65,9 +65,16 @@ impl Engine {
         {
             return None;
         }
-        let url = Url::parse(text).ok()?;
-        let serialized = match url.origin() {
-            Origin::Tuple(..) => url.origin().ascii_serialization(),
+        let (url, ascii) = super::parse_url(text)?;
+        if ascii.is_some() && !matches!(self.url_class(text).role, Role::Seven | Role::Slicc) {
+            return None;
+        }
+        let serialized = match (url.origin(), ascii) {
+            (Origin::Tuple(..), Some(h)) => match url.port() {
+                Some(port) => format!("{}://{h}:{port}", url.scheme()),
+                None => format!("{}://{h}", url.scheme()),
+            },
+            (Origin::Tuple(..), None) => url.origin().ascii_serialization(),
             _ if url.scheme() == "file"
                 && (kind != StorageTuple::Precursor || url.host().is_none()) =>
             {

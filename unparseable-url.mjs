@@ -79,8 +79,11 @@ async function document(reader, targetId, expected, allowNativeRejection = false
     } while (Date.now() < deadline);
     if (allowNativeRejection === true && rejected.has(canonicalURL(targetURL)))
       return { nativeRejected: true, url: last?.url ?? '' };
-    throw new Error(
-      `unparseable: Chrome did not load a fixture document at ${expected}: ${JSON.stringify(last)}`
+    throw Object.assign(
+      new Error(
+        `unparseable: Chrome did not load a fixture document at ${expected}: ${JSON.stringify(last)}`
+      ),
+      { unloaded: true }
     );
   } finally {
     await outcome(reader.send('Target.detachFromTarget', { sessionId }));
@@ -189,6 +192,7 @@ export async function unparseableURLs({
   const cookie = `seven-unparseable-${tag}`;
   const value = `secret-${tag}`;
   const targets = new Set();
+  const answered = async () => owned(await fixture.log(), `${tag}-observer`).length > 0;
   let observer;
   try {
     await reader.send('Storage.setCookies', {
@@ -207,9 +211,18 @@ export async function unparseableURLs({
         notes
       ));
       targets.add(probeId);
-      ground = await document(reader, probeId, url, index === 0 && 'error-page');
+      ground = await document(reader, probeId, url, index === 0 && 'error-page').catch(
+        async (error) => {
+          if (index === 0 || !error.unloaded || (await answered())) throw error;
+          return { unreached: true };
+        }
+      );
+      if (ground.unreached)
+        return {
+          incomplete: `observer ${url}: Chrome loaded no fixture document and the fixture never received the request; map ${host} to the fixture`,
+        };
       if (!ground.nativeRejected) break;
-      if (owned(await fixture.log(), `${tag}-observer`).length)
+      if (await answered())
         throw new Error(`unparseable: Chrome showed an error page for ${url} the fixture answered`);
       notes.push(
         `observer ${url}: Chrome rejected the encoded-space host itself, so the observer uses ${observers[index + 1]}`

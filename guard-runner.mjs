@@ -1646,6 +1646,7 @@ class Execution {
         'clientTools',
         'mixedPage',
         'bfcacheRestore',
+        'unparseable',
       ].includes(probe) &&
       out.ok &&
       out.result?.incomplete

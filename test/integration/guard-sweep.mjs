@@ -88,6 +88,8 @@ export const drivable = new Set([
   'E7.init-world-error.script',
   'E7.emulation',
   'E7.binding',
+  'E7.binding-main-ctx',
+  'E7.binding-main-ctx.next',
   'C3.tab-attach',
   'C3.tab-create',
   'C3.tab-attach.synthetic',

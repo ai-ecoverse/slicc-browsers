@@ -6954,6 +6954,152 @@
       "expect": { "action": "refuse", "reason": "surface.protected" }
     },
     {
+      "id": "binding.context.default",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "plain",
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "binding.context.reply",
+      "op": "reply",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "plain",
+      "addressed": "client-tools",
+      "result": {},
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": {} }
+    },
+    {
+      "id": "binding.context.confined",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "plain",
+      "addressed": "binding-context-confined",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "binding.context.isolated",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "plain",
+      "addressed": "binding-context-world",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.unknown",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 2147483647 },
+      "page": "plain",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.zero",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 0 },
+      "page": "plain",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.text",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": "4" },
+      "page": "plain",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.stale-realm",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "plain",
+      "addressed": "binding-context-stale-realm",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.stale-name",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "plain",
+      "addressed": "binding-name-stale-unique",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.next-commit",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "event-next-commit",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.misflagged-initial",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "misflagged-initial",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.loader-missing",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "loader-missing",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.failed-plain",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "failed-plain",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.unparseable-root",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "unparseable-root",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.unobserved",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "unobserved",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.context.local-seven",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4 },
+      "page": "local-seven",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
       "id": "tools.private.scope-inspect",
       "op": "command",
       "method": "Runtime.getProperties",
@@ -47698,6 +47844,395 @@
       "scripts": {
         "bootstrap": { "visibility": "private" },
         "release": { "visibility": "private" }
+      }
+    },
+    "binding-context-stale-realm": {
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "stale",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      },
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": [
+        "top",
+        "child"
+      ],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "stale",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": true,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "client-1",
+      "scripts": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 4,
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 7,
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "styleSheets": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "mixed": true,
+        "uniqueId": "u"
+      }
+    },
+    "binding-context-world": {
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      },
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": [
+        "top",
+        "child"
+      ],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": false,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "client-1",
+      "scripts": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 4,
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 7,
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "styleSheets": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "mixed": true,
+        "uniqueId": "u"
+      }
+    },
+    "binding-context-confined": {
+      "bindingNameCheck": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "uniqueId": "u",
+        "name": "sample",
+        "absent": true
+      },
+      "sessionId": "S",
+      "revision": "r1",
+      "visibility": "public",
+      "level": "page",
+      "boundFrames": [
+        "top",
+        "child"
+      ],
+      "frame": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1"
+      },
+      "realm": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": false,
+        "published": true,
+        "origin": "https://example.test"
+      },
+      "startupMode": "prefixed",
+      "clientScriptIdentifier": "client-1",
+      "scripts": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 4,
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "url": "https://example.test/shared",
+          "embedderName": "https://example.test/shared",
+          "executionContextId": 7,
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "styleSheets": {
+        "a": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "b": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "child",
+          "loaderId": "L2",
+          "visibility": "public",
+          "sourceURL": "https://example.test/shared",
+          "isInline": false,
+          "origin": "regular",
+          "redirected": false
+        },
+        "c": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "L1",
+          "visibility": "private",
+          "url": ""
+        },
+        "d": {
+          "sessionId": "S",
+          "revision": "r1",
+          "frameId": "top",
+          "loaderId": "old",
+          "visibility": "public",
+          "url": ""
+        }
+      },
+      "observed": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "mixed": true,
+        "uniqueId": "u"
+      },
+      "confinedWorld": {
+        "sessionId": "S",
+        "revision": "r1",
+        "frameId": "top",
+        "loaderId": "L1",
+        "id": 4,
+        "uniqueId": "u",
+        "isDefault": false,
+        "published": true,
+        "origin": "https://example.test"
       }
     },
     "client-tools": {

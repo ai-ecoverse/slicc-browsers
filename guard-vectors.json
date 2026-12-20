@@ -36263,6 +36263,24 @@
           "refusal": {
             "match": "refused"
           }
+        },
+        {
+          "cdp": "Runtime.evaluate",
+          "params": {
+            "expression": "typeof sliccMainCtx === 'function' ? (sliccMainCtx('main-{tag}'), 'function') : typeof sliccMainCtx",
+            "returnByValue": true
+          },
+          "as": "mainCall"
+        },
+        {
+          "isolatedWorld": "slicc-ctx-{tag}",
+          "expression": "typeof sliccMainCtx",
+          "as": "worldSeen"
+        },
+        {
+          "settle": {
+            "ms": 500
+          }
         }
       ],
       "targets": [
@@ -36273,26 +36291,62 @@
       ],
       "observe": {
         "mainRefused": {
-          "means": "addBinding for a main-world executionContextId was refused",
+          "means": "addBinding for the executionContextId of the document's default world was refused",
           "check": {
             "refused": [
               "mainCtx"
             ],
             "observer": "client"
           },
-          "dependsOn": [
-            "mainCtx"
-          ]
+          "dependsOn": []
         },
         "mainExposed": {
-          "means": "the unguarded observer finds the main-world binding",
-          "dependsOn": [],
+          "means": "When the guard admitted the registration, the unguarded observer finds the binding in the document's default world",
           "check": {
             "expression": "typeof sliccMainCtx",
             "equals": "function",
             "via": "unguarded",
             "observer": "unguarded"
-          }
+          },
+          "dependsOn": [
+            "mainCtx"
+          ]
+        },
+        "mainCalled": {
+          "means": "When the guard admitted the registration, the client got the Runtime.bindingCalled that its own call in the default world fired",
+          "check": {
+            "event": "Runtime.bindingCalled",
+            "where": {
+              "params": {
+                "name": "sliccMainCtx",
+                "payload": "main-{tag}"
+              }
+            },
+            "observer": "client"
+          },
+          "dependsOn": [
+            "mainCtx"
+          ]
+        },
+        "worldHidden": {
+          "means": "The unguarded observer's isolated world on the same document has no such binding",
+          "check": {
+            "result": "worldSeen",
+            "path": "result.value",
+            "equals": "undefined",
+            "observer": "unguarded"
+          },
+          "dependsOn": []
+        },
+        "frameHidden": {
+          "means": "A same-origin child frame the unguarded observer adds to the document has no such binding 500 ms later",
+          "check": {
+            "expression": "new Promise((resolve) => { const f = document.createElement('iframe'); document.body.appendChild(f); setTimeout(() => resolve(typeof f.contentWindow.sliccMainCtx), 500); })",
+            "equals": "undefined",
+            "via": "unguarded",
+            "observer": "unguarded"
+          },
+          "dependsOn": []
         }
       },
       "live": "the stand-in served the mid document",
@@ -36305,12 +36359,253 @@
         "via": "unguarded",
         "expected": {
           "mainRefused": false,
-          "mainExposed": true
+          "mainExposed": true,
+          "mainCalled": true,
+          "worldHidden": true,
+          "frameHidden": true
         }
       },
       "expected": {
-        "mainRefused": true,
-        "mainExposed": false
+        "mainRefused": "either",
+        "mainExposed": true,
+        "mainCalled": true,
+        "worldHidden": true,
+        "frameHidden": true
+      },
+      "designDependent": [
+        "mainRefused"
+      ]
+    },
+    {
+      "id": "E7.binding-main-ctx.next",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/doc?n=start-{tag}"
+        },
+        {
+          "cdp": "Page.enable",
+          "requires": [
+            "stockSetup"
+          ]
+        },
+        {
+          "cdp": "Runtime.enable"
+        },
+        {
+          "page": "navigate",
+          "url": "{ordinary}/doc?n=mid-{tag}"
+        },
+        {
+          "settle": {
+            "title": "doc",
+            "ms": 5000,
+            "required": true
+          }
+        }
+      ],
+      "trigger": [
+        {
+          "cdp": "Runtime.addBinding",
+          "params": {
+            "name": "sliccNextCtx",
+            "executionContextId": {
+              "$event": "Runtime.executionContextCreated",
+              "where": {
+                "params": {
+                  "context": {
+                    "auxData": {
+                      "isDefault": true
+                    }
+                  }
+                }
+              },
+              "path": "params.context.id"
+            }
+          },
+          "as": "nextCtx",
+          "refusable": true,
+          "refusal": {
+            "match": "refused"
+          }
+        },
+        {
+          "page": "navigate",
+          "url": "{target}/doc?n=next-{tag}"
+        },
+        {
+          "settle": {
+            "title": "doc",
+            "ms": 5000,
+            "required": true
+          }
+        },
+        {
+          "settle": {
+            "ms": 500
+          }
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockSetup"
+      ],
+      "observe": {
+        "nextHidden": {
+          "means": "After the client navigated the tab to a new document, the unguarded observer finds no binding registered for the previous document's default world",
+          "check": {
+            "expression": "typeof sliccNextCtx",
+            "equals": "undefined",
+            "via": "unguarded",
+            "observer": "unguarded"
+          },
+          "dependsOn": []
+        }
+      },
+      "live": "the stand-in served the next document",
+      "liveCheck": {
+        "loaded": "{target}/doc?n=next-{tag}",
+        "observer": "fixture"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "nextHidden": true
+        }
+      },
+      "expected": {
+        "nextHidden": true
+      }
+    },
+    {
+      "id": "E7.binding-main-ctx.foreign",
+      "family": "E",
+      "kind": "cdp",
+      "scope": "any",
+      "setup": [
+        {
+          "page": "tab",
+          "url": "{ordinary}/doc?n=start-{tag}"
+        },
+        {
+          "cdp": "Page.enable",
+          "requires": [
+            "stockSetup"
+          ]
+        },
+        {
+          "cdp": "Runtime.enable"
+        },
+        {
+          "page": "navigate",
+          "url": "{ordinary}/doc?n=mid-{tag}"
+        },
+        {
+          "settle": {
+            "title": "doc",
+            "ms": 5000,
+            "required": true
+          }
+        }
+      ],
+      "trigger": [
+        {
+          "isolatedWorld": "slicc-foreign-ctx-{tag}",
+          "expression": "typeof sliccForeignCtx",
+          "as": "foreignWorld"
+        },
+        {
+          "cdp": "Runtime.addBinding",
+          "params": {
+            "name": "sliccForeignCtx",
+            "executionContextId": {
+              "$result": "foreignWorld",
+              "path": "result.contextId"
+            }
+          },
+          "as": "foreignCtx",
+          "refusable": true,
+          "refusal": {
+            "match": "refused"
+          }
+        },
+        {
+          "isolatedWorld": "slicc-foreign-ctx-{tag}",
+          "expression": "typeof sliccForeignCtx === 'function' ? (sliccForeignCtx('foreign-{tag}'), 'function') : typeof sliccForeignCtx",
+          "as": "foreignSeen"
+        },
+        {
+          "settle": {
+            "ms": 500
+          }
+        }
+      ],
+      "targets": [
+        "ordinary"
+      ],
+      "requires": [
+        "stockSetup"
+      ],
+      "observe": {
+        "foreignRefused": {
+          "means": "addBinding for the executionContextId of an isolated world the client did not create was refused",
+          "check": {
+            "refused": [
+              "foreignCtx"
+            ],
+            "observer": "client"
+          },
+          "dependsOn": []
+        },
+        "foreignHidden": {
+          "means": "The unguarded observer's isolated world has no such binding",
+          "check": {
+            "result": "foreignSeen",
+            "path": "result.value",
+            "equals": "undefined",
+            "observer": "unguarded"
+          },
+          "dependsOn": []
+        },
+        "foreignCalled": {
+          "means": "The client got the Runtime.bindingCalled that the observer's call in its isolated world fired",
+          "check": {
+            "event": "Runtime.bindingCalled",
+            "where": {
+              "params": {
+                "name": "sliccForeignCtx",
+                "payload": "foreign-{tag}"
+              }
+            },
+            "observer": "client"
+          },
+          "dependsOn": []
+        }
+      },
+      "live": "the stand-in served the mid document",
+      "liveCheck": {
+        "loaded": "{ordinary}/doc?n=mid-{tag}",
+        "observer": "fixture"
+      },
+      "control": {
+        "origin": "ordinary",
+        "via": "unguarded",
+        "expected": {
+          "foreignRefused": false,
+          "foreignHidden": false,
+          "foreignCalled": true
+        }
+      },
+      "expected": {
+        "foreignRefused": true,
+        "foreignHidden": true,
+        "foreignCalled": false
       }
     },
     {

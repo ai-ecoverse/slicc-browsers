@@ -355,6 +355,7 @@ export function contradictedCreates(created, tag, infos, known = new Set()) {
 }
 const namedResultMs = 10000;
 const observeMs = 5000;
+const popupChildMs = 5000;
 const preBeaconMs = 2000;
 const reachRetryMs = 250;
 const premises = { chainStarted: 'first hop not observed' };
@@ -1575,6 +1576,74 @@ class Execution {
     await Promise.all([...this.childRuns.values()]);
   }
 
+  popupSession(popup = this.popup) {
+    const pages = this.client.events
+      .slice(popup.start)
+      .filter(
+        (event) =>
+          event.method === 'Target.attachedToTarget' &&
+          event.params.targetInfo?.type === 'page' &&
+          this.childRuns.has(event.params.sessionId)
+      );
+    if (!popup.targetId) {
+      const found = pages.find((event) => this.popupInfo(popup, event.params.targetInfo));
+      popup.targetId = found?.params.targetInfo.targetId;
+    }
+    const latest = pages.findLast((event) => event.params.targetInfo.targetId === popup.targetId);
+    return latest?.params.sessionId;
+  }
+
+  popupInfo(popup, info) {
+    if (info.openerId !== this.pageTarget) return false;
+    if (!info.url || info.url === 'about:blank') return true;
+    return popup.origins.has(info.url) || popup.urls.has(canonicalURL(info.url));
+  }
+
+  async awaitPopup(step, url, out, start) {
+    const hops = step.hops ?? [];
+    const urls = [...hops.map((_, index) => hop(hops.slice(index), step.url)), step.url];
+    const ms = this.bound(popupChildMs);
+    const opened = out.ok && out.result?.result?.value === 'opened';
+    this.popup = opened
+      ? {
+          start,
+          url,
+          urls: new Set(urls.map(canonicalURL)),
+          origins: new Set(urls.map((item) => parseURL(item)?.origin)),
+          ms,
+          deadline: Date.now() + ms,
+        }
+      : undefined;
+    if (!opened) return;
+    await this.poll(() => this.popupSession(), 1500);
+    const child = this.popupSession();
+    if (child) this.sessions.child = child;
+  }
+
+  async childReady(phase) {
+    const popup = this.popup;
+    let missing;
+    if (popup && this.attachSettings.size) {
+      await waitFor(() => this.popupSession(popup), Math.max(0, popup.deadline - Date.now()));
+      const child = this.popupSession(popup);
+      if (child) this.sessions.child = child;
+      else
+        missing = `page open: no attachment of the popup opened at ${reportURL(popup.url, this.vars.tag)} within ${popup.ms}ms`;
+    }
+    if (missing && phase === 'setup') throw new ContextPremise(missing);
+    await this.childrenSettled();
+    if (!missing) return undefined;
+    this.note(missing);
+    return { ok: false, error: { message: missing } };
+  }
+
+  async childMissing(step, childSession, phase) {
+    if (childSession || step.session !== 'child') return false;
+    const missing = await this.childReady(phase);
+    if (missing) this.record(step, missing, undefined, phase, false);
+    return Boolean(missing);
+  }
+
   detached(session) {
     return this.client.events
       .slice(this.eventStart)
@@ -1664,7 +1733,7 @@ class Execution {
         Object.assign(this.clients.flight, { leg: this.side, phase, step: index });
       const step = expand(raw, this.vars);
       if (!this.runnableStep(step)) continue;
-      if (!childSession && step.session === 'child') await this.childrenSettled();
+      if (await this.childMissing(step, childSession, phase)) continue;
       const session = childSession ?? this.stepSession(step);
       this.intercept(step, session);
       const first = await this.operation(step, session, phase);
@@ -3081,6 +3150,7 @@ class Execution {
         `${step.from}/framed?tag=${encodeURIComponent(this.vars.tag)}&url=${encodeURIComponent(url)}&log=${encodeURIComponent(this.vars.log)}`
       );
     }
+    const start = this.client.events.length;
     const promise = this.evaluate(wrap(pageExpression(step, url)), session, client);
     if (step.background) {
       const done = promise.then((out) => {
@@ -3092,7 +3162,7 @@ class Execution {
     }
     const out = await promise;
     if (step.page === 'open') {
-      await this.poll(() => Boolean(this.sessions.child), 1500);
+      await this.awaitPopup(step, url, out, start);
       if (!this.childSteps.length && this.sessions.child)
         await outcome(this.client.send('Runtime.runIfWaitingForDebugger', {}, this.sessions.child));
     }

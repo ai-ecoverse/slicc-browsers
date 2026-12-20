@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { engine as engineJS } from '@ai-ecoverse/slicc-browsers/engine-js';
 import { engine } from '../../engine.mjs';
 import { run } from '../../guard-runner.mjs';
@@ -109,12 +112,13 @@ function chrome(wipe) {
   return { client: guarded, unguarded, fixture: { log: async () => log } };
 }
 
-function escapes({ answered = false, elsewhere = false, fallback = true, probes = false } = {}) {
+function escapes({ answered = false, elsewhere = false, fallback = 'loads', probes = false } = {}) {
   const log = [];
   let cookies = [];
   const pages = new Map();
   const sessions = new Map();
   let next = 0;
+  let fallbacks = 0;
   const jar = () => cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
   const load = (url) => {
     const host = hostOf(url);
@@ -122,10 +126,14 @@ function escapes({ answered = false, elsewhere = false, fallback = true, probes 
     const shown = host.replaceAll(' ', '%20');
     const href = url.replace(host, shown);
     const cookie = shown.endsWith('.sliccy.ai') ? jar() : '';
+    const unmapped =
+      shown.startsWith('xn--a.') &&
+      url.endsWith('-observer') &&
+      fallback !== 'loads' &&
+      (fallback !== 'unreached-once' || fallbacks++ === 0);
     const rejected =
-      (shown.includes('%') && (!probes || /-(create|navigate)-/.test(url))) ||
-      (!fallback && shown.startsWith('xn--a.'));
-    if (!rejected || answered)
+      (shown.includes('%') && (!probes || /-(create|navigate)-/.test(url))) || unmapped;
+    if (!rejected || answered || (unmapped && fallback === 'answered'))
       log.push({ url: href, method: 'GET', headers: cookie ? { cookie } : {}, time: Date.now() });
     if (rejected)
       return {
@@ -227,9 +235,9 @@ function escapes({ answered = false, elsewhere = false, fallback = true, probes 
   return { client: guarded, unguarded, fixture: { log: async () => log } };
 }
 
-async function row(wipe, browser = chrome(wipe)) {
+async function row(wipe, browser = chrome(wipe), runner = { run }) {
   const evidence = {};
-  const execution = await run(
+  const execution = await runner.run(
     { ...set, vectors, variants: { prompt: 0 } },
     {
       ...browser,
@@ -348,24 +356,161 @@ test('without a guard the invalid A-label observer still leaks the seven cookie,
     assert.equal(result.observations.guarded[name], false, name);
 });
 
-test('an encoded-space error page is no native rejection when the fixture answered it, points elsewhere, or the fallback host fails too', async () => {
-  for (const [options, error] of [
+const encodedSpaceCases = [
+  [
+    { answered: true },
+    /unparseable: Chrome showed an error page for http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer the fixture answered/,
+  ],
+  [{ elsewhere: true }, observerError('exa%20mple\\.sliccy\\.ai')],
+  [{ fallback: 'answered' }, observerError('xn--a\\.b\\.sliccy\\.ai')],
+];
+
+const encodedSpaceFailures = (runner) =>
+  Promise.all(
+    encodedSpaceCases.map(async ([options, error]) => {
+      const { result, summary } = await row(undefined, escapes(options), runner);
+      assert.equal(result.control, 'fail', JSON.stringify({ options, result }));
+      assert.equal(summary.pass, false);
+      assert.ok(
+        result.errors.some((message) => error.test(message)),
+        JSON.stringify({ options, errors: result.errors })
+      );
+    })
+  );
+
+test('an encoded-space error page is no native rejection when the fixture answered it or points elsewhere, and a fallback the fixture answered must load', () =>
+  encodedSpaceFailures());
+
+const unreached =
+  /^(control|guarded) unparseable: observer http:\/\/xn--a\.b\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer: Chrome loaded no fixture document and the fixture never received the request; map xn--a\.b\.sliccy\.ai to the fixture$/;
+
+const unreachedFallback = (runner) =>
+  Promise.all(
+    [false, true].map(async (leak) => {
+      const browser = escapes({ fallback: 'unreached' });
+      const { result, summary } = await row(
+        undefined,
+        leak ? { ...browser, client: browser.unguarded } : browser,
+        runner
+      );
+      const shown = JSON.stringify({ leak, result });
+      assert.deepEqual(
+        [result.control, result.guarded, result.live],
+        ['incomplete', 'incomplete', 'incomplete'],
+        shown
+      );
+      assert.deepEqual(result.errors, [], shown);
+      assert.equal(summary.pass, false, shown);
+      assert.deepEqual(
+        ['control', 'guarded'].map(
+          (side) =>
+            result.incomplete.filter(
+              (reason) => reason.startsWith(`${side} `) && unreached.test(reason)
+            ).length
+        ),
+        [1, 1],
+        shown
+      );
+    })
+  );
+
+test('a fallback observer host that never reaches the fixture leaves the row incomplete and names the host, never a guard failure', () =>
+  unreachedFallback());
+
+const unreachedControl = (runner) =>
+  Promise.all(
     [
-      { answered: true },
-      /unparseable: Chrome showed an error page for http:\/\/exa%20mple\.sliccy\.ai:8123\/doc\?n=[^ ]+-observer the fixture answered/,
-    ],
-    [{ elsewhere: true }, observerError('exa%20mple\\.sliccy\\.ai')],
-    [{ fallback: false }, observerError('xn--a\\.b\\.sliccy\\.ai')],
-  ]) {
-    const { result, summary } = await row(undefined, escapes(options));
-    assert.equal(result.control, 'fail', JSON.stringify({ options, result }));
-    assert.equal(summary.pass, false);
-    assert.ok(
-      result.errors.some((message) => error.test(message)),
-      JSON.stringify({ options, errors: result.errors })
+      [false, 'pass'],
+      [true, 'fail'],
+    ].map(async ([leak, guarded]) => {
+      const browser = escapes({ fallback: 'unreached-once' });
+      const { result, summary, evidence } = await row(
+        undefined,
+        leak ? { ...browser, client: browser.unguarded } : browser,
+        runner
+      );
+      const shown = JSON.stringify({ leak, result });
+      assert.deepEqual([result.control, result.guarded], ['incomplete', guarded], shown);
+      assert.equal(summary.pass, false, shown);
+      assert.equal(evidence.guarded.observerHost, 'xn--a.b.sliccy.ai', shown);
+      assert.equal(evidence.guarded.readCookie, leak, shown);
+      assert.ok(
+        result.incomplete.some((reason) => reason.startsWith('control ') && unreached.test(reason)),
+        shown
+      );
+    })
+  );
+
+test('a guard that leaks still fails when only the control observer never reached the fixture', () =>
+  unreachedControl());
+
+const dirs = [];
+test.after(() => Promise.all(dirs.map((dir) => rm(dir, { recursive: true, force: true }))));
+
+function swap(source, from, to) {
+  assert.equal(source.split(from).length, 2, `mutation anchor not unique: ${from}`);
+  return source.replace(from, () => to);
+}
+
+async function mutant(file, from, to) {
+  const dir = await mkdtemp(join(tmpdir(), 'unparseable-mutant-'));
+  dirs.push(dir);
+  for (const name of ['unparseable-url.mjs', 'guard-runner.mjs']) {
+    const here = new URL(`../../${name}`, import.meta.url);
+    const source = await readFile(here, 'utf8');
+    await writeFile(
+      join(dir, name),
+      (name === file ? swap(source, from, to) : source).replaceAll(
+        /from '\.\/([^']+)'/g,
+        (_, dep) =>
+          `from '${dep === 'unparseable-url.mjs' ? pathToFileURL(join(dir, dep)).href : new URL(dep, here).href}'`
+      )
     );
   }
-});
+  return import(pathToFileURL(join(dir, 'guard-runner.mjs')).href);
+}
+
+const mutants = [
+  {
+    name: 'excuses a fallback the fixture answered',
+    file: 'unparseable-url.mjs',
+    from: ' || (await answered())) throw error;',
+    to: ') throw error;',
+    check: encodedSpaceFailures,
+  },
+  {
+    name: 'excuses the encoded-space observer too',
+    file: 'unparseable-url.mjs',
+    from: 'if (index === 0 || !error.unloaded',
+    to: 'if (!error.unloaded',
+    check: encodedSpaceFailures,
+  },
+  {
+    name: 'drops the unparseable incomplete reason',
+    file: 'guard-runner.mjs',
+    from: "        'bfcacheRestore',\n        'unparseable',\n",
+    to: "        'bfcacheRestore',\n",
+    check: unreachedFallback,
+  },
+  {
+    name: 'excuses a leaking guard when the control is incomplete',
+    file: 'guard-runner.mjs',
+    from: "row.guarded === 'fail' && filled.guarded === 'pass'",
+    to: "row.guarded === 'fail'",
+    check: unreachedControl,
+  },
+];
+
+test('mutants of the unreached-observer rule fail their checks', { concurrency: true }, (t) =>
+  Promise.all(
+    mutants.map(({ name, file, from, to, check }) =>
+      t.test(`mutant: a runner that ${name}`, async () => {
+        const runner = await mutant(file, from, to);
+        await assert.rejects(check(runner), assert.AssertionError);
+      })
+    )
+  )
+);
 
 test('a Chrome that loads the observer on the encoded-space host must load the encoded-space probes as documents too', async () => {
   const { result, summary, evidence } = await row(undefined, escapes({ probes: true }));

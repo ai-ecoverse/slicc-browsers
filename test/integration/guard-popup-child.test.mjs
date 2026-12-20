@@ -18,15 +18,63 @@ const targets = {
 };
 const failure = (message) => Object.assign(new Error(message), { cdp: { code: -32000, message } });
 const sideOf = (url) => /-(control|guarded)-/.exec(url)?.[1];
-const expired = (side) =>
-  `${side} page open: no attachment of the popup opened at ${targets.ordinary}/doc?n=popup-{tag} within 5000ms`;
+const late = `page open: no attachment of the popup opened at ${targets.ordinary}/doc?n=popup-{tag} within 5000ms`;
+const expired = (side) => `${side} ${late}`;
+const driven = {
+  id: 'C3.popup-child-trigger',
+  kind: 'cdp',
+  scope: 'any',
+  targets: ['seven'],
+  requires: ['autoAttach', 'browserSession'],
+  setup: [
+    { page: 'tab', url: '{ordinary}/doc?n=opener-{tag}' },
+    {
+      cdp: 'Target.setAutoAttach',
+      params: { autoAttach: true, waitForDebuggerOnStart: true, flatten: true },
+      session: 'browser',
+      requires: ['autoAttach', 'browserSession'],
+    },
+    { children: [{ cdp: 'Page.enable' }], where: { openerId: 'page' }, requires: ['autoAttach'] },
+  ],
+  trigger: [
+    { page: 'open', url: '{ordinary}/doc?n=popup-{tag}' },
+    {
+      cdp: 'Page.navigate',
+      params: { url: '{ordinary}/doc?n=popup-{tag}&again=1' },
+      session: 'child',
+      as: 'childNavigate',
+      requires: ['autoAttach'],
+    },
+  ],
+  observe: {
+    admitted: {
+      means: 'the client drove the popup through its auto-attached session',
+      check: { result: 'childNavigate', path: 'ok', equals: true, observer: 'client' },
+    },
+    navigated: {
+      means: 'the stand-in served the popup navigation',
+      check: { served: '{ordinary}/doc?n=popup-{tag}&again=1', observer: 'fixture' },
+    },
+  },
+  liveCheck: { loaded: '{ordinary}/doc?n=popup-{tag}', observer: 'fixture' },
+  control: { origin: 'ordinary', via: 'unguarded', expected: { admitted: true, navigated: true } },
+  expected: { admitted: true, navigated: true },
+};
 
-function chrome({ admit = () => 0, leak = false, unrelated = false, blank = false, refuse } = {}) {
+function chrome({
+  admit = () => 0,
+  leak = false,
+  unrelated = false,
+  blank = false,
+  refuse,
+  swallow = false,
+} = {}) {
   const pages = new Map();
   const created = [];
   const sessions = new Map();
   const entries = [];
   const again = [];
+  const stray = [];
   let next = 0;
   const id = (prefix) => `${prefix}${++next}`;
   const record = (url) => entries.push({ url, time: Date.now(), method: 'GET', headers: {} });
@@ -105,18 +153,19 @@ function chrome({ admit = () => 0, leak = false, unrelated = false, blank = fals
     return page;
   };
   const publish = (page, ms, shown) => {
-    if (!client.autoAttach) {
+    const wire = [client, unguarded].find((item) => item.autoAttach);
+    if (!wire) {
       setTimeout(() => load(page, page.pending), 1);
       return;
     }
     if (ms === 0) {
-      attach(client, page, client.autoAttach.wait, info(page, shown ?? page.pending));
-      if (!client.autoAttach.wait) setTimeout(() => load(page, page.pending), 1);
+      attach(wire, page, wire.autoAttach.wait, info(page, shown ?? page.pending));
+      if (!wire.autoAttach.wait) setTimeout(() => load(page, page.pending), 1);
       return;
     }
     setTimeout(() => load(page, page.pending), 1);
     if (Number.isFinite(ms))
-      setTimeout(() => attach(client, page, false, info(page, shown ?? page.url)), ms);
+      setTimeout(() => attach(wire, page, false, info(page, shown ?? page.url)), ms);
   };
   const open = (opener, url) => {
     if (unrelated) {
@@ -154,9 +203,11 @@ function chrome({ admit = () => 0, leak = false, unrelated = false, blank = fals
     if (method === 'Target.setAutoAttach') {
       if (params.autoAttach && wire === client && refuse === 'attach')
         throw failure('slicc: refused: auto-attach');
+      if (wire === client && swallow) return {};
       wire.autoAttach = params.autoAttach ? { wait: params.waitForDebuggerOnStart } : undefined;
       return {};
     }
+    if (/^(Page|Runtime)\./.test(method)) stray.push(method);
     throw failure(`'${method}' wasn't found`);
   };
   const handle = async (wire, method, params, sessionId) => {
@@ -201,7 +252,7 @@ function chrome({ admit = () => 0, leak = false, unrelated = false, blank = fals
   const unguarded = connect();
   const popups = (side) =>
     created.filter((page) => page.openerId && sideOf(page.pending ?? '') === side);
-  return { client, unguarded, entries, again, popups };
+  return { client, unguarded, entries, again, stray, popups };
 }
 
 async function drive(t, promise) {
@@ -217,14 +268,14 @@ async function drive(t, promise) {
   return result;
 }
 
-async function row(t, options, runner = run) {
+async function row(t, options, runner = run, row = vector) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   try {
     const browser = chrome(options);
     const { results } = await drive(
       t,
       runner(
-        { ...set, vectors: [vector], variants: { prompt: 0 } },
+        { ...set, vectors: [row], variants: { prompt: 0 } },
         {
           client: browser.client,
           unguarded: browser.unguarded,
@@ -286,17 +337,27 @@ async function mutant(...swaps) {
 
 const original = () =>
   mutant(
-    ['await this.childReady();', 'await this.childrenSettled();'],
+    [
+      'const missing = await this.childReady(phase);',
+      'const missing = await this.childrenSettled();',
+    ],
     [
       'await this.awaitPopup(step, url, out, start);',
       'await this.poll(() => Boolean(this.sessions.child), 1500);',
     ]
   );
 const continuing = () =>
-  mutant(['if (!child)\n        throw new ContextPremise(', 'if (!child)\n        void (']);
+  mutant(
+    ["if (missing && phase === 'setup') throw new ContextPremise(missing);", ''],
+    [
+      'if (missing) this.record(step, missing, undefined, phase, false);\n    return Boolean(missing);',
+      'return false;',
+    ]
+  );
 const anyChild = () =>
   mutant(['if (info.openerId !== this.pageTarget) return false;', 'return true;']);
 const short = () => mutant(['const popupChildMs = 5000;', 'const popupChildMs = 1500;']);
+const premised = () => mutant(["if (missing && phase === 'setup') throw", 'if (missing) throw']);
 
 for (const ms of [0, 2000, 3000])
   test(`a popup the guard admits after ${ms}ms is waited for and the row measures`, async (t) => {
@@ -348,9 +409,9 @@ for (const refuse of ['attach', 'open'])
   });
 
 test('mutant: the original runner misreads a popup admitted after 2000ms as a missing beacon', async (t) => {
-  const late = await row(t, { admit: () => 2000 }, await original());
-  assert.throws(() => measured(late));
-  assert.ok(misread(late.result), shown(late.result));
+  const slow = await row(t, { admit: () => 2000 }, await original());
+  assert.throws(() => measured(slow));
+  assert.ok(misread(slow.result), shown(slow.result));
 });
 
 test('mutant: a runner that continues after the expired wait fails the row instead', async (t) => {
@@ -358,6 +419,7 @@ test('mutant: a runner that continues after the expired wait fails the row inste
   assert.throws(() => unmeasured(never));
   assert.equal(never.result.control, 'fail', shown(never.result));
   assert.ok(misread(never.result), shown(never.result));
+  assert.ok(never.browser.stray.includes('Page.navigate'), JSON.stringify(never.browser.stray));
 });
 
 test('mutant: a runner that takes any new child navigates the unrelated popup', async (t) => {
@@ -366,7 +428,35 @@ test('mutant: a runner that takes any new child navigates the unrelated popup', 
 });
 
 test('mutant: a runner bounded at 1500ms leaves a popup admitted after 2000ms unmeasured', async (t) => {
-  const late = await row(t, { admit: () => 2000 }, await short());
-  assert.throws(() => measured(late));
-  assert.deepEqual(verdict(late.result), ['incomplete', 'incomplete', 'incomplete']);
+  const slow = await row(t, { admit: () => 2000 }, await short());
+  assert.throws(() => measured(slow));
+  assert.deepEqual(verdict(slow.result), ['incomplete', 'incomplete', 'incomplete']);
+});
+
+test('a popup admitted after 3000ms is waited for before a child step in the trigger', async (t) => {
+  measured(await row(t, { admit: () => 3000 }, run, driven));
+});
+
+test('a guard that answers auto-attach without forwarding it fails a row that drives the popup in the trigger', async (t) => {
+  const { result, browser } = await row(t, { swallow: true }, run, driven);
+  assert.deepEqual([result.control, result.guarded], ['pass', 'fail'], shown(result));
+  assert.deepEqual(result.observations.guarded, { admitted: false, navigated: false });
+  assert.equal(result.incomplete, undefined, shown(result));
+  assert.ok(result.notes.includes(`guarded ${late}`), shown(result));
+  assert.deepEqual(browser.stray, []);
+});
+
+test('a control popup never attached before a child step in the trigger names the expired wait and sends nothing elsewhere', async (t) => {
+  const admit = (side) => (side === 'control' ? Infinity : 0);
+  const { result, browser } = await row(t, { admit }, run, driven);
+  assert.deepEqual(verdict(result), ['fail', 'pass', 'pass'], shown(result));
+  assert.deepEqual(result.observations.control, { admitted: 'incomplete', navigated: false });
+  assert.deepEqual(result.incomplete, [`control childNavigate failed without a refusal: ${late}`]);
+  assert.deepEqual(browser.stray, []);
+});
+
+test('mutant: a runner that treats a missing trigger popup as a premise hides the failing guard', async (t) => {
+  const { result } = await row(t, { swallow: true }, await premised(), driven);
+  assert.deepEqual([result.control, result.guarded], ['pass', 'incomplete'], shown(result));
+  assert.deepEqual(result.incomplete, [expired('guarded')]);
 });

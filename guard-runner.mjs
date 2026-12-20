@@ -1620,18 +1620,28 @@ class Execution {
     if (child) this.sessions.child = child;
   }
 
-  async childReady() {
+  async childReady(phase) {
     const popup = this.popup;
+    let missing;
     if (popup && this.attachSettings.size) {
       await waitFor(() => this.popupSession(popup), Math.max(0, popup.deadline - Date.now()));
       const child = this.popupSession(popup);
-      if (!child)
-        throw new ContextPremise(
-          `page open: no attachment of the popup opened at ${reportURL(popup.url, this.vars.tag)} within ${popup.ms}ms`
-        );
-      this.sessions.child = child;
+      if (child) this.sessions.child = child;
+      else
+        missing = `page open: no attachment of the popup opened at ${reportURL(popup.url, this.vars.tag)} within ${popup.ms}ms`;
     }
+    if (missing && phase === 'setup') throw new ContextPremise(missing);
     await this.childrenSettled();
+    if (!missing) return undefined;
+    this.note(missing);
+    return { ok: false, error: { message: missing } };
+  }
+
+  async childMissing(step, childSession, phase) {
+    if (childSession || step.session !== 'child') return false;
+    const missing = await this.childReady(phase);
+    if (missing) this.record(step, missing, undefined, phase, false);
+    return Boolean(missing);
   }
 
   detached(session) {
@@ -1723,7 +1733,7 @@ class Execution {
         Object.assign(this.clients.flight, { leg: this.side, phase, step: index });
       const step = expand(raw, this.vars);
       if (!this.runnableStep(step)) continue;
-      if (!childSession && step.session === 'child') await this.childReady();
+      if (await this.childMissing(step, childSession, phase)) continue;
       const session = childSession ?? this.stepSession(step);
       this.intercept(step, session);
       const first = await this.operation(step, session, phase);

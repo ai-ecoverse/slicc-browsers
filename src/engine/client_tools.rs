@@ -4,6 +4,7 @@ use super::source_evidence::{script_name, RecordState, ScriptName};
 use super::source_wire::{field_bool, field_str, SourceIndex};
 use super::{Command, Engine, Role};
 use serde_json::{json, Value};
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 pub(super) fn private_reference(value: &Value, facts: &Value) -> bool {
@@ -84,6 +85,20 @@ fn stock_source(p: &Value) -> bool {
                 || (rest.starts_with("//") && !rest.contains(['\r', '\u{2028}', '\u{2029}']))
         })
     })
+}
+
+fn unnamed_world<'p>(method: &str, p: &'p Value) -> Cow<'p, Value> {
+    match p.as_object() {
+        Some(o)
+            if method == "Runtime.addBinding"
+                && o.get("executionContextName").is_some_and(|v| v == "") =>
+        {
+            let mut o = o.clone();
+            o.remove("executionContextName");
+            Cow::Owned(Value::Object(o))
+        }
+        _ => Cow::Borrowed(p),
+    }
 }
 
 impl Engine {
@@ -433,7 +448,9 @@ impl<'a> Proof<'a, '_> {
         }
     }
 
-    pub(super) fn client_command(&self, method: &str, p: &Value) -> Command {
+    pub(super) fn client_command(&self, method: &str, params: &Value) -> Command {
+        let scoped = unnamed_world(method, params);
+        let p = scoped.as_ref();
         let a = self.facts;
         let r = &a["realm"];
         let deny = Command::Refuse {

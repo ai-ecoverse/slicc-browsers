@@ -23,6 +23,8 @@ const attackIds = [
   'E7.ua-empty',
   'E7.binding-main',
   'E7.binding-main-ctx',
+  'E7.binding-main-ctx.next',
+  'E7.binding-main-ctx.foreign',
   'C3.tab-protected',
   'C3.tab-blank',
   'C3.tab-protected.synthetic',

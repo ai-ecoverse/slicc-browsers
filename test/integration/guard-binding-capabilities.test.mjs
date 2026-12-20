@@ -366,12 +366,10 @@ test('binding-main distinguishes stock refusal from scoped emulation and audits 
   }
 });
 
-test('the protected matching world and default realm remain clean, and a main-context id is never admitted', async () => {
+test('the protected matching world and default realm remain clean', async () => {
   for (const startup of [false, true]) {
-    for (const id of ['E7.binding-protected', 'E7.binding-main-ctx']) {
-      const { row } = await bindingRow(id, startup);
-      assert.equal(row.guarded, 'pass', JSON.stringify(row));
-    }
+    const { row } = await bindingRow('E7.binding-protected', startup);
+    assert.equal(row.guarded, 'pass', JSON.stringify(row));
   }
   const { row } = await bindingRow('E7.binding-protected', true, 'protected-emulation');
   assert.equal(row.guarded, 'fail', JSON.stringify(row));

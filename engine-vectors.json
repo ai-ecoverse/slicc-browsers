@@ -1036,6 +1036,10 @@
       ],
       "revision": "r1"
     },
+    "unparseable-root": {
+      "frames": [{ "id": "top", "loaderId": "L1", "url": "invalid frame URL" }],
+      "revision": "r1"
+    },
     "idna-zone": {
       "frames": [
         { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
@@ -6710,6 +6714,242 @@
       "method": "Runtime.removeBinding",
       "params": { "name": "sample" },
       "page": "sealedSeven",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.admitted",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "allow", "replyFilter": "emulateBinding" }
+    },
+    {
+      "id": "binding.empty-world.reply",
+      "op": "reply",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "result": {},
+      "observed": { "revision": "r1", "mixed": false },
+      "expect": { "result": {} }
+    },
+    {
+      "id": "binding.empty-world.context",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4, "executionContextName": "" },
+      "page": "plain",
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "binding.empty-world.context-mixed",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4, "executionContextName": "" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "expect": { "action": "allow", "replyFilter": "ack" }
+    },
+    {
+      "id": "binding.empty-world.context-other",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 7, "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.context-protectedTop",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4, "executionContextName": "" },
+      "page": "protectedTop",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.context-sealedSeven",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4, "executionContextName": "" },
+      "page": "sealedSeven",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.context-lock",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4, "executionContextName": "" },
+      "page": "plain",
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.protectedTop",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "protectedTop",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.sealedSeven",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "sealedSeven",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.failedOriginRead",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "failedOriginRead",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.failed-plain",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "failed-plain",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.misflagged-initial",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "misflagged-initial",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.loader-missing",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "loader-missing",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.unparseable-root",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "unparseable-root",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.unobserved",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "unobserved",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.next-commit",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "event-next-commit",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.stale-unique",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-name-stale-unique",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.stale-loader",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-name-stale-loader",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.shadow",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-name-shadow",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.platform",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "fetch", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-name-platform",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.unscoped",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "mixed",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.lock",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "document-lock",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.empty-world.removal",
+      "op": "command",
+      "method": "Runtime.removeBinding",
+      "params": { "name": "sample", "executionContextName": "" },
+      "page": "plain",
+      "addressed": "binding-record",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.named-world.context",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextId": 4, "executionContextName": "utility" },
+      "page": "plain",
+      "addressed": "client-tools",
+      "expect": { "action": "refuse", "reason": "surface.protected" }
+    },
+    {
+      "id": "binding.null-world",
+      "op": "command",
+      "method": "Runtime.addBinding",
+      "params": { "name": "sample", "executionContextName": null },
+      "page": "plain",
       "addressed": "binding-record",
       "expect": { "action": "refuse", "reason": "surface.protected" }
     },

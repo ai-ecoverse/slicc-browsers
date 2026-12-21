@@ -17,6 +17,7 @@ const checks = [
   ['targets', 'target', null, 'protected'],
   ['frames', 'frame', null, 'protected'],
   ['zoneHosts', 'zoneHost', 'host', 'protected'],
+  ['credentialHosts', 'credentialHost', 'url', 'credential'],
   ['foreignWorlds', 'foreignWorld', 'origin', 'foreign'],
   ['foreignWorlds', 'extensionFrame', 'origin', 'extensionFrame'],
   ['inheritingUrls', 'inheriting', 'url', 'inheriting'],
@@ -119,6 +120,7 @@ test('hostile values and unknown facts stay safe on the standalone interface', (
     assert.equal(m.url(value, { readOnly: 1 }), false);
     assert.equal(m.unparseable(value), true);
     assert.equal(m.extensionFrame(value), false);
+    assert.equal(m.credentialHost(value), false);
     assert.equal(m.kept(value), false);
     assert.equal(m.cookieDomain(value), false);
     assert.equal(m.storageKey(value), true);
@@ -352,6 +354,132 @@ test('invalid custom protected-origin rules fail at initialization with a field 
       field
     );
   }
+});
+
+test('a credential host needs a listed, protected, non-Seven label no host, domain or extra origin claims', () => {
+  const ntfy = 'https://ntfy.sliccy.ai/';
+  const custom = (change) => {
+    const c = structuredClone(catalog);
+    change(c, c.protectedOrigins.zones[0]);
+    return c;
+  };
+  const answers = (config, url) => {
+    const results = [engine(config), standalone.engine(config)].map((e) => [
+      e.credentialHost(url),
+      e.url(url),
+      e.urlClass(url).role,
+    ]);
+    assert.deepEqual(results[0], results[1], url);
+    const { protectedOrigins: rules, seven } = config.catalog ?? catalog;
+    if (JSON.stringify(seven) === JSON.stringify(catalog.seven))
+      for (const m of [protectedOrigins, standalone.protectedOrigins])
+        assert.equal(m(rules, config.extraOrigins ?? []).credentialHost(url), results[0][0], url);
+    return results[0];
+  };
+  for (const [name, config, url, want] of [
+    ['the shipped catalog', {}, ntfy, [true, true, 'slicc']],
+    [
+      'an unrelated extra origin',
+      { extraOrigins: ['https://other.example'] },
+      ntfy,
+      [true, true, 'slicc'],
+    ],
+    [
+      'the host as an extra origin',
+      { extraOrigins: ['https://ntfy.sliccy.ai'] },
+      ntfy,
+      [false, true, 'slicc'],
+    ],
+    [
+      'another origin on the host as an extra origin',
+      { extraOrigins: ['http://ntfy.sliccy.ai:8080'] },
+      ntfy,
+      [false, true, 'slicc'],
+    ],
+    [
+      'the label back in the Seven role',
+      {
+        catalog: custom((c) => {
+          c.seven.excludedLabels = c.seven.excludedLabels.filter((l) => l !== 'ntfy');
+        }),
+      },
+      ntfy,
+      [false, true, 'seven'],
+    ],
+    [
+      'the label also unprotected',
+      { catalog: custom((_, z) => z.unprotectedLabels.push('ntfy')) },
+      ntfy,
+      [false, false, 'ordinary'],
+    ],
+    [
+      'the host listed in hosts',
+      { catalog: custom((c) => c.protectedOrigins.hosts.push('ntfy.sliccy.ai')) },
+      ntfy,
+      [false, true, 'slicc'],
+    ],
+    [
+      'the host listed in domains',
+      { catalog: custom((c) => c.protectedOrigins.domains.push('ntfy.sliccy.ai')) },
+      ntfy,
+      [false, true, 'slicc'],
+    ],
+    [
+      'the labels removed',
+      {
+        catalog: custom((_, z) => {
+          delete z.credentialLabels;
+        }),
+      },
+      ntfy,
+      [false, true, 'slicc'],
+    ],
+    [
+      'a Seven label listed',
+      { catalog: custom((_, z) => z.credentialLabels.push('seven')) },
+      'https://seven.sliccy.ai/',
+      [false, true, 'seven'],
+    ],
+    [
+      'the vault host listed',
+      { catalog: custom((_, z) => z.credentialLabels.push('vault')) },
+      'https://vault.sliccy.ai/',
+      [false, true, 'slicc'],
+    ],
+    [
+      'another listed label',
+      {
+        catalog: custom((c, z) => {
+          z.credentialLabels = ['alerts'];
+          c.seven.excludedLabels.push('alerts');
+        }),
+      },
+      'https://alerts.sliccy.ai/',
+      [true, true, 'slicc'],
+    ],
+    [
+      'a label no longer listed',
+      {
+        catalog: custom((c, z) => {
+          z.credentialLabels = ['alerts'];
+          c.seven.excludedLabels.push('alerts');
+        }),
+      },
+      ntfy,
+      [false, true, 'slicc'],
+    ],
+    [
+      'a zone without the field',
+      {
+        catalog: custom((c) => {
+          c.protectedOrigins.zones.push({ domain: 'zone.test', unprotectedLabels: [] });
+        }),
+      },
+      'https://ntfy.zone.test/',
+      [false, true, 'slicc'],
+    ],
+  ])
+    assert.deepEqual(answers(config, url), want, name);
 });
 
 test('zones and a catalog that lists kept origins agree with the reference', () => {

@@ -116,11 +116,15 @@ const disagreements = (j) => [
     .map((v) => `key ${v.key}`),
 ];
 
-test('the catalog protects sliccy.ai one label deep with four unprotected labels', () => {
+test('the catalog protects sliccy.ai one label deep with four unprotected labels and one credential label', () => {
   assert.deepEqual(po.domains, []);
   assert.deepEqual(po.hosts, ['vault.sliccy.ai']);
   assert.deepEqual(po.zones, [
-    { domain: 'sliccy.ai', unprotectedLabels: ['get', 'mcpcat', 'echo', 'lease-pilot'] },
+    {
+      domain: 'sliccy.ai',
+      unprotectedLabels: ['get', 'mcpcat', 'echo', 'lease-pilot'],
+      credentialLabels: ['ntfy'],
+    },
   ]);
   assert.equal('keptOrigins' in po, false);
   assert.equal('kept' in vectors, false);
@@ -199,6 +203,148 @@ for (const [name, options, rules = po, kind] of mutants) {
       );
   });
 }
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const credentialJudge =
+  (o = {}) =>
+  (text) => {
+    let inner = o.trim ? text.trim() : text;
+    if (o.strip) inner = inner.replace(/[\t\n\r]/g, '');
+    if (o.unwrap) inner = inner.replace(/^(?:(?:blob|filesystem|view-source):)+/i, '');
+    const u = URL.parse(inner);
+    if (!u) return false;
+    if (o.anyScheme ? !po.schemes.includes(u.protocol.slice(0, -1)) : u.protocol !== 'https:')
+      return false;
+    if (!o.anyPort && u.port !== '') return false;
+    if (!o.userinfo && (u.username !== '' || u.password !== '')) return false;
+    const written = new RegExp(
+      `^[a-z][a-z0-9+.-]*://${o.userinfo ? '(?:[^@/?#]*@)?' : ''}${escapeRegExp(u.hostname)}(?::${o.anyPort ? '\\d*' : '443'})?(?:[/?#]|$)`,
+      o.caseSensitive ? '' : 'i'
+    );
+    if (!o.whatwg && !written.test(inner)) return false;
+    const host = o.dropDot ? u.hostname.replace(/\.$/, '') : u.hostname;
+    if (!host.endsWith(`.${zone.domain}`)) return false;
+    const label = host.slice(0, -zone.domain.length - 1);
+    if (o.deep) return label.split('.').some((l) => zone.credentialLabels.includes(l));
+    if (label.includes('.')) return false;
+    if (o.anyLabel) return zoneModel()(host);
+    if (o.prefix) return zone.credentialLabels.some((l) => label.startsWith(l));
+    if (o.contains) return zone.credentialLabels.some((l) => label.includes(l));
+    return !o.noLabels && zone.credentialLabels.includes(label);
+  };
+
+const credential = protectedOrigins(po, vectors.origins);
+const credentialNames = zone.credentialLabels.map((label) => `${label}.${zone.domain}`);
+
+test('every credentialHosts and url vector gets its credential answer from the engine and the independent model', () => {
+  const reference = credentialJudge();
+  assert.ok(vectors.credentialHosts.some((v) => v.credential));
+  for (const v of vectors.credentialHosts) {
+    assert.equal(credential.credentialHost(v.url), v.credential, v.url);
+    assert.equal(reference(v.url), v.credential, v.url);
+  }
+  for (const v of vectors.urls)
+    assert.equal(credential.credentialHost(v.url), reference(v.url), v.url);
+});
+
+test('a credential host is always a protected slicc URL', () => {
+  for (const v of [...vectors.urls, ...vectors.credentialHosts]) {
+    if (!credential.credentialHost(v.url)) continue;
+    assert.equal(credential.url(v.url), true, v.url);
+    assert.deepEqual(
+      [credential.targetClass({ url: v.url }).role, credential.frameClass({ url: v.url }).role],
+      ['slicc', 'slicc'],
+      v.url
+    );
+  }
+});
+
+test('every form of a credential host stays a protected slicc url, target, frame, cookie domain and storage key', () => {
+  const forms = vectors.credentialHosts.filter(({ url }) => {
+    const origin = credential.targetClass({ url }).origin;
+    return origin && credentialNames.includes(URL.parse(origin)?.hostname);
+  });
+  assert.ok(forms.filter((v) => !v.credential).length >= 30, `${forms.length} forms`);
+  for (const { url } of forms) {
+    const target = credential.targetClass({ url, type: 'page' });
+    const frame = credential.frameClass({ url, type: 'iframe' });
+    const { protocol, hostname: host } = URL.parse(target.origin);
+    assert.equal(credential.url(url), true, url);
+    assert.equal(credential.url(url, { readOnly: true }), true, url);
+    assert.deepEqual([target.protected, target.role], [true, 'slicc'], url);
+    assert.deepEqual([frame.protected, frame.role], [true, 'slicc'], url);
+    assert.equal(credential.target({ url }), true, url);
+    assert.equal(credential.frame({ url }), true, url);
+    for (const domain of [host, `.${host}`, host.toUpperCase(), `${host}.`])
+      assert.equal(credential.cookieDomain(domain), true, domain);
+    for (const key of [`${target.origin}/`, `https://widget.example/^0${protocol}//${host}`])
+      assert.deepEqual(
+        [credential.storageKey(key), credential.storageKeyClass(key).role],
+        [true, 'slicc'],
+        key
+      );
+  }
+});
+
+test('credentialLabels change no protection answer and are the only source of credential hosts', () => {
+  const without = protectedOrigins(
+    { ...po, zones: po.zones.map(({ credentialLabels, ...z }) => z) },
+    vectors.origins
+  );
+  assert.deepEqual(disagreements(without), []);
+  for (const v of [...vectors.urls, ...vectors.credentialHosts]) {
+    assert.equal(without.credentialHost(v.url), false, v.url);
+    assert.equal(without.url(v.url), credential.url(v.url), v.url);
+  }
+});
+
+const credentialMutants = [
+  ['a consumer that ignores credentialLabels', { noLabels: true }, 'https://ntfy.sliccy.ai/'],
+  ['the parsed host taken for the written one', { whatwg: true }, 'https://ntfy%2Esliccy%2Eai/'],
+  ['an IDNA-mapped host', { whatwg: true }, 'https://\uff4e\uff54\uff46\uff59.sliccy.ai/'],
+  ['an IDNA-mapped suffix', { whatwg: true }, 'https://ntfy.\u017fliccy.ai/'],
+  ['a dot variant', { whatwg: true }, 'https://ntfy\u3002sliccy\u3002ai/'],
+  ['a mapped-away soft hyphen', { whatwg: true }, 'https://nt\u00adfy.sliccy.ai/'],
+  ['a padded default port', { whatwg: true }, 'https://ntfy.sliccy.ai:0443/'],
+  ['the special-scheme shorthand', { whatwg: true }, 'https:ntfy.sliccy.ai/'],
+  [
+    'the written host compared case-sensitively',
+    { caseSensitive: true },
+    'HTTPS://NTFY.SLICCY.AI/',
+  ],
+  ['the trailing dot dropped', { dropDot: true }, 'https://ntfy.sliccy.ai./'],
+  ['any port', { anyPort: true }, 'https://ntfy.sliccy.ai:8443/'],
+  ['an empty port', { anyPort: true }, 'https://ntfy.sliccy.ai:/'],
+  ['http', { anyScheme: true }, 'http://ntfy.sliccy.ai/'],
+  ['wss', { anyScheme: true }, 'wss://ntfy.sliccy.ai/'],
+  ['a blob: wrapper', { unwrap: true }, 'blob:https://ntfy.sliccy.ai/0b9e0f6c'],
+  ['a view-source: wrapper', { unwrap: true }, 'view-source:https://ntfy.sliccy.ai/'],
+  ['userinfo', { userinfo: true }, 'https://user:secret@ntfy.sliccy.ai/'],
+  ['an empty userinfo', { userinfo: true }, 'https://@ntfy.sliccy.ai/'],
+  ['another host as userinfo', { userinfo: true }, 'https://seven.sliccy.ai@ntfy.sliccy.ai/'],
+  ['surrounding spaces', { trim: true }, '  https://ntfy.sliccy.ai/  '],
+  ['a tab in the host', { strip: true }, 'https://nt\tfy.sliccy.ai/'],
+  ['a host below the credential host', { deep: true }, 'https://x.ntfy.sliccy.ai/'],
+  ['the credential label below the vault host', { deep: true }, 'https://ntfy.vault.sliccy.ai/'],
+  ['any protected label of the zone', { anyLabel: true }, 'https://seven.sliccy.ai/'],
+  ['a branch label', { anyLabel: true }, 'https://main--seven.sliccy.ai/'],
+  ['the vault', { anyLabel: true }, 'https://vault.sliccy.ai/'],
+  ['a credential label matched as a prefix', { prefix: true }, 'https://ntfy2.sliccy.ai/'],
+  [
+    'a credential label matched inside a label',
+    { contains: true },
+    'https://main--ntfy.sliccy.ai/',
+  ],
+];
+
+for (const [name, options, url] of credentialMutants)
+  test(`credential mutant ${name} fails the vector ${JSON.stringify(url)}`, () => {
+    const rows = vectors.credentialHosts.filter((v) => v.url === url);
+    assert.equal(rows.length, 1, url);
+    assert.equal(credentialJudge()(url), rows[0].credential, url);
+    assert.notEqual(credentialJudge(options)(url), rows[0].credential, name);
+  });
 
 const urlRows = [
   ['https://seven.sliccy.ai/', true],
@@ -313,7 +459,7 @@ test('each named zone storage-key row is in protected.json once with its answer'
 
 const vaultFamily = (label) => label === 'vault' || label.startsWith('vault-');
 
-test('one label deep, the zone protects exactly the Seven role and the vault family', () => {
+test('one label deep, the zone protects exactly the Seven role, the vault family and the credential labels', () => {
   const match = protectedOrigins({ ...po, domains: [], hosts: [] });
   const labels = [
     'seven',
@@ -325,13 +471,18 @@ test('one label deep, the zone protects exactly the Seven role and the vault fam
     'vault-feature-x',
     'lease-pilot2',
     'get-x',
+    'ntfy2',
+    'main--ntfy',
     ...catalog.seven.excludedLabels,
     ...zone.unprotectedLabels,
+    ...zone.credentialLabels,
   ];
   for (const label of labels)
     assert.equal(
       match.url(`https://${label}.${zone.domain}/`),
-      isSevenLabel(catalog.seven, label) || vaultFamily(label),
+      isSevenLabel(catalog.seven, label) ||
+        vaultFamily(label) ||
+        zone.credentialLabels.includes(label),
       label
     );
 });
@@ -375,7 +526,7 @@ test('validate passes the catalog unchanged', async () => {
 const drifts = {
   'a Seven label listed as unprotected': [
     (c) => c.protectedOrigins.zones[0].unprotectedLabels.push('www'),
-    /the zone sliccy\.ai answers false for www, but the Seven role and the vault family answer true/,
+    /the zone sliccy\.ai answers false for www, but the Seven role, the vault family and the credential labels answer true/,
   ],
   'a vault label listed as unprotected': [
     (c) => c.protectedOrigins.zones[0].unprotectedLabels.push('vault-preview'),
@@ -383,15 +534,15 @@ const drifts = {
   ],
   'an unprotected label dropped from the zone': [
     (c) => c.protectedOrigins.zones[0].unprotectedLabels.pop(),
-    /the zone sliccy\.ai answers true for lease-pilot, but the Seven role and the vault family answer false/,
+    /the zone sliccy\.ai answers true for lease-pilot, but the Seven role, the vault family and the credential labels answer false/,
   ],
   'a label Seven excludes that the zone protects': [
     (c) => c.seven.excludedLabels.push('status'),
-    /Seven excludes status, which is neither vault nor an unprotected label/,
+    /Seven excludes status, which is neither vault nor an unprotected or credential label/,
   ],
   'a prefix Seven excludes that the zone protects': [
     (c) => c.seven.excludedLabelPrefixes.push('mcp-'),
-    /the zone sliccy\.ai answers true for mcp-x, but the Seven role and the vault family answer false/,
+    /the zone sliccy\.ai answers true for mcp-x, but the Seven role, the vault family and the credential labels answer false/,
   ],
   'a zone outside the Seven host pattern': [
     (c) => {
@@ -464,6 +615,53 @@ const drifts = {
       c.protectedOrigins.hosts = [];
     },
     /protectedOrigins\.hosts does not list vault\.sliccy\.ai/,
+  ],
+  'a Seven label listed as a credential label': [
+    (c) => c.protectedOrigins.zones[0].credentialLabels.push('seven'),
+    /credential label seven is a Seven, vault, unprotected or listed host/,
+  ],
+  'a vault label listed as a credential label': [
+    (c) => {
+      c.protectedOrigins.zones[0].credentialLabels.push('vault-preview');
+    },
+    /credential label vault-preview is a Seven, vault, unprotected or listed host/,
+  ],
+  'the vault host listed as a credential label': [
+    (c) => c.protectedOrigins.zones[0].credentialLabels.push('vault'),
+    /credential label vault is a Seven, vault, unprotected or listed host/,
+  ],
+  'an unprotected label listed as a credential label': [
+    (c) => c.protectedOrigins.zones[0].credentialLabels.push('get'),
+    /credential label get is a Seven, vault, unprotected or listed host/,
+  ],
+  'the credential label put back into the Seven role': [
+    (c) => {
+      c.seven.excludedLabels = c.seven.excludedLabels.filter((label) => label !== 'ntfy');
+    },
+    /credential label ntfy is a Seven, vault, unprotected or listed host/,
+  ],
+  'the credential label dropped while Seven still excludes it': [
+    (c) => {
+      c.protectedOrigins.zones[0].credentialLabels = [];
+    },
+    /the zone sliccy\.ai answers true for ntfy, but the Seven role, the vault family and the credential labels answer false/,
+  ],
+  'the credential label dropped from the zone': [
+    (c) => {
+      delete c.protectedOrigins.zones[0].credentialLabels;
+    },
+    /Seven excludes ntfy, which is neither vault nor an unprotected or credential label/,
+  ],
+  'the credential label made unprotected as well': [
+    (c) => c.protectedOrigins.zones[0].unprotectedLabels.push('ntfy'),
+    /protected\.json: credentialHosts "https:\/\/ntfy\.sliccy\.ai\/" should be true/,
+  ],
+  'a credential label without its vectors': [
+    (c) => {
+      c.protectedOrigins.zones[0].credentialLabels.push('alerts');
+      c.seven.excludedLabels.push('alerts');
+    },
+    /no credentialHosts vector for https:\/\/alerts\.sliccy\.ai\/ with credential true/,
   ],
 };
 

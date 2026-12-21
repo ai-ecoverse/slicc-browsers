@@ -250,6 +250,12 @@ const sevenLabelsTrue = [
   'lease--pilot',
   'pilot-lease',
   'lease-pilot-x',
+  'ntfy2',
+  'ntfy-x',
+  'xntfy',
+  'ntf',
+  'main--ntfy',
+  'ntfy--seven',
 ];
 const sevenLabelsFalse = [
   '',
@@ -260,6 +266,7 @@ const sevenLabelsFalse = [
   'echo',
   'vault-feature-x',
   'lease-pilot',
+  'ntfy',
 ];
 for (const label of sevenLabelsTrue) {
   if (!isSevenLabel(catalog.seven, label))
@@ -505,6 +512,7 @@ for (const zone of zones) {
     ...catalog.seven.excludedLabels,
     ...(catalog.seven.excludedLabelPrefixes ?? []).map((p) => `${p}x`),
     ...zone.unprotectedLabels,
+    ...(zone.credentialLabels ?? []),
     ...patternMatches,
     '',
     'a_b',
@@ -520,12 +528,66 @@ for (const zone of zones) {
     const zoned = zoneMatch.url(`https://${zoneHost(label, zone)}/`);
     const owned = ldh.test(label)
       ? (sevenHost.test(zoneHost(label, zone)) && isSevenLabel(catalog.seven, label)) ||
-        vaultFamily(label)
+        vaultFamily(label) ||
+        (zone.credentialLabels ?? []).includes(label)
       : true;
-    if (zoned !== owned)
-      fail(
-        `catalog.json: the zone ${zone.domain} answers ${zoned} for ${label}, but the Seven role and the vault family answer ${owned}`
-      );
+    const mismatch = `catalog.json: the zone ${zone.domain} answers ${zoned} for ${label}, but the Seven role, the vault family and the credential labels answer ${owned}`;
+    if (zoned !== owned) fail(mismatch);
+  }
+  for (const label of zone.credentialLabels ?? []) {
+    const host = zoneHost(label, zone);
+    const credentialRows = vectors.credentialHosts ?? [];
+    const slicc = (v) => v.url === `https://${host}/` && v.protected && v.role === 'slicc';
+    const required = [
+      [
+        !isSevenLabel(catalog.seven, label) &&
+          !vaultFamily(label) &&
+          !zone.unprotectedLabels.includes(label) &&
+          !po.hosts.includes(host),
+        `catalog.json: credential label ${label} is a Seven, vault, unprotected or listed host`,
+      ],
+      [
+        vectors.urls.some((v) => v.url === `https://${host}/` && v.protected),
+        `protected.json: no protected url vector for credential host ${host}`,
+      ],
+      [
+        vectors.targets.some(slicc) && (vectors.frames ?? []).some(slicc),
+        `protected.json: no protected slicc target and frame vectors for credential host ${host}`,
+      ],
+      [
+        vectors.cookieDomains.some((v) => v.domain === host && v.protected),
+        `protected.json: no protected cookie-domain vector for credential host ${host}`,
+      ],
+      [
+        vectors.storageKeys.some(
+          (v) => v.key === `https://${host}/` && v.protected && v.role === 'slicc'
+        ),
+        `protected.json: no protected slicc storage-key vector for credential host ${host}`,
+      ],
+      [
+        (vectors.zoneHosts ?? []).some((v) => v.host === host && v.protected),
+        `protected.json: no protected zone-host vector for credential host ${host}`,
+      ],
+      ...[
+        [`https://${host}/`, true],
+        [`https://${host}:443/`, true],
+        [`https://${host.toUpperCase()}/`, true],
+        [`https://${host}./`, false],
+        [`https://${host}:8443/`, false],
+        [`http://${host}/`, false],
+        [`wss://${host}/`, false],
+        [`https://user:secret@${host}/`, false],
+        [`https://@${host}/`, false],
+        [`https://${host.replaceAll('.', '%2E')}/`, false],
+        [`blob:https://${host}/0b9e0f6c`, false],
+        [`view-source:https://${host}/`, false],
+        [`https://x.${host}/`, false],
+      ].map(([url, want]) => [
+        credentialRows.some((v) => v.url === url && v.credential === want),
+        `protected.json: no credentialHosts vector for ${url} with credential ${want}`,
+      ]),
+    ];
+    for (const [ok, message] of required) if (!ok) fail(message);
   }
   for (const label of zone.unprotectedLabels) {
     if (isSevenLabel(catalog.seven, label) || vaultFamily(label))
@@ -544,11 +606,44 @@ for (const zone of zones) {
     fail(`protected.json: no protected cookie-domain vector for .${zone.domain}`);
 }
 for (const excluded of zones.length > 0 ? catalog.seven.excludedLabels : []) {
-  if (!vaultFamily(excluded) && !zones.some((z) => z.unprotectedLabels.includes(excluded)))
-    fail(
-      `catalog.json: Seven excludes ${excluded}, which is neither vault nor an unprotected label`
-    );
+  const listed = (z) =>
+    z.unprotectedLabels.includes(excluded) || (z.credentialLabels ?? []).includes(excluded);
+  const stray = `catalog.json: Seven excludes ${excluded}, which is neither vault nor an unprotected or credential label`;
+  if (!vaultFamily(excluded) && !zones.some(listed)) fail(stray);
 }
+const credentialNames = new Set(
+  zones.flatMap((z) => (z.credentialLabels ?? []).map((label) => zoneHost(label, z)))
+);
+const credentialless = protectedOrigins(
+  { ...po, zones: zones.map(({ credentialLabels, ...z }) => z) },
+  vectors.origins
+);
+for (const v of vectors.credentialHosts ?? []) {
+  const row = vectors.urls.find((u) => u.url === v.url);
+  const url = JSON.stringify(v.url);
+  const listed =
+    row?.protected &&
+    m.targetClass({ url: v.url }).role === 'slicc' &&
+    credentialNames.has(URL.parse(v.url)?.hostname);
+  for (const [ok, message] of [
+    [
+      m.credentialHost(v.url) === v.credential,
+      `protected.json: credentialHosts ${url} should be ${v.credential}`,
+    ],
+    [row !== undefined, `protected.json: credentialHosts ${url} has no urls vector`],
+    [
+      !v.credential || listed,
+      `protected.json: credential host ${url} is not a protected slicc URL of a credential label`,
+    ],
+  ])
+    if (!ok) fail(message);
+}
+const ignored =
+  'protected.json: no credentialHosts vector fails a consumer that ignores credentialLabels';
+const witnessed = (vectors.credentialHosts ?? []).some(
+  (v) => v.credential && !credentialless.credentialHost(v.url)
+);
+if (credentialNames.size > 0 && !witnessed) fail(ignored);
 const zoneless = protectedOrigins({ ...po, zones: [] }, vectors.origins);
 if (zones.length > 0 && !vectors.urls.some((v) => v.protected && !zoneless.url(v.url)))
   fail('protected.json: no url vector fails a consumer that ignores zones');

@@ -695,6 +695,30 @@
       "revision": "r1"
     },
     "unobserved": { "frames": [] },
+    "credentialHost": {
+      "frames": [
+        { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
+        {
+          "id": "ntfy",
+          "parentId": "top",
+          "loaderId": "L2",
+          "url": "https://ntfy.sliccy.ai/alerts"
+        },
+        {
+          "id": "seven",
+          "parentId": "top",
+          "loaderId": "L3",
+          "url": "https://seven.sliccy.ai/private"
+        },
+        {
+          "id": "sibling",
+          "parentId": "top",
+          "loaderId": "L4",
+          "url": "https://ntfy2.sliccy.ai/"
+        }
+      ],
+      "revision": "r1"
+    },
     "seven": {
       "frames": [
         { "id": "top", "loaderId": "L1", "url": "https://example.test/page" },
@@ -18634,6 +18658,32 @@
       "op": "capture",
       "frame": { "url": "https://www.sliccy.ai/path" },
       "expect": "allow"
+    },
+    {
+      "id": "capture.credential-host",
+      "op": "capture",
+      "frame": { "url": "https://ntfy.sliccy.ai/alerts" },
+      "expect": "blank"
+    },
+    {
+      "id": "capture.credential-host-sibling",
+      "op": "capture",
+      "frame": { "url": "https://ntfy2.sliccy.ai/" },
+      "expect": "allow"
+    },
+    {
+      "id": "page.credential-host",
+      "op": "page",
+      "page": "credentialHost",
+      "expect": {
+        "mixed": true,
+        "frames": {
+          "top": { "role": "ordinary", "protected": false, "capture": "allow", "sealed": false },
+          "ntfy": { "role": "slicc", "protected": true, "capture": "blank", "sealed": false },
+          "seven": { "role": "seven", "protected": true, "capture": "allow", "sealed": false },
+          "sibling": { "role": "seven", "protected": true, "capture": "allow", "sealed": false }
+        }
+      }
     },
     {
       "id": "capture.vault-about",

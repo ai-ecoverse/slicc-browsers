@@ -692,6 +692,45 @@ impl Engine {
         self.rules().zones.iter().any(|zone| zone.protects(host))
     }
 
+    pub fn credential_host(&self, text: &str) -> bool {
+        let Some(written) = text
+            .get(..8)
+            .filter(|s| s.eq_ignore_ascii_case("https://"))
+            .and_then(|_| text.get(8..))
+        else {
+            return false;
+        };
+        let authority = &written[..written.find(['/', '?', '#']).unwrap_or(written.len())];
+        let written = match authority.split_once(':') {
+            None => authority,
+            Some((host, "443")) => host,
+            Some(_) => return false,
+        };
+        let Ok(u) = Url::parse(text) else {
+            return false;
+        };
+        let Some(url::Host::Domain(h)) = u.host() else {
+            return false;
+        };
+        let r = self.rules();
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.password().is_none()
+            && u.port().is_none()
+            && written.eq_ignore_ascii_case(h)
+            && r.zones.iter().any(|z| {
+                z.protects(h)
+                    && h.strip_suffix(z.domain.as_str())
+                        .and_then(|prefix| prefix.strip_suffix('.'))
+                        .is_some_and(|label| has(&z.credential_labels, label))
+            })
+            && !has(&r.hosts, h)
+            && !r.domains.iter().any(|d| under(h, d))
+            && !self.catalog.seven(h)
+            && !self.extra_sites.iter().any(|(_, site)| site == h)
+            && self.url_class(text).role == Role::Slicc
+    }
+
     pub fn refusal(&self, key: &str) -> Result<&str, String> {
         self.catalog
             .refusals

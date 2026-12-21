@@ -37,6 +37,10 @@ const exercises = {
       !p.url('https://a.b.sliccy.ai/') &&
       p.cookieDomain('.sliccy.ai') &&
       !p.cookieDomain('get.sliccy.ai') &&
+      p.url('https://ntfy.sliccy.ai/') &&
+      p.credentialHost('https://ntfy.sliccy.ai/') &&
+      !p.credentialHost('http://ntfy.sliccy.ai/') &&
+      !p.credentialHost('https://seven.sliccy.ai/') &&
       !p.kept('https://lease-pilot.sliccy.ai/') &&
       k.kept('https://seven.sliccy.ai/') &&
       !k.kept('https://main--seven.sliccy.ai/') &&

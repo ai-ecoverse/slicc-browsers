@@ -114,6 +114,7 @@ test('every public operation agrees byte for byte with wasm under all catalog fo
     kept: args([...vectors.urls, ...(vectors.kept ?? []), ...fixture.kept], 'url'),
     keptTarget: args([...vectors.targets, ...(vectors.keptTargets ?? []), ...fixture.keptTargets]),
     zoneHost: args(vectors.zoneHosts, 'host'),
+    credentialHost: args([...vectors.credentialHosts, ...vectors.urls], 'url'),
     foreignWorld: args(vectors.foreignWorlds, 'origin'),
     extensionFrame: args(vectors.foreignWorlds, 'origin'),
     inheriting: args(vectors.inheritingUrls, 'url'),

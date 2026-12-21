@@ -12,6 +12,8 @@ const labels = [
   'mcpcat',
   'echo',
   'lease-pilot',
+  'ntfy',
+  'ntfy2',
   'a.b',
   '-bad',
   'bad-',

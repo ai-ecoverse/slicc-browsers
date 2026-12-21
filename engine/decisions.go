@@ -136,6 +136,11 @@ func (e *Engine) ZoneHost(host string) (bool, error) {
 	return guard(e, map[string]string{"op": "zoneHost", "host": host})
 }
 
+func (e *Engine) CredentialHost(url string) (bool, error) {
+	v, err := callJSON(e, map[string]string{"op": "credentialHost", "url": url}, true, decode[bool])
+	return err == nil && v, err
+}
+
 func (e *Engine) Inheriting(url string) (bool, error) {
 	return guard(e, map[string]string{"op": "inheriting", "url": url})
 }

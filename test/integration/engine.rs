@@ -46,6 +46,13 @@ fn decisions(e: &Engine, vectors: protected::Vectors) {
     for row in vectors.zone_hosts {
         assert_eq!(e.zone_host(&row.host), row.protected, "{row:?}");
     }
+    assert!(!vectors.credential_hosts.is_empty());
+    for row in vectors.credential_hosts {
+        assert_eq!(e.credential_host(&row.url), row.credential, "{row:?}");
+        if row.credential {
+            assert_eq!(e.url_class(&row.url).role, Role::Slicc, "{row:?}");
+        }
+    }
     for row in vectors.inheriting_urls {
         assert_eq!(e.inheriting(&row.url), row.inheriting, "{row:?}");
     }
@@ -1051,6 +1058,97 @@ fn blob_resources_check_the_tuple_origin_without_catalog_unwrapping() {
 }
 
 #[test]
+fn a_credential_host_needs_a_listed_protected_label_no_seven_host_or_extra_origin_claims() {
+    let ntfy = "https://ntfy.sliccy.ai/";
+    let shipped = Engine::embedded().unwrap();
+    assert!(shipped.credential_host(ntfy));
+    assert!(shipped.url(ntfy));
+    assert!(!shipped.credential_host("https://ntfy.sliccy.ai./"));
+    assert!(!shipped.credential_host("https://ntfy%2Esliccy%2Eai/"));
+    for extra in ["https://ntfy.sliccy.ai", "http://ntfy.sliccy.ai:8080"] {
+        let e = shipped.try_with_extra_origins(&[extra.into()]).unwrap();
+        assert!(!e.credential_host(ntfy), "{extra}");
+        assert!(e.url(ntfy), "{extra}");
+    }
+    assert!(shipped
+        .try_with_extra_origins(&["https://other.example".into()])
+        .unwrap()
+        .credential_host(ntfy));
+    let custom = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut c: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
+        change(&mut c);
+        Engine::from_catalog(&c.to_string()).unwrap()
+    };
+    for (name, e, url, protected) in [
+        (
+            "the label back in the Seven role",
+            custom(&|c| {
+                c["seven"]["excludedLabels"]
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|l| l != "ntfy")
+            }),
+            ntfy,
+            true,
+        ),
+        (
+            "the label also unprotected",
+            custom(&|c| {
+                c["protectedOrigins"]["zones"][0]["unprotectedLabels"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("ntfy"))
+            }),
+            ntfy,
+            false,
+        ),
+        (
+            "the host listed in hosts",
+            custom(&|c| {
+                c["protectedOrigins"]["hosts"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("ntfy.sliccy.ai"))
+            }),
+            ntfy,
+            true,
+        ),
+        (
+            "the host listed in domains",
+            custom(&|c| c["protectedOrigins"]["domains"] = json!(["ntfy.sliccy.ai"])),
+            ntfy,
+            true,
+        ),
+        (
+            "the labels removed",
+            custom(&|c| {
+                c["protectedOrigins"]["zones"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("credentialLabels");
+            }),
+            ntfy,
+            true,
+        ),
+        (
+            "a Seven label listed",
+            custom(&|c| c["protectedOrigins"]["zones"][0]["credentialLabels"] = json!(["seven"])),
+            "https://seven.sliccy.ai/",
+            true,
+        ),
+        (
+            "the vault host listed",
+            custom(&|c| c["protectedOrigins"]["zones"][0]["credentialLabels"] = json!(["vault"])),
+            "https://vault.sliccy.ai/",
+            true,
+        ),
+    ] {
+        assert!(!e.credential_host(url), "{name}");
+        assert_eq!(e.url(url), protected, "{name}");
+    }
+}
+
+#[test]
 fn the_zone_protects_sliccy_ai_one_label_deep() {
     let e = Engine::embedded().unwrap();
     for (url, protected, role) in [
@@ -1065,6 +1163,10 @@ fn the_zone_protects_sliccy_ai_one_label_deep() {
         ("https://a_b.sliccy.ai/", true, Role::Slicc),
         ("https://get.sliccy.ai/", false, Role::Ordinary),
         ("https://lease-pilot.sliccy.ai/", false, Role::Ordinary),
+        ("https://ntfy.sliccy.ai/", true, Role::Slicc),
+        ("wss://ntfy.sliccy.ai/", true, Role::Slicc),
+        ("https://ntfy2.sliccy.ai/", true, Role::Seven),
+        ("https://x.ntfy.sliccy.ai/", false, Role::Ordinary),
         ("https://sliccy.ai/", false, Role::Ordinary),
         ("https://a.b.sliccy.ai/", false, Role::Ordinary),
         ("https://main--seven.sliccy.ai../", false, Role::Ordinary),

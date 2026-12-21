@@ -93,6 +93,7 @@ type DocumentLockRule struct {
 type ProtectedZone struct {
 	Domain            string   `json:"domain"`
 	UnprotectedLabels []string `json:"unprotectedLabels"`
+	CredentialLabels  []string `json:"credentialLabels,omitempty"`
 }
 
 func normalHost(host string) string {
@@ -164,21 +165,22 @@ func (p *ProtectedOrigins) ProtectsCookieDomain(domain string, extraHosts ...str
 }
 
 type ProtectedVectors struct {
-	ErrorPage          ErrorPageRule         `json:"errorPage"`
-	Unparseable        string                `json:"unparseable"`
-	UnparseableRefusal string                `json:"unparseableRefusal"`
-	Schema             int                   `json:"schema"`
-	Origins            []string              `json:"origins"`
-	URLs               []URLVector           `json:"urls"`
-	Frames             []TargetVector        `json:"frames,omitempty"`
-	Targets            []TargetVector        `json:"targets"`
-	ZoneHosts          []ZoneHostVector      `json:"zoneHosts,omitempty"`
-	ForeignWorlds      []ForeignWorldVector  `json:"foreignWorlds,omitempty"`
-	InheritingURLs     []InheritingURLVector `json:"inheritingUrls,omitempty"`
-	CookieDomains      []CookieVector        `json:"cookieDomains"`
-	StorageKeys        []KeyVector           `json:"storageKeys"`
-	Kept               []KeptVector          `json:"kept,omitempty"`
-	KeptTargets        []KeptTargetVector    `json:"keptTargets,omitempty"`
+	ErrorPage          ErrorPageRule          `json:"errorPage"`
+	Unparseable        string                 `json:"unparseable"`
+	UnparseableRefusal string                 `json:"unparseableRefusal"`
+	Schema             int                    `json:"schema"`
+	Origins            []string               `json:"origins"`
+	URLs               []URLVector            `json:"urls"`
+	Frames             []TargetVector         `json:"frames,omitempty"`
+	Targets            []TargetVector         `json:"targets"`
+	ZoneHosts          []ZoneHostVector       `json:"zoneHosts,omitempty"`
+	CredentialHosts    []CredentialHostVector `json:"credentialHosts,omitempty"`
+	ForeignWorlds      []ForeignWorldVector   `json:"foreignWorlds,omitempty"`
+	InheritingURLs     []InheritingURLVector  `json:"inheritingUrls,omitempty"`
+	CookieDomains      []CookieVector         `json:"cookieDomains"`
+	StorageKeys        []KeyVector            `json:"storageKeys"`
+	Kept               []KeptVector           `json:"kept,omitempty"`
+	KeptTargets        []KeptTargetVector     `json:"keptTargets,omitempty"`
 }
 
 type ConfigErrorVector struct {
@@ -202,6 +204,11 @@ type URLVector struct {
 type ZoneHostVector struct {
 	Host      string `json:"host"`
 	Protected bool   `json:"protected"`
+}
+
+type CredentialHostVector struct {
+	URL        string `json:"url"`
+	Credential bool   `json:"credential"`
 }
 
 type ForeignWorldVector struct {

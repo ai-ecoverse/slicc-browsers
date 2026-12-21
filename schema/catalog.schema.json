@@ -298,6 +298,12 @@
                 "type": "array",
                 "uniqueItems": true,
                 "items": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$" }
+              },
+              "credentialLabels": {
+                "description": "Labels of the zone whose hosts accept credential fills. A listed label stays protected like any other label of the zone for URLs, targets, frames, cookies and storage, and is never in unprotectedLabels, a seven label or a vault label. It changes only credentialHost(url), which is true only when the URL text starts with https:// (any case) and its authority is exactly a host, optionally followed by :443, with no userinfo or @; that written host equals the WHATWG-parsed host ignoring ASCII case, so percent-encoded, IDNA-mapped, dot-variant and trailing-dot spellings are false; and the host is <label>.<domain> for a listed label the zone protects, is not a seven host, is not in hosts or under domains, and is not an extra origin's host. Anything else is false, including other ports such as :0443, other schemes and wrapped URLs. Optional: a consumer that ignores it refuses fills to these hosts.",
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$" }
               }
             }
           }

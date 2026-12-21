@@ -82,6 +82,7 @@ export function protectedOrigins(rules, extraOrigins = []) {
     sealed: (input) => matcher.sealed(facts(input)),
     refusal: matcher.refusal,
     zoneHost: matcher.zoneHost,
+    credentialHost: (value) => matcher.credentialHost(string(value) ?? invalidURL),
     inheriting: matcher.inheriting,
     kept: (value) => kept(string(value) ?? invalidURL),
     keptTarget: (input) => keptTarget(facts(input)),

@@ -162,6 +162,7 @@ fn run(e: &Engine, request: Value) -> Result<Value, String> {
         "reply" => return Ok(json!(e.project_reply(facts(request)?)?)),
         "urlClass" => return Ok(json!(e.url_class(field("url")?))),
         "zoneHost" => e.zone_host(field("host")?),
+        "credentialHost" => e.credential_host(field("url")?),
         "inheriting" => e.inheriting(field("url")?),
         "refusal" => return Ok(json!(e.refusal(field("key")?)?)),
         "kept" => e.kept(field("url")?),

@@ -324,6 +324,8 @@ fn default_protected_refusal() -> String {
 pub struct ProtectedZone {
     pub domain: String,
     pub unprotected_labels: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credential_labels: Vec<String>,
 }
 
 fn normal_host(host: &str) -> String {

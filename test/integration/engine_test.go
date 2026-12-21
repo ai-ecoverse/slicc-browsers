@@ -7,6 +7,7 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -94,6 +95,12 @@ func decisions(t *testing.T, e *engine.Engine, raw []byte) {
 	}
 	for _, r := range v.ZoneHosts {
 		check(r.Host, r.Protected)(e.ZoneHost(r.Host))
+	}
+	if len(v.CredentialHosts) == 0 {
+		t.Fatal("no credentialHosts vectors")
+	}
+	for _, r := range v.CredentialHosts {
+		check(r.URL, r.Credential)(e.CredentialHost(r.URL))
 	}
 	for _, r := range v.InheritingURLs {
 		check(r.URL, r.Inheriting)(e.Inheriting(r.URL))
@@ -407,6 +414,64 @@ func TestEngineConcurrent(t *testing.T) {
 	}
 }
 
+func TestCredentialHostRefusals(t *testing.T) {
+	custom := func(change func(po, zone map[string]any, seven map[string]any)) string {
+		var c map[string]any
+		if err := json.Unmarshal(browsers.CatalogJSON(), &c); err != nil {
+			t.Fatal(err)
+		}
+		po := c["protectedOrigins"].(map[string]any)
+		change(po, po["zones"].([]any)[0].(map[string]any), c["seven"].(map[string]any))
+		b, err := json.Marshal(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	ntfy := "https://ntfy.sliccy.ai/"
+	for name, row := range map[string]struct {
+		config engine.Config
+		url    string
+		want   bool
+	}{
+		"the shipped catalog":         {engine.Config{}, ntfy, true},
+		"the host as an extra origin": {engine.Config{ExtraOrigins: []string{"https://ntfy.sliccy.ai"}}, ntfy, false},
+		"another origin on the host":  {engine.Config{ExtraOrigins: []string{"http://ntfy.sliccy.ai:8080"}}, ntfy, false},
+		"the label back in the Seven role": {engine.Config{Catalog: custom(func(_, _, seven map[string]any) {
+			seven["excludedLabels"] = slices.DeleteFunc(seven["excludedLabels"].([]any), func(l any) bool { return l == "ntfy" })
+		})}, ntfy, false},
+		"the label also unprotected": {engine.Config{Catalog: custom(func(_, zone, _ map[string]any) {
+			zone["unprotectedLabels"] = append(zone["unprotectedLabels"].([]any), "ntfy")
+		})}, ntfy, false},
+		"the host listed in hosts": {engine.Config{Catalog: custom(func(po, _, _ map[string]any) {
+			po["hosts"] = append(po["hosts"].([]any), "ntfy.sliccy.ai")
+		})}, ntfy, false},
+		"the labels removed": {engine.Config{Catalog: custom(func(_, zone, _ map[string]any) {
+			delete(zone, "credentialLabels")
+		})}, ntfy, false},
+		"a Seven label listed": {engine.Config{Catalog: custom(func(_, zone, _ map[string]any) {
+			zone["credentialLabels"] = []any{"ntfy", "seven"}
+		})}, "https://seven.sliccy.ai/", false},
+		"the vault host listed": {engine.Config{Catalog: custom(func(_, zone, _ map[string]any) {
+			zone["credentialLabels"] = []any{"ntfy", "vault"}
+		})}, "https://vault.sliccy.ai/", false},
+	} {
+		e, err := engine.NewChecked(row.config)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, err := e.CredentialHost(row.url); got != row.want || err != nil {
+			t.Errorf("%s: CredentialHost(%q) = %t, %v; want %t", name, row.url, got, err, row.want)
+		}
+		if got, err := e.URL(row.url); got != (name != "the label also unprotected") || err != nil {
+			t.Errorf("%s: URL(%q) = %t, %v", name, row.url, got, err)
+		}
+		if err := e.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestEngineErrors(t *testing.T) {
 	e := engine.New(engine.Config{Catalog: "{}"})
 	if refuse, err := e.URL("https://example.test"); !refuse || err == nil {
@@ -432,6 +497,9 @@ func TestEngineErrors(t *testing.T) {
 	}
 	if got, err := e.KeptTarget(facts); got || err == nil {
 		t.Fatal("kept target on error")
+	}
+	if got, err := e.CredentialHost("https://ntfy.sliccy.ai/"); got || err == nil {
+		t.Fatal("credential host on error")
 	}
 	if got, err := e.HAR(""); got != engine.Exclude || err == nil {
 		t.Fatal("HAR included on error")

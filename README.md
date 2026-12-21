@@ -37,7 +37,7 @@ chrome, ok := c.Browser("chrome")
 rank := c.Priority("chrome")
 ```
 
-Embedded data needs no disk access. `Default()` caches the embedded catalog and panics on a parse error; `Load()` returns the error and `Parse(b)` accepts other bytes.
+`Default()` caches the embedded catalog and panics on a parse error; `Load()` returns the error and `Parse(b)` accepts other bytes.
 - `Corpus()`, `Protected()`, `Guard()` and `DebuggerStage1()` return the vectors as typed structs.
 - `CatalogJSON()`, `CorpusJSON()`, `ProtectedJSON()`, `GuardVectorsJSON()`, `DebuggerStage1JSON()` and the `…SchemaJSON()` functions return the raw files.
 
@@ -87,7 +87,7 @@ Command admission enforces the catalog’s `commandScope` on ordinary pages too.
 
 The catalog orders Chromium browsers and channels, lists Electron bundle IDs and debugging restrictions, and defines profile locations, process discovery, endpoint merging and seven's launch preferences. Ranking puts running seven tabs first, then other running endpoints, installed Chrome, other Chromium browsers, Electron apps and finally SLICC six's profile. Chromium versions below 116 are excluded. See [protected origins](#protected-origins) for access rules.
 
-Use named fields (Go) or `..Default::default()` (Rust) for catalog and vector types. Schema 1 only adds fields; other changes require schema 2 and a major release. Update slicc-cli’s browser data by releasing `catalog.json` and bumping its dependency.
+Use named fields (Go) or `..Default::default()` (Rust) for catalog and vector types. Schema 1 only adds fields; other changes require schema 2 and a major release. slicc-cli picks up catalog changes by bumping its dependency.
 
 ## Discovery
 
@@ -97,17 +97,13 @@ Discovery ranks endpoints from known profiles’ `DevToolsActivePort` files, `--
 
 ### SLICC six's profiles
 
-SLICC six launches Chrome in its own profile (`profiles.six` lists the roots per OS). Discovery marks these endpoints `six: true`, ranks them last and selects them **only on explicit request**.
+SLICC six launches Chrome in its own profile (`profiles.six` lists the roots per OS). Discovery marks these endpoints `six: true` and selects them **only on explicit request**.
 
 ## The corpus
 
 `corpus/<case>/` models a machine: home, `DevToolsActivePort` files, `/json/version` and `/json/list` replies, process list, `--cdp` URLs and installed browsers. `expected.json` gives the ranking. Skip a case if the program lacks a capability listed in its `needs` in `case.json`.
 
-For each case:
-1. writes the case's files into a temporary home;
-2. points discovery at that home and the case's environment only;
-3. feeds it the fake process list, and routes every HTTP request and TCP dial to the fakes;
-4. compares the result with `expected.json`.
+For each case, write its files into a temporary home, point discovery at it and the case's environment only, fake the process list, HTTP and TCP, and compare with `expected.json`.
 
 Go and Rust helpers:
 
@@ -165,7 +161,7 @@ guard.cookieDomain('.sliccy.ai');
 guard.frame({ url: 'about:blank', securityOrigin: 'https://seven.sliccy.ai' });
 ```
 
-`storageKey(key)` protects malformed keys; `unparseable(text)` checks URLs.
+`storageKey(key)` protects malformed keys; `unparseable(text)` checks URLs. `credentialHost(url)` is true only for a plain `https://` URL on port 443, without userinfo, of a zone's `credentialLabels` host, which stays protected otherwise.
 
 Sign-in hosts are ordinary. `credentialOrigins.origins` is empty for compatibility.
 

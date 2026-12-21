@@ -53,6 +53,12 @@ const notSeven = [
   'http://lease-pilot.sliccy.ai/',
   'http://lease-pilot.sliccy.ai:443/',
   'https://lease-pilot.sliccy.ai/workspace?x=1#top',
+  'https://ntfy.sliccy.ai',
+  'https://ntfy.sliccy.ai/',
+  'https://ntfy.sliccy.ai:443/',
+  'HTTPS://NTFY.SLICCY.AI/',
+  'https://ntfy.sliccy.ai./',
+  'https://ntfy.sliccy.ai/alerts/json?poll=1',
   'https://seven.sliccy.ai:8443/',
   'http://seven.sliccy.ai/',
   'https://vault.sliccy.ai/',
@@ -79,6 +85,10 @@ const isSeven = [
   ['https://lease-pilot2.sliccy.ai:443/', 'https://lease-pilot2.sliccy.ai'],
   ['HTTPS://LEASE-PILOT2.SLICCY.AI/', 'https://lease-pilot2.sliccy.ai'],
   ['https://lease-pilot-x.sliccy.ai/workspace?x=1#top', 'https://lease-pilot-x.sliccy.ai'],
+  ['https://ntfy2.sliccy.ai/', 'https://ntfy2.sliccy.ai'],
+  ['https://ntfy-x.sliccy.ai/', 'https://ntfy-x.sliccy.ai'],
+  ['https://xntfy.sliccy.ai/', 'https://xntfy.sliccy.ai'],
+  ['https://main--ntfy.sliccy.ai/', 'https://main--ntfy.sliccy.ai'],
 ];
 
 for (const href of notSeven) {

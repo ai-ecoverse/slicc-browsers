@@ -21,6 +21,8 @@ pub struct Vectors {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zone_hosts: Vec<ZoneHostVector>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub credential_hosts: Vec<CredentialHostVector>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub foreign_worlds: Vec<ForeignWorldVector>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inheriting_urls: Vec<InheritingUrlVector>,
@@ -66,6 +68,12 @@ pub struct UrlVector {
 pub struct ZoneHostVector {
     pub host: String,
     pub protected: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CredentialHostVector {
+    pub url: String,
+    pub credential: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

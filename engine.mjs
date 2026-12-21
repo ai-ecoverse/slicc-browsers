@@ -227,6 +227,7 @@ export function engine(config = {}) {
     extensionFrame: (url) => call({ op: 'extensionFrame', url }),
     har: (url, ownerProtected) => call({ op: 'har', url, ownerProtected }),
     zoneHost: (host) => call({ op: 'zoneHost', host }),
+    credentialHost: (url) => call({ op: 'credentialHost', url }),
     inheriting: (url) => call({ op: 'inheriting', url }),
     refusal: (key) => call({ op: 'refusal', key }),
     info: () => call({ op: 'info' }),

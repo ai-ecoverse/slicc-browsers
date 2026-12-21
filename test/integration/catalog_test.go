@@ -29,12 +29,12 @@ func decode(t *testing.T, b []byte) any {
 
 func TestIsSevenLabel(t *testing.T) {
 	seven := sliccbrowsers.Default().Seven
-	for _, label := range []string{"seven", "www", "link-websockets", "lease", "pilot", "lease-pilot2", "my-lease-pilot", "lease-pilots", "lease--pilot", "pilot-lease", "lease-pilot-x"} {
+	for _, label := range []string{"seven", "www", "link-websockets", "lease", "pilot", "lease-pilot2", "my-lease-pilot", "lease-pilots", "lease--pilot", "pilot-lease", "lease-pilot-x", "ntfy2", "ntfy-x", "xntfy", "ntf", "main--ntfy", "ntfy--seven"} {
 		if !seven.IsSevenLabel(label) {
 			t.Errorf("IsSevenLabel(%q) = false, want true", label)
 		}
 	}
-	for _, label := range []string{"", "vault", "vault-preview", "get", "mcpcat", "echo", "vault-feature-x", "lease-pilot"} {
+	for _, label := range []string{"", "vault", "vault-preview", "get", "mcpcat", "echo", "vault-feature-x", "lease-pilot", "ntfy"} {
 		if seven.IsSevenLabel(label) {
 			t.Errorf("IsSevenLabel(%q) = true, want false", label)
 		}
@@ -306,7 +306,7 @@ var plainURL = regexp.MustCompile(`^https?://([A-Za-z0-9._-]*\.[A-Za-z]{2,}\.?)(
 
 func TestTheZonesParseAndMatch(t *testing.T) {
 	po := sliccbrowsers.Default().ProtectedOrigins
-	want := []sliccbrowsers.ProtectedZone{{Domain: "sliccy.ai", UnprotectedLabels: []string{"get", "mcpcat", "echo", "lease-pilot"}}}
+	want := []sliccbrowsers.ProtectedZone{{Domain: "sliccy.ai", UnprotectedLabels: []string{"get", "mcpcat", "echo", "lease-pilot"}, CredentialLabels: []string{"ntfy"}}}
 	if !reflect.DeepEqual(po.Zones, want) || len(po.Domains) != 0 || !slices.Equal(po.Hosts, []string{"vault.sliccy.ai"}) {
 		t.Fatalf("protectedOrigins: domains %q, hosts %q, zones %+v", po.Domains, po.Hosts, po.Zones)
 	}
@@ -348,7 +348,7 @@ func TestTheZonesParseAndMatch(t *testing.T) {
 	if n < 50 {
 		t.Fatalf("only %d plain url vectors", n)
 	}
-	for host, protected := range map[string]bool{"seven.sliccy.ai": true, "MAIN--SEVEN.SLICCY.AI.": true, "www.sliccy.ai": true, "vault-x.sliccy.ai": true, ".sliccy.ai": true, "get.sliccy.ai": false, "sliccy.ai": false, "a.b.sliccy.ai": false, "notsliccy.ai": false, "sliccy.ai.example.com": false} {
+	for host, protected := range map[string]bool{"seven.sliccy.ai": true, "MAIN--SEVEN.SLICCY.AI.": true, "www.sliccy.ai": true, "vault-x.sliccy.ai": true, ".sliccy.ai": true, "ntfy.sliccy.ai": true, "NTFY.SLICCY.AI.": true, "x.ntfy.sliccy.ai": false, "get.sliccy.ai": false, "sliccy.ai": false, "a.b.sliccy.ai": false, "notsliccy.ai": false, "sliccy.ai.example.com": false} {
 		if got := po.Zones[0].Protects(host); got != protected {
 			t.Errorf("Protects(%q) = %v, want %v", host, got, protected)
 		}
@@ -378,6 +378,16 @@ func TestTheZonesParseAndMatch(t *testing.T) {
 	}
 	if b := mustMarshal(t, bare); bytes.Contains(b, []byte(`"zones"`)) || bytes.Contains(b, []byte(`"keptOrigins"`)) {
 		t.Fatalf("an absent zones field is written: %s", b)
+	}
+	var plain sliccbrowsers.ProtectedZone
+	if err := json.Unmarshal([]byte(`{"domain":"zone.test","unprotectedLabels":[]}`), &plain); err != nil || plain.CredentialLabels != nil {
+		t.Fatalf("without credentialLabels: %v, %+v", err, plain)
+	}
+	if b := mustMarshal(t, plain); bytes.Contains(b, []byte(`"credentialLabels"`)) {
+		t.Fatalf("an absent credentialLabels field is written: %s", b)
+	}
+	if b := mustMarshal(t, po.Zones[0]); !bytes.Contains(b, []byte(`"credentialLabels":["ntfy"]`)) {
+		t.Fatalf("credentialLabels are not written: %s", b)
 	}
 }
 

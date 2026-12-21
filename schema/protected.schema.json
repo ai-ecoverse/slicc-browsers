@@ -117,6 +117,15 @@
         "properties": { "host": { "type": "string" }, "protected": { "type": "boolean" } }
       }
     },
+    "credentialHosts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "credential"],
+        "properties": { "url": { "type": "string" }, "credential": { "type": "boolean" } }
+      }
+    },
     "inheritingUrls": {
       "type": "array",
       "items": {

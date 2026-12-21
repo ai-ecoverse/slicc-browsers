@@ -132,6 +132,10 @@ fn validate(r: &ProtectedOrigins) -> Result<(), String> {
             "zones.unprotectedLabels",
             zone.unprotected_labels.iter().all(|s| dns_label(s)),
         )?;
+        field(
+            "zones.credentialLabels",
+            zone.credential_labels.iter().all(|s| dns_label(s)),
+        )?;
     }
     if let Some(worlds) = &r.extension_worlds {
         field(

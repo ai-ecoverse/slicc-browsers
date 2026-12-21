@@ -34,6 +34,12 @@ fn is_seven_label() {
         "lease--pilot",
         "pilot-lease",
         "lease-pilot-x",
+        "ntfy2",
+        "ntfy-x",
+        "xntfy",
+        "ntf",
+        "main--ntfy",
+        "ntfy--seven",
     ] {
         assert!(seven.is_seven_label(label), "{label} should be seven");
     }
@@ -46,6 +52,7 @@ fn is_seven_label() {
         "echo",
         "vault-feature-x",
         "lease-pilot",
+        "ntfy",
     ] {
         assert!(!seven.is_seven_label(label), "{label} should not be seven");
     }
@@ -344,6 +351,7 @@ fn the_zones_parse_and_match() {
             unprotected_labels: ["get", "mcpcat", "echo", "lease-pilot"]
                 .map(String::from)
                 .to_vec(),
+            credential_labels: vec!["ntfy".into()],
         }]
     );
     assert!(po.domains.is_empty());
@@ -388,6 +396,9 @@ fn the_zones_parse_and_match() {
         ("www.sliccy.ai", true),
         ("vault-x.sliccy.ai", true),
         (".sliccy.ai", true),
+        ("ntfy.sliccy.ai", true),
+        ("NTFY.SLICCY.AI.", true),
+        ("x.ntfy.sliccy.ai", false),
         ("get.sliccy.ai", false),
         ("sliccy.ai", false),
         ("a.b.sliccy.ai", false),
@@ -445,6 +456,16 @@ fn the_zones_parse_and_match() {
     assert_eq!(back, bare);
     let raw: Value = serde_json::from_str(PROTECTED).unwrap();
     assert!(raw.get("kept").is_none() && raw.get("keptTargets").is_none());
+    let plain: slicc_browsers::ProtectedZone =
+        serde_json::from_str(r#"{"domain":"zone.test","unprotectedLabels":[]}"#).unwrap();
+    assert!(plain.credential_labels.is_empty());
+    assert!(!serde_json::to_string(&plain)
+        .unwrap()
+        .contains("credentialLabels"));
+    assert!(serde_json::to_string(zone)
+        .unwrap()
+        .contains(r#""credentialLabels":["ntfy"]"#));
+    assert!(!v.credential_hosts.is_empty());
 }
 
 #[test]

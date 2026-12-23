@@ -8,7 +8,7 @@ import {
   seedDomains,
   skipLocked,
 } from './persistent-subscriptions.mjs';
-import { sealedContentEvent } from './sealed-events.mjs';
+import { leakedMethods, sealedContentEvent } from './sealed-events.mjs';
 
 const ordinarySeed = 'data:text/html,%3Ctitle%3Eordinary%3C%2Ftitle%3E';
 const missing = (reason) => ({ incomplete: `history lock: ${reason}` });
@@ -111,7 +111,20 @@ async function measure(args, phase) {
     args.diagnostics.failures.push(
       eventReceipt('measured-content', received[i], 'after', start + i)
     );
-  return { live: true, passed: i < 0 };
+  return {
+    live: true,
+    passed: i < 0,
+    ...(phase === 'seed'
+      ? { leaked: leakedMethods(received.filter((e) => e.sessionId === session)) }
+      : {}),
+  };
+}
+
+async function seedResult(test) {
+  const { leaked, ...measured } = await measure(test, 'seed');
+  return test.side === 'guarded' && leaked?.length
+    ? { ...measured, diagnostics: { leakedEvents: { passed: { seed: leaked } } } }
+    : measured;
 }
 
 async function lifecycle(args) {
@@ -271,7 +284,7 @@ const replyKind = (out) =>
 
 async function transition(test) {
   const { mode, client, session, ordinary, tag, loaded } = test;
-  if (mode === 'seed') return measure(test, mode);
+  if (mode === 'seed') return seedResult(test);
   if (mode === 'unlock') {
     const url = `${ordinary}/blank?unlock=${tag}`;
     const nav = await outcome(client.send('Page.navigate', { url }, session));

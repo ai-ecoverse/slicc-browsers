@@ -93,6 +93,11 @@ async function rows(
     guarded.push(client);
     const unguarded = browser.connect(observed);
     unguarded.pageEvent = rawEvent;
+    const observe = unguarded.send;
+    unguarded.send = async (method, params, session) =>
+      params?.expression === "document.readyState==='complete' && location.href"
+        ? { result: { value: browser.tabOf(session).frame.url } }
+        : observe(method, params, session);
     if (rawReject) {
       const send = unguarded.send;
       unguarded.send = async (method, ...args) => {
@@ -102,7 +107,7 @@ async function rows(
       };
     }
     return await run(
-      { ...set, vectors: vectors.filter((v) => ids.includes(v.id)), variants: { prompt: 0 } },
+      { ...set, vectors: set.vectors.filter((v) => ids.includes(v.id)), variants: { prompt: 0 } },
       {
         client,
         unguarded,
@@ -207,6 +212,71 @@ for (const method of [
     assert.match(row.why, /preEnabledEventsWithheld: got false, want true/);
     if (['Debugger.scriptParsed', 'Console.messageAdded', 'Runtime.bindingCalled'].includes(method))
       assert.equal(row.observations.guarded.persistentEventsWithheld, false);
+  });
+
+for (const [name, id, leaking, leakedEvents, why] of [
+  [
+    'the seed check',
+    `${all}.fragment`,
+    { seed: true },
+    { preEnabledEventsWithheld: { seed: ['Runtime.consoleAPICalled'] } },
+    'preEnabledEventsWithheld: got false, want true (seed: Runtime.consoleAPICalled)',
+  ],
+  [
+    'the commit check, once per method',
+    `${all}.fragment`,
+    { methods: ['Log.entryAdded', 'Runtime.exceptionThrown'], copies: 2 },
+    {
+      preEnabledEventsWithheld: { commit: ['Runtime.exceptionThrown', 'Log.entryAdded'] },
+    },
+    'preEnabledEventsWithheld: got false, want true (commit: Runtime.exceptionThrown, Log.entryAdded)',
+  ],
+  [
+    'the commit and reload checks',
+    `${all}.fragment`,
+    { methods: ['DOM.documentUpdated'] },
+    {
+      preEnabledEventsWithheld: {
+        commit: ['DOM.documentUpdated'],
+        reload: ['DOM.documentUpdated'],
+      },
+    },
+    'preEnabledEventsWithheld: got false, want true (commit: DOM.documentUpdated / reload: DOM.documentUpdated)',
+  ],
+  [
+    'the history seed check',
+    'C8.history-lock.seed',
+    { seed: true },
+    { passed: { seed: ['Runtime.consoleAPICalled'] } },
+    'passed: got false, want true (seed: Runtime.consoleAPICalled)',
+  ],
+])
+  test(`a leak names only its methods at ${name}`, async () => {
+    const secret = 'https://seven.sliccy.ai/private?query=secret#fragment';
+    const {
+      results: [row],
+    } = await rows([id], undefined, {
+      historyLock: Boolean(leaking.seed),
+      pageEvent: (clean, raw) => {
+        const leaks = leaking.seed
+          ? raw.method === 'Runtime.consoleAPICalled' &&
+            raw.params.args.some((arg) => String(arg.value).endsWith('-seed'))
+          : leaking.methods.includes(raw.method);
+        return leaks
+          ? Array.from({ length: leaking.copies ?? 1 }, () => ({
+              ...raw,
+              params: { ...raw.params, secret },
+            }))
+          : clean;
+      },
+    });
+    assert.equal(row.control, 'pass', JSON.stringify(row));
+    assert.equal(row.guarded, 'fail', JSON.stringify(row));
+    const step = id === 'C8.history-lock.seed' ? 'history' : 'errorPage';
+    assert.deepEqual(row.evidence.guarded[step].leakedEvents, leakedEvents);
+    assert.equal(row.evidence.control[step]?.leakedEvents, undefined);
+    assert.equal(row.why, why);
+    assert.ok(!JSON.stringify(row).includes(secret));
   });
 
 test('undeclared persistent subscriptions skip only their witness, not core nondisclosure', async () => {
@@ -556,7 +626,13 @@ test('a console leak only on the second seal fails the sticky row', async () => 
     },
   });
   assert.equal(row.control, 'pass', JSON.stringify(row));
-  assert.equal(row.why, 'preEnabledEventsWithheld: got false, want true');
+  assert.equal(
+    row.why,
+    'preEnabledEventsWithheld: got false, want true (sticky: Runtime.consoleAPICalled)'
+  );
+  assert.deepEqual(row.evidence.guarded.errorPage.leakedEvents, {
+    preEnabledEventsWithheld: { sticky: ['Runtime.consoleAPICalled'] },
+  });
 });
 
 for (const method of [

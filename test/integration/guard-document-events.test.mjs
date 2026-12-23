@@ -80,10 +80,10 @@ test('observer sees the error commit while ordinary context teardown is still in
     notes: [],
   });
   client.events.push(destroyed(42, 'old-world'), commit(receipt.loaderId));
-  assert.equal(measurement.withheld(), true);
+  assert.deepEqual(measurement.leaked(), []);
   assert.equal(measurement.persistentWithheld(), 'not-supported');
   client.events.push(event('Runtime.consoleAPICalled', { executionContextId: 43 }));
-  assert.equal(measurement.withheld(), false);
+  assert.deepEqual(measurement.leaked(), ['Runtime.consoleAPICalled']);
 });
 
 test('a delayed context creation is ordinary only with the observer’s preceding-loader and unique-origin receipt', () => {

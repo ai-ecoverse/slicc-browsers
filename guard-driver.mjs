@@ -271,7 +271,7 @@ const witnessedNotApplicable = (vector, key, observed) => {
   return witness && observed?.[witness] === true && notApplicable(observed[key]);
 };
 
-export function judge(vector, side, observed) {
+export function judge(vector, side, observed, details) {
   const want = side === 'control' ? vector.control.expected : vector.expected;
   const refused = refusals(vector).filter((name) => observed?.[name] === true);
   if (typeof want === 'string') {
@@ -304,7 +304,7 @@ export function judge(vector, side, observed) {
     )
     .map(
       ([k, v]) =>
-        `${k}: got ${q(observed?.[k])}, want ${reference(k) ? q(observed?.[reference(k)]) + ' from ' + reference(k) : q(v)}`
+        `${k}: got ${q(observed?.[k])}, want ${reference(k) ? q(observed?.[reference(k)]) + ' from ' + reference(k) : q(v)}${details?.[k] ? ` (${details[k]})` : ''}`
     );
   return { pass: mismatches.length === 0, refused, skipped, mismatches };
 }
@@ -358,7 +358,7 @@ export function result(vector, run) {
   const skipped = capabilitySkip(vector, run.capabilities);
   if (skipped) return { ...row, control: 'skip', guarded: 'skip', live: 'skip', reason: skipped };
   const c = run.control ? judge(vector, 'control', run.control) : null;
-  const g = run.guarded ? judge(vector, 'guarded', run.guarded) : null;
+  const g = run.guarded ? judge(vector, 'guarded', run.guarded, run.details) : null;
   const both = (name) => ranOn(run.control, name) && ranOn(run.guarded, name);
   const only = (a, b) =>
     (a?.refused ?? []).filter((name) => both(name) && !(b?.refused ?? []).includes(name));

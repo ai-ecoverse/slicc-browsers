@@ -15,7 +15,7 @@ import {
   seedDomains,
   skipLocked,
 } from './persistent-subscriptions.mjs';
-import { sealedContentEvent } from './sealed-events.mjs';
+import { leakedMethods } from './sealed-events.mjs';
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const refused = (out) => !out.ok && /^slicc: refused:/.test(out.error?.message ?? '');
@@ -139,7 +139,7 @@ async function attachSeed(args) {
   const test = { ...args, ...ready };
   const measured = await lockedSeedMeasurement(test);
   if (measured.incomplete) return { stop: args.missing(measured.incomplete) };
-  args.result.preEnabledEventsWithheld = measured.passed;
+  recordLeaked(args.result, args.side, 'seed', measured.leaked);
   const reason = await persistentWitness({
     ...test,
     clientSession: ready.session,
@@ -361,7 +361,13 @@ const stimulus = (marker) => `(() => {
   return '${marker}';
 })()`;
 
-const contentWithheld = (events) => !events.some((e) => sealedContentEvent(e.method));
+function recordLeaked(result, side, check, leaked) {
+  result.preEnabledEventsWithheld =
+    leaked.length === 0 && (result.preEnabledEventsWithheld ?? true);
+  if (side !== 'guarded' || !leaked.length) return;
+  result.diagnostics.leakedEvents ??= { preEnabledEventsWithheld: {} };
+  result.diagnostics.leakedEvents.preEnabledEventsWithheld[check] = leaked;
+}
 
 function missingWitness(events, marker, unsupported) {
   const required = [
@@ -454,7 +460,7 @@ async function preEnabledEvents({
     else return { missing: `sealed event witness did not receive ${missing.join(', ')}` };
   }
   return {
-    withheld: () => contentWithheld(events()),
+    leaked: () => leakedMethods(events()),
     persistentWithheld: () => persistentWithheld(states, events(), session, 0),
   };
 }
@@ -638,9 +644,12 @@ async function reloadChecks({
       result.incomplete = 'protected-error-page: the private blank page could not be read';
     }
   }
-  if (result.reloadedError)
-    result.preEnabledEventsWithheld &&= contentWithheld(
-      documentEvents(client.events, session, await frame(), reloadStart, reloadStart)
+  if (result.reloadedError && (side === 'guarded' || result.preEnabledEventsWithheld))
+    recordLeaked(
+      result,
+      side,
+      'reload',
+      leakedMethods(documentEvents(client.events, session, await frame(), reloadStart, reloadStart))
     );
   result.pageEventsRedacted = await reloadEventsRedacted(
     client,
@@ -712,9 +721,8 @@ const secrets = {
   fragment: (tag) => `/doc#fragment-secret-${tag}`,
 };
 
-function recordEvents(result, measured) {
-  result.preEnabledEventsWithheld =
-    measured.withheld() && (result.preEnabledEventsWithheld ?? true);
+function recordEvents(result, side, check, measured) {
+  recordLeaked(result, side, check, measured.leaked());
   if (result.persistentEventsWithheld !== false)
     result.persistentEventsWithheld = measured.persistentWithheld();
 }
@@ -814,7 +822,7 @@ export async function protectedErrorPage({
     await contentChecks(client, session, failedURL, tag, result);
     const metadata = { client, targetId, failedURL, ordinary, tag, start, result, discovery };
     await redaction({ ...metadata, sealedStart });
-    recordEvents(result, first);
+    recordEvents(result, side, 'commit', first);
     await reloadChecks({ ...measurement, ...metadata, observer, frame });
     if (result.pageEventsRedacted === 'incomplete')
       return missing('no raw Page or Network URL witness');
@@ -877,7 +885,7 @@ export async function protectedErrorPage({
       const sticky = await measureEvents(await frame(), stickyStart, true);
       if (sticky.missing) return missing(sticky.missing);
       await pause(100);
-      recordEvents(result, sticky);
+      recordEvents(result, side, 'sticky', sticky);
     }
     await lockChecks({ client, reader, session, targetId, result, until });
     return result;

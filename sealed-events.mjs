@@ -8,3 +8,6 @@ export const sealedEventDomains = Object.freeze([
 ]);
 export const sealedContentEvent = (method) =>
   names.has(method) || names.has(method.split('.')[0] + '.*');
+export const leakedMethods = (events) => [
+  ...new Set(events.map((e) => e.method).filter(sealedContentEvent)),
+];

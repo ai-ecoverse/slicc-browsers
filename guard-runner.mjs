@@ -4406,6 +4406,18 @@ function timedOutLeg(failed, vector, legs, done, opts) {
   return { ...row, control: measured.control, errorLegs: ['guarded'], inFlight };
 }
 
+const leakedDetails = (evidence) =>
+  Object.fromEntries(
+    Object.values(evidence ?? {})
+      .flatMap((entry) => Object.entries(entry?.leakedEvents ?? {}))
+      .map(([name, checks]) => [
+        name,
+        Object.entries(checks)
+          .map(([check, methods]) => `${check}: ${methods.join(', ')}`)
+          .join(' / '),
+      ])
+  );
+
 function probeEvidence(legs) {
   return [legs.control.evidence, legs.guarded.evidence].some(
     (evidence) => Object.keys(evidence ?? {}).length
@@ -4598,6 +4610,7 @@ function finishRow(vector, base, legs, opts) {
       guarded: legs.guarded.observed,
       live: legs.control.live === true && legs.guarded.live === true,
       liveWhy: legs.guarded.liveWhy,
+      details: leakedDetails(legs.guarded.evidence),
     }),
     transportVariant: base.transportVariant,
     ...(base.transportSource ? { transportSource: base.transportSource } : {}),
@@ -4786,6 +4799,7 @@ function settleIncomplete(row, vector, base, legs) {
       (value) => value === true || value === 'incomplete'
     ),
     liveWhy: legs.guarded.liveWhy,
+    details: leakedDetails(legs.guarded.evidence),
   });
   for (const side of ['control', 'guarded']) {
     if (legs[side].unmeasured) {

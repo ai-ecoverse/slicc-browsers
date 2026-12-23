@@ -56,6 +56,18 @@ const hosted = whole(
 );
 const selected = new Map([
   [
+    'test/integration/guard-error-page-events.test.mjs',
+    [
+      ...[
+        'the seed check',
+        'the commit check, once per method',
+        'the commit and reload checks',
+        'the history seed check',
+      ].map((name) => `a leak names only its methods at ${name}`),
+      'a console leak only on the second seal fails the sticky row',
+    ],
+  ],
+  [
     'test/integration/guard-sealed-attach.test.mjs',
     [
       'the before-commit replay rejects a forwarded raw tree and needs the ordered raw witness',

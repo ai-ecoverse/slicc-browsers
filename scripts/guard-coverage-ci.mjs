@@ -51,6 +51,7 @@ const hosted = whole(
   'guard-baseline-prerender',
   'guard-unsent-reference',
   'guard-popup-child',
+  'guard-control-events',
   'engine',
   'seven-corpus'
 );

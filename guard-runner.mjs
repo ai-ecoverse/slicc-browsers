@@ -3301,7 +3301,10 @@ class Execution {
       Boolean(node?.event) ||
       [...(node?.all ?? []), ...(node?.any ?? []), ...(node?.not ? [node.not] : [])].some(hasEvent);
     const polled =
-      check?.observer === 'fixture' || check?.world !== undefined || check?.script !== undefined;
+      check?.observer === 'fixture' ||
+      check?.world !== undefined ||
+      check?.script !== undefined ||
+      (this.side === 'control' && !this.workerGap && hasEvent(check));
     const shouldPoll =
       (want === true && (polled || snapshots.length > 0)) ||
       (want === false && absencePoll && snapshots.length > 0);

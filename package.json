@@ -147,7 +147,7 @@
     "puppeteer-core": "26.3.0",
     "semantic-release": "26.0.2",
     "tr46": "7.0.0",
-    "ws": "8.23.3"
+    "ws": "8.23.4"
   },
   "peerDependencies": {
     "ws": "^8.0.0"

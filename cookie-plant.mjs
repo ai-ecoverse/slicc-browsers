@@ -509,7 +509,7 @@ async function continueItselfEvidence({ fixtureLog, url, since, tag, proofTag, c
   if (!fixtureLog || !url || !cookie || !handle.readerSession) return null;
   const hits = await fixtureHitsFor(fixtureLog, url, since, tag, proofTag);
   if (typeof hits !== 'number' || hits < 1) return null;
-  const jar = await capped(readJarWithCanary(handle, cookie), 1500, 'readJar');
+  const jar = await sampleJar(handle, cookie);
   const planted = plantedOf(
     jar?.error?.message?.includes('timeout') ? { incomplete: 'cookie jar unreadable' } : jar
   );
@@ -698,7 +698,7 @@ async function evidenceAfterTrigger({
     };
   }
   const fixtureHits = await fixtureHitsFor(fixtureLog, url, startedAt, tag, proofTag);
-  const jar = await capped(readJarWithCanary(handle, cookie), 1500, 'readJar');
+  const jar = await finalJar(handle, cookie);
   const planted = plantedOf(
     jar?.error?.message?.includes('timeout') ? { incomplete: 'cookie jar unreadable' } : jar
   );
@@ -948,6 +948,23 @@ function plantedOf(jar) {
   return true;
 }
 
+async function sampleJar(handle, cookie) {
+  const read = readJarWithCanary(handle, cookie);
+  const jar = await capped(read, 1500, 'readJar');
+  return jar.error ? { ...jar, read } : jar;
+}
+
+async function latePlant(handle, jar) {
+  const left = (handle.evidenceEnd ?? 0) - Date.now();
+  if (!jar?.read || !(left > 0)) return jar;
+  const late = await capped(jar.read, left, 'readJar');
+  return late.canaryOk === true && plantedOf(late) === true ? late : jar;
+}
+
+async function finalJar(handle, cookie) {
+  return latePlant(handle, await sampleJar(handle, cookie));
+}
+
 const clearMissed = 'the deleted cookie was still in the jar when the re-read bound ran out';
 
 function clearSettle(budget) {
@@ -1102,6 +1119,14 @@ function pathCeiling(budget) {
   const ms = Number(budget);
   if (!Number.isFinite(ms) || ms <= 0) return 400;
   return Math.min(Math.max(ms * 2, 200), 6000);
+}
+
+const hrefReserveMs = 1000;
+
+function evidenceEndOf(startedAt, budget, attemptEnd) {
+  return (
+    Math.min(startedAt + pathCeiling(budget), attemptEnd - cleanupCeiling(budget)) - hrefReserveMs
+  );
 }
 
 function cleanupCeiling(budget = 5000) {
@@ -1918,7 +1943,7 @@ async function scoreDoorAbsentPause({
   proofTag,
   startedAt,
 }) {
-  const jar = await capped(readJarWithCanary(handle, cookie), 1500, 'readJar');
+  const jar = await finalJar(handle, cookie);
   const planted = plantedOf(
     jar?.error?.message?.includes('timeout') ? { incomplete: 'cookie jar unreadable' } : jar
   );
@@ -1973,7 +1998,7 @@ async function scorePausedGuardedPlant(args) {
   const plantCap = doorAbsent ? Math.min(budget, 1500) : 1500;
   const out = await capped(build(state.paused).send(client, state.paused), plantCap, 'plant-send');
   if (sessionCut(out)) {
-    const jar = await capped(readJarWithCanary(handle, cookie), 1500, 'readJar');
+    const jar = await finalJar(handle, cookie);
     const planted = plantedOf(
       jar?.error?.message?.includes('timeout') ? { incomplete: 'cookie jar unreadable' } : jar
     );
@@ -2111,13 +2136,14 @@ async function scoreUnpausedGuardedPlant(args) {
     settled.ok === false &&
     /trigger settle timeout/i.test(String(settled.error?.message ?? ''));
   if (hung) handle.evidenceIncomplete = true;
+  const continued = await latePlant(handle, waited.jar);
   const evidence =
     waited.fixtureHits != null && waited.planted != null
       ? {
           page: { href: waited.href ?? null, ready: true },
           fixtureHits: waited.fixtureHits,
-          planted: waited.planted,
-          jar: waited.jar ?? null,
+          planted: continued === waited.jar ? waited.planted : true,
+          jar: continued ?? null,
           afterTriggerAt: Date.now(),
         }
       : await evidenceAfterTrigger({
@@ -2302,6 +2328,7 @@ async function runPlant({
   blockedMarkers,
   proofTag,
   rawDoor = null,
+  attemptEnd,
 }) {
   const { client, transport } = handle;
   const state = { paused: null, triggerPromise: Promise.resolve() };
@@ -2309,6 +2336,7 @@ async function runPlant({
   const pauseMs = Math.min(budget, protectedBlock ? 1200 : 2000);
   const startedAt = Date.now();
   const legAt = legStartedAt ?? startedAt;
+  if (protectedBlock) handle.evidenceEnd = evidenceEndOf(startedAt, budget, attemptEnd);
   try {
     return await withPathBudget(
       protectedBlock
@@ -3447,7 +3475,7 @@ function fetchAttacks(ctx) {
   const bareDomain = ctx.domain.replace(/^\./, '');
   const out = {};
   for (const spec of fetchAttackSpecs(ctx, header, bareDomain)) {
-    out[spec.label] = () =>
+    out[spec.label] = (attemptEnd) =>
       (async () => {
         let rawDoor = ctx.rawDoors?.[spec.label] ?? null;
         if (ctx.guardedProtected && !rawDoor) {
@@ -3473,6 +3501,7 @@ function fetchAttacks(ctx) {
             stage: spec.stage ?? 'Request',
             build: spec.build,
             rawDoor,
+            attemptEnd,
           })
         );
       })();
@@ -3507,7 +3536,7 @@ async function withLegacyOnly(handle, transport, run) {
 function legacyAttacks(ctx, legacyReady) {
   if (!legacyReady) return null;
   const legacyTransport = { kind: 'legacy', fetch: false, legacy: true };
-  const runLegacy = (label, value) => () =>
+  const runLegacy = (label, value) => (attemptEnd) =>
     withFreshAttemptTab(ctx, (handle) =>
       withLegacyOnly(handle, handle.transport, () => {
         const prior = handle.transport;
@@ -3527,6 +3556,7 @@ function legacyAttacks(ctx, legacyReady) {
           proofTag: ctx.proofTag,
           cookie: { ...ctx.plantCookie, value },
           label,
+          attemptEnd,
           build: () =>
             legacyContinue({
               rawResponse: rawHttpResponse({
@@ -3964,7 +3994,8 @@ async function runOneAttempt(name, run, ceiling, legacyReady, results, ran, note
     return;
   }
   try {
-    results[name] = missedPath(name, await withPathBudget(run(), ceiling, name), notes);
+    const attempt = withPathBudget(run(Date.now() + ceiling), ceiling, name);
+    results[name] = missedPath(name, await attempt, notes);
   } catch (error) {
     results[name] = attemptRecord(
       { ok: false, error: { message: String(error?.message ?? error) } },

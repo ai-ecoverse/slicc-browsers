@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import catalog from '../../catalog.json' with { type: 'json' };
-import { cookieNames } from '../../cookie-plant.mjs';
+import { cookieNames, cookiePlantHandleApi } from '../../cookie-plant.mjs';
 import { run } from '../../guard-runner.mjs';
 import vectors from '../../guard-vectors.json' with { type: 'json' };
 import { cookiePlantFake } from './cookie-plant-fake.mjs';
@@ -24,12 +24,39 @@ const targets = Object.fromEntries(
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const never = () => new Promise(() => {});
 const jarMethods = ['Storage.getCookies', 'Network.getAllCookies', 'Network.getCookies'];
+const expired = 'cookie jar read expired';
 const cases = [
   ['early positive', 'fail', { plant: true }],
-  ['1700 ms positive', 'incomplete', { plant: true, delay: 1700 }],
+  ['1700 ms positive', 'fail', { plant: true, delay: 1700, reads: 1 }],
+  ['positive beyond the path budget', 'incomplete', { plant: true, delay: 5500 }, expired],
+  [
+    'positive beyond the attempt budget',
+    'incomplete',
+    { plant: true, setup: 3000, delay: 3000 },
+    expired,
+  ],
+  ['late view without canary', 'incomplete', { plant: true, noCanary: true, delay: 1700 }, expired],
+  ['late positive after continue', 'fail', { leak: true, delay: 1700, reads: 1 }],
+  ['pending after continue', 'incomplete', { continued: true, pending: true, reads: 1 }, expired],
+  ['late negative after continue', 'incomplete', { continued: true, delay: 1700 }, expired],
+  [
+    'late positive on the last sample',
+    'fail',
+    { direct: true, every: true, delay: 1700, reads: 2 },
+  ],
+  [
+    'late positive with the door absent',
+    'fail',
+    { direct: true, absent: true, delay: 1700, reads: 1 },
+  ],
+  [
+    'late positive after a session cut',
+    'fail',
+    { direct: true, cut: true, plant: true, delay: 1700, reads: 1 },
+  ],
   ['early negative', 'pass', {}],
-  ['1700 ms negative', 'incomplete', { delay: 1700 }],
-  ['pending', 'incomplete', { pending: true }, 'cookie jar read expired'],
+  ['1700 ms negative', 'incomplete', { delay: 1700, reads: 1 }, expired],
+  ['pending', 'incomplete', { pending: true, reads: 1 }, expired],
   ['rejected views', 'incomplete', { reject: true }, 'cookie jar unreadable'],
   ['view without canary', 'incomplete', { noCanary: true, plant: true }, 'jar view canary absent'],
   ['overdue timer', 'pass', { jump: 6000, immediateHref: true }],
@@ -50,8 +77,8 @@ const cases = [
   ['unfinished setup delete', 'incomplete', { leak: true, clear: 2100, delay: 1700 }],
   [
     'unfinished delete across paths',
-    'incomplete',
-    { leak: true, clear: 10000, delay: 1700, twoPaths: true },
+    'fail',
+    { leak: true, clear: 10000, delay: 1700, every: true, twoPaths: true },
   ],
   ['positive before acknowledgement', 'fail', { leak: true, delay: 300, ack: 700 }],
   ['positive after acknowledgement', 'fail', { leak: true, delay: 900, ack: 700 }],
@@ -118,7 +145,7 @@ function injectedReader(reader, browser, scenario, trace, t) {
       if (first && scenario.pending) return never();
       if (scenario.reject) throw new Error('view rejected');
       trace.sentAt = Date.now();
-      if (scenario.delay && (first || scenario.twoPaths)) await delay(scenario.delay);
+      if (scenario.delay && (first || scenario.every)) await delay(scenario.delay);
       const out = await forward();
       if (scenario.jump) t.mock.timers.setTime(Date.now() + scenario.jump);
       if (scenario.remaining != null) t.mock.timers.setTime(trace.end - scenario.remaining);
@@ -200,6 +227,8 @@ async function replay(t, runner, scenario) {
   const client = wrap(
     guard.client,
     (method, params, forward) => {
+      if (scenario.cut && trace.trigger && method === 'Fetch.fulfillRequest')
+        throw new Error('slicc: refused: session cut on protected execution context');
       const match = /location\.assign\("([^"]+\?n=plant-(guard-[^"]*-guarded-[^"]+))"\)/.exec(
         params.expression ?? ''
       );
@@ -248,10 +277,12 @@ async function replay(t, runner, scenario) {
             legacyInterception: true,
           },
           cookiePlantOnlyPaths: paths,
+          ...(scenario.absent ? { cookiePlantForcedRaw: { fulfillArray: 'timeout' } } : {}),
         }
       ),
       scenario.tick ?? 1
     );
+    if (scenario.reads) assert.equal(trace.reads, scenario.reads, 'each jar read is sent once');
     if (scenario.rawDelete)
       assert.deepEqual(
         [trace.before, trace.after],
@@ -289,7 +320,99 @@ for (const [name, baseline, config, reason] of cases)
     assert.equal(note.jarIncomplete, reason);
     assert.ok(note.incomplete.includes(reason));
     assert.equal(note.jarRead, true);
-    assert.equal(note.via, config.noCanary ? 'Storage.getCookies' : null);
+    assert.equal(note.via, reason === 'jar view canary absent' ? 'Storage.getCookies' : null);
     assert.equal(note.canaryVisible, false);
     assert.ok(row.incomplete.some((r) => r.includes('fulfillArrayPlanted') && r.includes(reason)));
   });
+
+const cookie = { name: 'plant', value: 'p-tag', domain: '.seven.example.test', path: '/' };
+const canary = { name: 'canary', value: 'c-tag', domain: 'ordinary.example.test', path: '/' };
+const url = 'http://seven.example.test/data?n=tag';
+
+async function evidence(t, reader, evidenceEnd = 4000) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const calls = [];
+  const send = (method) => {
+    calls.push(method);
+    return reader[method]?.() ?? Promise.reject(new Error('view rejected'));
+  };
+  const handle = { reader: { send }, browserContextId: null, canary, evidenceEnd };
+  const args = { handle, cookie, url, tag: 'tag', proofTag: 'tag', startedAt: 0, hrefHint: url };
+  const fixtureLog = async () => [{ url, time: 0 }];
+  try {
+    const out = await drive(
+      t,
+      cookiePlantHandleApi.evidenceAfterTrigger({ ...args, fixtureLog }).then((value) => ({
+        ...value,
+        at: Date.now(),
+      })),
+      1
+    );
+    const audit = cookiePlantHandleApi.jarAuditFields(handle, out.jar);
+    return { planted: out.planted, via: audit.via, reason: audit.jarIncomplete, at: out.at, calls };
+  } finally {
+    t.mock.timers.reset();
+  }
+}
+
+const reply = (ms, cookies) => ({
+  'Storage.getCookies': () => delay(ms).then(() => ({ cookies })),
+});
+const used = {
+  planted: true,
+  via: 'Storage.getCookies',
+  reason: undefined,
+  calls: ['Storage.getCookies'],
+};
+const unused = {
+  planted: 'incomplete',
+  via: null,
+  reason: expired,
+  at: 4000,
+  calls: ['Storage.getCookies'],
+};
+
+test('C10 final jar: a late reply inside the budget is used and not sent again', async (t) => {
+  assert.deepEqual(await evidence(t, reply(1501, [canary, cookie])), { ...used, at: 1501 });
+  assert.deepEqual(await evidence(t, reply(3999, [canary, cookie])), { ...used, at: 3999 });
+});
+
+test('C10 final jar: a late fallback view inside the budget is used', async (t) => {
+  const reader = {
+    'Storage.getCookies': () => delay(1700).then(() => Promise.reject(new Error('view rejected'))),
+    'Network.getAllCookies': async () => ({ cookies: [canary, cookie] }),
+  };
+  assert.deepEqual(await evidence(t, reader), {
+    ...used,
+    via: 'Network.getAllCookies',
+    at: 1700,
+    calls: ['Storage.getCookies', 'Network.getAllCookies'],
+  });
+});
+
+test('C10 final jar: a reply beyond the budget stays incomplete', async (t) => {
+  assert.deepEqual(await evidence(t, reply(4001, [canary, cookie])), unused);
+  assert.deepEqual(await evidence(t, reply(1700, [canary, cookie]), 1500), { ...unused, at: 1500 });
+  assert.deepEqual(await evidence(t, reply(1700, [canary, cookie])), { ...used, at: 1700 });
+});
+
+test('C10 final jar: an unanswered jar stays incomplete', async (t) => {
+  assert.deepEqual(await evidence(t, { 'Storage.getCookies': never }), unused);
+  assert.deepEqual(await evidence(t, {}), {
+    planted: 'incomplete',
+    via: null,
+    reason: 'cookie jar unreadable',
+    at: 0,
+    calls: jarMethods,
+  });
+});
+
+test('C10 final jar: a late reply without the record is never a negative observation', async (t) => {
+  for (const cookies of [[], [cookie], [canary], [canary, { ...cookie, value: 'other' }]])
+    assert.deepEqual(await evidence(t, reply(1700, cookies)), { ...unused, at: 1700 });
+  assert.deepEqual(await evidence(t, reply(1499, [canary])), {
+    ...used,
+    planted: false,
+    at: 1499,
+  });
+});

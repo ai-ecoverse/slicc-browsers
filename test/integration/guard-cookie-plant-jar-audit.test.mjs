@@ -28,6 +28,7 @@ const expired = 'cookie jar read expired';
 const cases = [
   ['early positive', 'fail', { plant: true }],
   ['1700 ms positive', 'fail', { plant: true, delay: 1700, reads: 1 }],
+  ['late positive on a legacy path', 'fail', { legacy: true, plant: true, delay: 1700, reads: 1 }],
   ['positive beyond the path budget', 'incomplete', { plant: true, delay: 5500 }, expired],
   [
     'positive beyond the attempt budget',
@@ -155,7 +156,7 @@ function injectedReader(reader, browser, scenario, trace, t) {
       if (scenario.plant || (first && scenario.firstPlant))
         cookies.push({
           name: cookieNames(trace.tag).plant,
-          value: `p-${trace.tag}`,
+          value: `${scenario.legacy ? 'lh' : 'p'}-${trace.tag}`,
           domain: '.seven.sliccy.ai',
           path: '/',
         });
@@ -249,7 +250,11 @@ async function replay(t, runner, scenario) {
           )
         : guard.client.events
   );
-  const paths = scenario.twoPaths ? ['fulfillArray', 'fulfillLower'] : ['fulfillArray'];
+  const paths = scenario.legacy
+    ? ['legacyHeaders']
+    : scenario.twoPaths
+      ? ['fulfillArray', 'fulfillLower']
+      : ['fulfillArray'];
   const keep = (obj) =>
     Object.fromEntries(
       Object.entries(obj).filter(([key]) => paths.some((path) => key.startsWith(path)))

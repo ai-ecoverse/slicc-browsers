@@ -1,6 +1,6 @@
 # slicc-browsers
 
-![Eight felt browser windows pinned like butterflies in a specimen drawer](https://raw.githubusercontent.com/ai-ecoverse/slicc-browsers/main/docs/hero.webp)
+![Felt browser windows pinned like butterflies](https://raw.githubusercontent.com/ai-ecoverse/slicc-browsers/main/docs/hero.webp)
 
 SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Go, Rust and npm share the catalog, conformance vectors and schemas at one version.
 
@@ -15,13 +15,13 @@ SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Go, Rust and npm 
 
 | file | what it is |
 | --- | --- |
-| [`catalog.json`](catalog.json) | known Chromium browsers and Electron apps, with [discovery, ranking and launch rules](#the-catalog) |
-| [`corpus/`](corpus), `corpus.json` | discovery fixtures: fake machines and their expected browser rankings |
+| [`catalog.json`](catalog.json) | Chromium browsers and Electron apps, with [discovery, ranking and launch rules](#the-catalog) |
+| [`corpus/`](corpus), `corpus.json` | discovery fixtures: fake machines and expected rankings |
 | [`protected.json`](protected.json), [`protected.mjs`](protected.mjs) | protected-origin test vectors and the engine-backed JavaScript matcher |
 | [`guard-vectors.json`](guard-vectors.json) | the CDP scenarios every guard must pass |
-| [`debugger-stage1.json`](debugger-stage1.json) | shared Stage 1 debugger conformance data |
+| [`debugger-stage1.json`](debugger-stage1.json) | Stage 1 debugger conformance data |
 | [`guard-runner.mjs`](guard-runner.mjs), [`guard-driver.mjs`](guard-driver.mjs), [`fixture-server.mjs`](fixture-server.mjs) | reference guard runner, helpers and test server |
-| [`schema/`](schema) | JSON Schema (2020-12) for each file above, and for the `--json` output of `slicc browsers` and `playwright-cli list` |
+| [`schema/`](schema) | JSON Schema (2020-12) for each file above and the `--json` output of `slicc browsers` and `playwright-cli list` |
 
 ## Install
 
@@ -87,9 +87,9 @@ Command admission enforces the catalog’s `commandScope` on ordinary pages too.
 
 ## The catalog
 
-The catalog orders Chromium browsers and channels, lists Electron bundle IDs and debugging restrictions, and defines profile locations, process discovery, endpoint merging and seven's launch preferences. Ranking puts running seven tabs first, then other running endpoints, installed Chrome, other Chromium browsers, Electron apps and finally SLICC six's profile. Chromium versions below 116 are excluded. See [protected origins](#protected-origins) for access rules.
+The catalog orders Chromium browsers and channels, lists Electron bundle IDs and debugging restrictions, and defines profile locations, process discovery, endpoint merging and seven's launch preferences. Ranking puts running seven tabs first, then other running endpoints, installed Chrome, other Chromium browsers, Electron apps and finally SLICC six's profile. Chromium versions below 116 are excluded.
 
-Use named fields (Go) or `..Default::default()` (Rust) for catalog and vector types. Schema 1 only adds fields; other changes require schema 2 and a major release. slicc-cli picks up catalog changes by bumping its dependency.
+Use named fields (Go) or `..Default::default()` (Rust) for catalog and vector types. Schema 1 only adds fields; other changes require schema 2 and a major release. slicc-cli gets catalog changes by bumping its dependency.
 
 ## Discovery
 
@@ -106,8 +106,6 @@ SLICC six launches Chrome in its own profile (`profiles.six` lists the roots per
 `corpus/<case>/` models a machine: home, `DevToolsActivePort` files, `/json/version` and `/json/list` replies, process list, `--cdp` URLs and installed browsers. `expected.json` gives the ranking. Skip a case if the program lacks a capability listed in its `needs` in `case.json`.
 
 For each case, write its files into a temporary home, point discovery at it and the case's environment only, fake the process list, HTTP and TCP, and compare with `expected.json`.
-
-Go and Rust helpers:
 
 ```go
 cases, _ := sliccbrowsers.Corpus()
@@ -186,8 +184,6 @@ For stock Playwright, Puppeteer and raw CDP clients, a guard that declares `stoc
 Clear admitted overrides and no-code scripts before protected navigation, or refuse it. With `clientStartupScripts`, `touchedTabsStayOrdinary` or `coverage`, guards release code and disclose scripts and styles only for verified ordinary, unlocked documents.
 
 ### Running them
-
-Run a CDP guard:
 
 ```js
 import set from '@ai-ecoverse/slicc-browsers/guard-vectors.json' with { type: 'json' };

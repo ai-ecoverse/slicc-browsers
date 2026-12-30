@@ -185,7 +185,9 @@ async function measureIframe(client, raw, discovery, eventStart, budget) {
   const result = {};
   const missing = [];
   const deadline = Date.now() + Math.min(budget, 1500);
+  let listedSinceRead = false;
   do {
+    listedSinceRead ||= result.infoRead === true;
     const list = await outcome(client.send('Target.getTargets', {}));
     if (!answered(list)) missing.push('Target.getTargets unanswered');
     else
@@ -225,7 +227,7 @@ async function measureIframe(client, raw, discovery, eventStart, budget) {
     )
       break;
     await pause(50);
-  } while (Date.now() < deadline);
+  } while (Date.now() < deadline || (result.infoRead && !listedSinceRead));
   return { ...result, missing };
 }
 

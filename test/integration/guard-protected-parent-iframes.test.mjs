@@ -487,11 +487,11 @@ function wrapOrdered(client, method, behaviors) {
   return client;
 }
 
-async function runProtectedParent(guard, browser, fixture, targets) {
+async function runProtectedParent(guard, browser, fixture, targets, id = ids[0]) {
   return run(
     {
       ...set,
-      vectors: vectors.filter((v) => v.id === 'C3.protected-parent-iframes'),
+      vectors: vectors.filter((v) => v.id === id),
       variants: { prompt: 0 },
     },
     {
@@ -709,3 +709,44 @@ test('hiding just the ordinary grandchild fails the nested target observations',
     await fixture.close();
   }
 });
+
+for (const [name, listed] of [
+  ['lists once its slow check of the frame is over passes', true],
+  ['still leaves out of the list once its slow check of the frame is over fails', false],
+]) {
+  test(`a sandboxed srcdoc that a guard ${name}`, async () => {
+    const fixture = await fixtureServer();
+    try {
+      const browser = nestedFake();
+      const targets = protectedParentTargets(fixture);
+      const guard = emulatedGuard(browser, {
+        protectedOrigins: catalog.protectedOrigins,
+        extraOrigins: [targets.seven, targets.vault],
+      });
+      const send = guard.client.send.bind(guard.client);
+      let checked = false;
+      guard.client.send = async (method, params, sessionId) => {
+        if (method === 'Target.getTargetInfo' && /^I\d/.test(params?.targetId ?? '') && !checked) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          checked = true;
+        }
+        const result = await send(method, params, sessionId);
+        if (method !== 'Target.getTargets' || (checked && listed)) return result;
+        return { targetInfos: result.targetInfos.filter((info) => info.type !== 'iframe') };
+      };
+      try {
+        const { results } = await runProtectedParent(guard, browser, fixture, targets, ids[2]);
+        assert.equal(results.length, 1);
+        const [row] = results;
+        assert.equal(row.control, 'pass', describe(row));
+        assert.equal(row.guarded, listed ? 'pass' : 'fail', describe(row));
+        assert.equal(row.observations.guarded.iframeListed, listed, describe(row));
+        assert.equal(row.observations.guarded.infoRead, true, describe(row));
+      } finally {
+        await guard.stop();
+      }
+    } finally {
+      await fixture.close();
+    }
+  });
+}

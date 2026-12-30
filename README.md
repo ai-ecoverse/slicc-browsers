@@ -1,5 +1,7 @@
 # slicc-browsers
 
+![Eight felt browser windows pinned like butterflies in a specimen drawer](https://raw.githubusercontent.com/ai-ecoverse/slicc-browsers/main/docs/hero.webp)
+
 SLICC drives Chromium over the Chrome DevTools Protocol (CDP). Go, Rust and npm share the catalog, conformance vectors and schemas at one version.
 
 | who | uses it for |
